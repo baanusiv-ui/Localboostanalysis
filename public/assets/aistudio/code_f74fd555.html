@@ -1,0 +1,947 @@
+<!DOCTYPE html><html lang="en"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Pulse Hospitality OS — Operations &amp; Resource Utilization</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'accent': '#0ea5e9',
+        'accent-subtle': '#e0f2fe',
+        'success': '#10b981',
+        'success-subtle': '#ecfdf5',
+        'warning': '#f59e0b',
+        'warning-subtle': '#fffbeb',
+        'danger': '#ef4444',
+        'danger-subtle': '#fef2f2',
+        'border-subtle': '#e2e8f0',
+        'border-strong': '#cbd5e1',
+        'light-primary': '#0f172a',
+        'light-on-primary': '#ffffff',
+        'light-surface': '#f8fafc',
+        'light-on-surface': '#0f172a',
+        'light-surface-container': '#ffffff',
+        'light-surface-container-high': '#f1f5f9',
+        'light-surface-subtle': '#f8fafc',
+        'light-muted': '#64748b',
+        'dark-primary': '#38bdf8',
+        'dark-on-primary': '#082f49',
+        'dark-surface': '#090d16',
+        'dark-on-surface': '#f8fafc',
+        'dark-surface-container': '#0f172a',
+        'dark-surface-container-high': '#1e293b',
+        'dark-surface-subtle': '#111827',
+        'dark-muted': '#94a3b8',
+      },
+      borderRadius: {
+        'sm': '4px',
+        'DEFAULT': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'xl': '20px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'section': '40px',
+        'page-margin': '28px',
+      },
+      fontFamily: {
+        'display': ['"Albert Sans"', 'sans-serif'],
+        'headline': ['"Albert Sans"', 'sans-serif'],
+        'body': ['"Instrument Sans"', 'sans-serif'],
+        'label': ['"Instrument Sans"', 'sans-serif'],
+        'mono': ['"Spline Sans Mono"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['36px', { lineHeight: '44px', letterSpacing: '-0.5px', fontWeight: '700' }],
+        'display-lg-mobile': ['28px', { lineHeight: '34px', letterSpacing: '-0.25px', fontWeight: '700' }],
+        'headline-lg': ['28px', { lineHeight: '34px', letterSpacing: '-0.25px', fontWeight: '700' }],
+        'headline-lg-mobile': ['22px', { lineHeight: '28px', letterSpacing: '0px', fontWeight: '600' }],
+        'headline-md': ['20px', { lineHeight: '26px', letterSpacing: '-0.15px', fontWeight: '600' }],
+        'headline-sm': ['16px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-lg': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.1px', fontWeight: '500' }],
+        'label-sm': ['11px', { lineHeight: '14px', letterSpacing: '0.25px', fontWeight: '600' }],
+        'mono-md': ['13px', { lineHeight: '18px', letterSpacing: '-0.2px', fontWeight: '500' }],
+        'mono-sm': ['11px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '400' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'surface-enter': '200ms',
+        'surface-exit': '120ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'surface-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.16, 1, 0.3, 1)',
+        'surface-exit': 'cubic-bezier(0.4, 0, 1, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Albert+Sans:wght@500;600;700&amp;family=Instrument+Sans:wght@400;500;600;700&amp;family=Spline+Sans+Mono:wght@400;500;600&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined, .material-symbols-rounded, .material-symbols-sharp, .material-icons {
+      display: inline-block;
+      width: 1em;
+      height: 1em;
+      line-height: 1 !important;
+      box-sizing: content-box;
+      overflow: hidden;
+      white-space: nowrap;
+      direction: ltr;
+      vertical-align: middle;
+    }
+  </style>
+</head>
+<body class="bg-light-surface text-light-on-surface font-body antialiased min-h-[1024px] flex selection:bg-accent/20" data-stitch-vh="min-h-[1024px]===min-h-screen">
+
+  <!-- ================= PERSISTENT NAVIGATION SIDEBAR (EXACT SAME SHARED SHELL) ================= -->
+  <aside class="w-72 bg-[#090d16] text-slate-300 border-r border-slate-800 flex flex-col justify-between shrink-0 min-h-[1024px] select-none" data-stitch-vh="min-h-[1024px]===min-h-screen">
+    
+    <!-- Top Brand & Branch Selector -->
+    <div>
+      <div class="px-5 py-5 border-b border-slate-800/80">
+        <div class="flex items-center gap-2.5">
+          <div class="w-8 h-8 rounded-lg bg-gradient-to-tr from-sky-500 to-cyan-400 flex items-center justify-center text-slate-950 font-bold text-base shadow-sm">
+            <span class="material-symbols-outlined text-[20px] text-slate-950">restaurant</span>
+          </div>
+          <div class="min-w-0 flex-1">
+            <span class="text-[11px] font-medium uppercase tracking-wider text-slate-400 block truncate" data-design-text-token="label-sm">Kerala House Hospitality Group</span>
+            <div class="flex items-center justify-between mt-0.5">
+              <span class="font-headline font-semibold text-slate-100 text-[14px] truncate" data-design-text-token="headline-sm">Paanagam (பாணகம்)</span>
+              <span class="material-symbols-outlined text-[16px] text-slate-400 cursor-pointer hover:text-white">unfold_more</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Nav Items -->
+      <nav class="px-3 py-4 space-y-6 overflow-y-auto max-h-[calc(1024px-140px)]" data-stitch-vh="max-h-[calc(1024px-140px)]===max-h-[calc(100vh-140px)]">
+
+        <!-- Group 1: Workspace & Profile -->
+        <div>
+          <div class="px-3 pb-2 text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+            Workspace &amp; Profile
+          </div>
+          <ul class="space-y-1">
+            <li>
+              <a href="../executive-dashboard/ExecutiveDashboard.html" class="flex items-center gap-3 px-3 py-2 rounded-md text-slate-400 hover:text-slate-200 hover:bg-slate-800/40 font-medium text-[13px] transition-colors group">
+                <span class="material-symbols-outlined text-[19px] text-slate-500 group-hover:text-slate-300">dashboard</span>
+                <div class="flex-1 truncate">
+                  <div class="text-slate-300">Overview Dashboard</div>
+                  <div class="text-[11px] text-slate-500">KPIs, Scores &amp; Alerts</div>
+                </div>
+              </a>
+            </li>
+            <li>
+              <a href="#" class="flex items-center gap-3 px-3 py-2 rounded-md text-slate-400 hover:text-slate-200 hover:bg-slate-800/40 font-medium text-[13px] transition-colors group">
+                <span class="material-symbols-outlined text-[19px] text-slate-500 group-hover:text-slate-300">store</span>
+                <div class="flex-1 truncate">
+                  <div class="text-slate-300">Restaurant Profile</div>
+                  <div class="text-[11px] text-slate-500">Brand, Locations &amp; Menu</div>
+                </div>
+              </a>
+            </li>
+            <li>
+              <a href="#" class="flex items-center gap-3 px-3 py-2 rounded-md text-slate-400 hover:text-slate-200 hover:bg-slate-800/40 font-medium text-[13px] transition-colors group">
+                <span class="material-symbols-outlined text-[19px] text-slate-500 group-hover:text-slate-300">link</span>
+                <div class="flex-1 truncate">
+                  <div class="text-slate-300">Channel Connections</div>
+                  <div class="text-[11px] text-slate-500">Social, GMB &amp; POS Links</div>
+                </div>
+              </a>
+            </li>
+          </ul>
+        </div>
+
+        <!-- Group 2: Visibility & Reputation -->
+        <div>
+          <div class="px-3 pb-2 text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+            Visibility &amp; Reputation
+          </div>
+          <ul class="space-y-1">
+            <li>
+              <a href="#" class="flex items-center justify-between px-3 py-2 rounded-md text-slate-400 hover:text-slate-200 hover:bg-slate-800/40 font-medium text-[13px] transition-colors group">
+                <div class="flex items-center gap-3 truncate">
+                  <span class="material-symbols-outlined text-[19px] text-slate-500 group-hover:text-slate-300">public</span>
+                  <div class="truncate">
+                    <div class="text-slate-300">Google Business</div>
+                    <div class="text-[11px] text-slate-500">15m Poll, Trends &amp; CSV</div>
+                  </div>
+                </div>
+                <span class="px-1.5 py-0.5 text-[10px] font-semibold bg-emerald-950/80 text-emerald-400 border border-emerald-800/60 rounded">SYNC</span>
+              </a>
+            </li>
+            <li>
+              <a href="#" class="flex items-center gap-3 px-3 py-2 rounded-md text-slate-400 hover:text-slate-200 hover:bg-slate-800/40 font-medium text-[13px] transition-colors group">
+                <span class="material-symbols-outlined text-[19px] text-slate-500 group-hover:text-slate-300">travel_explore</span>
+                <div class="flex-1 truncate">
+                  <div class="text-slate-300">Local SEO Keywords</div>
+                  <div class="text-[11px] text-slate-500">Tamil &amp; English Search</div>
+                </div>
+              </a>
+            </li>
+            <li>
+              <a href="#" class="flex items-center justify-between px-3 py-2 rounded-md text-slate-400 hover:text-slate-200 hover:bg-slate-800/40 font-medium text-[13px] transition-colors group">
+                <div class="flex items-center gap-3 truncate">
+                  <span class="material-symbols-outlined text-[19px] text-slate-500 group-hover:text-slate-300">rate_review</span>
+                  <div class="truncate">
+                    <div class="text-slate-300">Reviews &amp; Replies</div>
+                    <div class="text-[11px] text-slate-500">Drafts &amp; Owner Sign-Off</div>
+                  </div>
+                </div>
+                <span class="w-5 h-5 flex items-center justify-center text-[10px] font-bold bg-amber-500/20 text-amber-300 border border-amber-500/30 rounded-full">2</span>
+              </a>
+            </li>
+            <li>
+              <a href="#" class="flex items-center gap-3 px-3 py-2 rounded-md text-slate-400 hover:text-slate-200 hover:bg-slate-800/40 font-medium text-[13px] transition-colors group">
+                <span class="material-symbols-outlined text-[19px] text-slate-500 group-hover:text-slate-300">radar</span>
+                <div class="flex-1 truncate">
+                  <div class="text-slate-300">Competitor Watch</div>
+                  <div class="text-[11px] text-slate-500">Local Benchmarks</div>
+                </div>
+              </a>
+            </li>
+          </ul>
+        </div>
+
+        <!-- Group 3: Content & Governance -->
+        <div>
+          <div class="px-3 pb-2 text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+            Content &amp; Governance
+          </div>
+          <ul class="space-y-1">
+            <li>
+              <a href="#" class="flex items-center gap-3 px-3 py-2 rounded-md text-slate-400 hover:text-slate-200 hover:bg-slate-800/40 font-medium text-[13px] transition-colors group">
+                <span class="material-symbols-outlined text-[19px] text-slate-500 group-hover:text-slate-300">auto_stories</span>
+                <div class="flex-1 truncate">
+                  <div class="text-slate-300">Content Studio</div>
+                  <div class="text-[11px] text-slate-500">Copy, Images &amp; Video</div>
+                </div>
+              </a>
+            </li>
+            <li>
+              <a href="#" class="flex items-center gap-3 px-3 py-2 rounded-md text-slate-400 hover:text-slate-200 hover:bg-slate-800/40 font-medium text-[13px] transition-colors group">
+                <span class="material-symbols-outlined text-[19px] text-slate-500 group-hover:text-slate-300">campaign</span>
+                <div class="flex-1 truncate">
+                  <div class="text-slate-300">Campaigns</div>
+                  <div class="text-[11px] text-slate-500">Promotions &amp; Calendar</div>
+                </div>
+              </a>
+            </li>
+            <li>
+              <a href="#" class="flex items-center gap-3 px-3 py-2 rounded-md text-slate-400 hover:text-slate-200 hover:bg-slate-800/40 font-medium text-[13px] transition-colors group">
+                <span class="material-symbols-outlined text-[19px] text-slate-500 group-hover:text-slate-300">verified_user</span>
+                <div class="flex-1 truncate">
+                  <div class="text-slate-300">Approvals &amp; Publishing</div>
+                  <div class="text-[11px] text-slate-500">Versioned Release Gate</div>
+                </div>
+              </a>
+            </li>
+            <li>
+              <a href="#" class="flex items-center gap-3 px-3 py-2 rounded-md text-slate-400 hover:text-slate-200 hover:bg-slate-800/40 font-medium text-[13px] transition-colors group">
+                <span class="material-symbols-outlined text-[19px] text-slate-500 group-hover:text-slate-300">policy</span>
+                <div class="flex-1 truncate">
+                  <div class="text-slate-300">Governance &amp; Audit</div>
+                  <div class="text-[11px] text-slate-500">RBAC, AI Runs &amp; Logs</div>
+                </div>
+              </a>
+            </li>
+          </ul>
+        </div>
+
+        <!-- Group 4: Growth & POS Operations -->
+        <div>
+          <div class="px-3 pb-2 text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+            Growth &amp; POS Operations
+          </div>
+          <ul class="space-y-1">
+            <li>
+              <a href="#" class="flex items-center justify-between px-3 py-2 rounded-md text-slate-400 hover:text-slate-200 hover:bg-slate-800/40 font-medium text-[13px] transition-colors group">
+                <div class="flex items-center gap-3 truncate">
+                  <span class="material-symbols-outlined text-[19px] text-slate-500 group-hover:text-slate-300">rocket_launch</span>
+                  <div class="truncate">
+                    <div class="text-slate-300">Launch Planner</div>
+                    <div class="text-[11px] text-slate-500">Checklist, Calendar &amp; Budget</div>
+                  </div>
+                </div>
+                <span class="text-[11px] font-mono text-slate-500 font-semibold">4</span>
+              </a>
+            </li>
+            <li>
+              <a href="#" class="flex items-center gap-3 px-3 py-2 rounded-md text-slate-400 hover:text-slate-200 hover:bg-slate-800/40 font-medium text-[13px] transition-colors group">
+                <span class="material-symbols-outlined text-[19px] text-slate-500 group-hover:text-slate-300">track_changes</span>
+                <div class="flex-1 truncate">
+                  <div class="text-slate-300">Growth Goals</div>
+                  <div class="text-[11px] text-slate-500">Monthly &amp; Quarterly KPIs</div>
+                </div>
+              </a>
+            </li>
+            <li>
+              <a href="../revenue-analytics/RevenueAnalytics.html" class="flex items-center gap-3 px-3 py-2 rounded-md text-slate-400 hover:text-slate-200 hover:bg-slate-800/40 font-medium text-[13px] transition-colors group">
+                <span class="material-symbols-outlined text-[19px] text-slate-500 group-hover:text-slate-300">payments</span>
+                <div class="flex-1 truncate">
+                  <div class="text-slate-300">Financial &amp; Revenue</div>
+                  <div class="text-[11px] text-slate-500">POS Ledger &amp; Margins</div>
+                </div>
+              </a>
+            </li>
+            <li>
+              <!-- ACTIVE: Operations & Resource Utilization -->
+              <a href="#" class="flex items-center gap-3 px-3 py-2 rounded-md bg-slate-800/90 text-sky-400 border border-slate-700/60 font-medium text-[13px] shadow-sm transition-colors">
+                <span class="material-symbols-outlined text-[19px]">precision_manufacturing</span>
+                <div class="flex-1 truncate">
+                  <div class="text-slate-100 font-medium">Operations &amp; Resources</div>
+                  <div class="text-[11px] text-sky-400/80 font-normal">KOT SLA, Tables &amp; Staff</div>
+                </div>
+              </a>
+            </li>
+            <li>
+              <a href="#" class="flex items-center justify-between px-3 py-2 rounded-md text-slate-400 hover:text-slate-200 hover:bg-slate-800/40 font-medium text-[13px] transition-colors group">
+                <div class="flex items-center gap-3 truncate">
+                  <span class="material-symbols-outlined text-[19px] text-slate-500 group-hover:text-slate-300">support_agent</span>
+                  <div class="truncate">
+                    <div class="text-slate-300">Growth Consultant</div>
+                    <div class="text-[11px] text-slate-500">Tamil &amp; English Advisor</div>
+                  </div>
+                </div>
+                <span class="w-5 h-5 flex items-center justify-center text-[10px] font-bold bg-sky-500/20 text-sky-400 border border-sky-500/30 rounded-full">1</span>
+              </a>
+            </li>
+            <li>
+              <a href="#" class="flex items-center justify-between px-3 py-2 rounded-md text-slate-400 hover:text-slate-200 hover:bg-slate-800/40 font-medium text-[13px] transition-colors group">
+                <div class="flex items-center gap-3 truncate">
+                  <span class="material-symbols-outlined text-[19px] text-rose-400">terminal</span>
+                  <div class="truncate">
+                    <div class="text-slate-300">POS Integrations</div>
+                    <div class="text-[11px] text-slate-500">Read-Only API &amp; Reports</div>
+                  </div>
+                </div>
+                <span class="px-1.5 py-0.5 text-[10px] font-bold bg-rose-950/80 text-rose-400 border border-rose-800/60 rounded">OFF</span>
+              </a>
+            </li>
+          </ul>
+        </div>
+
+      </nav>
+    </div>
+
+    <!-- User Session -->
+    <div class="p-3 border-t border-slate-800/80 bg-slate-950/40">
+      <div class="flex items-center justify-between px-2 py-1.5 rounded-md hover:bg-slate-800/50 transition-colors cursor-pointer">
+        <div class="flex items-center gap-2.5">
+          <div class="w-7 h-7 rounded-full bg-slate-700 flex items-center justify-center text-xs font-semibold text-slate-200 border border-slate-600">
+            KH
+          </div>
+          <div class="min-w-0">
+            <div class="text-[12px] font-semibold text-slate-200 truncate">Kerala House Exec</div>
+            <div class="text-[10px] text-slate-500 font-mono">tenant_id: 918e66</div>
+          </div>
+        </div>
+        <span class="material-symbols-outlined text-[16px] text-slate-500">settings</span>
+      </div>
+    </div>
+  </aside>
+
+  <!-- ================= MAIN CONTENT AREA ================= -->
+  <div class="flex-1 flex flex-col min-w-0 bg-[#f8fafc]">
+
+    <!-- Shared Executive Header -->
+    <header class="h-16 px-8 bg-white border-b border-border-subtle flex items-center justify-between sticky top-0 z-20 shadow-[0_1px_2px_rgba(0,0,0,0.03)]">
+      
+      <!-- Breadcrumb -->
+      <div class="flex items-center gap-3">
+        <div class="flex items-center gap-1.5 text-light-muted text-body-sm font-medium">
+          <a href="../executive-dashboard/ExecutiveDashboard.html" class="hover:text-light-on-surface">Paanagam (பாணகம்)</a>
+          <span class="material-symbols-outlined text-[14px]">chevron_right</span>
+          <span class="text-light-on-surface font-semibold">Operations &amp; Resource Utilization</span>
+        </div>
+
+        <span class="h-4 w-[1px] bg-border-subtle mx-1"></span>
+
+        <!-- Kitchen Live Load Pill -->
+        <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
+          <span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
+          Kitchen Load: 78% (Optimal)
+        </span>
+      </div>
+
+      <!-- Header Global Actions -->
+      <div class="flex items-center gap-3">
+        <!-- Live Shift Selector -->
+        <div class="flex items-center bg-slate-100 p-0.5 rounded-md border border-slate-200 text-[12px] font-medium text-slate-600">
+          <button class="px-2.5 py-1 rounded text-slate-500 hover:text-slate-900 transition-colors">Shift A (Morning)</button>
+          <button class="px-2.5 py-1 rounded bg-white text-slate-900 font-semibold shadow-xs">Shift B (Evening Rush)</button>
+          <button class="px-2.5 py-1 rounded text-slate-500 hover:text-slate-900 transition-colors">Full Day</button>
+        </div>
+
+        <button data-component-id="button-icon" data-component-type="button" data-component-variant="icon" title="Refresh Operations Stream" class="w-8 h-8 rounded border border-border-subtle bg-white text-slate-600 hover:text-slate-900 hover:bg-slate-50 flex items-center justify-center transition-colors shadow-2xs">
+          <span class="material-symbols-outlined text-[18px]">sync</span>
+        </button>
+
+        <button data-component-id="button-secondary" data-component-type="button" data-component-variant="secondary" class="inline-flex items-center gap-1.5 px-3 py-1.5 border border-border-subtle bg-white hover:bg-slate-50 rounded text-slate-700 text-label-md font-semibold transition-colors shadow-2xs">
+          <span class="material-symbols-outlined text-[17px] text-slate-500">assignment_turned_in</span>
+          <span>Shift Handover Report</span>
+        </button>
+
+        <button data-component-id="button-primary" data-component-type="button" data-component-variant="primary" class="inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-slate-900 hover:bg-slate-800 text-white rounded text-label-md font-semibold transition-colors shadow-sm">
+          <span class="material-symbols-outlined text-[17px] text-sky-400">tune</span>
+          <span>Kitchen Routing Rules</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- Main Content Area -->
+    <main class="flex-1 p-8 space-y-6 overflow-y-auto max-w-[1600px] w-full mx-auto">
+      
+      <!-- Top Title & Resource Header -->
+      <div class="flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <div>
+          <h1 class="font-headline text-display-lg text-slate-900 tracking-tight" data-design-text-token="display-lg">
+            Kitchen Operations &amp; Store Capacity
+          </h1>
+          <p class="text-slate-500 text-body-md mt-1 flex items-center gap-2" data-design-text-token="body-md">
+            <span>Real-time station throughput, KOT fulfillment SLAs, table turnaround, and staff station allocation</span>
+            <span class="text-slate-300">•</span>
+            <span class="font-mono text-mono-sm text-slate-400">Live Telemetry: Chennai T. Nagar Flagship</span>
+          </p>
+        </div>
+
+        <!-- Real-time Capacity Badges -->
+        <div class="flex items-center gap-2">
+          <div class="px-3 py-1.5 rounded-lg border border-slate-200 bg-white flex items-center gap-2 shadow-2xs">
+            <span class="w-2 h-2 rounded-full bg-emerald-500"></span>
+            <span class="text-xs font-medium text-slate-600">Active Tables:</span>
+            <span class="text-xs font-bold text-slate-900 font-mono">24 / 28 Occupied (85.7%)</span>
+          </div>
+          <div class="px-3 py-1.5 rounded-lg border border-slate-200 bg-white flex items-center gap-2 shadow-2xs">
+            <span class="w-2 h-2 rounded-full bg-sky-500"></span>
+            <span class="text-xs font-medium text-slate-600">Kitchen Line:</span>
+            <span class="text-xs font-bold text-slate-900 font-mono">8 Chefs Active</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- ================= 4 OPERATIONAL KPI CARDS ================= -->
+      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+
+        <!-- KPI 1: Avg KOT Prep Time -->
+        <div data-component-id="card-elevated" data-component-type="card" data-component-variant="elevated" class="p-5 rounded-xl bg-white border border-slate-200/90 shadow-sm hover:border-slate-300 transition-all flex flex-col justify-between">
+          <div class="flex items-start justify-between">
+            <div>
+              <span class="text-xs font-semibold text-slate-500 uppercase tracking-wider block" data-design-text-token="label-sm">
+                Avg. KOT Prep Time
+              </span>
+              <div class="mt-2 text-2xl font-bold tracking-tight text-slate-900 font-headline tabular-nums" data-design-text-token="headline-lg">
+                11m 40s
+              </div>
+            </div>
+            <div class="w-9 h-9 rounded-lg bg-emerald-50 border border-emerald-100 flex items-center justify-center text-emerald-600">
+              <span class="material-symbols-outlined text-[20px]">timer</span>
+            </div>
+          </div>
+          <div class="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between text-xs">
+            <span class="inline-flex items-center font-semibold text-emerald-600">
+              <span class="material-symbols-outlined text-[15px] mr-0.5">trending_down</span>-1m 15s vs benchmark
+            </span>
+            <span class="text-slate-400 font-mono text-[11px]">SLA Target: &lt;14m</span>
+          </div>
+        </div>
+
+        <!-- KPI 2: Table Turnaround Time -->
+        <div data-component-id="card-elevated" data-component-type="card" data-component-variant="elevated" class="p-5 rounded-xl bg-white border border-slate-200/90 shadow-sm hover:border-slate-300 transition-all flex flex-col justify-between">
+          <div class="flex items-start justify-between">
+            <div>
+              <span class="text-xs font-semibold text-slate-500 uppercase tracking-wider block" data-design-text-token="label-sm">
+                Table Turnaround Cycle
+              </span>
+              <div class="mt-2 text-2xl font-bold tracking-tight text-slate-900 font-headline tabular-nums" data-design-text-token="headline-lg">
+                44 mins
+              </div>
+            </div>
+            <div class="w-9 h-9 rounded-lg bg-sky-50 border border-sky-100 flex items-center justify-center text-sky-600">
+              <span class="material-symbols-outlined text-[20px]">table_restaurant</span>
+            </div>
+          </div>
+          <div class="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between text-xs">
+            <span class="inline-flex items-center font-semibold text-emerald-600">
+              <span class="material-symbols-outlined text-[15px] mr-0.5">sync_alt</span>5.8 Turns / Table / Day
+            </span>
+            <span class="text-slate-400 font-mono text-[11px]">Dine-in Capacity: 112 seats</span>
+          </div>
+        </div>
+
+        <!-- KPI 3: Delivery Rider Dispatch Time -->
+        <div data-component-id="card-elevated" data-component-type="card" data-component-variant="elevated" class="p-5 rounded-xl bg-white border border-slate-200/90 shadow-sm hover:border-slate-300 transition-all flex flex-col justify-between">
+          <div class="flex items-start justify-between">
+            <div>
+              <span class="text-xs font-semibold text-slate-500 uppercase tracking-wider block" data-design-text-token="label-sm">
+                Aggregator Handover Time
+              </span>
+              <div class="mt-2 text-2xl font-bold tracking-tight text-slate-900 font-headline tabular-nums" data-design-text-token="headline-lg">
+                3m 22s
+              </div>
+            </div>
+            <div class="w-9 h-9 rounded-lg bg-amber-50 border border-amber-100 flex items-center justify-center text-amber-500">
+              <span class="material-symbols-outlined text-[20px]">two_wheeler</span>
+            </div>
+          </div>
+          <div class="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between text-xs">
+            <span class="inline-flex items-center font-semibold text-emerald-600">
+              <span class="material-symbols-outlined text-[15px] mr-0.5">check_circle</span>98.9% On-time Rider Handover
+            </span>
+            <span class="text-slate-400 font-mono text-[11px]">Swiggy / Zomato</span>
+          </div>
+        </div>
+
+        <!-- KPI 4: Food Waste & Spoilage Rate -->
+        <div data-component-id="card-elevated" data-component-type="card" data-component-variant="elevated" class="p-5 rounded-xl bg-white border border-slate-200/90 shadow-sm hover:border-slate-300 transition-all flex flex-col justify-between">
+          <div class="flex items-start justify-between">
+            <div>
+              <span class="text-xs font-semibold text-slate-500 uppercase tracking-wider block" data-design-text-token="label-sm">
+                Kitchen Waste &amp; Spoilage
+              </span>
+              <div class="mt-2 text-2xl font-bold tracking-tight text-slate-900 font-headline tabular-nums" data-design-text-token="headline-lg">
+                1.42%
+              </div>
+            </div>
+            <div class="w-9 h-9 rounded-lg bg-indigo-50 border border-indigo-100 flex items-center justify-center text-indigo-600">
+              <span class="material-symbols-outlined text-[20px]">delete_sweep</span>
+            </div>
+          </div>
+          <div class="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between text-xs">
+            <span class="text-slate-600 font-medium">₹3,420 estimated today</span>
+            <span class="text-emerald-600 font-semibold font-mono text-[11px]">Well below 2.5% ceiling</span>
+          </div>
+        </div>
+
+      </div>
+
+      <!-- ================= KITCHEN STATION LOAD & HOURLY BOTTLENECK RADAR ================= -->
+      <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+
+        <!-- Left 2 Cols: 6 Kitchen Prep Station Loads -->
+        <div class="lg:col-span-2 bg-white rounded-xl border border-slate-200 p-6 shadow-sm flex flex-col justify-between">
+          <div>
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between pb-4 border-b border-slate-100 gap-3">
+              <div>
+                <h3 class="font-headline text-headline-sm text-slate-900" data-design-text-token="headline-sm">
+                  Active Station Capacity &amp; Line Bottlenecks
+                </h3>
+                <p class="text-xs text-slate-500 mt-0.5">
+                  Live order queues, station chef staffing, equipment temperatures, and real-time backlog alerts
+                </p>
+              </div>
+              <div class="flex items-center gap-2">
+                <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-slate-100 text-slate-700 text-xs font-semibold font-mono">
+                  4 Stations Green • 1 Moderate • 0 Critical
+                </span>
+              </div>
+            </div>
+
+            <!-- 6 Prep Stations Grid -->
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-4 py-5">
+              
+              <!-- Station 1: Paanagam & Cold Beverages Station -->
+              <div class="p-4 rounded-lg border border-slate-200 bg-slate-50/50 hover:bg-slate-50 transition-colors">
+                <div class="flex items-center justify-between mb-2">
+                  <div class="flex items-center gap-2">
+                    <span class="w-2.5 h-2.5 rounded-full bg-emerald-500"></span>
+                    <span class="font-semibold text-slate-900 text-xs">Station 1: Paanagam &amp; Beverages</span>
+                  </div>
+                  <span class="font-mono text-emerald-600 font-bold text-xs">48% Load</span>
+                </div>
+                <div class="w-full bg-slate-200 rounded-full h-2 mb-2">
+                  <div class="bg-emerald-500 h-2 rounded-full w-[48%]"></div>
+                </div>
+                <div class="flex items-center justify-between text-[11px] text-slate-500 font-mono">
+                  <span>Queued: 4 drinks</span>
+                  <span>Avg: 3m 10s</span>
+                  <span class="text-slate-700 font-semibold">1 Barista Assigned</span>
+                </div>
+              </div>
+
+              <!-- Station 2: South Indian Thali Assembly & Rice Line -->
+              <div class="p-4 rounded-lg border border-slate-200 bg-slate-50/50 hover:bg-slate-50 transition-colors">
+                <div class="flex items-center justify-between mb-2">
+                  <div class="flex items-center gap-2">
+                    <span class="w-2.5 h-2.5 rounded-full bg-amber-500"></span>
+                    <span class="font-semibold text-slate-900 text-xs">Station 2: Meals &amp; Thali Assembly</span>
+                  </div>
+                  <span class="font-mono text-amber-600 font-bold text-xs">82% High Load</span>
+                </div>
+                <div class="w-full bg-slate-200 rounded-full h-2 mb-2">
+                  <div class="bg-amber-500 h-2 rounded-full w-[82%]"></div>
+                </div>
+                <div class="flex items-center justify-between text-[11px] text-slate-500 font-mono">
+                  <span>Queued: 14 Thalis</span>
+                  <span>Avg: 12m 40s</span>
+                  <span class="text-slate-700 font-semibold">3 Cooks Assigned</span>
+                </div>
+              </div>
+
+              <!-- Station 3: Tiffin & Dosa / Idli Hot Plate -->
+              <div class="p-4 rounded-lg border border-slate-200 bg-slate-50/50 hover:bg-slate-50 transition-colors">
+                <div class="flex items-center justify-between mb-2">
+                  <div class="flex items-center gap-2">
+                    <span class="w-2.5 h-2.5 rounded-full bg-emerald-500"></span>
+                    <span class="font-semibold text-slate-900 text-xs">Station 3: Dosa &amp; Tawa Station</span>
+                  </div>
+                  <span class="font-mono text-emerald-600 font-bold text-xs">65% Load</span>
+                </div>
+                <div class="w-full bg-slate-200 rounded-full h-2 mb-2">
+                  <div class="bg-emerald-500 h-2 rounded-full w-[65%]"></div>
+                </div>
+                <div class="flex items-center justify-between text-[11px] text-slate-500 font-mono">
+                  <span>Queued: 8 items</span>
+                  <span>Avg: 8m 20s</span>
+                  <span class="text-slate-700 font-semibold">2 Chefs Assigned</span>
+                </div>
+              </div>
+
+              <!-- Station 4: Parotta & Breads Corner -->
+              <div class="p-4 rounded-lg border border-slate-200 bg-slate-50/50 hover:bg-slate-50 transition-colors">
+                <div class="flex items-center justify-between mb-2">
+                  <div class="flex items-center gap-2">
+                    <span class="w-2.5 h-2.5 rounded-full bg-emerald-500"></span>
+                    <span class="font-semibold text-slate-900 text-xs">Station 4: Malabar Parotta Line</span>
+                  </div>
+                  <span class="font-mono text-emerald-600 font-bold text-xs">70% Load</span>
+                </div>
+                <div class="w-full bg-slate-200 rounded-full h-2 mb-2">
+                  <div class="bg-emerald-500 h-2 rounded-full w-[70%]"></div>
+                </div>
+                <div class="flex items-center justify-between text-[11px] text-slate-500 font-mono">
+                  <span>Queued: 11 portions</span>
+                  <span>Avg: 10m 05s</span>
+                  <span class="text-slate-700 font-semibold">1 Master Parotta Chef</span>
+                </div>
+              </div>
+
+              <!-- Station 5: Packaging & Aggregator Dispatch Desk -->
+              <div class="p-4 rounded-lg border border-slate-200 bg-slate-50/50 hover:bg-slate-50 transition-colors">
+                <div class="flex items-center justify-between mb-2">
+                  <div class="flex items-center gap-2">
+                    <span class="w-2.5 h-2.5 rounded-full bg-emerald-500"></span>
+                    <span class="font-semibold text-slate-900 text-xs">Station 5: Packaging &amp; Dispatch</span>
+                  </div>
+                  <span class="font-mono text-emerald-600 font-bold text-xs">55% Load</span>
+                </div>
+                <div class="w-full bg-slate-200 rounded-full h-2 mb-2">
+                  <div class="bg-emerald-500 h-2 rounded-full w-[55%]"></div>
+                </div>
+                <div class="flex items-center justify-between text-[11px] text-slate-500 font-mono">
+                  <span>Queued: 5 orders</span>
+                  <span>Avg: 3m 22s</span>
+                  <span class="text-slate-700 font-semibold">2 Dispatch Staff</span>
+                </div>
+              </div>
+
+              <!-- Station 6: Pot Washing & Dishwashing Conveyor -->
+              <div class="p-4 rounded-lg border border-slate-200 bg-slate-50/50 hover:bg-slate-50 transition-colors">
+                <div class="flex items-center justify-between mb-2">
+                  <div class="flex items-center gap-2">
+                    <span class="w-2.5 h-2.5 rounded-full bg-emerald-500"></span>
+                    <span class="font-semibold text-slate-900 text-xs">Station 6: Dishwashing &amp; Sanitation</span>
+                  </div>
+                  <span class="font-mono text-emerald-600 font-bold text-xs">40% Load</span>
+                </div>
+                <div class="w-full bg-slate-200 rounded-full h-2 mb-2">
+                  <div class="bg-emerald-500 h-2 rounded-full w-[40%]"></div>
+                </div>
+                <div class="flex items-center justify-between text-[11px] text-slate-500 font-mono">
+                  <span>Conveyor: 65°C Rinse</span>
+                  <span>Clean Trays: 120 ready</span>
+                  <span class="text-slate-700 font-semibold">2 Stewards</span>
+                </div>
+              </div>
+
+            </div>
+          </div>
+
+          <!-- Bottom Summary Bar -->
+          <div class="grid grid-cols-3 gap-4 pt-4 border-t border-slate-100 bg-slate-50/60 -mx-6 -mb-6 p-6 rounded-b-xl">
+            <div>
+              <span class="text-[11px] text-slate-500 font-medium">Total Staff on Floor</span>
+              <div class="font-headline font-bold text-slate-900 text-sm mt-0.5">18 Personnel Active</div>
+            </div>
+            <div>
+              <span class="text-[11px] text-slate-500 font-medium">Critical Equipment Health</span>
+              <div class="font-headline font-bold text-slate-900 text-sm mt-0.5">All 4 Walk-in Chillers: 3.4°C</div>
+            </div>
+            <div>
+              <span class="text-[11px] text-slate-500 font-medium">Predicted Dinner Surge</span>
+              <div class="font-headline font-bold text-slate-900 text-sm mt-0.5">Estimated 185 KOTs (8pm-9:30pm)</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Right Col: Table Utilization & Seating Heatmap -->
+        <div class="bg-white rounded-xl border border-slate-200 p-6 shadow-sm flex flex-col justify-between">
+          <div>
+            <div class="flex items-center justify-between pb-3 border-b border-slate-100">
+              <div class="flex items-center gap-2">
+                <div class="w-7 h-7 rounded-lg bg-sky-100 text-sky-700 flex items-center justify-center">
+                  <span class="material-symbols-outlined text-[17px]">grid_view</span>
+                </div>
+                <h3 class="font-headline text-headline-sm text-slate-900" data-design-text-token="headline-sm">Table Floorplan Matrix</h3>
+              </div>
+              <span class="px-2 py-0.5 text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 rounded font-mono">24/28 ACTIVE</span>
+            </div>
+
+            <!-- Floorplan Grid Mockup -->
+            <div class="mt-4 space-y-3">
+              <div class="text-xs text-slate-500 flex items-center justify-between">
+                <span>Section A: Family &amp; AC Hall (16 Tables)</span>
+                <span class="font-mono text-emerald-600 font-semibold">14 Occupied</span>
+              </div>
+
+              <!-- Interactive Table Grid Display -->
+              <div class="grid grid-cols-4 gap-2 text-center text-xs font-mono font-semibold">
+                <div class="p-2 rounded bg-emerald-50 border border-emerald-200 text-emerald-800">T-01 (4p)<br><span class="text-[10px] font-normal text-emerald-600">28m</span></div>
+                <div class="p-2 rounded bg-emerald-50 border border-emerald-200 text-emerald-800">T-02 (4p)<br><span class="text-[10px] font-normal text-emerald-600">12m</span></div>
+                <div class="p-2 rounded bg-amber-50 border border-amber-200 text-amber-800">T-03 (6p)<br><span class="text-[10px] font-normal text-amber-600">Bill Req</span></div>
+                <div class="p-2 rounded bg-slate-100 border border-slate-200 text-slate-500">T-04 (2p)<br><span class="text-[10px] font-normal text-slate-400">OPEN</span></div>
+                
+                <div class="p-2 rounded bg-emerald-50 border border-emerald-200 text-emerald-800">T-05 (4p)<br><span class="text-[10px] font-normal text-emerald-600">35m</span></div>
+                <div class="p-2 rounded bg-emerald-50 border border-emerald-200 text-emerald-800">T-06 (4p)<br><span class="text-[10px] font-normal text-emerald-600">08m</span></div>
+                <div class="p-2 rounded bg-slate-100 border border-slate-200 text-slate-500">T-07 (4p)<br><span class="text-[10px] font-normal text-slate-400">OPEN</span></div>
+                <div class="p-2 rounded bg-emerald-50 border border-emerald-200 text-emerald-800">T-08 (6p)<br><span class="text-[10px] font-normal text-emerald-600">19m</span></div>
+
+                <div class="p-2 rounded bg-emerald-50 border border-emerald-200 text-emerald-800">T-09 (2p)<br><span class="text-[10px] font-normal text-emerald-600">41m</span></div>
+                <div class="p-2 rounded bg-emerald-50 border border-emerald-200 text-emerald-800">T-10 (4p)<br><span class="text-[10px] font-normal text-emerald-600">14m</span></div>
+                <div class="p-2 rounded bg-emerald-50 border border-emerald-200 text-emerald-800">T-11 (4p)<br><span class="text-[10px] font-normal text-emerald-600">22m</span></div>
+                <div class="p-2 rounded bg-slate-100 border border-slate-200 text-slate-500">T-12 (2p)<br><span class="text-[10px] font-normal text-slate-400">OPEN</span></div>
+              </div>
+
+              <!-- Legend -->
+              <div class="flex items-center justify-between text-[11px] text-slate-500 pt-2 border-t border-slate-100">
+                <span class="flex items-center gap-1"><span class="w-2 h-2 rounded bg-emerald-500"></span>Dining</span>
+                <span class="flex items-center gap-1"><span class="w-2 h-2 rounded bg-amber-500"></span>Billing</span>
+                <span class="flex items-center gap-1"><span class="w-2 h-2 rounded bg-slate-300"></span>Available</span>
+                <span class="flex items-center gap-1"><span class="w-2 h-2 rounded bg-rose-500"></span>Reserved</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Bottom Action -->
+          <div class="pt-4 border-t border-slate-100 mt-4">
+            <button class="w-full py-2 px-3 rounded-lg border border-slate-200 hover:bg-slate-50 text-slate-700 font-label text-label-md font-semibold flex items-center justify-center gap-2 transition-colors">
+              <span class="material-symbols-outlined text-[17px] text-slate-500">table_bar</span>
+              <span>Reassign Floor Zones</span>
+            </button>
+          </div>
+        </div>
+
+      </div>
+
+      <!-- ================= LIVE KOT & SERVICE LOGS TABLE ================= -->
+      <div class="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-sm">
+        
+        <!-- Table Header & Controls -->
+        <div class="p-5 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div>
+            <div class="flex items-center gap-2.5">
+              <h3 class="font-headline text-headline-sm text-slate-900" data-design-text-token="headline-sm">
+                Active Kitchen Order Tickets (KOT) &amp; Delivery Slips
+              </h3>
+              <span class="px-2 py-0.5 rounded text-[11px] font-semibold bg-sky-50 text-sky-700 border border-sky-200">
+                18 Orders in Flight
+              </span>
+            </div>
+            <p class="text-xs text-slate-500 mt-1">
+              Live ticketing feed synchronizing POS terminals, table captains, Swiggy/Zomato dispatchers, and KDS displays
+            </p>
+          </div>
+
+          <div class="flex items-center gap-2">
+            <button class="px-3 py-1.5 text-xs font-semibold rounded-md border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 flex items-center gap-1.5 transition-colors">
+              <span class="material-symbols-outlined text-[16px]">filter_list</span>
+              <span>Filter Station</span>
+            </button>
+            <button class="px-3 py-1.5 text-xs font-semibold rounded-md bg-slate-900 hover:bg-slate-800 text-white flex items-center gap-1.5 transition-colors">
+              <span class="material-symbols-outlined text-[16px] text-sky-400">fullscreen</span>
+              <span>Open Fullscreen KDS View</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Table -->
+        <div data-component-id="table-standard" data-component-type="table" data-component-variant="standard" class="overflow-x-auto">
+          <table class="w-full text-left border-collapse text-xs">
+            <thead>
+              <tr class="border-b border-slate-200 bg-slate-50/80 font-label text-slate-500 uppercase tracking-wider text-[11px]">
+                <th scope="col" class="py-3 px-5">Ticket # &amp; Type</th>
+                <th scope="col" class="py-3 px-4">Channel / Destination</th>
+                <th scope="col" class="py-3 px-4">Ordered Items Breakdown</th>
+                <th scope="col" class="py-3 px-4">Assigned Stations</th>
+                <th scope="col" class="py-3 px-4 text-center">Elapsed SLA</th>
+                <th scope="col" class="py-3 px-4">Status</th>
+                <th scope="col" class="py-3 px-5 text-right">Actions</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-slate-100 font-body text-slate-700">
+              
+              <!-- Ticket 1: Dine-in Table 03 -->
+              <tr class="hover:bg-slate-50/80 transition-colors">
+                <td class="py-3.5 px-5 flex items-center gap-3">
+                  <div class="w-8 h-8 rounded-lg bg-sky-50 border border-sky-100 flex items-center justify-center text-sky-700 font-bold text-xs font-mono">
+                    #482
+                  </div>
+                  <div>
+                    <div class="font-semibold text-slate-900">KOT-88219 (Dine-in)</div>
+                    <div class="text-[11px] text-slate-400 font-mono">Server: Murugan S. • POS-01</div>
+                  </div>
+                </td>
+                <td class="py-3.5 px-4">
+                  <span class="font-semibold text-slate-800">Table T-03 (6 Guests)</span>
+                  <div class="text-[11px] text-slate-500">Family AC Section</div>
+                </td>
+                <td class="py-3.5 px-4 font-mono text-slate-700">
+                  4x Royal Thali, 4x Paanagam, 2x Degree Coffee
+                </td>
+                <td class="py-3.5 px-4">
+                  <div class="flex items-center gap-1">
+                    <span class="px-1.5 py-0.5 rounded text-[10px] bg-slate-100 text-slate-600 border">Stn 1 (Bev)</span>
+                    <span class="px-1.5 py-0.5 rounded text-[10px] bg-slate-100 text-slate-600 border">Stn 2 (Meals)</span>
+                  </div>
+                </td>
+                <td class="py-3.5 px-4 text-center font-mono font-bold text-emerald-600">
+                  06m 40s / 14m
+                </td>
+                <td class="py-3.5 px-4">
+                  <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                    <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
+                    COOKING
+                  </span>
+                </td>
+                <td class="py-3.5 px-5 text-right">
+                  <button class="px-2 py-1 bg-slate-100 hover:bg-slate-200 font-medium text-slate-700 rounded text-xs">Bump Ticket</button>
+                </td>
+              </tr>
+
+              <!-- Ticket 2: Swiggy Order -->
+              <tr class="hover:bg-slate-50/80 transition-colors">
+                <td class="py-3.5 px-5 flex items-center gap-3">
+                  <div class="w-8 h-8 rounded-lg bg-amber-50 border border-amber-100 flex items-center justify-center text-amber-700 font-bold text-xs font-mono">
+                    #483
+                  </div>
+                  <div>
+                    <div class="font-semibold text-slate-900">SWG-991204 (Delivery)</div>
+                    <div class="text-[11px] text-slate-400 font-mono">Rider: Rajesh (Arrived)</div>
+                  </div>
+                </td>
+                <td class="py-3.5 px-4">
+                  <span class="font-semibold text-slate-800">Swiggy Aggregator Desk</span>
+                  <div class="text-[11px] text-slate-500">Distance: 3.2km • Express</div>
+                </td>
+                <td class="py-3.5 px-4 font-mono text-slate-700">
+                  3x Malabar Parotta Combo, 2x Signature Paanagam Bottled
+                </td>
+                <td class="py-3.5 px-4">
+                  <div class="flex items-center gap-1">
+                    <span class="px-1.5 py-0.5 rounded text-[10px] bg-slate-100 text-slate-600 border">Stn 4 (Parotta)</span>
+                    <span class="px-1.5 py-0.5 rounded text-[10px] bg-slate-100 text-slate-600 border">Stn 5 (Dispatch)</span>
+                  </div>
+                </td>
+                <td class="py-3.5 px-4 text-center font-mono font-bold text-amber-600">
+                  12m 10s / 12m
+                </td>
+                <td class="py-3.5 px-4">
+                  <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-50 text-amber-700 border border-amber-200">
+                    READY TO PACK
+                  </span>
+                </td>
+                <td class="py-3.5 px-5 text-right">
+                  <button class="px-2 py-1 bg-amber-500 hover:bg-amber-600 text-white font-medium rounded text-xs">Handover</button>
+                </td>
+              </tr>
+
+              <!-- Ticket 3: Dine-in Table 08 -->
+              <tr class="hover:bg-slate-50/80 transition-colors">
+                <td class="py-3.5 px-5 flex items-center gap-3">
+                  <div class="w-8 h-8 rounded-lg bg-sky-50 border border-sky-100 flex items-center justify-center text-sky-700 font-bold text-xs font-mono">
+                    #484
+                  </div>
+                  <div>
+                    <div class="font-semibold text-slate-900">KOT-88220 (Dine-in)</div>
+                    <div class="text-[11px] text-slate-400 font-mono">Server: Karthik V. • POS-02</div>
+                  </div>
+                </td>
+                <td class="py-3.5 px-4">
+                  <span class="font-semibold text-slate-800">Table T-08 (4 Guests)</span>
+                  <div class="text-[11px] text-slate-500">Main Courtyard</div>
+                </td>
+                <td class="py-3.5 px-4 font-mono text-slate-700">
+                  2x Ghee Roast Dosa, 1x Podi Idli, 2x Filter Coffee
+                </td>
+                <td class="py-3.5 px-4">
+                  <div class="flex items-center gap-1">
+                    <span class="px-1.5 py-0.5 rounded text-[10px] bg-slate-100 text-slate-600 border">Stn 1 (Bev)</span>
+                    <span class="px-1.5 py-0.5 rounded text-[10px] bg-slate-100 text-slate-600 border">Stn 3 (Tawa)</span>
+                  </div>
+                </td>
+                <td class="py-3.5 px-4 text-center font-mono font-bold text-emerald-600">
+                  03m 15s / 10m
+                </td>
+                <td class="py-3.5 px-4">
+                  <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                    <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
+                    ON TAWA
+                  </span>
+                </td>
+                <td class="py-3.5 px-5 text-right">
+                  <button class="px-2 py-1 bg-slate-100 hover:bg-slate-200 font-medium text-slate-700 rounded text-xs">Bump Ticket</button>
+                </td>
+              </tr>
+
+            </tbody>
+          </table>
+        </div>
+
+        <!-- Table Footer -->
+        <div class="p-4 bg-slate-50/80 border-t border-slate-200 flex items-center justify-between text-xs text-slate-500">
+          <div>
+            <span>Kitchen throughput SLA adherence is at <strong>98.2%</strong> over the past 24 hours</span>
+          </div>
+          <div class="flex items-center gap-2">
+            <button class="px-2.5 py-1 bg-white border border-slate-200 rounded text-slate-700 hover:bg-slate-50 font-medium transition-colors shadow-2xs">
+              Print Station Worksheets
+            </button>
+            <button class="px-2.5 py-1 bg-white border border-slate-200 rounded text-slate-700 hover:bg-slate-50 font-medium transition-colors shadow-2xs">
+              Export KOT Latency Log
+            </button>
+          </div>
+        </div>
+
+      </div>
+
+    </main>
+
+  </div>
+
+
+
+</body></html>

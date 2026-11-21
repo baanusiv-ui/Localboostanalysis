@@ -1,0 +1,541 @@
+// LocalBoost Native — PostgreSQL / Prisma Production Schema
+// Permanently scoped to: Launch Planner, Growth Goals, Growth Intelligence,
+// Growth Consultant (Tamil & English), and Read-Only POS Integrations.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model Organisation {
+  id          Int          @id @default(autoincrement())
+  name        String       @db.VarChar(160)
+  ownerUid    String       @unique @db.VarChar(128)
+  ownerEmail  String       @db.VarChar(200)
+  plan        String       @default("native_pro") @db.VarChar(40)
+  createdAt   DateTime     @default(now())
+  restaurants Restaurant[]
+  auditLogs   AuditLog[]
+}
+
+model Restaurant {
+  id                      Int                      @id @default(autoincrement())
+  organisationId          Int
+  ownerUid                String                   @db.VarChar(128)
+  name                    String                   @db.VarChar(160)
+  cuisineCategories       String[]
+  services                String[]
+  brandDescription        String                   @default("")
+  serviceArea             String                   @default("")
+  languages               String[]                 @default(["English", "Tamil"])
+  website                 String                   @default("")
+  createdAt               DateTime                 @default(now())
+  updatedAt               DateTime                 @updatedAt
+
+  organisation            Organisation             @relation(fields: [organisationId], references: [id])
+  menuItems               MenuItem[]
+  integrations            Integration[]
+  credentials             EncryptedCredential[]
+  launchPlan              LaunchPlan?
+  launchTasks             LaunchTask[]
+  launchActivities        LaunchActivity[]
+  launchBudgetItems       LaunchBudgetItem[]
+  growthGoals             GrowthGoal[]
+  posSalesSummaries       PosSalesSummary[]
+  posProductStats         PosProductStat[]
+  posPaymentSummaries     PosPaymentSummary[]
+  posRecipesBom           PosRecipeBom[]
+  posPurchaseLots         PosPurchaseLot[]
+  posStockMovements       PosStockMovement[]
+  posOperatingExpenses    PosOperatingExpense[]
+  intelligenceReports     IntelligenceReport[]
+  posSyncLogs             PosSyncLog[]
+  recommendations         Recommendation[]
+  competitors             CompetitorBenchmark[]
+  consultantThreads       ConsultantThread[]
+  consultantMessages      ConsultantMessage[]
+  externalActionApprovals ExternalActionApproval[]
+
+  @@index([organisationId, ownerUid])
+}
+
+model MenuItem {
+  id           Int        @id @default(autoincrement())
+  restaurantId Int
+  ownerUid     String     @db.VarChar(128)
+  name         String     @db.VarChar(160)
+  tamilName    String     @default("") @db.VarChar(160)
+  category     String     @db.VarChar(100)
+  price        String     @db.VarChar(40)
+  description  String     @default("")
+  isSignature  Boolean    @default(false)
+  createdAt    DateTime   @default(now())
+
+  restaurant   Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+
+  @@index([restaurantId])
+}
+
+model Integration {
+  id                   Int        @id @default(autoincrement())
+  restaurantId         Int
+  ownerUid             String     @db.VarChar(128)
+  provider             String     @db.VarChar(60)
+  accountIdentity      String     @db.VarChar(240)
+  status               String     @db.VarChar(32) // connected | disconnected | error
+  readOnlyMode         Boolean    @default(true)
+  autoSyncEnabled      Boolean    @default(false)
+  lastSyncAt           DateTime?
+  lastTransmissionAt   DateTime?
+  metadata             Json       @default("{}")
+  updatedAt            DateTime   @updatedAt
+
+  restaurant           Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+
+  @@unique([restaurantId, provider])
+}
+
+model EncryptedCredential {
+  id               Int        @id @default(autoincrement())
+  restaurantId     Int
+  ownerUid         String     @db.VarChar(128)
+  provider         String     @db.VarChar(60)
+  encryptedPayload String
+  iv               String     @db.VarChar(64)
+  authTag          String     @db.VarChar(64)
+  tokenScope       String     @db.VarChar(120)
+  expiresAt        DateTime
+  updatedAt        DateTime   @updatedAt
+
+  restaurant       Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+
+  @@unique([restaurantId, provider])
+}
+
+// Module 1: Launch Planner
+model LaunchPlan {
+  id                      Int        @id @default(autoincrement())
+  restaurantId            Int        @unique
+  ownerUid                String     @db.VarChar(128)
+  openingDate             String     @db.VarChar(40)
+  softLaunchDate          String     @db.VarChar(40)
+  grandOpeningDate        String     @db.VarChar(40)
+  totalBudget             Decimal    @db.Decimal(12, 2)
+  targetDailyCovers       Int        @default(0)
+  targetLaunchRevenue     Decimal    @db.Decimal(12, 2)
+  postLaunchActualRevenue Decimal?   @db.Decimal(12, 2)
+  postLaunchActualCovers  Int?
+  postLaunchAvgRating     Decimal?   @db.Decimal(3, 2)
+  postLaunchNotes         String     @default("")
+  createdAt               DateTime   @default(now())
+  updatedAt               DateTime   @updatedAt
+
+  restaurant              Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+}
+
+model LaunchTask {
+  id           Int        @id @default(autoincrement())
+  restaurantId Int
+  ownerUid     String     @db.VarChar(128)
+  title        String     @db.VarChar(240)
+  phase        String     @db.VarChar(32) // pre_launch | soft_launch | grand_opening | post_launch
+  category     String     @db.VarChar(100)
+  ownerName    String     @db.VarChar(120)
+  priority     String     @db.VarChar(16) // high | medium | low
+  status       String     @db.VarChar(24) // todo | in_progress | completed | blocked
+  dueDate      String     @db.VarChar(40)
+  reminderAt   String?    @db.VarChar(64)
+  isDailyTask  Boolean    @default(false)
+  notes        String     @default("")
+  sourceModule String     @default("launch_planner") @db.VarChar(80)
+  createdAt    DateTime   @default(now())
+  updatedAt    DateTime   @updatedAt
+
+  restaurant   Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+
+  @@index([restaurantId, phase, status])
+}
+
+model LaunchActivity {
+  id                    Int        @id @default(autoincrement())
+  restaurantId          Int
+  ownerUid              String     @db.VarChar(128)
+  title                 String     @db.VarChar(240)
+  channel               String     @db.VarChar(100)
+  activityDate          String     @db.VarChar(40)
+  phase                 String     @db.VarChar(32)
+  status                String     @db.VarChar(24) // scheduled | in_progress | approved | completed
+  estimatedCost         Decimal    @db.Decimal(12, 2)
+  actualCost            Decimal    @default(0) @db.Decimal(12, 2)
+  notes                 String     @default("")
+  requiresOwnerApproval Boolean    @default(true)
+  ownerApprovedAt       DateTime?
+  createdAt             DateTime   @default(now())
+  updatedAt             DateTime   @updatedAt
+
+  restaurant            Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+
+  @@index([restaurantId, activityDate])
+}
+
+model LaunchBudgetItem {
+  id            Int        @id @default(autoincrement())
+  restaurantId  Int
+  ownerUid      String     @db.VarChar(128)
+  category      String     @db.VarChar(100)
+  itemName      String     @db.VarChar(200)
+  plannedAmount Decimal    @db.Decimal(12, 2)
+  actualAmount  Decimal    @default(0) @db.Decimal(12, 2)
+  vendor        String     @default("") @db.VarChar(160)
+  paymentStatus String     @db.VarChar(24) // planned | committed | paid
+  dueDate       String     @default("") @db.VarChar(40)
+  createdAt     DateTime   @default(now())
+  updatedAt     DateTime   @updatedAt
+
+  restaurant    Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+}
+
+// Module 2: Growth Goals
+model GrowthGoal {
+  id               Int        @id @default(autoincrement())
+  restaurantId     Int
+  ownerUid         String     @db.VarChar(128)
+  metricType       String     @db.VarChar(60)
+  title            String     @db.VarChar(240)
+  horizon          String     @db.VarChar(20) // monthly | quarterly
+  periodLabel      String     @db.VarChar(40)
+  baselineValue    Decimal    @db.Decimal(12, 2)
+  targetValue      Decimal    @db.Decimal(12, 2)
+  currentValue     Decimal    @db.Decimal(12, 2)
+  unit             String     @db.VarChar(24)
+  deadline         String     @db.VarChar(40)
+  status           String     @db.VarChar(24) // on_track | at_risk | achieved | off_track
+  correctiveAction String     @default("")
+  notes            String     @default("")
+  createdAt        DateTime   @default(now())
+  updatedAt        DateTime   @updatedAt
+
+  restaurant       Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+
+  @@index([restaurantId, horizon])
+}
+
+// Module 3: Growth Intelligence & Competitor Benchmarks
+model Recommendation {
+  id                  Int        @id @default(autoincrement())
+  restaurantId        Int
+  ownerUid            String     @db.VarChar(128)
+  priority            String     @default("P2") @db.VarChar(8)
+  weaknessFlag        Boolean    @default(false)
+  category            String     @db.VarChar(100)
+  opportunity         String
+  evidence            String
+  expectedBenefit     String
+  confidence          String     @db.VarChar(16)
+  recommendedAction   String
+  requiredOwnerAction String
+  status              String     @default("open") @db.VarChar(24)
+  createdAt           DateTime   @default(now())
+
+  restaurant          Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+}
+
+model CompetitorBenchmark {
+  id               Int        @id @default(autoincrement())
+  restaurantId     Int
+  ownerUid         String     @db.VarChar(128)
+  name             String     @db.VarChar(160)
+  location         String     @db.VarChar(160)
+  category         String     @db.VarChar(120)
+  rating           String     @db.VarChar(24)
+  reviewCount      Int?
+  sentimentSummary String     @default("")
+  lastSnapshotAt   DateTime   @default(now())
+
+  restaurant       Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+}
+
+// Module 4: Growth Consultant & Owner External Action Approval
+model ConsultantThread {
+  id           Int                 @id @default(autoincrement())
+  restaurantId Int
+  ownerUid     String              @db.VarChar(128)
+  title        String              @db.VarChar(240)
+  language     String              @default("bilingual") @db.VarChar(20)
+  focusArea    String              @db.VarChar(80)
+  messageCount Int                 @default(0)
+  createdAt    DateTime            @default(now())
+  updatedAt    DateTime            @updatedAt
+
+  restaurant   Restaurant          @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  messages     ConsultantMessage[]
+}
+
+model ConsultantMessage {
+  id                      Int              @id @default(autoincrement())
+  restaurantId            Int
+  threadId                Int
+  ownerUid                String           @db.VarChar(128)
+  role                    String           @db.VarChar(16) // user | assistant
+  language                String           @db.VarChar(20)
+  content                 String
+  suggestedTasks          Json             @default("[]")
+  proposedExternalActions Json             @default("[]")
+  providerUsed            String           @default("") @db.VarChar(80)
+  createdAt               DateTime         @default(now())
+
+  restaurant              Restaurant       @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  thread                  ConsultantThread @relation(fields: [threadId], references: [id], onDelete: Cascade)
+
+  @@index([threadId, createdAt])
+}
+
+model ExternalActionApproval {
+  id                Int        @id @default(autoincrement())
+  restaurantId      Int
+  ownerUid          String     @db.VarChar(128)
+  actionType        String     @db.VarChar(100)
+  targetSystem      String     @db.VarChar(100)
+  summary           String     @db.VarChar(500)
+  payloadPreview    String
+  status            String     @default("pending_owner_approval") @db.VarChar(32)
+  requestedByModule String     @db.VarChar(80)
+  approvedByEmail   String?    @db.VarChar(200)
+  decidedAt         DateTime?
+  executionNote     String?
+  createdAt         DateTime   @default(now())
+  updatedAt         DateTime   @updatedAt
+
+  restaurant        Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+
+  @@index([restaurantId, status])
+}
+
+// Module 5: Read-Only POS Sales, Product Stats & Sync Logs
+model PosSalesSummary {
+  id              Int        @id @default(autoincrement())
+  restaurantId    Int
+  ownerUid        String     @db.VarChar(128)
+  periodDate      String     @db.VarChar(40)
+  periodType      String     @db.VarChar(16) // daily | weekly | monthly
+  grossSales      Decimal    @db.Decimal(12, 2)
+  netSales        Decimal    @db.Decimal(12, 2)
+  taxAmount       Decimal    @default(0) @db.Decimal(12, 2)
+  discountAmount  Decimal    @default(0) @db.Decimal(12, 2)
+  orderCount      Int
+  avgOrderValue   Decimal    @db.Decimal(12, 2)
+  dineInOrders    Int?
+  takeawayOrders  Int?
+  uniqueCustomers Int?
+  repeatCustomers Int?
+  peakHour        String?    @db.VarChar(40)
+  hourlyOrders    Json       @default("{}")
+  dedupeKey       String     @db.VarChar(64)
+  sourceProvider  String     @db.VarChar(80)
+  syncedAt        DateTime   @default(now())
+
+  restaurant      Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+
+  @@unique([restaurantId, dedupeKey])
+  @@index([restaurantId, periodDate])
+}
+
+model PosProductStat {
+  id           Int        @id @default(autoincrement())
+  restaurantId Int
+  ownerUid     String     @db.VarChar(128)
+  externalId   String     @db.VarChar(120)
+  itemName     String     @db.VarChar(160)
+  category     String     @db.VarChar(100)
+  unitsSold    Int
+  revenue      Decimal    @db.Decimal(12, 2)
+  avgUnitPrice Decimal    @db.Decimal(12, 2)
+  periodDate   String     @db.VarChar(40)
+  dedupeKey    String     @db.VarChar(64)
+  syncedAt     DateTime   @default(now())
+
+  restaurant   Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+
+  @@unique([restaurantId, dedupeKey])
+}
+
+model PosSyncLog {
+  id                Int        @id @default(autoincrement())
+  restaurantId      Int
+  ownerUid          String     @db.VarChar(128)
+  provider          String     @db.VarChar(80)
+  mode              String     @db.VarChar(40) // read_only_api | read_only_import | connection_probe
+  status            String     @db.VarChar(24)
+  httpStatus        Int?
+  latencyMs         Int        @default(0)
+  recordsFetched    Int        @default(0)
+  recordsImported   Int        @default(0)
+  duplicatesSkipped Int        @default(0)
+  errorMessage      String?
+  createdAt         DateTime   @default(now())
+
+  restaurant        Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+
+  @@index([restaurantId, createdAt])
+}
+
+model AuditLog {
+  id             Int          @id @default(autoincrement())
+  organisationId Int
+  restaurantId   Int?
+  ownerUid       String       @db.VarChar(128)
+  actorUid       String       @db.VarChar(128)
+  action         String       @db.VarChar(120)
+  entityType     String       @db.VarChar(80)
+  entityId       String       @db.VarChar(128)
+  metadata       Json         @default("{}")
+  createdAt      DateTime     @default(now())
+
+  organisation   Organisation @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+
+  @@index([organisationId, createdAt])
+}
+
+model PosPaymentSummary {
+  id                    Int        @id @default(autoincrement())
+  restaurantId          Int
+  ownerUid              String     @db.VarChar(128)
+  periodDate            String     @db.VarChar(40)
+  branchName            String?    @db.VarChar(120)
+  cashCollected         Decimal    @db.Decimal(12, 2)
+  upiCollected          Decimal    @db.Decimal(12, 2)
+  cardCollected         Decimal    @db.Decimal(12, 2)
+  otherCollected        Decimal?   @db.Decimal(12, 2)
+  refundsCash           Decimal    @default(0) @db.Decimal(12, 2)
+  refundsUpi            Decimal    @default(0) @db.Decimal(12, 2)
+  refundsCard           Decimal?   @db.Decimal(12, 2)
+  cashDrawerExpected    Decimal?   @db.Decimal(12, 2)
+  cashDrawerActual      Decimal?   @db.Decimal(12, 2)
+  upiSettlementExpected Decimal?   @db.Decimal(12, 2)
+  upiSettlementActual   Decimal?   @db.Decimal(12, 2)
+  dedupeKey             String     @db.VarChar(160)
+  syncedAt              DateTime   @default(now())
+
+  restaurant            Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+
+  @@unique([restaurantId, dedupeKey])
+  @@index([restaurantId, periodDate])
+}
+
+model PosRecipeBom {
+  id                Int        @id @default(autoincrement())
+  restaurantId      Int
+  ownerUid          String     @db.VarChar(128)
+  externalRecipeId  String     @db.VarChar(120)
+  menuItemId        Int?
+  itemName          String     @db.VarChar(160)
+  isSubRecipe       Boolean    @default(false)
+  yieldPct          Decimal    @default(100) @db.Decimal(6, 2)
+  portionYieldCount Int?
+  ingredients       Json       @default("[]")
+  dedupeKey         String     @db.VarChar(160)
+  syncedAt          DateTime   @default(now())
+
+  restaurant        Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+
+  @@unique([restaurantId, dedupeKey])
+}
+
+model PosPurchaseLot {
+  id                Int        @id @default(autoincrement())
+  restaurantId      Int
+  ownerUid          String     @db.VarChar(128)
+  lotId             String     @db.VarChar(120)
+  ingredientId      String     @db.VarChar(120)
+  ingredientName    String     @db.VarChar(160)
+  branchName        String?    @db.VarChar(120)
+  purchasedAt       String     @db.VarChar(40)
+  quantityPurchased Decimal    @db.Decimal(12, 3)
+  remainingQty      Decimal    @db.Decimal(12, 3)
+  unit              String     @db.VarChar(40)
+  unitCost          Decimal    @db.Decimal(12, 4)
+  totalCost         Decimal    @db.Decimal(12, 2)
+  supplierName      String?    @db.VarChar(160)
+  expiryDate        String?    @db.VarChar(40)
+  dedupeKey         String     @db.VarChar(160)
+  syncedAt          DateTime   @default(now())
+
+  restaurant        Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+
+  @@unique([restaurantId, dedupeKey])
+  @@index([restaurantId, ingredientId, purchasedAt])
+}
+
+model PosStockMovement {
+  id             Int        @id @default(autoincrement())
+  restaurantId   Int
+  ownerUid       String     @db.VarChar(128)
+  movementDate   String     @db.VarChar(40)
+  branchName     String?    @db.VarChar(120)
+  movementType   String     @db.VarChar(32)
+  ingredientId   String     @db.VarChar(120)
+  ingredientName String     @db.VarChar(160)
+  quantity       Decimal    @db.Decimal(12, 3)
+  unit           String     @db.VarChar(40)
+  fromLocation   String?    @db.VarChar(120)
+  toLocation     String?    @db.VarChar(120)
+  expiryDate     String?    @db.VarChar(40)
+  reason         String?    @db.VarChar(300)
+  dedupeKey      String     @db.VarChar(160)
+  syncedAt       DateTime   @default(now())
+
+  restaurant     Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+
+  @@unique([restaurantId, dedupeKey])
+  @@index([restaurantId, movementDate, movementType])
+}
+
+model PosOperatingExpense {
+  id           Int        @id @default(autoincrement())
+  restaurantId Int
+  ownerUid     String     @db.VarChar(128)
+  expenseDate  String     @db.VarChar(40)
+  branchName   String?    @db.VarChar(120)
+  category     String     @db.VarChar(40)
+  recurrence   String     @db.VarChar(32)
+  amount       Decimal    @db.Decimal(12, 2)
+  description  String     @db.VarChar(400)
+  vendor       String?    @db.VarChar(160)
+  dedupeKey    String     @db.VarChar(160)
+  syncedAt     DateTime   @default(now())
+
+  restaurant   Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+
+  @@unique([restaurantId, dedupeKey])
+  @@index([restaurantId, expenseDate, category])
+}
+
+model IntelligenceReport {
+  id                       Int        @id @default(autoincrement())
+  restaurantId             Int
+  ownerUid                 String     @db.VarChar(128)
+  language                 String     @db.VarChar(20)
+  providerName             String     @db.VarChar(80)
+  modelName                String     @db.VarChar(120)
+  reportingPeriod          String     @db.VarChar(80)
+  dataHealthStatus         String     @db.VarChar(24)
+  dataHealthScore          Int
+  confidence               String     @db.VarChar(16)
+  hallucinationGuardPassed Boolean    @default(true)
+  hallucinationGuardNotes  Json       @default("[]")
+  agentOutputs             Json       @default("[]")
+  problems                 Json       @default("[]")
+  opportunities            Json       @default("[]")
+  structuredReport         Json
+  markdownReport           String
+  generatedAt              DateTime   @default(now())
+
+  restaurant               Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+
+  @@index([restaurantId, generatedAt])
+}
+

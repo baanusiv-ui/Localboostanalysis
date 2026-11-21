@@ -1,0 +1,160 @@
+<Window
+    x:Class="LocalBoost.WinUI.MainWindow"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    Title="LocalBoost Standalone Windows PC — Offline-First SQLite + DPAPI &amp; Two-Way Sync">
+
+    <Grid Background="#F8FAFC">
+        <NavigationView
+            x:Name="ShellNav"
+            IsBackButtonVisible="Collapsed"
+            IsSettingsVisible="False"
+            PaneDisplayMode="Left"
+            PaneTitle="LocalBoost Windows PC"
+            SelectionChanged="ShellNav_SelectionChanged">
+            <NavigationView.MenuItems>
+                <NavigationViewItem Content="1. Dashboard &amp; Profile" Tag="dashboard" Icon="Home" />
+                <NavigationViewItem Content="2. Launch Planner" Tag="launch" Icon="Calendar" />
+                <NavigationViewItem Content="3. Growth Goals" Tag="goals" Icon="Target" />
+                <NavigationViewItem Content="4. Growth Intelligence" Tag="intelligence" Icon="FourBars" />
+                <NavigationViewItem Content="5. Growth Consultant (தமிழ்/EN)" Tag="consultant" Icon="Message" />
+                <NavigationViewItem Content="6. Reviews Intelligence" Tag="reviews" Icon="Favorite" />
+                <NavigationViewItem Content="7. CRM &amp; Customer Intelligence" Tag="crm" Icon="Contact" />
+                <NavigationViewItem Content="8. Paanagam POS (Read-Only)" Tag="pos" Icon="Shop" />
+                <NavigationViewItem Content="9. Financial &amp; FIFO Ledger" Tag="financial" Icon="Calculator" />
+                <NavigationViewItem Content="10. Campaign Planning" Tag="campaigns" Icon="Flag" />
+                <NavigationViewItem Content="11. Intelligent Content Studio" Tag="studio" Icon="Edit" />
+                <NavigationViewItem Content="12. Analytics &amp; Reporting" Tag="analytics" Icon="ViewAll" />
+                <NavigationViewItem Content="13. Notifications &amp; Alerts" Tag="notifications" Icon="Mail" />
+                <NavigationViewItem Content="14. Settings, Devices &amp; Sync" Tag="sync" Icon="Sync" />
+            </NavigationView.MenuItems>
+
+            <ScrollViewer Padding="28">
+                <StackPanel Spacing="18" MaxWidth="1160">
+                    <!-- Standalone Offline-First SQLite + DPAPI Sync Banner -->
+                    <Border
+                        Background="#0F172A"
+                        CornerRadius="8"
+                        Padding="18">
+                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
+                            <StackPanel Spacing="4">
+                                <TextBlock
+                                    x:Name="SyncStatusBannerHeadline"
+                                    Text="Windows Standalone Mode · Local DB: Microsoft.Data.Sqlite (WAL) + Windows DPAPI Vault"
+                                    FontWeight="SemiBold"
+                                    Foreground="White" />
+                                <TextBlock
+                                    x:Name="SyncCursorDetailText"
+                                    Text="Outbox Queue: 0 pending · Sync Cursor: seq #0 · Background Daemon: Active (45s + NetworkChange)"
+                                    FontFamily="Consolas"
+                                    FontSize="12"
+                                    Foreground="#38BDF8" />
+                            </StackPanel>
+                            <Button
+                                Grid.Column="1"
+                                x:Name="SyncNowButton"
+                                Content="Sync Now (Push &amp; Pull)"
+                                Click="SyncNowButton_Click" />
+                        </Grid>
+                    </Border>
+
+                    <!-- Live POS Connection Indicator Card -->
+                    <Border
+                        x:Name="PosLiveCard"
+                        Background="White"
+                        BorderBrush="#CBD5E1"
+                        BorderThickness="1"
+                        CornerRadius="8"
+                        Padding="18">
+                        <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="16">
+                            <Ellipse
+                                x:Name="PosStatusDot"
+                                Width="16"
+                                Height="16"
+                                Fill="#DC2626"
+                                VerticalAlignment="Center" />
+                            <StackPanel Grid.Column="1" Spacing="4">
+                                <TextBlock
+                                    x:Name="PosStatusHeadline"
+                                    Text="POS Connection: RED · Offline / Awaiting Verification"
+                                    FontWeight="SemiBold"
+                                    Foreground="#0F172A" />
+                                <TextBlock
+                                    x:Name="PosLastTransmissionText"
+                                    Text="Last Successful Data Transmission: Never"
+                                    FontFamily="Consolas"
+                                    FontSize="12"
+                                    Foreground="#475569" />
+                            </StackPanel>
+                            <Button
+                                Grid.Column="2"
+                                Content="Ping Read-Only POS (GET)"
+                                Click="PingPosButton_Click" />
+                        </Grid>
+                    </Border>
+
+                    <!-- Offline-First Local Customer Creation & Outbox Queue Card -->
+                    <Border
+                        Background="White"
+                        BorderBrush="#E2E8F0"
+                        BorderThickness="1"
+                        CornerRadius="8"
+                        Padding="22">
+                        <StackPanel Spacing="12">
+                            <TextBlock
+                                Text="Offline-First CRM Customer Registration (Saved to Local SQLite + SyncQueue)"
+                                FontSize="16"
+                                FontWeight="SemiBold"
+                                Foreground="#0F172A" />
+                            <Grid ColumnDefinitions="*,*,*" ColumnSpacing="12">
+                                <TextBox x:Name="CustomerNameInput" Header="Full Name" PlaceholderText="e.g., Karthik Subramanian" />
+                                <TextBox Grid.Column="1" x:Name="CustomerPhoneInput" Header="Phone (+91)" PlaceholderText="+91 98401 22334" />
+                                <TextBox Grid.Column="2" x:Name="CustomerEmailInput" Header="Email" PlaceholderText="karthik@example.com" />
+                            </Grid>
+                            <TextBox x:Name="CustomerNotesInput" Header="Dietary / Loyalty Notes" PlaceholderText="Loves Karupatti Filter Coffee &amp; Millet Adai" />
+                            <StackPanel Orientation="Horizontal" Spacing="12">
+                                <Button
+                                    Content="Save Customer Locally &amp; Queue Sync"
+                                    Click="SaveOfflineCustomerButton_Click" />
+                                <TextBlock
+                                    x:Name="OfflineSaveFeedbackText"
+                                    VerticalAlignment="Center"
+                                    FontFamily="Consolas"
+                                    FontSize="12"
+                                    Foreground="#059669" />
+                            </StackPanel>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Active Module Frame -->
+                    <Border
+                        Background="White"
+                        BorderBrush="#E2E8F0"
+                        BorderThickness="1"
+                        CornerRadius="8"
+                        Padding="24">
+                        <StackPanel Spacing="12">
+                            <TextBlock
+                                x:Name="ModuleHeaderText"
+                                Text="CRM &amp; Customer Intelligence"
+                                FontSize="22"
+                                FontWeight="SemiBold"
+                                Foreground="#0F172A" />
+                            <TextBlock
+                                x:Name="ModuleSummaryText"
+                                TextWrapping="Wrap"
+                                Foreground="#475569"
+                                Text="All 14 LocalBoost business modules operate natively with local Microsoft.Data.Sqlite persistence, Windows DPAPI credential protection, and two-way incremental delta synchronisation." />
+                            <TextBlock
+                                x:Name="LocalCustomersListText"
+                                FontFamily="Consolas"
+                                FontSize="12"
+                                TextWrapping="Wrap"
+                                Foreground="#1E293B" />
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+            </ScrollViewer>
+        </NavigationView>
+    </Grid>
+</Window>

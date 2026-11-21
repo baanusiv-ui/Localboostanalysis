@@ -1,0 +1,74 @@
+# LocalBoost Native — Single Render Production Environment Blueprint
+# Strict compliance: Single production environment only (no Vercel, no staging environment).
+
+services:
+  - type: web
+    name: localboost-native-prod
+    runtime: node
+    plan: standard
+    region: singapore
+    buildCommand: npm ci && npm run build
+    startCommand: npx tsx server.ts
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: AI_ENVIRONMENT
+        value: production
+      - key: PORT
+        value: 3000
+      - key: SINGLE_USER_EMAIL
+        value: psivakumar1974@gmail.com
+      - key: PRODUCTION_APP_URL
+        sync: false
+      - key: GOOGLE_CLIENT_ID
+        sync: false
+      - key: GOOGLE_CLIENT_SECRET
+        sync: false
+      - key: AI_PRIMARY_PROVIDER
+        value: openrouter
+      - key: AI_FALLBACK_PROVIDER
+        value: none
+      - key: AI_FALLBACK_ENABLED
+        value: "false"
+      - key: OPENROUTER_API_KEY
+        sync: false
+      - key: OPENROUTER_BASE_URL
+        value: https://openrouter.ai/api/v1
+      - key: OPENROUTER_DEFAULT_MODEL
+        value: openrouter/free
+      - key: OPENROUTER_SITE_URL
+        sync: false
+      - key: OPENROUTER_APP_NAME
+        value: LocalBoost AI
+      - key: AI_MAX_RETRIES
+        value: "2"
+      - key: AI_REQUEST_TIMEOUT
+        value: "120000"
+      - key: AI_TEMPERATURE
+        value: "0.7"
+      - key: AI_MAX_TOKENS
+        value: "2000"
+      - key: AI_LOG_LEVEL
+        value: info
+      - key: AI_PROVIDER
+        value: auto
+      - key: AI_API_KEY
+        sync: false
+      - key: AI_BASE_URL
+        sync: false
+      - key: AI_MODEL
+        sync: false
+      - key: CREDENTIAL_VAULT_SECRET
+        generateValue: true
+      - key: DATABASE_URL
+        fromDatabase:
+          name: localboost-postgres-prod
+          property: connectionString
+
+databases:
+  - name: localboost-postgres-prod
+    plan: basic-256mb
+    region: singapore
+    databaseName: localboost
+    user: localboost_admin
