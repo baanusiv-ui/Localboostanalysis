@@ -14,12 +14,14 @@ import {
   MessageSquare,
   Mic,
   Paperclip,
+  QrCode,
   RefreshCw,
   Search,
   Send,
   ShieldAlert,
   ShieldCheck,
   Sparkles,
+  TrendingUp,
   User,
   Users,
   Video,
@@ -27,7 +29,10 @@ import {
   Zap,
 } from 'lucide-react';
 import { apiRequest, getFreshAuthToken, type WorkspaceData } from '../../lib/api';
+import { resolveRestaurantWhatsAppNumber } from '../../lib/whatsapp-qr';
 import { WhatsAppAnalyticsView } from '../WhatsAppAnalyticsView';
+import { WhatsAppQrGenerator } from '../WhatsAppQrGenerator';
+import { WhatsAppVisualInsightsTab } from '../WhatsAppVisualInsightsTab';
 
 interface MediaMetadata {
   mediaId?: string | null;
@@ -158,10 +163,42 @@ interface InboxPayload {
   }>;
 }
 
+interface ApprovedTemplateOption {
+  name: string;
+  label: string;
+  language: string;
+  status?: string;
+  category?: string;
+}
+
+interface FetchChatsSyncSummary {
+  syncedAt: string;
+  firestoreMessagesCount: number;
+  drainedQueuedCount: number;
+  totalConversations: number;
+  totalMessages: number;
+  phoneNumberId: string;
+  wabaId: string;
+  apiVersion: string;
+  cloudApiConnected: boolean;
+  displayPhoneNumber: string | null;
+  verifiedName: string | null;
+  qualityRating: string | null;
+  accountStatus: string | null;
+  templatesCount: number;
+  approvedTemplates: ApprovedTemplateOption[];
+  cloudError: string | null;
+  note: string;
+}
+
+interface FetchChatsResponse extends InboxPayload {
+  syncSummary: FetchChatsSyncSummary;
+}
+
 type FilterKey = 'all' | 'unread' | 'escalated' | 'enquiries' | 'outside_24h';
 type ComposerMode = 'text' | 'template' | 'image' | 'document' | 'audio' | 'interactive_buttons';
 
-const APPROVED_TEMPLATES = [
+const APPROVED_TEMPLATES: ApprovedTemplateOption[] = [
   { name: 'hello_world', label: 'Hello World (Default)', language: 'en_US' },
   { name: 'table_booking_confirmation', label: 'Table Booking Confirmation', language: 'en_US' },
   { name: 'takeaway_pickup_eta', label: 'Takeaway Pickup ETA', language: 'en_US' },
@@ -206,9 +243,13 @@ export function WhatsAppInboxView({
 }) {
   const restaurantId = workspace.restaurant.id;
   const restaurantName = workspace.restaurant.name;
+  const restaurantWhatsAppNumber = useMemo(
+    () => resolveRestaurantWhatsAppNumber(workspace),
+    [workspace]
+  );
   const canManage = userRole === 'owner' || userRole === 'manager';
 
-  const [activeTab, setActiveTab] = useState<'inbox' | 'analytics' | 'automations'>('inbox');
+  const [activeTab, setActiveTab] = useState<'inbox' | 'insights' | 'analytics' | 'automations' | 'qr'>('inbox');
   const [messages, setMessages] = useState<InboxMessage[]>([]);
   const [conversations, setConversations] = useState<ConversationSummary[]>([]);
   const [automations, setAutomations] = useState<AutomationConfig[]>([]);
@@ -239,12 +280,27 @@ export function WhatsAppInboxView({
   const [isPromotional, setIsPromotional] = useState(false);
   const [sending, setSending] = useState(false);
   const [savingAutomations, setSavingAutomations] = useState(false);
+  const [fetchingChats, setFetchingChats] = useState(false);
+  const [liveTemplates, setLiveTemplates] = useState<ApprovedTemplateOption[]>([]);
 
   const [notice, setNotice] = useState<{
     type: 'ok' | 'err';
     text: string;
     canRetrySandbox?: boolean;
   } | null>(null);
+
+  const availableTemplates = useMemo(() => {
+    const merged = new Map<string, ApprovedTemplateOption>();
+    for (const tpl of liveTemplates) {
+      merged.set(tpl.name, tpl);
+    }
+    for (const tpl of APPROVED_TEMPLATES) {
+      if (!merged.has(tpl.name)) {
+        merged.set(tpl.name, tpl);
+      }
+    }
+    return Array.from(merged.values());
+  }, [liveTemplates]);
 
   const chatEndRef = useRef<HTMLDivElement>(null);
 
@@ -276,6 +332,42 @@ export function WhatsAppInboxView({
     },
     [restaurantId]
   );
+
+  const handleFetchChats = useCallback(async () => {
+    setFetchingChats(true);
+    setNotice(null);
+    try {
+      const data = await apiRequest<FetchChatsResponse>(
+        `/api/v1/restaurants/${restaurantId}/whatsapp/fetch-chats`,
+        { method: 'POST' }
+      );
+      setMessages(data.messages || []);
+      setConversations(data.conversations || []);
+      setAutomations(data.automations || []);
+      setUnreadTotal(data.unreadTotal || 0);
+      setEscalatedTotal(data.escalatedTotal || 0);
+      setSelectedPhone((prev) => {
+        if (prev && (data.conversations || []).some((c) => c.customerPhone === prev)) {
+          return prev;
+        }
+        return data.conversations?.[0]?.customerPhone || '';
+      });
+      if (data.syncSummary?.approvedTemplates?.length) {
+        setLiveTemplates(data.syncSummary.approvedTemplates);
+      }
+      setNotice({
+        type: data.syncSummary?.cloudApiConnected || (data.conversations?.length || 0) > 0 ? 'ok' : 'err',
+        text: data.syncSummary?.note || 'WhatsApp chats synced.',
+      });
+    } catch (err: any) {
+      setNotice({
+        type: 'err',
+        text: err?.message || 'Failed to fetch WhatsApp chats.',
+      });
+    } finally {
+      setFetchingChats(false);
+    }
+  }, [restaurantId]);
 
   // Initial fetch + Real-Time Server-Sent Events (SSE) push channel
   useEffect(() => {
@@ -660,7 +752,7 @@ export function WhatsAppInboxView({
             <div className="flex flex-wrap items-center gap-2">
               <h1 className="text-lg font-semibold text-slate-950">WhatsApp Inbox</h1>
               <span className="text-xs font-mono text-slate-600 bg-slate-100 px-2 py-0.5 rounded">
-                +91 78717 97171 · ID 1353107624562971
+                +91 78717 97171 · ID 779454168588200
               </span>
               <span
                 className={`inline-flex items-center gap-1.5 text-xs font-medium px-2 py-0.5 rounded ${
@@ -688,7 +780,7 @@ export function WhatsAppInboxView({
             <button
               type="button"
               onClick={() => setActiveTab('inbox')}
-              className={`px-3 py-1 rounded font-medium cursor-pointer transition-colors ${
+              className={`px-3 py-1 rounded font-medium cursor-pointer transition-colors whitespace-nowrap shrink-0 ${
                 activeTab === 'inbox' ? 'bg-white text-slate-950 shadow-xs' : 'text-slate-600 hover:text-slate-900'
               }`}
             >
@@ -701,8 +793,20 @@ export function WhatsAppInboxView({
             </button>
             <button
               type="button"
+              onClick={() => setActiveTab('insights')}
+              className={`inline-flex items-center gap-1.5 px-3 py-1 rounded font-medium cursor-pointer transition-colors whitespace-nowrap shrink-0 ${
+                activeTab === 'insights'
+                  ? 'bg-white text-slate-950 shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <TrendingUp className="w-3.5 h-3.5" />
+              <span>Visual Insights</span>
+            </button>
+            <button
+              type="button"
               onClick={() => setActiveTab('analytics')}
-              className={`inline-flex items-center gap-1.5 px-3 py-1 rounded font-medium cursor-pointer transition-colors ${
+              className={`inline-flex items-center gap-1.5 px-3 py-1 rounded font-medium cursor-pointer transition-colors whitespace-nowrap shrink-0 ${
                 activeTab === 'analytics'
                   ? 'bg-white text-slate-950 shadow-xs'
                   : 'text-slate-600 hover:text-slate-900'
@@ -714,13 +818,25 @@ export function WhatsAppInboxView({
             <button
               type="button"
               onClick={() => setActiveTab('automations')}
-              className={`px-3 py-1 rounded font-medium cursor-pointer transition-colors ${
+              className={`px-3 py-1 rounded font-medium cursor-pointer transition-colors whitespace-nowrap shrink-0 ${
                 activeTab === 'automations'
                   ? 'bg-white text-slate-950 shadow-xs'
                   : 'text-slate-600 hover:text-slate-900'
               }`}
             >
               Automation Triggers ({automations.filter((a) => a.enabled).length}/7)
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('qr')}
+              className={`inline-flex items-center gap-1.5 px-3 py-1 rounded font-medium cursor-pointer transition-colors whitespace-nowrap shrink-0 ${
+                activeTab === 'qr'
+                  ? 'bg-white text-slate-950 shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <QrCode className="w-3.5 h-3.5" />
+              <span>Chat QR Code</span>
             </button>
           </div>
 
@@ -733,12 +849,12 @@ export function WhatsAppInboxView({
           </button>
           <button
             type="button"
-            onClick={() => void loadInbox(false)}
-            disabled={loading}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-md hover:bg-slate-50 cursor-pointer"
+            onClick={() => void handleFetchChats()}
+            disabled={loading || fetchingChats}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-white bg-emerald-600 hover:bg-emerald-700 rounded-md cursor-pointer disabled:opacity-60 transition-colors"
           >
-            <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
-            <span>Sync</span>
+            <RefreshCw className={`w-3.5 h-3.5 ${loading || fetchingChats ? 'animate-spin' : ''}`} />
+            <span>{fetchingChats ? 'Fetching Chats...' : 'Fetch Chats'}</span>
           </button>
         </div>
       </div>
@@ -773,7 +889,21 @@ export function WhatsAppInboxView({
         </div>
       )}
 
-      {activeTab === 'analytics' ? (
+      {activeTab === 'qr' ? (
+        <WhatsAppQrGenerator
+          restaurantName={restaurantName}
+          initialPhone={restaurantWhatsAppNumber}
+        />
+      ) : activeTab === 'insights' ? (
+        <WhatsAppVisualInsightsTab
+          restaurantId={restaurantId}
+          restaurantName={restaurantName}
+          inboxMessages={messages}
+          loadingInbox={loading || fetchingChats}
+          onFetchChats={handleFetchChats}
+          onOpenInbox={() => setActiveTab('inbox')}
+        />
+      ) : activeTab === 'analytics' ? (
         <WhatsAppAnalyticsView
           restaurantId={restaurantId}
           restaurantName={restaurantName}
@@ -909,10 +1039,32 @@ export function WhatsAppInboxView({
               {filteredConversations.length === 0 ? (
                 <div className="p-6 text-center space-y-3">
                   <MessageSquare className="w-8 h-8 text-slate-300 mx-auto" />
-                  <p className="text-xs text-slate-600 font-medium">No conversations match this filter</p>
-                  <p className="text-[11px] text-slate-500">
-                    Incoming WhatsApp webhook messages from customers appear here in real time.
+                  <p className="text-xs text-slate-600 font-medium">
+                    {conversations.length === 0
+                      ? 'No WhatsApp chats fetched yet'
+                      : 'No conversations match this filter'}
                   </p>
+                  <p className="text-[11px] text-slate-500">
+                    Incoming WhatsApp webhook messages from customers appear here in real time. Click Fetch Chats to drain queued webhooks, sync Firestore chats, and verify Meta Cloud API v21.0.
+                  </p>
+                  <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => void handleFetchChats()}
+                      disabled={fetchingChats}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-white bg-emerald-600 hover:bg-emerald-700 rounded-md cursor-pointer disabled:opacity-60"
+                    >
+                      <RefreshCw className={`w-3.5 h-3.5 ${fetchingChats ? 'animate-spin' : ''}`} />
+                      <span>{fetchingChats ? 'Fetching...' : 'Fetch Chats'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onNavigate('connections')}
+                      className="px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 rounded-md cursor-pointer"
+                    >
+                      Health &amp; Setup
+                    </button>
+                  </div>
                 </div>
               ) : (
                 filteredConversations.map((conv) => {
@@ -1255,10 +1407,15 @@ export function WhatsAppInboxView({
                       <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                         <select
                           value={templateName}
-                          onChange={(e) => setTemplateName(e.target.value)}
+                          onChange={(e) => {
+                            const nextName = e.target.value;
+                            setTemplateName(nextName);
+                            const matched = availableTemplates.find((t) => t.name === nextName);
+                            if (matched?.language) setTemplateLang(matched.language);
+                          }}
                           className="sm:col-span-2 px-3 py-2 text-xs border border-slate-300 rounded-md"
                         >
-                          {APPROVED_TEMPLATES.map((t) => (
+                          {availableTemplates.map((t) => (
                             <option key={t.name} value={t.name}>
                               {t.label} ({t.name})
                             </option>

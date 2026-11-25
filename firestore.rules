@@ -894,6 +894,22 @@ service cloud.firestore {
         && data.createdAt is string && data.createdAt.size() <= 64;
     }
 
+    function isValidReviewResponseTemplate(data) {
+      return hasValidTenantHeader(data)
+        && data.keys().hasAll(['id', 'restaurantId', 'ownerUid', 'title', 'category', 'language', 'body', 'usageCount', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'id', 'restaurantId', 'ownerUid', 'title', 'category', 'language',
+          'body', 'usageCount', 'createdAt', 'updatedAt'
+        ])
+        && data.title is string && data.title.size() > 0 && data.title.size() <= 120
+        && data.category in ['positive', 'neutral', 'negative', 'apology', 'service_recovery', 'general']
+        && data.language in ['en', 'ta', 'bilingual']
+        && data.body is string && data.body.size() > 0 && data.body.size() <= 2000
+        && data.usageCount is int && data.usageCount >= 0
+        && data.createdAt is string && data.createdAt.size() <= 64
+        && data.updatedAt is string && data.updatedAt.size() <= 64;
+    }
+
     function isValidReviewSyncLog(data) {
       return hasValidTenantHeader(data)
         && data.keys().hasAll(['id', 'restaurantId', 'ownerUid', 'platform', 'status', 'fetchedCount', 'importedCount', 'duplicatesSkipped', 'createdAt'])
@@ -1808,6 +1824,19 @@ service cloud.firestore {
         allow create: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidReviewResponseApproval(incoming());
         allow update: if false;
         allow delete: if false;
+      }
+
+      match /reviewResponseTemplates/{docId} {
+        allow get: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
+        allow list: if isVerifiedUser() && resource.data.ownerUid == request.auth.uid;
+        allow create: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidReviewResponseTemplate(incoming());
+        allow update: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidReviewResponseTemplate(incoming())
+          && incoming().id == existing().id && incoming().restaurantId == existing().restaurantId && incoming().ownerUid == existing().ownerUid
+          && incoming().createdAt == existing().createdAt
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'title', 'category', 'language', 'body', 'usageCount', 'updatedAt'
+          ]);
+        allow delete: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
       }
 
       match /reviewSyncLogs/{docId} {

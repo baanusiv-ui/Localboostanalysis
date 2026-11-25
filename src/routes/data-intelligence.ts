@@ -306,6 +306,7 @@ async function collectDeterministicPayloadForRestaurant(params: {
     metaVault,
     facebookVault,
     instagramVault,
+    whatsappVault,
   ] = await Promise.all([
     safeQueryCollection(parent, 'integrations', uid, token),
     safeQueryCollection(parent, 'googleProfiles', uid, token),
@@ -326,6 +327,7 @@ async function collectDeterministicPayloadForRestaurant(params: {
     safeDecryptVault(restaurantId, 'meta', token),
     safeDecryptVault(restaurantId, 'facebook', token),
     safeDecryptVault(restaurantId, 'instagram', token),
+    safeDecryptVault(restaurantId, 'whatsapp', token),
   ]);
 
   const ga4Integration = integrations.find((i) => i.provider === 'ga4') || null;
@@ -336,7 +338,7 @@ async function collectDeterministicPayloadForRestaurant(params: {
   const posIntegration = integrations.find((i) => i.provider === 'pos') || null;
 
   const activeGoogleVault = googleBusinessVault || googleVault;
-  const activeMetaVault = metaVault || facebookVault || instagramVault;
+  const activeMetaVault = metaVault || facebookVault || instagramVault || whatsappVault;
   const localGa4 = safeDecryptLocalGa4(restaurantId);
 
   // Resolve GA4 credentials strictly server-side (Firestore -> Local encrypted fallback -> Env -> Google OAuth)
@@ -357,6 +359,7 @@ async function collectDeterministicPayloadForRestaurant(params: {
         facebookVault?.pageAccessToken ||
         facebookVault?.accessToken ||
         instagramVault?.accessToken ||
+        whatsappVault?.accessToken ||
         ''
     ).trim() || null;
 

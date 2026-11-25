@@ -19,6 +19,8 @@ import {
   type WorkspaceData,
 } from '../../lib/api';
 import { SmartGmbConnectionPanel } from '../SmartGmbConnectionPanel';
+import { SeoChecklist } from '../SeoChecklist';
+import { deriveGoogleSeoAuditSummary } from '../GoogleSeoAuditWidget';
 import {
   clearLegacyGoogleOAuthClientCache,
   DEFAULT_GMB_ACCOUNT_EMAIL,
@@ -132,6 +134,7 @@ export function GoogleBusinessView({
   const gmbIntegration = workspace.integrations.find((i) => i.provider === 'google_business');
   const gProfile = workspace.googleProfile;
   const canManage = userRole === 'owner' || userRole === 'manager';
+  const auditSummary = useMemo(() => deriveGoogleSeoAuditSummary(workspace), [workspace]);
 
   const [localGmbStatus, setLocalGmbStatus] = useState<GmbConnectionStatusResponse | null>(
     gmbConnectionStatus ?? null
@@ -581,6 +584,39 @@ export function GoogleBusinessView({
             )}
           </div>
         )}
+
+        {/* Failed Sync Error Detail & Recovery Actions (Preserves Cached Data) */}
+        {currentSyncStatus === 'failed' && !isRateLimited && !isTokenExpired && (
+          <div className="p-3.5 rounded-md bg-rose-50 border border-rose-200 flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3">
+            <div className="flex items-start gap-2.5 min-w-0 flex-1">
+              <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+              <div className="min-w-0 flex-1 space-y-1">
+                <p className="text-xs font-semibold text-rose-950">
+                  Last Automated Sync Failed — Cached Data Preserved
+                </p>
+                <p className="text-xs font-medium text-rose-800 break-words [overflow-wrap:anywhere]">
+                  {performanceApiError || 'Google rejected the latest Business Profile sync request.'}
+                </p>
+                <p className="text-xs text-rose-900/80 leading-relaxed">
+                  {/permission|403|forbidden/i.test(performanceApiError || '')
+                    ? 'Your Google OAuth login is valid, but Google denied permission for Business Profile metrics. Confirm the signed-in Google account is an Owner/Manager of this Business Profile and reconnect to re-grant business.manage access.'
+                    : `Your cached metrics from ${lastSyncedIstLabel} are safe. The scheduler will retry automatically at ${nextSyncIstLabel}.`}
+                </p>
+              </div>
+            </div>
+            {canManage && (
+              <button
+                type="button"
+                disabled={oauthBusy}
+                onClick={handleConnectBackendOAuth}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-white bg-blue-700 hover:bg-blue-800 disabled:opacity-60 rounded-md cursor-pointer whitespace-nowrap shrink-0 self-start"
+              >
+                <Globe className="w-3.5 h-3.5" />
+                <span>{oauthBusy ? 'Reconnecting...' : 'Reconnect Google Account'}</span>
+              </button>
+            )}
+          </div>
+        )}
       </div>
 
       {/* Actionable Google Cloud API Activation Card when GBP API is disabled on the GCP project */}
@@ -913,46 +949,177 @@ export function GoogleBusinessView({
         )}
       </div>
 
-      {/* Smart Google Business Profile Connection Status (Minimal 💚 when connected; full OAuth config only when disconnected/error) */}
+      {/* Smart Google Business Profile Connection Status (Minimal 💚 when connected & healthy; shows error/OAuth config when failing or disconnected) */}
       <SmartGmbConnectionPanel
         restaurantId={workspace.restaurant.id}
         canManage={canManage}
         selectedLocationIndex={selectedLocIdx}
         initialStatus={activeGmbStatus}
+        syncState={syncState}
         onStatusChange={handleStatusUpdate}
         onWorkspaceRefresh={onRefresh}
       />
 
-      {/* Profile Audit Checklist */}
-      {(gProfile?.auditChecks || []).length > 0 && (
-        <div className="bg-white border border-slate-200 rounded-lg p-5 space-y-3">
-          <h2 className="text-sm font-semibold text-slate-900">
-            Google Business Profile Audit Checklist
-          </h2>
-          <div className="divide-y divide-slate-100">
-            {(gProfile?.auditChecks || []).map((chk) => (
-              <div key={chk.key} className="py-2.5 first:pt-0 last:pb-0 flex items-start justify-between gap-3 text-xs">
-                <div className="flex items-start gap-2 min-w-0 flex-1">
-                  {chk.status === 'pass' ? (
-                    <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
-                  ) : chk.status === 'warning' ? (
-                    <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
-                  ) : (
-                    <XCircle className="w-4 h-4 text-slate-400 shrink-0 mt-0.5" />
-                  )}
-                  <div className="min-w-0 flex-1">
-                    <p className="font-medium text-slate-900">{chk.label}</p>
-                    <p className="text-slate-500 break-words [overflow-wrap:anywhere]">{chk.detail}</p>
+      {/* Audit Overview: Google Score alongside Actionable Local SEO Checklist */}
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
+        {/* Left: Google Score & Profile Audit Checks */}
+        <section
+          aria-label="Google Score and Profile Audit"
+          className="xl:col-span-5 bg-white border border-slate-200 rounded-lg overflow-hidden"
+        >
+          <div className="p-5 border-b border-slate-200 space-y-4">
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                <h2 className="text-sm font-semibold text-slate-900">Google Score</h2>
+                <p className="text-xs text-slate-500 mt-0.5 truncate">
+                  {auditSummary.placeName} ·{' '}
+                  {auditSummary.isVerifiedSource ? 'Verified GBP Source' : 'Listing Audit'}
+                </p>
+              </div>
+              <span
+                className={`text-xs font-semibold whitespace-nowrap shrink-0 ${
+                  auditSummary.scoreBand === 'Strong'
+                    ? 'text-emerald-700'
+                    : auditSummary.scoreBand === 'Moderate'
+                      ? 'text-amber-700'
+                      : auditSummary.scoreBand === 'Needs Attention'
+                        ? 'text-rose-700'
+                        : 'text-slate-600'
+                }`}
+              >
+                {auditSummary.scoreBand}
+              </span>
+            </div>
+
+            {(() => {
+              const radius = 34;
+              const circumference = 2 * Math.PI * radius;
+              const progress = auditSummary.score !== null ? auditSummary.score / 100 : 0;
+              const strokeDashoffset = circumference * (1 - progress);
+              const strokeClass =
+                auditSummary.scoreBand === 'Strong'
+                  ? 'stroke-emerald-600'
+                  : auditSummary.scoreBand === 'Moderate'
+                    ? 'stroke-amber-500'
+                    : auditSummary.scoreBand === 'Needs Attention'
+                      ? 'stroke-rose-600'
+                      : 'stroke-slate-300';
+
+              return (
+                <div className="flex items-center gap-4">
+                  <div
+                    className="relative w-20 h-20 shrink-0"
+                    role="progressbar"
+                    aria-valuenow={auditSummary.score ?? 0}
+                    aria-valuemin={0}
+                    aria-valuemax={100}
+                    aria-label="Google Score out of 100"
+                  >
+                    <svg viewBox="0 0 84 84" className="w-20 h-20 -rotate-90" aria-hidden="true">
+                      <circle
+                        cx="42"
+                        cy="42"
+                        r={radius}
+                        fill="none"
+                        strokeWidth="7"
+                        className="stroke-slate-100"
+                      />
+                      <circle
+                        cx="42"
+                        cy="42"
+                        r={radius}
+                        fill="none"
+                        strokeWidth="7"
+                        strokeLinecap="round"
+                        strokeDasharray={circumference}
+                        strokeDashoffset={strokeDashoffset}
+                        className={`${strokeClass} transition-all duration-300`}
+                      />
+                    </svg>
+                    <div className="absolute inset-0 flex flex-col items-center justify-center">
+                      <span className="font-mono tabular-nums text-lg font-semibold text-slate-900 leading-none">
+                        {auditSummary.score !== null ? auditSummary.score : '—'}
+                      </span>
+                      <span className="font-mono tabular-nums text-[10px] text-slate-400 mt-0.5">
+                        /100
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="min-w-0 flex-1 space-y-1.5 text-xs">
+                    <p className="text-slate-600">
+                      {auditSummary.totalChecks > 0
+                        ? `${auditSummary.passedChecks} of ${auditSummary.totalChecks} automated Google listing checks passing.`
+                        : 'Connect or sync your Google Business Profile to generate automated listing checks.'}
+                    </p>
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 font-mono tabular-nums text-[11px] text-slate-500">
+                      <span className="text-emerald-700">{auditSummary.passedChecks} pass</span>
+                      <span aria-hidden="true">·</span>
+                      <span className="text-amber-700">{auditSummary.warningChecks} warning</span>
+                      <span aria-hidden="true">·</span>
+                      <span className="text-rose-700">{auditSummary.failedChecks} fail</span>
+                    </div>
                   </div>
                 </div>
-                <span className="text-[11px] font-mono uppercase text-slate-500 shrink-0">
-                  {chk.status}
-                </span>
-              </div>
-            ))}
+              );
+            })()}
           </div>
+
+          <div className="p-5 space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+                Google Business Profile Audit Checks
+              </h3>
+              <span className="font-mono tabular-nums text-[11px] text-slate-500">
+                {(gProfile?.auditChecks || []).length} checks
+              </span>
+            </div>
+
+            {(gProfile?.auditChecks || []).length === 0 ? (
+              <p className="text-xs text-slate-500 py-2">
+                No automated Google Business Profile checks recorded yet. Complete the connection above to run a live listing audit.
+              </p>
+            ) : (
+              <div className="divide-y divide-slate-100">
+                {(gProfile?.auditChecks || []).map((chk) => (
+                  <div
+                    key={chk.key}
+                    className="py-2.5 first:pt-0 last:pb-0 flex items-start justify-between gap-3 text-xs"
+                  >
+                    <div className="flex items-start gap-2 min-w-0 flex-1">
+                      {chk.status === 'pass' ? (
+                        <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+                      ) : chk.status === 'warning' ? (
+                        <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                      ) : (
+                        <XCircle className="w-4 h-4 text-slate-400 shrink-0 mt-0.5" />
+                      )}
+                      <div className="min-w-0 flex-1">
+                        <p className="font-medium text-slate-900">{chk.label}</p>
+                        <p className="text-slate-500 break-words [overflow-wrap:anywhere]">
+                          {chk.detail}
+                        </p>
+                      </div>
+                    </div>
+                    <span className="text-[11px] font-mono uppercase text-slate-500 shrink-0">
+                      {chk.status}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </section>
+
+        {/* Right: Actionable Local Business SEO Checklist */}
+        <div className="xl:col-span-7 min-w-0">
+          <SeoChecklist
+            workspace={workspace}
+            onNavigate={onNavigate}
+            currentModule="google"
+          />
         </div>
-      )}
+      </div>
 
       {/* Live Diagnostics Report */}
       {diagnostics && (

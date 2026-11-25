@@ -7,7 +7,11 @@ import {
   RefreshCw,
   Save,
 } from 'lucide-react';
-import { apiRequest, type GmbConnectionStatusResponse } from '../lib/api';
+import {
+  apiRequest,
+  type GbpSyncStatusSnapshot,
+  type GmbConnectionStatusResponse,
+} from '../lib/api';
 import {
   clearLegacyGoogleOAuthClientCache,
   DEFAULT_GMB_ACCOUNT_EMAIL,
@@ -19,6 +23,7 @@ interface SmartGmbConnectionPanelProps {
   canManage: boolean;
   selectedLocationIndex?: number;
   initialStatus?: GmbConnectionStatusResponse | null;
+  syncState?: GbpSyncStatusSnapshot | null;
   onStatusChange?: (status: GmbConnectionStatusResponse) => void;
   onWorkspaceRefresh?: () => Promise<void>;
 }
@@ -30,6 +35,7 @@ export function SmartGmbConnectionPanel({
   canManage,
   selectedLocationIndex = 0,
   initialStatus = null,
+  syncState = null,
   onStatusChange,
   onWorkspaceRefresh,
 }: SmartGmbConnectionPanelProps) {
@@ -327,8 +333,90 @@ export function SmartGmbConnectionPanel({
     );
   }
 
-  // STATE: CONNECTED -> Completely hide OAuth configuration screen; display ONLY 💚 and connected text.
-  if (status?.state === 'CONNECTED') {
+  // STATE: CONNECTED -> Hide OAuth config when healthy, EXCEPT when scheduled sync is actively failing (never falsely show green during a permission/API sync error)
+  if (status?.state === 'CONNECTED' && !showConfigOnApiError) {
+    if (syncState?.sync_status === 'failed') {
+      const syncErrMsg =
+        syncState.last_error ||
+        'Google rejected the latest Business Profile performance sync.';
+      const isPermissionError = /permission|403|forbidden/i.test(syncErrMsg);
+
+      return (
+        <div
+          data-testid="gmb-connected-sync-error"
+          className="bg-white border border-rose-200 rounded-lg p-5 space-y-4"
+        >
+          <div className="flex items-start gap-3">
+            <AlertTriangle className="w-5 h-5 text-rose-600 shrink-0 mt-0.5" />
+            <div className="min-w-0 flex-1 space-y-1.5">
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="text-sm font-semibold text-slate-900">
+                  Google OAuth Active — Performance Sync Permission Error
+                </h2>
+                {status.accountEmail && (
+                  <span className="text-xs font-mono text-slate-500 truncate">
+                    {status.accountEmail}
+                  </span>
+                )}
+              </div>
+              <p className="text-xs font-medium text-rose-800 leading-relaxed break-words [overflow-wrap:anywhere]">
+                {syncErrMsg}
+              </p>
+              <p className="text-xs text-slate-600 leading-relaxed">
+                {isPermissionError
+                  ? 'Google sign-in succeeded, but Google denied permission for Business Profile data. Confirm the signed-in Google account is an Owner or Manager of this listing and that Business Information & Performance APIs are enabled on your Google Cloud project, then reconnect below.'
+                  : 'Google sign-in is active, but the last hourly sync failed. Cached metrics from your last successful sync remain safe.'}
+              </p>
+            </div>
+          </div>
+
+          {actionMessage && (
+            <div
+              className={`p-3 rounded-md border text-xs break-words [overflow-wrap:anywhere] ${
+                actionMessage.type === 'ok'
+                  ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                  : 'bg-rose-50 border-rose-200 text-rose-900'
+              }`}
+            >
+              {actionMessage.text}
+            </div>
+          )}
+
+          <div className="flex flex-wrap items-center gap-2">
+            {canManage && (
+              <button
+                type="button"
+                disabled={connecting}
+                onClick={() => void handleConnectGoogle()}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-white bg-blue-700 hover:bg-blue-800 disabled:opacity-60 rounded-md cursor-pointer whitespace-nowrap"
+              >
+                <Globe className="w-3.5 h-3.5" />
+                <span>{connecting ? 'Reconnecting...' : 'Reconnect Google Account'}</span>
+              </button>
+            )}
+            <button
+              type="button"
+              disabled={checking}
+              onClick={() => void checkConnectionStatus(true)}
+              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 disabled:opacity-60 rounded-md cursor-pointer whitespace-nowrap"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${checking ? 'animate-spin' : ''}`} />
+              <span>{checking ? 'Checking...' : 'Recheck Status'}</span>
+            </button>
+            {canManage && (
+              <button
+                type="button"
+                onClick={() => setShowConfigOnApiError(true)}
+                className="px-3 py-2 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-md cursor-pointer whitespace-nowrap"
+              >
+                OAuth Configuration
+              </button>
+            )}
+          </div>
+        </div>
+      );
+    }
+
     return (
       <div
         data-testid="gmb-connected-minimal"

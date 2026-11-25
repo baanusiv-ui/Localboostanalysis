@@ -26,6 +26,34 @@ const SINGLE_USER_OWNER_EMAIL = (
   .trim()
   .toLowerCase();
 
+const USER_PROFILE_SYNC_TTL_MS = 10 * 60 * 1000;
+const WORKSPACE_AUTH_CACHE_TTL_MS = 5 * 60 * 1000;
+const TENANT_VERIFY_CACHE_TTL_MS = 2 * 60 * 1000;
+
+const userProfileSyncCache = new Map<
+  string,
+  { email: string; name: string; expiresAtMs: number }
+>();
+const inflightProfileSyncs = new Map<string, Promise<void>>();
+const workspaceAuthCache = new Map<
+  string,
+  { organisationId: number; memberRole: 'owner' | 'manager' | 'operator'; expiresAtMs: number }
+>();
+const orgHeaderAccessCache = new Map<
+  string,
+  { organisationId: number; memberRole: 'owner' | 'manager' | 'operator'; expiresAtMs: number }
+>();
+const restaurantTenantCache = new Map<
+  string,
+  { doc: Record<string, any>; expiresAtMs: number }
+>();
+
+function isQuotaExceededError(err: any): boolean {
+  const status = Number(err?.status || err?.code || 0);
+  const msg = String(err?.message || '').toLowerCase();
+  return status === 429 || msg.includes('429') || msg.includes('quota exceeded') || msg.includes('resource_exhausted');
+}
+
 export const requireAuth = async (
   req: AuthRequest,
   res: Response,
@@ -63,45 +91,85 @@ export const requireAuth = async (
       (typeof decoded.name === 'string' && decoded.name) ||
       email.split('@')[0] ||
       'Restaurant Owner';
-    const now = new Date().toISOString();
+    const nowMs = Date.now();
+    const now = new Date(nowMs).toISOString();
 
-    if (isSqlConfigured()) {
-      try {
-        await getOrCreateSqlUser({
-          uid: decoded.uid,
-          email,
-          name: displayName,
-          role: 'owner',
+    const cachedProfileSync = userProfileSyncCache.get(decoded.uid);
+    const needsProfileSync =
+      !cachedProfileSync ||
+      cachedProfileSync.expiresAtMs <= nowMs ||
+      cachedProfileSync.email !== email ||
+      cachedProfileSync.name !== displayName;
+
+    if (needsProfileSync) {
+      let syncPromise = inflightProfileSyncs.get(decoded.uid);
+      if (!syncPromise) {
+        syncPromise = (async () => {
+          if (isSqlConfigured()) {
+            try {
+              await getOrCreateSqlUser({
+                uid: decoded.uid,
+                email,
+                name: displayName,
+                role: 'owner',
+              });
+            } catch (sqlError) {
+              console.error('Non-fatal Cloud SQL user sync error during auth:', sqlError);
+            }
+          }
+
+          try {
+            const existingUser = await getDoc<Record<string, any>>(`users/${decoded.uid}`, token);
+            if (!existingUser) {
+              await setDoc(
+                `users/${decoded.uid}`,
+                {
+                  uid: decoded.uid,
+                  email,
+                  name: displayName,
+                  role: 'owner',
+                  createdAt: now,
+                  updatedAt: now,
+                },
+                token
+              );
+            } else if (existingUser.email !== email || existingUser.name !== displayName) {
+              await patchDoc(
+                `users/${decoded.uid}`,
+                {
+                  email,
+                  name: displayName,
+                  updatedAt: now,
+                },
+                token
+              );
+            }
+            userProfileSyncCache.set(decoded.uid, {
+              email,
+              name: displayName,
+              expiresAtMs: nowMs + USER_PROFILE_SYNC_TTL_MS,
+            });
+          } catch (profileSyncErr: any) {
+            if (isQuotaExceededError(profileSyncErr)) {
+              userProfileSyncCache.set(decoded.uid, {
+                email,
+                name: displayName,
+                expiresAtMs: nowMs + 5 * 60 * 1000,
+              });
+              console.warn(
+                'Firestore quota (429) during optional user profile sync — continuing with verified token.'
+              );
+            } else {
+              throw profileSyncErr;
+            }
+          }
+        })();
+        inflightProfileSyncs.set(decoded.uid, syncPromise);
+        syncPromise.finally(() => {
+          inflightProfileSyncs.delete(decoded.uid);
         });
-      } catch (sqlError) {
-        console.error('Non-fatal Cloud SQL user sync error during auth:', sqlError);
       }
-    }
-
-    const existingUser = await getDoc(`users/${decoded.uid}`, token);
-    if (!existingUser) {
-      await setDoc(
-        `users/${decoded.uid}`,
-        {
-          uid: decoded.uid,
-          email,
-          name: displayName,
-          role: 'owner',
-          createdAt: now,
-          updatedAt: now,
-        },
-        token
-      );
-    } else {
-      await patchDoc(
-        `users/${decoded.uid}`,
-        {
-          email,
-          name: displayName,
-          updatedAt: now,
-        },
-        token
-      );
+      await syncPromise;
     }
 
     const requestedOrgHeader = req.headers['x-organisation-id'];
@@ -111,32 +179,77 @@ export const requireAuth = async (
         return res.status(400).json({ error: 'Invalid X-Organisation-Id header.' });
       }
 
-      const org = await getDoc<{ id: number; ownerUid: string }>(
-        `organisations/${requestedOrgId}`,
-        token
-      );
-      if (!org || org.ownerUid !== decoded.uid) {
-        return res.status(403).json({
-          error: 'Forbidden: You do not have access to the requested organisation.',
-        });
+      const orgCacheKey = `${decoded.uid}:${requestedOrgId}`;
+      const cachedOrgAccess = orgHeaderAccessCache.get(orgCacheKey);
+      if (cachedOrgAccess && cachedOrgAccess.expiresAtMs > nowMs) {
+        req.organisationId = cachedOrgAccess.organisationId;
+        req.memberRole = cachedOrgAccess.memberRole;
+        return next();
       }
 
-      const members = await queryCollection<{ userUid: string; role: string }>(
-        `organisations/${requestedOrgId}`,
-        'members',
-        [{ field: 'ownerUid', op: 'EQUAL', value: decoded.uid }],
-        token
-      );
-      const selfMember = members.find((m) => m.userUid === decoded.uid);
+      try {
+        const org = await getDoc<{ id: number; ownerUid: string }>(
+          `organisations/${requestedOrgId}`,
+          token
+        );
+        if (!org || org.ownerUid !== decoded.uid) {
+          return res.status(403).json({
+            error: 'Forbidden: You do not have access to the requested organisation.',
+          });
+        }
 
-      req.organisationId = org.id;
-      req.memberRole = (selfMember?.role || 'owner') as 'owner' | 'manager' | 'operator';
-      return next();
+        const members = await queryCollection<{ userUid: string; role: string }>(
+          `organisations/${requestedOrgId}`,
+          'members',
+          [{ field: 'ownerUid', op: 'EQUAL', value: decoded.uid }],
+          token
+        );
+        const selfMember = members.find((m) => m.userUid === decoded.uid);
+        const resolvedRole = (selfMember?.role || 'owner') as 'owner' | 'manager' | 'operator';
+
+        orgHeaderAccessCache.set(orgCacheKey, {
+          organisationId: org.id,
+          memberRole: resolvedRole,
+          expiresAtMs: nowMs + WORKSPACE_AUTH_CACHE_TTL_MS,
+        });
+
+        req.organisationId = org.id;
+        req.memberRole = resolvedRole;
+        return next();
+      } catch (orgErr: any) {
+        if (isQuotaExceededError(orgErr) && cachedOrgAccess) {
+          req.organisationId = cachedOrgAccess.organisationId;
+          req.memberRole = cachedOrgAccess.memberRole;
+          return next();
+        }
+        throw orgErr;
+      }
     }
 
-    const workspace = await ensureUserWorkspace(decoded.uid, email, displayName, token);
-    req.organisationId = workspace.organisationId;
-    req.memberRole = workspace.role as 'owner' | 'manager' | 'operator';
+    const cachedWorkspaceAuth = workspaceAuthCache.get(decoded.uid);
+    if (cachedWorkspaceAuth && cachedWorkspaceAuth.expiresAtMs > nowMs) {
+      req.organisationId = cachedWorkspaceAuth.organisationId;
+      req.memberRole = cachedWorkspaceAuth.memberRole;
+    } else {
+      try {
+        const workspace = await ensureUserWorkspace(decoded.uid, email, displayName, token);
+        const resolvedRole = workspace.role as 'owner' | 'manager' | 'operator';
+        workspaceAuthCache.set(decoded.uid, {
+          organisationId: workspace.organisationId,
+          memberRole: resolvedRole,
+          expiresAtMs: nowMs + WORKSPACE_AUTH_CACHE_TTL_MS,
+        });
+        req.organisationId = workspace.organisationId;
+        req.memberRole = resolvedRole;
+      } catch (wsErr: any) {
+        if (isQuotaExceededError(wsErr) && cachedWorkspaceAuth) {
+          req.organisationId = cachedWorkspaceAuth.organisationId;
+          req.memberRole = cachedWorkspaceAuth.memberRole;
+        } else {
+          throw wsErr;
+        }
+      }
+    }
 
     // When standalone Android or Windows clients supply X-Device-Id and X-Device-Token headers,
     // verify the stored device_token against the restaurant's registered device partition.
@@ -170,6 +283,14 @@ export const requireAuth = async (
     const dbCode = error?.status || error?.code || 'FIRESTORE_ERROR';
     const dbDetail = error?.message || 'Cloud Firestore sync failed';
     console.error(`Firestore sync error during request auth [${dbCode}]: ${dbDetail}`);
+    if (isQuotaExceededError(error)) {
+      res.setHeader('Retry-After', '60');
+      return res.status(429).json({
+        error:
+          'Cloud Firestore free-tier daily quota has been exceeded. Quota resets automatically the next day (see Spark plan limits under Enterprise edition at https://firebase.google.com/pricing#cloud-firestore).',
+        code: 'FIRESTORE_QUOTA_EXCEEDED',
+      });
+    }
     return res.status(503).json({
       error: 'Unable to reach Cloud Firestore database. Please verify your session and try again.',
     });
@@ -182,13 +303,27 @@ export async function verifyRestaurantTenant(
   idToken?: string
 ) {
   if (!idToken || !Number.isInteger(restaurantId) || restaurantId <= 0) return null;
+  const cacheKey = `${restaurantId}:${organisationId}`;
+  const nowMs = Date.now();
+  const cached = restaurantTenantCache.get(cacheKey);
+  if (cached && cached.expiresAtMs > nowMs) {
+    return cached.doc;
+  }
   try {
     const doc = await getDoc<Record<string, any>>(`restaurants/${restaurantId}`, idToken);
     if (!doc || doc.organisationId !== organisationId) {
+      restaurantTenantCache.delete(cacheKey);
       return null;
     }
+    restaurantTenantCache.set(cacheKey, {
+      doc,
+      expiresAtMs: nowMs + TENANT_VERIFY_CACHE_TTL_MS,
+    });
     return doc;
   } catch (err: any) {
+    if (isQuotaExceededError(err) && cached) {
+      return cached.doc;
+    }
     if (err?.status === 403 || err?.status === 404) return null;
     throw err;
   }

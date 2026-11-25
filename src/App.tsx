@@ -46,6 +46,7 @@ import { GrowthConsultantView } from './components/modules/GrowthConsultantModul
 import { PosIntegrationView } from './components/modules/PosIntegrationModule';
 import { WhatsAppInboxView } from './components/modules/WhatsAppInboxModule';
 import { SocialIntelligenceView } from './components/modules/SocialIntelligenceModule';
+import { MetaConnectionsView } from './components/modules/MetaConnectionsModule';
 import {
   BotMessageSquare,
   BrainCircuit,
@@ -82,6 +83,7 @@ type ModuleId =
   | 'overview'
   | 'profile'
   | 'connections'
+  | 'meta_connections'
   | 'google'
   | 'seo'
   | 'reviews'
@@ -133,6 +135,14 @@ const ALL_MODULES: NavModuleItem[] = [
     section: 'Workspace & Profile',
     keywords: ['instagram', 'facebook', 'whatsapp', 'oauth', 'meta', 'integrations'],
     icon: Link2,
+  },
+  {
+    id: 'meta_connections',
+    label: 'Meta Accounts',
+    subtitle: 'Facebook & Instagram OAuth',
+    section: 'Workspace & Profile',
+    keywords: ['meta', 'facebook', 'instagram', 'oauth', 'pages', 're-authenticate', 're-link', 'tokens'],
+    icon: Share2,
   },
   // Visibility & Reputation
   {
@@ -195,9 +205,9 @@ const ALL_MODULES: NavModuleItem[] = [
   {
     id: 'studio',
     label: 'Content Studio',
-    subtitle: 'Campaigns, Copy & Media',
+    subtitle: 'Pomelli DNA, Copy & Media',
     section: 'Content & Governance',
-    keywords: ['create', 'posts', 'captions', 'media', 'creative', 'campaigns', 'marketing', 'offers', 'schedule', 'promotions'],
+    keywords: ['pomelli', 'brand dna', 'photoshoot', 'create', 'posts', 'captions', 'media', 'creative', 'campaigns', 'marketing', 'offers', 'schedule', 'promotions'],
     icon: PenTool,
   },
   {
@@ -533,6 +543,7 @@ function AuthenticatedApp() {
     (i) => i.provider === 'pos' && i.status === 'connected'
   );
   const gmbConnected = gmbConnectionStatus?.state === 'CONNECTED';
+  const gmbSyncFailed = workspace?.gbpSyncState?.sync_status === 'failed';
   const waConnected = workspace?.integrations?.some(
     (i) => i.provider === 'whatsapp' && i.status === 'connected'
   );
@@ -554,7 +565,7 @@ function AuthenticatedApp() {
   const sections = Array.from(new Set(ALL_MODULES.map((m) => m.section)));
 
   const getMetricBadge = (id: ModuleId): string | null => {
-    if (id === 'google') return gmbConnected ? '💚' : null;
+    if (id === 'google') return gmbConnected ? (gmbSyncFailed ? 'ERR' : '💚') : null;
     if (id === 'whatsapp') return waConnected ? 'LIVE' : null;
     if (id === 'reviews' && unrepliedReviewsCount > 0) return `${unrepliedReviewsCount}`;
     if (id === 'approvals' && pendingContentApprovals > 0) return `${pendingContentApprovals}`;
@@ -702,17 +713,17 @@ function AuthenticatedApp() {
 
       {/* Main Content Area */}
       <div className="flex-1 min-w-0 flex flex-col">
-        <header className="h-14 bg-white border-b border-slate-200 px-4 sm:px-8 flex items-center justify-between gap-8 sticky top-0 z-30">
-          <div className="flex items-center gap-3 min-w-0">
+        <header className="h-14 bg-white border-b border-slate-200 px-3 sm:px-8 flex items-center justify-between gap-2 sm:gap-6 sticky top-0 z-30">
+          <div className="flex items-center gap-2 sm:gap-3 min-w-0">
             <button
               type="button"
               onClick={() => setMobileMenuOpen(true)}
-              className="lg:hidden p-1.5 text-slate-600 hover:text-slate-900 cursor-pointer"
+              className="lg:hidden p-1.5 text-slate-600 hover:text-slate-900 cursor-pointer shrink-0"
               aria-label="Open navigation"
             >
               <Menu className="w-5 h-5" />
             </button>
-            <div className="flex items-center gap-2 text-xs text-slate-500 truncate">
+            <div className="hidden sm:flex items-center gap-2 text-xs text-slate-500 truncate">
               <span className="font-medium text-slate-900 truncate">
                 {workspace?.restaurant?.name || 'Workspace'}
               </span>
@@ -721,18 +732,21 @@ function AuthenticatedApp() {
               <span aria-hidden="true">/</span>
               <span className="truncate text-slate-900 font-medium">{currentNav.label}</span>
             </div>
+            <span className="sm:hidden text-xs font-semibold text-slate-900 truncate">
+              {currentNav.label}
+            </span>
           </div>
 
-          <div className="flex items-center gap-2.5 shrink-0">
+          <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
               onClick={() => setCommandPaletteOpen(true)}
               title="Quick jump between modules (Cmd+K / Ctrl+K)"
-              className="inline-flex items-center gap-2 px-2.5 py-1.5 text-xs font-medium text-slate-600 bg-slate-50 hover:bg-slate-100 hover:text-slate-900 border border-slate-200 rounded-md cursor-pointer whitespace-nowrap"
+              className="inline-flex items-center gap-1.5 sm:gap-2 px-2 sm:px-2.5 py-1.5 text-xs font-medium text-slate-600 bg-slate-50 hover:bg-slate-100 hover:text-slate-900 border border-slate-200 rounded-md cursor-pointer whitespace-nowrap"
             >
               <Search className="w-3.5 h-3.5 text-slate-400" />
               <span className="hidden md:inline">Jump to...</span>
-              <kbd className="px-1.5 py-0.5 text-[10px] font-mono text-slate-500 bg-white border border-slate-200 rounded">
+              <kbd className="hidden sm:inline px-1.5 py-0.5 text-[10px] font-mono text-slate-500 bg-white border border-slate-200 rounded">
                 {isMacPlatform ? '⌘K' : 'Ctrl+K'}
               </kbd>
             </button>
@@ -746,9 +760,10 @@ function AuthenticatedApp() {
             <button
               type="button"
               onClick={() => setActiveModule('consultant')}
-              className="px-3.5 py-1.5 text-xs font-medium bg-blue-700 hover:bg-blue-800 text-white rounded-md cursor-pointer whitespace-nowrap"
+              className="px-2.5 sm:px-3.5 py-1.5 text-xs font-medium bg-blue-700 hover:bg-blue-800 text-white rounded-md cursor-pointer whitespace-nowrap"
             >
-              Ask Growth Consultant
+              <span className="sm:hidden">AI Consultant</span>
+              <span className="hidden sm:inline">Ask Growth Consultant</span>
             </button>
           </div>
         </header>
@@ -796,6 +811,14 @@ function AuthenticatedApp() {
                   onNavigate={handleNavigate}
                   gmbConnectionStatus={gmbConnectionStatus}
                   onGmbConnectionStatusChange={setGmbConnectionStatus}
+                />
+              )}
+              {activeModule === 'meta_connections' && (
+                <MetaConnectionsView
+                  workspace={workspace}
+                  userRole={role}
+                  onRefresh={refreshWorkspace}
+                  onNavigate={handleNavigate}
                 />
               )}
               {activeModule === 'google' && (

@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { SocialIntelligenceRepository } from '../src/services/social-intelligence-repository.ts';
 import {
+  discoverMetaIdentitiesFromToken,
   fetchSingleSocialPostMetrics,
   publishPlatformReply,
   syncFacebookPagePostsAndComments,
@@ -14,6 +15,11 @@ import {
   type GbpVaultBundle,
   type MetaVaultBundle,
 } from '../src/services/social-platform-connectors.ts';
+import { encryptCredential } from '../src/lib/crypto.ts';
+import {
+  buildAccountStatusSummary,
+  resolveMetaVaultBundle,
+} from '../src/routes/social-intelligence.ts';
 import {
   analyzeSocialItemsWithCentralAi,
   computeDeterministicSocialAnalytics,
@@ -28,9 +34,14 @@ import {
   computeEngagementRate,
   computeEngagementRateAlerts,
   computePercentChange,
+  computePostContentTagHash,
   computePreviousPeriodComparison,
   formatIstTimestamp,
 } from '../src/services/social-intelligence-types.ts';
+import {
+  GeminiDataAnalystService,
+  type GeminiInvokerLike,
+} from '../src/services/gemini-data-analyst.ts';
 
 function createTempRepo() {
   const filePath = path.join(
@@ -1590,6 +1601,456 @@ test('filters social_post_metrics snapshots strictly to the last 7 days in chron
     cleanup();
   }
 });
+
+// ============================================================================
+// 12. Gemini AI Analyst — Suggest Reply (On-Brand Responses + Error Propagation)
+// ============================================================================
+test('generates 3 engagement-focused on-brand replies via GeminiDataAnalystService and propagates errors honestly', async () => {
+  let capturedPrompt = '';
+  const mockInvoker: GeminiInvokerLike = {
+    async generateJson(params) {
+      capturedPrompt = params.prompt;
+      return {
+        parsed: {
+          detectedLanguage: 'tanglish',
+          engagementGoal: 'Convert positive taste feedback into repeat evening visits.',
+          escalationWarning: '',
+          suggestions: [
+            {
+              label: 'Warm Appreciation + Question',
+              tone: 'Friendly',
+              replyText: 'Romba nandri Karthik! Paanagam pudichadhu ketka romba sandhosham — next time Filter Coffee yum try panni parunga, ungaluku edhu favourite?',
+              whyItWorks: 'Matches Tanglish warmth and invites a follow-up comment about menu favorites.',
+              callToAction: 'Ask for their favorite drink',
+            },
+            {
+              label: 'Personal Family Welcome',
+              tone: 'Warm and personal',
+              replyText: 'Thank you so much Karthik! Family oda evening varumbodhu sollunga, fresh batch Paanagam chill-aa serve panrom.',
+              whyItWorks: 'Reinforces family hospitality and encourages a planned visit.',
+              callToAction: 'Invite evening family visit',
+            },
+            {
+              label: 'Crisp Brand Reply',
+              tone: 'Professional',
+              replyText: 'Thank you for your kind words, Karthik! We look forward to welcoming you and your family back to Paanagam Kitchen soon.',
+              whyItWorks: 'Clean, gracious brand voice suitable for public social proof.',
+              callToAction: 'Welcome back',
+            },
+          ],
+        },
+        promptTokens: 320,
+        completionTokens: 180,
+        totalTokens: 500,
+      };
+    },
+  };
+
+  const analyst = new GeminiDataAnalystService(mockInvoker);
+  const res = await analyst.suggestSocialPostReplies({
+    restaurantName: 'Paanagam Kitchen',
+    brandVoice: 'Warm traditional South Indian hospitality',
+    platform: 'instagram',
+    postType: 'Reel',
+    contentType: 'Menu Showcase',
+    postCaption: 'Fresh chilled Signature Paanagam poured every evening!',
+    metricsSummary: {
+      likes: 180,
+      comments: 14,
+      shares: 26,
+      engagementRate: 9.8,
+      alertHeadline: 'Above 30d average',
+    },
+    sentimentSummary: {
+      totalComments: 14,
+      positive: 12,
+      negative: 1,
+      neutral: 1,
+      mixed: 0,
+      recentThemes: ['Taste', 'Freshness', 'Signature Paanagam'],
+    },
+    targetComment: {
+      authorName: 'Karthik',
+      message: 'Paanagam romba nalla irukku! Evening family oda varuvom',
+      detectedLanguage: 'tanglish',
+      sentiment: 'Positive',
+      intents: ['Taste', 'Repeat customer intent'],
+    },
+  });
+
+  assert.equal(res.detectedLanguage, 'tanglish');
+  assert.equal(res.suggestions.length, 3);
+  assert.equal(res.suggestions[0].tone, 'Friendly');
+  assert.equal(res.suggestions[1].tone, 'Warm and personal');
+  assert.equal(res.suggestions[2].tone, 'Professional');
+  assert.equal(res.escalationWarning, null);
+  assert.ok(capturedPrompt.includes('Paanagam Kitchen'));
+  assert.ok(capturedPrompt.includes('Karthik'));
+
+  // Verify Gemini API failures propagate honestly (never masked with fabricated fallback)
+  const failingAnalyst = new GeminiDataAnalystService({
+    async generateJson() {
+      const err: any = new Error('GEMINI_API_KEY is not configured');
+      err.status = 503;
+      err.code = 'GEMINI_NOT_CONFIGURED';
+      throw err;
+    },
+  });
+
+  await assert.rejects(
+    () =>
+      failingAnalyst.suggestSocialPostReplies({
+        restaurantName: 'Paanagam Kitchen',
+        platform: 'instagram',
+        postType: 'Image',
+        postCaption: 'Weekend special!',
+      }),
+    (err: any) => err?.code === 'GEMINI_NOT_CONFIGURED' && err?.status === 503
+  );
+});
+
+// ============================================================================
+// 13. Automatic AI Post-Tagging & Filtering Engagement Alerts by Content Type
+// ============================================================================
+test('classifies posts via Gemini AI classifier, persists contentType tags, and attaches tags to engagement alerts for filtering', async () => {
+  const { repo, cleanup } = createTempRepo();
+  try {
+    const nowIso = '2026-11-21T10:00:00.000Z';
+    const { post: promoPost } = repo.upsertPost({
+      restaurantId: 101,
+      ownerUid: 'owner-uid-1',
+      socialAccountId: 1,
+      campaignId: null,
+      contentItemId: null,
+      platform: 'instagram',
+      externalPostId: 'ig_promo_1',
+      accountName: '@paanagam.kitchen',
+      postType: 'Reel',
+      caption: 'Flat 20% OFF Weekend Family Combo — Order before Sunday 8 PM!',
+      mediaUrl: null,
+      thumbnailUrl: null,
+      permalinkUrl: null,
+      publishingStatus: 'published',
+      publishedAt: '2026-11-18T12:00:00.000Z',
+      lastSyncedAt: nowIso,
+      menuTags: [],
+      rawMetadata: {},
+    });
+    const { post: btsPost } = repo.upsertPost({
+      restaurantId: 101,
+      ownerUid: 'owner-uid-1',
+      socialAccountId: 1,
+      campaignId: null,
+      contentItemId: null,
+      platform: 'instagram',
+      externalPostId: 'ig_bts_2',
+      accountName: '@paanagam.kitchen',
+      postType: 'Reel',
+      caption: '5 AM in our kitchen: Chef slow-brewing brass-vessel degree filter coffee.',
+      mediaUrl: null,
+      thumbnailUrl: null,
+      permalinkUrl: null,
+      publishingStatus: 'published',
+      publishedAt: '2026-11-19T06:00:00.000Z',
+      lastSyncedAt: nowIso,
+      menuTags: [],
+      rawMetadata: {},
+    });
+    const { post: communityPost } = repo.upsertPost({
+      restaurantId: 101,
+      ownerUid: 'owner-uid-1',
+      socialAccountId: 1,
+      campaignId: null,
+      contentItemId: null,
+      platform: 'facebook',
+      externalPostId: 'fb_comm_3',
+      accountName: 'Paanagam Kitchen',
+      postType: 'Image',
+      caption: 'Mylapore neighbors! Which nostalgic evening snack should we bring back next Friday? Comment below!',
+      mediaUrl: null,
+      thumbnailUrl: null,
+      permalinkUrl: null,
+      publishingStatus: 'published',
+      publishedAt: '2026-11-20T11:00:00.000Z',
+      lastSyncedAt: nowIso,
+      menuTags: [],
+      rawMetadata: {},
+    });
+
+    const mockClassifierInvoker: GeminiInvokerLike = {
+      async generateJson() {
+        return {
+          parsed: {
+            results: [
+              {
+                postId: promoPost.id,
+                primaryTag: 'Promo',
+                secondaryTag: 'Seasonal & Festival',
+                confidence: 95,
+                rationale: 'Explicit 20% weekend discount combo offer.',
+              },
+              {
+                postId: btsPost.id,
+                primaryTag: 'Behind-the-scenes',
+                secondaryTag: 'Menu Showcase',
+                confidence: 92,
+                rationale: 'Shows 5 AM kitchen preparation and chef craft.',
+              },
+              {
+                postId: communityPost.id,
+                primaryTag: 'Community',
+                secondaryTag: '',
+                confidence: 90,
+                rationale: 'Engages local Mylapore neighborhood with an interactive poll.',
+              },
+            ],
+          },
+          promptTokens: 210,
+          completionTokens: 110,
+          totalTokens: 320,
+        };
+      },
+    };
+
+    const analyst = new GeminiDataAnalystService(mockClassifierInvoker);
+    const classified = await analyst.classifySocialPostContentTags({
+      restaurantName: 'Paanagam Kitchen',
+      posts: [promoPost, btsPost, communityPost].map((p) => ({
+        postId: p.id,
+        platform: p.platform,
+        postType: p.postType,
+        caption: p.caption,
+      })),
+    });
+
+    assert.equal(classified.classifications.length, 3);
+    for (const c of classified.classifications) {
+      const sourcePost = [promoPost, btsPost, communityPost].find((p) => p.id === c.postId)!;
+      repo.updatePostContentTags(101, c.postId, {
+        contentType: c.primaryTag,
+        contentTags: c.tags,
+        contentTagSource: 'gemini_ai',
+        contentTagConfidence: c.confidence,
+        contentTagHash: computePostContentTagHash(sourcePost.postType, sourcePost.caption),
+      });
+    }
+
+    // Seed 30-day metrics with wide variance so Promo (low) and Behind-the-scenes (high) trigger alerts
+    const metricTemplate = {
+      restaurantId: 101,
+      platform: 'instagram' as const,
+      views: null,
+      saves: 10,
+      profileVisits: null,
+      linkClicks: null,
+      ctaClicks: null,
+      organicReach: null,
+      paidReach: null,
+      organicImpressions: null,
+      paidImpressions: null,
+      unsupportedMetrics: [],
+      missingPermissions: [],
+      gbpProfilePerformance: null,
+      snapshotAt: nowIso,
+    };
+
+    repo.appendPostMetricsSnapshot({
+      ...metricTemplate,
+      socialPostId: promoPost.id,
+      likes: 15,
+      comments: 1,
+      shares: 1,
+      reach: 1000,
+      impressions: 1200,
+      engagement: 17,
+      engagementRate: 1.7, // Well below avg
+    });
+    repo.appendPostMetricsSnapshot({
+      ...metricTemplate,
+      socialPostId: btsPost.id,
+      likes: 140,
+      comments: 22,
+      shares: 38,
+      reach: 1000,
+      impressions: 1400,
+      engagement: 200,
+      engagementRate: 20.0, // Well above avg
+    });
+    repo.appendPostMetricsSnapshot({
+      ...metricTemplate,
+      platform: 'facebook',
+      socialPostId: communityPost.id,
+      likes: 70,
+      comments: 20,
+      shares: 10,
+      reach: 1000,
+      impressions: 1150,
+      engagement: 100,
+      engagementRate: 10.0, // Near average
+    });
+
+    const snap = repo.getTenantSnapshot(101, 'owner-uid-1');
+    const latestMap = repo.getLatestMetricsMap(101);
+    const refNowMs = Date.parse('2026-11-21T12:00:00.000Z');
+    const snapshots30d = repo.getMetricsWindowForRestaurant(101, 30, refNowMs);
+
+    const evalOut = computeEngagementRateAlerts({
+      posts: snap.posts,
+      snapshots30d,
+      latestMetricsByPost: latestMap,
+      windowDays: 30,
+      thresholdPct: 30,
+    });
+
+    const btsAlert = evalOut.byPostId.get(btsPost.id);
+    const promoAlert = evalOut.byPostId.get(promoPost.id);
+    assert.ok(btsAlert, 'Behind-the-scenes post should trigger high engagement alert');
+    assert.equal(btsAlert.alertType, 'high');
+    assert.equal(btsAlert.contentType, 'Behind-the-scenes');
+    assert.ok(btsAlert.contentTags.includes('Menu Showcase'));
+
+    assert.ok(promoAlert, 'Promo post should trigger low engagement alert');
+    assert.equal(promoAlert.alertType, 'low');
+    assert.equal(promoAlert.contentType, 'Promo');
+
+    assert.ok(evalOut.summary.availableContentTypes.includes('Behind-the-scenes'));
+    assert.ok(evalOut.summary.availableContentTypes.includes('Promo'));
+
+    // Filtering alerts by content type returns exact matching alerts
+    const btsOnly = evalOut.summary.alerts.filter((a) => a.contentType === 'Behind-the-scenes');
+    assert.equal(btsOnly.length, 1);
+    assert.equal(btsOnly[0].postId, btsPost.id);
+
+    const promoOnly = evalOut.summary.alerts.filter((a) => a.contentType === 'Promo');
+    assert.equal(promoOnly.length, 1);
+    assert.equal(promoOnly[0].postId, promoPost.id);
+  } finally {
+    cleanup();
+  }
+});
+
+// ============================================================================
+// 14. Multi-Vault Meta Token Fallback, Clean ID-Linked Status & Direct Page Token Discovery
+// ============================================================================
+test('reuses WhatsApp/pageAccessToken vaults, clears false ID-Linked errors, and discovers direct Page tokens', async () => {
+  const futureIso = new Date(Date.now() + 30 * 86400 * 1000).toISOString();
+
+  // 1) ID Linked without any token: should NOT show lastError or stale ID-configure timestamp
+  const idOnlyVault = resolveMetaVaultBundle({
+    fbInt: {
+      status: 'connected',
+      accountIdentity: 'Paanagam (பானகம்) · Meta ID 29188659877407279',
+      lastSyncAt: '2026-11-17T09:52:00.000Z',
+      metadata: { metaId: '29188659877407279', facebookPageName: 'Paanagam (பானகம்)' },
+    },
+    igInt: {
+      status: 'connected',
+      accountIdentity: '@paanagam.cafe · Meta ID 29188659877407279',
+      lastSyncAt: '2026-11-17T09:52:00.000Z',
+      metadata: { metaId: '29188659877407279', instagramHandle: '@paanagam.cafe' },
+    },
+    env: {},
+  });
+  assert.equal(idOnlyVault.accessToken, null);
+
+  const idOnlySummary = buildAccountStatusSummary(
+    {
+      status: 'connected',
+      accountIdentity: 'Paanagam (பானகம்) · Meta ID 29188659877407279',
+      lastSyncAt: '2026-11-17T09:52:00.000Z',
+    },
+    {
+      status: 'connected',
+      accountIdentity: '@paanagam.cafe · Meta ID 29188659877407279',
+      lastSyncAt: '2026-11-17T09:52:00.000Z',
+    },
+    null,
+    idOnlyVault,
+    { accessToken: null, expiresAt: null },
+    []
+  );
+  const fbIdOnly = idOnlySummary.find((a) => a.platform === 'facebook')!;
+  const igIdOnly = idOnlySummary.find((a) => a.platform === 'instagram')!;
+  assert.equal(fbIdOnly.connectionStatus, 'connected');
+  assert.equal(fbIdOnly.hasActiveOAuthToken, false);
+  assert.equal(fbIdOnly.lastError, null);
+  assert.equal(fbIdOnly.lastSyncedAt, null);
+  assert.equal(igIdOnly.lastError, null);
+  assert.equal(igIdOnly.lastSyncedAt, null);
+
+  // 2) WhatsApp encrypted vault fallback supplies Meta Graph token when credentials/meta is absent
+  const waEncrypted = encryptCredential({ accessToken: 'wa-system-user-graph-token-123' });
+  const fromWaVault = resolveMetaVaultBundle({
+    waCredDoc: { ...waEncrypted, expiresAt: futureIso },
+    fbInt: { status: 'connected', metadata: { metaId: '29188659877407279' } },
+    igInt: { status: 'connected', metadata: { metaId: '29188659877407279' } },
+    env: {},
+  });
+  assert.equal(fromWaVault.accessToken, 'wa-system-user-graph-token-123');
+  assert.equal(fromWaVault.expiresAt, futureIso);
+
+  const activeSummary = buildAccountStatusSummary(
+    { status: 'connected', accountIdentity: 'Paanagam (பானகம்)' },
+    { status: 'connected', accountIdentity: '@paanagam.cafe' },
+    null,
+    fromWaVault,
+    { accessToken: null, expiresAt: null },
+    [
+      {
+        id: 1,
+        restaurantId: 101,
+        ownerUid: 'owner-uid-1',
+        platform: 'facebook',
+        externalAccountId: '29188659877407279',
+        accountName: 'Paanagam (பானகம்)',
+        username: null,
+        connectionStatus: 'connected',
+        reconnectWarning: null,
+        tokenExpiresAt: null,
+        permissions: [],
+        lastSyncedAt: null,
+        lastError: 'Facebook Page Meta ID is linked, but a live Meta Graph OAuth token is not authorized yet in Channel Connections.',
+        metadata: {},
+        updatedAt: new Date().toISOString(),
+      },
+    ]
+  );
+  const fbActive = activeSummary.find((a) => a.platform === 'facebook')!;
+  assert.equal(fbActive.hasActiveOAuthToken, true);
+  assert.equal(fbActive.lastError, null, 'Stale pre-auth error should clear once a valid token is available');
+
+  // 3) Direct Page Access Token discovery when /me/accounts returns error and /me returns the Page + IG Business Account
+  const pageTokenFetch: FetchFn = async (input) => {
+    const url = String(input);
+    if (url.includes('/me/accounts')) {
+      return makeJsonResponse({ error: { message: 'Tried accessing nonexisting field (accounts) on node type (Page)', code: 100 } }, 400);
+    }
+    if (url.includes('/me?fields=id,name,instagram_business_account')) {
+      return makeJsonResponse({
+        id: '9988776655',
+        name: 'Paanagam (பானகம்)',
+        instagram_business_account: { id: '17841400999', username: 'paanagam.cafe' },
+      });
+    }
+    return makeJsonResponse({}, 404);
+  };
+
+  const discovered = await discoverMetaIdentitiesFromToken(
+    {
+      accessToken: null,
+      pageAccessToken: 'direct-page-token-xyz',
+      expiresAt: futureIso,
+    },
+    pageTokenFetch
+  );
+  assert.equal(discovered.tokenExpired, false);
+  assert.equal(discovered.pageId, '9988776655');
+  assert.equal(discovered.pageName, 'Paanagam (பானகம்)');
+  assert.equal(discovered.instagramBusinessId, '17841400999');
+  assert.equal(discovered.instagramHandle, '@paanagam.cafe');
+  assert.equal(discovered.pageAccessToken, 'direct-page-token-xyz');
+});
+
 
 
 

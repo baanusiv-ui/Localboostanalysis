@@ -8,6 +8,11 @@ import {
   scrubPiiForGemini,
 } from './data-intelligence-connectors.ts';
 import { redactSensitiveText } from './ai-provider.ts';
+import {
+  SOCIAL_POST_CONTENT_TAGS,
+  normalizeSocialPostContentTag,
+  type SocialPostContentTag,
+} from './social-intelligence-types.ts';
 
 export type AnalyticsModuleType =
   | 'comprehensive'
@@ -1207,6 +1212,405 @@ export class GeminiDataAnalystService {
       delete store.ga4Credentials[String(restaurantId)];
       saveStore(store);
     }
+  }
+
+  /**
+   * Gemini AI Analyst — Suggest engagement-focused, on-brand comment responses
+   * grounded in post content, platform metrics/alerts, brand voice, and comment sentiment.
+   */
+  async suggestSocialPostReplies(params: {
+    restaurantName: string;
+    brandVoice?: string;
+    platform: 'facebook' | 'instagram' | 'google_business';
+    postType: string;
+    postCaption: string;
+    contentType?: SocialPostContentTag | null;
+    metricsSummary?: {
+      likes: number | null;
+      comments: number | null;
+      shares: number | null;
+      engagementRate: number | null;
+      alertHeadline?: string | null;
+    };
+    sentimentSummary?: {
+      totalComments: number;
+      positive: number;
+      negative: number;
+      neutral: number;
+      mixed: number;
+      recentThemes: string[];
+    };
+    targetComment?: {
+      authorName: string;
+      message: string;
+      detectedLanguage: string;
+      sentiment?: string | null;
+      intents?: string[];
+    } | null;
+  }): Promise<{
+    detectedLanguage: 'en' | 'ta' | 'tanglish' | 'mixed';
+    engagementGoal: string;
+    escalationWarning: string | null;
+    suggestions: Array<{
+      label: string;
+      tone: 'Friendly' | 'Warm and personal' | 'Professional';
+      replyText: string;
+      whyItWorks: string;
+      callToAction: string;
+    }>;
+    execution: GeminiExecutionMetadata;
+  }> {
+    const responseSchema = {
+      type: Type.OBJECT,
+      properties: {
+        detectedLanguage: { type: Type.STRING },
+        engagementGoal: { type: Type.STRING },
+        escalationWarning: { type: Type.STRING },
+        suggestions: {
+          type: Type.ARRAY,
+          items: {
+            type: Type.OBJECT,
+            properties: {
+              label: { type: Type.STRING },
+              tone: { type: Type.STRING },
+              replyText: { type: Type.STRING },
+              whyItWorks: { type: Type.STRING },
+              callToAction: { type: Type.STRING },
+            },
+            required: ['label', 'tone', 'replyText', 'whyItWorks', 'callToAction'],
+          },
+        },
+      },
+      required: ['detectedLanguage', 'engagementGoal', 'suggestions'],
+    };
+
+    const systemInstruction = [
+      'You are the LocalBoost Gemini AI Analyst and restaurant social media strategist.',
+      'Generate exactly 3 distinct, engagement-focused, on-brand comment responses tailored to the restaurant post content, platform norms, engagement metrics, and customer sentiment.',
+      'Rules:',
+      '1. Match the customer language naturally when replying to a specific comment (English, Tamil script, Tanglish, or Tamil+English mixed). For general post-level responses, match the post caption language.',
+      '2. Each suggestion must be concise (1–3 sentences), authentic, warm, and spark further replies or footfall (e.g., open-ended food question, signature item mention, or gracious hospitality follow-up).',
+      '3. NEVER invent discounts, freebies, or menu claims that are not present in the post caption.',
+      '4. If negative sentiment or a serious complaint is detected, set escalationWarning with clear owner follow-up advice and keep responses empathetic, non-defensive, and solution-oriented.',
+      '5. For tone, use strictly one of: "Friendly", "Warm and personal", or "Professional".',
+      '6. For detectedLanguage, use strictly one of: "en", "ta", "tanglish", or "mixed".',
+      '7. Return valid JSON matching the schema.',
+    ].join('\n');
+
+    const prompt = JSON.stringify({
+      restaurantName: params.restaurantName,
+      brandVoice: params.brandVoice || 'Warm, authentic, hospitality-first local restaurant voice',
+      platform: params.platform,
+      postType: params.postType,
+      contentType: params.contentType || null,
+      postCaption: redactSensitiveText(String(params.postCaption || '').slice(0, 1500)),
+      metricsSummary: params.metricsSummary || null,
+      sentimentSummary: params.sentimentSummary || null,
+      targetComment: params.targetComment
+        ? {
+            authorName: params.targetComment.authorName,
+            message: redactSensitiveText(String(params.targetComment.message || '').slice(0, 1000)),
+            detectedLanguage: params.targetComment.detectedLanguage,
+            sentiment: params.targetComment.sentiment || null,
+            intents: params.targetComment.intents || [],
+          }
+        : null,
+      mode: params.targetComment
+        ? 'direct_comment_reply'
+        : 'post_engagement_comment_or_pinned_prompt',
+    });
+
+    const { parsed, execution } = await this.invokeWithRetryAndFallback({
+      systemInstruction,
+      prompt,
+      responseSchema,
+      module: 'marketing',
+    });
+
+    const rawLang = String(parsed?.detectedLanguage || '').trim().toLowerCase();
+    const detectedLanguage: 'en' | 'ta' | 'tanglish' | 'mixed' =
+      rawLang === 'ta' || rawLang === 'tanglish' || rawLang === 'mixed' ? rawLang : 'en';
+
+    const rawSuggestions = Array.isArray(parsed?.suggestions) ? parsed.suggestions : [];
+    const suggestions = rawSuggestions
+      .filter((s: any) => s && typeof s.replyText === 'string' && s.replyText.trim().length > 0)
+      .slice(0, 3)
+      .map((s: any, idx: number) => {
+        const rawTone = String(s.tone || '').trim();
+        const tone: 'Friendly' | 'Warm and personal' | 'Professional' =
+          rawTone === 'Friendly' || rawTone === 'Professional'
+            ? rawTone
+            : 'Warm and personal';
+        return {
+          label: String(s.label || `Option ${idx + 1}`).trim().slice(0, 48),
+          tone,
+          replyText: String(s.replyText).trim(),
+          whyItWorks: String(s.whyItWorks || '').trim().slice(0, 220),
+          callToAction: String(s.callToAction || '').trim().slice(0, 120),
+        };
+      });
+
+    if (suggestions.length === 0) {
+      throw new Error('Gemini AI Analyst did not return any reply suggestions.');
+    }
+
+    const escWarn = String(parsed?.escalationWarning || '').trim();
+    return {
+      detectedLanguage,
+      engagementGoal: String(
+        parsed?.engagementGoal || 'Drive authentic conversation and repeat visits.'
+      ).trim(),
+      escalationWarning: escWarn.length > 0 ? escWarn : null,
+      suggestions,
+      execution,
+    };
+  }
+
+  /**
+   * Gemini AI Classifier — Automatically classifies social posts into standardized
+   * content categories (e.g., 'Promo', 'Behind-the-scenes', 'Community') in batches.
+   */
+  async classifySocialPostContentTags(params: {
+    restaurantName: string;
+    posts: Array<{
+      postId: number;
+      platform: string;
+      postType: string;
+      caption: string;
+    }>;
+  }): Promise<{
+    classifications: Array<{
+      postId: number;
+      primaryTag: SocialPostContentTag;
+      tags: SocialPostContentTag[];
+      confidence: number;
+      rationale: string;
+    }>;
+    execution: GeminiExecutionMetadata | null;
+  }> {
+    if (params.posts.length === 0) {
+      return { classifications: [], execution: null };
+    }
+
+    const responseSchema = {
+      type: Type.OBJECT,
+      properties: {
+        results: {
+          type: Type.ARRAY,
+          items: {
+            type: Type.OBJECT,
+            properties: {
+              postId: { type: Type.INTEGER },
+              primaryTag: { type: Type.STRING },
+              secondaryTag: { type: Type.STRING },
+              confidence: { type: Type.INTEGER },
+              rationale: { type: Type.STRING },
+            },
+            required: ['postId', 'primaryTag', 'confidence', 'rationale'],
+          },
+        },
+      },
+      required: ['results'],
+    };
+
+    const systemInstruction = [
+      'You are an automated social media content classifier for a local restaurant.',
+      `Classify each post strictly into one primaryTag from this exact taxonomy: ${SOCIAL_POST_CONTENT_TAGS.join(', ')}.`,
+      'Taxonomy definitions:',
+      '- "Promo": Discounts, combo deals, limited-time offers, launch specials, pricing pushes, or explicit promotional CTAs.',
+      '- "Behind-the-scenes": Kitchen preparation, chef craft, cooking process, ingredient sourcing, team moments, or day-in-the-life reels.',
+      '- "Community": Local culture, polls/questions, customer shoutouts, family moments, neighborhood events, or conversational posts.',
+      '- "Menu Showcase": Highlighting a specific dish, beverage, flavor, aroma, or signature menu item without an explicit discount promo.',
+      '- "Seasonal & Festival": Holiday greetings, festival menus (Pongal, Diwali, Christmas, summer coolers, monsoon specials), or weekend occasions.',
+      '- "Customer Proof": Reposted guest reviews, star ratings, testimonials, or customer visit milestones.',
+      '- "Announcement": Hours updates, branch news, event schedules, catering availability, or general Google Updates.',
+      'Optionally include a distinct secondaryTag from the same exact taxonomy (or empty string if none applies).',
+      'Return confidence as an integer 50-100 and a short 1-sentence rationale.',
+    ].join('\n');
+
+    const classifications: Array<{
+      postId: number;
+      primaryTag: SocialPostContentTag;
+      tags: SocialPostContentTag[];
+      confidence: number;
+      rationale: string;
+    }> = [];
+    let lastExecution: GeminiExecutionMetadata | null = null;
+
+    const batchSize = 20;
+    for (let i = 0; i < params.posts.length; i += batchSize) {
+      const batch = params.posts.slice(i, i + batchSize);
+      const prompt = JSON.stringify({
+        restaurantName: params.restaurantName,
+        allowedTags: SOCIAL_POST_CONTENT_TAGS,
+        posts: batch.map((p) => ({
+          postId: p.postId,
+          platform: p.platform,
+          postType: p.postType,
+          caption: redactSensitiveText(String(p.caption || '').slice(0, 600)),
+        })),
+      });
+
+      const { parsed, execution } = await this.invokeWithRetryAndFallback({
+        systemInstruction,
+        prompt,
+        responseSchema,
+        module: 'marketing',
+      });
+      lastExecution = execution;
+
+      const rawResults = Array.isArray(parsed?.results) ? parsed.results : [];
+      const byId = new Map<number, any>(rawResults.map((r: any) => [Number(r.postId), r]));
+
+      for (const p of batch) {
+        const row = byId.get(p.postId);
+        if (!row) continue;
+        const primary = normalizeSocialPostContentTag(row.primaryTag) || 'Menu Showcase';
+        const secondary = normalizeSocialPostContentTag(row.secondaryTag);
+        const tags: SocialPostContentTag[] =
+          secondary && secondary !== primary ? [primary, secondary] : [primary];
+        const rawConf = Number(row.confidence);
+        const confidence = Number.isFinite(rawConf)
+          ? Math.max(50, Math.min(100, Math.round(rawConf)))
+          : 82;
+        classifications.push({
+          postId: p.postId,
+          primaryTag: primary,
+          tags,
+          confidence,
+          rationale: String(row.rationale || '').trim().slice(0, 180),
+        });
+      }
+    }
+
+    return { classifications, execution: lastExecution };
+  }
+
+  /**
+   * Gemini AI — Suggest relevant English & Tamil (தமிழ்) WhatsApp auto-reply trigger
+   * keywords based on the automated response body, rule title, and category.
+   */
+  async suggestAutoReplyKeywords(params: {
+    restaurantName: string;
+    replyBody: string;
+    title?: string;
+    category?: string;
+    matchType?: string;
+    language?: 'en' | 'ta' | 'bilingual';
+    existingKeywords?: string[];
+  }): Promise<{
+    englishKeywords: string[];
+    tamilKeywords: string[];
+    combinedKeywords: string[];
+    rationale: string;
+    execution: GeminiExecutionMetadata;
+  }> {
+    const cleanBody = String(params.replyBody || '').trim();
+    if (!cleanBody) {
+      const err: any = new Error(
+        'Reply body is required so Gemini can suggest relevant Tamil and English keywords.'
+      );
+      err.status = 400;
+      throw err;
+    }
+
+    const responseSchema = {
+      type: Type.OBJECT,
+      properties: {
+        englishKeywords: {
+          type: Type.ARRAY,
+          items: { type: Type.STRING },
+          description:
+            '6 to 10 concise lowercase English (or common Tanglish) trigger keywords or short phrases customers type on WhatsApp.',
+        },
+        tamilKeywords: {
+          type: Type.ARRAY,
+          items: { type: Type.STRING },
+          description:
+            '4 to 8 concise Tamil script (தமிழ்) trigger keywords or short phrases customers type on WhatsApp.',
+        },
+        rationale: {
+          type: Type.STRING,
+          description: 'One short sentence explaining the customer intents covered by these keywords.',
+        },
+      },
+      required: ['englishKeywords', 'tamilKeywords', 'rationale'],
+    };
+
+    const systemInstruction = [
+      'You are a bilingual Tamil and English restaurant WhatsApp automation specialist.',
+      'Given an automated reply message body, suggest high-precision trigger keywords and short 1-3 word phrases that real customers actually type on WhatsApp when expecting this reply.',
+      'Rules:',
+      '1. Return BOTH natural English keywords (plus common South Indian Tanglish words where helpful, e.g., "parcel", "timing") in englishKeywords AND authentic Tamil script (தமிழ்) words in tamilKeywords.',
+      '2. Keep each keyword concise (1–3 words, under 40 characters) with no punctuation, emojis, or leading/trailing commas.',
+      '3. Avoid overly generic stop-words (like "hi", "hello", "yes", "ok", "thanks") that would falsely trigger the wrong auto-reply rule.',
+      '4. Tailor keywords tightly to the specific intent in the replyBody (e.g., reservations, hours/location, menu/prices, parcel/delivery, catering, feedback, or specific dishes mentioned).',
+      '5. Return valid JSON matching the schema.',
+    ].join('\n');
+
+    const prompt = JSON.stringify({
+      restaurantName: params.restaurantName,
+      ruleTitle: String(params.title || '').trim() || null,
+      category: String(params.category || '').trim() || null,
+      matchType: String(params.matchType || 'keywords').trim(),
+      ruleLanguage: params.language || 'bilingual',
+      existingKeywords: Array.isArray(params.existingKeywords)
+        ? params.existingKeywords.slice(0, 20)
+        : [],
+      replyBody: redactSensitiveText(cleanBody.slice(0, 2000)),
+    });
+
+    const { parsed, execution } = await this.invokeWithRetryAndFallback({
+      systemInstruction,
+      prompt,
+      responseSchema,
+      module: 'marketing',
+    });
+
+    const normalizeList = (raw: unknown, maxItems: number): string[] => {
+      if (!Array.isArray(raw)) return [];
+      const seen = new Set<string>();
+      const out: string[] = [];
+      for (const item of raw) {
+        const cleaned = String(item ?? '')
+          .replace(/[,;\n\r]+/g, ' ')
+          .replace(/\s+/g, ' ')
+          .trim()
+          .slice(0, 60);
+        if (!cleaned) continue;
+        const key = cleaned.toLowerCase();
+        if (seen.has(key)) continue;
+        seen.add(key);
+        out.push(cleaned);
+        if (out.length >= maxItems) break;
+      }
+      return out;
+    };
+
+    const englishKeywords = normalizeList(parsed?.englishKeywords, 10);
+    const tamilKeywords = normalizeList(parsed?.tamilKeywords, 8);
+
+    const combinedSeen = new Set<string>();
+    const combinedKeywords: string[] = [];
+    for (const kw of [...englishKeywords, ...tamilKeywords]) {
+      const key = kw.toLowerCase();
+      if (combinedSeen.has(key)) continue;
+      combinedSeen.add(key);
+      combinedKeywords.push(kw);
+      if (combinedKeywords.length >= 20) break;
+    }
+
+    if (combinedKeywords.length === 0) {
+      throw new Error('Gemini did not return any trigger keywords for this reply body.');
+    }
+
+    return {
+      englishKeywords,
+      tamilKeywords,
+      combinedKeywords,
+      rationale: String(parsed?.rationale || '').trim().slice(0, 220),
+      execution,
+    };
   }
 
   startSchedulerHeartbeat(): void {

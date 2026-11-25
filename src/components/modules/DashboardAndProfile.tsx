@@ -1880,16 +1880,21 @@ export function ConnectionsHubView({
   });
   const [savingMeta, setSavingMeta] = useState(false);
   const [authorizingMeta, setAuthorizingMeta] = useState(false);
+  const [metaDirectToken, setMetaDirectToken] = useState('');
+  const [savingMetaToken, setSavingMetaToken] = useState(false);
   const [runningMetaDiag, setRunningMetaDiag] = useState(false);
   const [metaDiag, setMetaDiag] = useState<MetaDiagnosticsReport | null>(null);
   const [copiedField, setCopiedField] = useState<string | null>(null);
-  const [showMetaChecklist, setShowMetaChecklist] = useState(true);
+  const [showMetaChecklist, setShowMetaChecklist] = useState(false);
   const processedMetaTsRef = useRef<number>(0);
 
   const [waForm, setWaForm] = useState({
     displayPhoneNumber: String(waInt?.metadata?.displayPhoneNumber || waInt?.accountIdentity || '+91 78717 97171'),
-    phoneNumberId: String(waInt?.metadata?.phoneNumberId || '1353107624562971'),
-    wabaId: String(waInt?.metadata?.wabaId || ''),
+    phoneNumberId:
+      waInt?.metadata?.phoneNumberId && waInt.metadata.phoneNumberId !== '1353107624562971'
+        ? String(waInt.metadata.phoneNumberId)
+        : '779454168588200',
+    wabaId: String(waInt?.metadata?.wabaId || '659350459843324'),
     webhookVerifyToken: String(waInt?.metadata?.webhookVerifyToken || 'localboost_wa_verify'),
     defaultTestRecipient: String(waInt?.metadata?.defaultTestRecipient || ''),
     accessToken: '',
@@ -2077,7 +2082,7 @@ export function ConnectionsHubView({
         setAuthorizingMeta(false);
         setStatusMsg({
           type: 'err',
-          text: 'Browser blocked the Meta OAuth popup window. Allow popups for this site and click Authorize again.',
+          text: 'Browser blocked the Meta OAuth popup window. Allow popups or paste a Meta Graph Access Token directly below.',
         });
       }
     } catch (err: any) {
@@ -2086,6 +2091,49 @@ export function ConnectionsHubView({
         type: 'err',
         text: err?.message || 'Could not initiate Meta OAuth authorization.',
       });
+    }
+  };
+
+  const handleSaveMetaDirectToken = async () => {
+    if (!canManage) return;
+    const trimmed = metaDirectToken.trim();
+    if (!trimmed) {
+      setStatusMsg({
+        type: 'err',
+        text: 'Paste a valid Meta Graph User, Page, or System User Access Token first.',
+      });
+      return;
+    }
+    setSavingMetaToken(true);
+    setStatusMsg(null);
+    try {
+      const exchangeRes = await apiRequest<{
+        connected: boolean;
+        metaId: string;
+        facebookPage: string | null;
+        instagramHandle: string | null;
+        pagesDiscovered: number;
+      }>(`/api/v1/restaurants/${workspace.restaurant.id}/meta/oauth/exchange`, {
+        method: 'POST',
+        body: JSON.stringify({
+          metaId: metaForm.metaId.trim() || DEFAULT_META_ID,
+          redirectUri,
+          accessToken: trimmed,
+        }),
+      });
+      setMetaDirectToken('');
+      await onRefresh();
+      setStatusMsg({
+        type: 'ok',
+        text: `Meta Graph token verified & encrypted in AES-256-GCM vault (Meta ID ${exchangeRes.metaId}). Discovered ${exchangeRes.pagesDiscovered} Facebook Page(s)${exchangeRes.facebookPage ? ` (${exchangeRes.facebookPage})` : ''}${exchangeRes.instagramHandle ? ` and Instagram ${exchangeRes.instagramHandle}` : ''}.`,
+      });
+    } catch (err: any) {
+      setStatusMsg({
+        type: 'err',
+        text: err?.message || 'Meta Graph API rejected the access token.',
+      });
+    } finally {
+      setSavingMetaToken(false);
     }
   };
 
@@ -2127,8 +2175,13 @@ export function ConnectionsHubView({
           prev.displayPhoneNumber ||
           '+91 78717 97171'
       ),
-      phoneNumberId: String(waInt?.metadata?.phoneNumberId || prev.phoneNumberId || '1353107624562971'),
-      wabaId: String(waInt?.metadata?.wabaId || prev.wabaId || ''),
+      phoneNumberId:
+        waInt?.metadata?.phoneNumberId && waInt.metadata.phoneNumberId !== '1353107624562971'
+          ? String(waInt.metadata.phoneNumberId)
+          : prev.phoneNumberId && prev.phoneNumberId !== '1353107624562971'
+            ? prev.phoneNumberId
+            : '779454168588200',
+      wabaId: String(waInt?.metadata?.wabaId || prev.wabaId || '659350459843324'),
       webhookVerifyToken: String(
         waInt?.metadata?.webhookVerifyToken || prev.webhookVerifyToken || 'localboost_wa_verify'
       ),
@@ -2343,6 +2396,10 @@ export function ConnectionsHubView({
   };
 
   const metaConnected = fbInt?.status === 'connected' || igInt?.status === 'connected';
+  const metaTokenActive =
+    fbInt?.metadata?.storageMode === 'server_encrypted_aes256_gcm' ||
+    igInt?.metadata?.storageMode === 'server_encrypted_aes256_gcm' ||
+    Boolean(fbInt?.metadata?.lastOAuthExchangeAt || igInt?.metadata?.lastOAuthExchangeAt);
   const waConnected = waInt?.status === 'connected';
   const gmbConnected = getIntegration('google_business')?.status === 'connected';
   const posConnected = getIntegration('pos')?.status === 'connected';
@@ -2386,11 +2443,12 @@ export function ConnectionsHubView({
         </div>
       )}
 
-      {/* Smart Google Business Profile Connection Card (Minimal 💚 when connected; full OAuth config when not connected) */}
+      {/* Smart Google Business Profile Connection Card (Minimal 💚 when connected & healthy; shows error/OAuth config when failing or disconnected) */}
       <SmartGmbConnectionPanel
         restaurantId={workspace.restaurant.id}
         canManage={canManage}
         initialStatus={gmbConnectionStatus ?? null}
+        syncState={workspace.gbpSyncState ?? null}
         onStatusChange={onGmbConnectionStatusChange}
         onWorkspaceRefresh={onRefresh}
       />
@@ -2401,11 +2459,13 @@ export function ConnectionsHubView({
           <div className="space-y-1">
             <div className="flex items-center gap-2">
               <span className="relative flex h-3.5 w-3.5 shrink-0">
-                {metaConnected ? (
+                {metaTokenActive ? (
                   <>
                     <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
                     <span className="relative inline-flex rounded-full h-3.5 w-3.5 bg-emerald-500 border-2 border-white" />
                   </>
+                ) : metaConnected ? (
+                  <span className="relative inline-flex rounded-full h-3.5 w-3.5 bg-blue-500 border-2 border-white" />
                 ) : (
                   <span className="relative inline-flex rounded-full h-3.5 w-3.5 bg-slate-300 border-2 border-white" />
                 )}
@@ -2415,7 +2475,7 @@ export function ConnectionsHubView({
               </h2>
             </div>
             <p className="text-xs text-slate-600 break-words">
-              {metaConnected ? (
+              {metaTokenActive ? (
                 <span>
                   Connected Account:{' '}
                   <strong className="text-slate-900">
@@ -2424,6 +2484,14 @@ export function ConnectionsHubView({
                   </strong>{' '}
                   <span className="font-mono break-all">(Meta ID: {activeMetaId})</span>
                 </span>
+              ) : metaConnected ? (
+                <span>
+                  Meta ID linked ({activeMetaId}) for{' '}
+                  <strong className="text-slate-900">
+                    {metaForm.facebookPageName} &amp; {metaForm.instagramHandle}
+                  </strong>
+                  . Authorize Meta OAuth2 or vault a Meta Graph Access Token below to enable live Facebook &amp; Instagram post syncing.
+                </span>
               ) : (
                 <span>Connect your Facebook Page and Instagram Business handle for automated publishing and reputation sync.</span>
               )}
@@ -2431,7 +2499,7 @@ export function ConnectionsHubView({
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
-            {metaConnected && !expandedChannels['meta'] ? (
+            {metaTokenActive && !expandedChannels['meta'] ? (
               <button
                 type="button"
                 onClick={() => toggleExpand('meta')}
@@ -2439,7 +2507,7 @@ export function ConnectionsHubView({
               >
                 <span>Configure</span>
               </button>
-            ) : metaConnected && expandedChannels['meta'] ? (
+            ) : metaTokenActive && expandedChannels['meta'] ? (
               <button
                 type="button"
                 onClick={() => toggleExpand('meta')}
@@ -2449,10 +2517,15 @@ export function ConnectionsHubView({
               </button>
             ) : null}
             <div className="flex items-center gap-1.5 text-xs font-medium">
-              {metaConnected ? (
+              {metaTokenActive ? (
                 <span className="inline-flex items-center gap-1 text-emerald-700 bg-emerald-50 px-2.5 py-1 rounded-full border border-emerald-200">
                   <CheckCircle2 className="w-3.5 h-3.5" />
                   <span>Connected</span>
+                </span>
+              ) : metaConnected ? (
+                <span className="inline-flex items-center gap-1 text-blue-700 bg-blue-50 px-2.5 py-1 rounded-full border border-blue-200">
+                  <Activity className="w-3.5 h-3.5" />
+                  <span>ID Linked · Token Needed</span>
                 </span>
               ) : (
                 <span className="inline-flex items-center gap-1 text-amber-700 bg-amber-50 px-2.5 py-1 rounded-full border border-amber-200">
@@ -2464,7 +2537,7 @@ export function ConnectionsHubView({
           </div>
         </div>
 
-        {(!metaConnected || expandedChannels['meta']) && (
+        {(!metaTokenActive || expandedChannels['meta']) && (
           <form onSubmit={handleSaveMetaConfig} className="grid grid-cols-1 md:grid-cols-3 gap-4 pt-4 border-t border-slate-100">
             <div>
               <label className="block text-xs font-medium text-slate-700 mb-1">
@@ -2560,10 +2633,40 @@ export function ConnectionsHubView({
                 )}
               </div>
             </div>
+
+            {canManage && (
+              <div className="md:col-span-3 pt-3 border-t border-slate-100 space-y-2">
+                <label className="block text-xs font-medium text-slate-700">
+                  Direct Meta Graph Access Token (System User / Page / User Token — AES-256-GCM Encrypted)
+                </label>
+                <p className="text-[11px] text-slate-500">
+                  Recommended on mobile or preview browsers if OAuth popups are blocked. Paste a Meta Graph API token with{' '}
+                  <span className="font-mono">pages_read_engagement</span> / <span className="font-mono">instagram_basic</span>; it is verified live and stored encrypted on the server.
+                </p>
+                <div className="flex flex-col sm:flex-row gap-2">
+                  <input
+                    type="password"
+                    autoComplete="off"
+                    value={metaDirectToken}
+                    onChange={(e) => setMetaDirectToken(e.target.value)}
+                    placeholder="EAAG..."
+                    className="flex-1 px-3 py-2 text-xs font-mono border border-slate-300 rounded-md"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => void handleSaveMetaDirectToken()}
+                    disabled={savingMetaToken || !metaDirectToken.trim()}
+                    className="px-4 py-2 text-xs font-medium text-white bg-slate-900 hover:bg-slate-800 disabled:opacity-50 rounded-md cursor-pointer whitespace-nowrap shrink-0"
+                  >
+                    {savingMetaToken ? 'Verifying & Encrypting...' : 'Verify & Vault Token'}
+                  </button>
+                </div>
+              </div>
+            )}
           </form>
         )}
 
-        {showMetaChecklist && (!metaConnected || expandedChannels['meta']) && (
+        {showMetaChecklist && (!metaTokenActive || expandedChannels['meta']) && (
           <div className="pt-4 border-t border-slate-200 space-y-3 text-xs">
             <p className="font-semibold text-slate-900">
               Meta for Developers Whitelist Checklist (App ID {metaForm.metaId || DEFAULT_META_ID})
@@ -2619,7 +2722,7 @@ export function ConnectionsHubView({
           </div>
         )}
 
-        {metaDiag && (!metaConnected || expandedChannels['meta']) && (
+        {metaDiag && (!metaTokenActive || expandedChannels['meta']) && (
           <div className="pt-4 border-t border-slate-200 space-y-3 text-xs">
             <div className="flex flex-wrap items-center justify-between gap-2 text-slate-600">
               <div className="flex flex-wrap items-center gap-2">
@@ -2628,7 +2731,7 @@ export function ConnectionsHubView({
                 <span className="font-mono tabular-nums">ID {metaDiag.configuredMetaId}</span>
                 <span aria-hidden="true">·</span>
                 <span>
-                  AES-256-GCM Vault: <strong className="text-slate-900">{metaDiag.vault.integrity}</strong>
+                  AES-256-GCM Vault: <strong className="text-slate-900">{metaDiag.vault?.integrity ?? 'unknown'}</strong>
                 </span>
                 <span aria-hidden="true">·</span>
                 <span>
@@ -2639,11 +2742,11 @@ export function ConnectionsHubView({
                 </span>
               </div>
               <span className="font-mono tabular-nums text-slate-500">
-                Checked {new Date(metaDiag.checkedAt).toLocaleTimeString()}
+                Checked {metaDiag.checkedAt ? new Date(metaDiag.checkedAt).toLocaleTimeString() : 'just now'}
               </span>
             </div>
             <div className="divide-y divide-slate-100">
-              {metaDiag.liveProbes.map((probe) => (
+              {(Array.isArray(metaDiag.liveProbes) ? metaDiag.liveProbes : []).map((probe) => (
                 <div key={probe.id} className="py-2 first:pt-0 last:pb-0 flex items-start justify-between gap-3">
                   <div className="space-y-0.5 min-w-0">
                     <p className="font-medium text-slate-900 break-words">
@@ -2695,6 +2798,12 @@ export function ConnectionsHubView({
       <WhatsAppInboxCard
         restaurantId={workspace.restaurant.id}
         restaurantName={workspace.restaurant.name}
+        whatsappPhone={
+          waInt?.metadata?.displayPhoneNumber ||
+          waInt?.accountIdentity ||
+          workspace.locations.find((l) => l.isPrimary)?.phone ||
+          '+91 78717 97171'
+        }
         canManage={canManage}
         refreshSignal={waInboxRefreshKey}
         onAutoReplyTriggered={() => setWaAutoReplyRefreshKey((prev) => prev + 1)}
@@ -3065,19 +3174,19 @@ export function ConnectionsHubView({
                 <span className="font-semibold text-slate-900">WhatsApp Cloud API Report</span>
                 <span aria-hidden="true">·</span>
                 <span>
-                  Vault: <strong className="text-slate-900">{waDiag.vault.integrity}</strong>
+                  Vault: <strong className="text-slate-900">{waDiag.vault?.integrity ?? 'unknown'}</strong>
                 </span>
                 <span aria-hidden="true">·</span>
                 <span>
-                  Quality Rating: <strong className="text-slate-900">{waDiag.qualityRating}</strong>
+                  Quality Rating: <strong className="text-slate-900">{waDiag.qualityRating ?? 'Unknown'}</strong>
                 </span>
               </div>
               <span className="font-mono tabular-nums text-slate-500">
-                Checked {new Date(waDiag.checkedAt).toLocaleTimeString()}
+                Checked {waDiag.checkedAt ? new Date(waDiag.checkedAt).toLocaleTimeString() : 'just now'}
               </span>
             </div>
             <div className="divide-y divide-slate-100">
-              {waDiag.liveProbes.map((probe) => (
+              {(Array.isArray(waDiag.liveProbes) ? waDiag.liveProbes : []).map((probe) => (
                 <div key={probe.id} className="py-2 first:pt-0 last:pb-0 flex items-start justify-between gap-3">
                   <div className="space-y-0.5 min-w-0">
                     <p className="font-medium text-slate-900 break-words">

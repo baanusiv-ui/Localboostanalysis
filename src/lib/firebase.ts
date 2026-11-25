@@ -3,6 +3,7 @@ import {
   getAuth,
   getRedirectResult,
   GoogleAuthProvider,
+  onAuthStateChanged,
   reauthenticateWithPopup,
   signInWithPopup,
 } from 'firebase/auth';
@@ -101,6 +102,12 @@ testConnection();
 
 // Ephemeral handoff-only reference cleared immediately after backend exchange
 let ephemeralGoogleAccessToken: string | null = null;
+
+onAuthStateChanged(auth, (user) => {
+  if (!user) {
+    ephemeralGoogleAccessToken = null;
+  }
+});
 
 export function getGoogleBusinessAccessToken(): string | null {
   return ephemeralGoogleAccessToken;

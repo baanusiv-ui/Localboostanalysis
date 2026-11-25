@@ -1,11 +1,16 @@
 import crypto from 'crypto';
 import type {
+  NegativeSentimentTrendAlert,
   ReviewAnalysisItem,
   ReviewItem,
   ReviewResponseItem,
+  ReviewResponseTemplateCategory,
+  ReviewSentimentTrendsReport,
   ReviewsOverviewMetrics,
   ReviewTopicCategory,
   ReviewWorkflowStatus,
+  SentimentTrendPeriodPoint,
+  TopicSentimentTrendSummary,
 } from '../lib/api.ts';
 import {
   AiProviderError,
@@ -25,6 +30,78 @@ export const REVIEW_TOPICS: ReviewTopicCategory[] = [
   'Delivery',
   'Other',
 ];
+
+export const REVIEW_TEMPLATE_CATEGORIES: ReviewResponseTemplateCategory[] = [
+  'positive',
+  'neutral',
+  'negative',
+  'apology',
+  'service_recovery',
+  'general',
+];
+
+export function validateAndSanitizeReviewTemplateInput(raw: {
+  title?: unknown;
+  category?: unknown;
+  language?: unknown;
+  body?: unknown;
+}): {
+  title: string;
+  category: ReviewResponseTemplateCategory;
+  language: 'en' | 'ta' | 'bilingual';
+  body: string;
+} {
+  const title = String(raw.title ?? '').trim();
+  if (!title) {
+    throw new Error('Template title is required.');
+  }
+  if (title.length > 120) {
+    throw new Error('Template title must be 120 characters or fewer.');
+  }
+
+  const body = String(raw.body ?? '').trim();
+  if (!body) {
+    throw new Error('Template response text is required.');
+  }
+  if (body.length > 2000) {
+    throw new Error('Template response text must be 2000 characters or fewer.');
+  }
+
+  const rawCategory = String(raw.category ?? 'general').trim().toLowerCase();
+  const category = (
+    REVIEW_TEMPLATE_CATEGORIES.includes(rawCategory as ReviewResponseTemplateCategory)
+      ? rawCategory
+      : 'general'
+  ) as ReviewResponseTemplateCategory;
+
+  const rawLanguage = String(raw.language ?? '').trim().toLowerCase();
+  const bodyWithoutPlaceholders = body.replace(/\{\{\s*[a-zA-Z0-9_]+\s*\}\}/g, '');
+  const language: 'en' | 'ta' | 'bilingual' =
+    rawLanguage === 'en' || rawLanguage === 'ta' || rawLanguage === 'bilingual'
+      ? rawLanguage
+      : detectLanguageFromText(bodyWithoutPlaceholders);
+
+  return { title, category, language, body };
+}
+
+export function renderReviewResponseTemplate(
+  templateBody: string,
+  vars: {
+    customerName?: string | null;
+    restaurantName?: string | null;
+    rating?: number | null;
+  }
+): string {
+  const customerName = String(vars.customerName || 'Valued Guest').trim() || 'Valued Guest';
+  const restaurantName = String(vars.restaurantName || 'our restaurant').trim() || 'our restaurant';
+  const ratingText =
+    typeof vars.rating === 'number' && Number.isFinite(vars.rating) ? `${vars.rating}/5` : '';
+
+  return String(templateBody || '')
+    .replace(/\{\{\s*customerName\s*\}\}/gi, customerName)
+    .replace(/\{\{\s*restaurantName\s*\}\}/gi, restaurantName)
+    .replace(/\{\{\s*rating\s*\}\}/gi, ratingText);
+}
 
 export interface ReviewFilterParams {
   range?: 'today' | '7d' | '30d' | '90d' | 'custom' | 'all';
@@ -290,6 +367,8 @@ export function computeReviewsOverview(
     .sort((a, b) => b.count - a.count)
     .slice(0, 12);
 
+  const sentimentTrends = computeSentimentTrendAnalysis(allReviews, analyses, responses, filters);
+
   return {
     totalReviews,
     averageRating,
@@ -310,6 +389,532 @@ export function computeReviewsOverview(
     ratingTrend,
     sourcePerformance,
     recurringPatterns,
+    sentimentTrends,
+  };
+}
+
+interface CanonicalTopicDefinition {
+  topicKey: string;
+  label: string;
+  core: boolean;
+  sourceTopics: string[];
+  keywords: string[];
+  recommendedAction: string;
+}
+
+const CANONICAL_SENTIMENT_TOPICS: CanonicalTopicDefinition[] = [
+  {
+    topicKey: 'food_quality',
+    label: 'Food Quality',
+    core: true,
+    sourceTopics: ['Food', 'Taste'],
+    keywords: [
+      'food',
+      'taste',
+      'tasty',
+      'flavor',
+      'flavour',
+      'quality',
+      'fresh',
+      'stale',
+      'cold',
+      'burnt',
+      'spicy',
+      'sweet',
+      'salty',
+      'dish',
+      'coffee',
+      'paanagam',
+      'dosa',
+      'idli',
+      'pongal',
+      'meal',
+      'portion',
+      'ருசி',
+      'சுவை',
+      'உணவு',
+      'பானகம்',
+      'காபி',
+    ],
+    recommendedAction:
+      'Audit kitchen prep temperatures, ingredient freshness, and recipe consistency on the affected dishes with the head chef.',
+  },
+  {
+    topicKey: 'service_speed',
+    label: 'Service Speed',
+    core: true,
+    sourceTopics: ['Waiting Time', 'Service'],
+    keywords: [
+      'service',
+      'speed',
+      'slow',
+      'wait',
+      'waiting',
+      'delay',
+      'delayed',
+      'late',
+      'queue',
+      'minutes',
+      'quick',
+      'fast',
+      'prompt',
+      'order',
+      'billing',
+      'நேரம்',
+      'தாமதம்',
+      'சர்வீஸ்',
+      'சேவை',
+    ],
+    recommendedAction:
+      'Inspect peak-hour kitchen ticket times, order handoffs, and table turnaround bottlenecks with the shift supervisor.',
+  },
+  {
+    topicKey: 'ambiance',
+    label: 'Ambiance',
+    core: true,
+    sourceTopics: ['Ambience'],
+    keywords: [
+      'ambiance',
+      'ambience',
+      'atmosphere',
+      'seating',
+      'decor',
+      'lighting',
+      'music',
+      'noise',
+      'noisy',
+      'crowded',
+      'ac',
+      'air conditioning',
+      'parking',
+      'vibe',
+      'cozy',
+      'இருக்கை',
+      'சூழல்',
+    ],
+    recommendedAction:
+      'Review dining room lighting, noise levels, AC comfort, and seating layout during peak service periods.',
+  },
+  {
+    topicKey: 'staff',
+    label: 'Staff & Hospitality',
+    core: false,
+    sourceTopics: ['Staff'],
+    keywords: [
+      'staff',
+      'waiter',
+      'server',
+      'cashier',
+      'manager',
+      'rude',
+      'friendly',
+      'polite',
+      'courteous',
+      'attentive',
+      'attitude',
+      'பணியாளர்',
+    ],
+    recommendedAction:
+      'Hold a quick shift briefing on warm guest greetings, attentiveness, and escalation etiquette.',
+  },
+  {
+    topicKey: 'hygiene',
+    label: 'Hygiene & Cleanliness',
+    core: false,
+    sourceTopics: ['Hygiene'],
+    keywords: [
+      'hygiene',
+      'clean',
+      'cleanliness',
+      'dirty',
+      'washroom',
+      'restroom',
+      'table',
+      'sanitation',
+      'cockroach',
+      'hair',
+      'சுத்தம்',
+    ],
+    recommendedAction:
+      'Run an immediate floor, table, and washroom sanitation audit and log corrective checks with shift leads.',
+  },
+  {
+    topicKey: 'value_pricing',
+    label: 'Value & Pricing',
+    core: false,
+    sourceTopics: ['Price'],
+    keywords: [
+      'price',
+      'pricing',
+      'costly',
+      'expensive',
+      'overpriced',
+      'affordable',
+      'value',
+      'bill',
+      'worth',
+      'விலை',
+    ],
+    recommendedAction:
+      'Review portion-to-price alignment and highlight combo value options clearly on menus and table cards.',
+  },
+  {
+    topicKey: 'delivery',
+    label: 'Delivery & Packaging',
+    core: false,
+    sourceTopics: ['Delivery'],
+    keywords: [
+      'delivery',
+      'takeaway',
+      'parcel',
+      'packaging',
+      'spilled',
+      'leaked',
+      'swiggy',
+      'zomato',
+      'பேக்கிங்',
+    ],
+    recommendedAction:
+      'Audit tamper-proof seals, spill-resistant beverage containers, and takeaway packing checklists.',
+  },
+];
+
+export function extractCanonicalSentimentTopics(
+  review: ReviewItem,
+  analysis?: ReviewAnalysisItem
+): string[] {
+  const matchedKeys = new Set<string>();
+  const rawTopics = new Set<string>();
+
+  if (analysis?.mainTopic) rawTopics.add(analysis.mainTopic.toLowerCase());
+  for (const t of analysis?.secondaryTopics || []) {
+    if (t) rawTopics.add(String(t).toLowerCase());
+  }
+  for (const t of review.topics || []) {
+    if (t) rawTopics.add(String(t).toLowerCase());
+  }
+
+  const commentLower = String(review.comment || '').toLowerCase();
+
+  for (const def of CANONICAL_SENTIMENT_TOPICS) {
+    const matchesStructuredTopic = def.sourceTopics.some((src) =>
+      rawTopics.has(src.toLowerCase())
+    );
+    const matchesText = def.keywords.some((kw) => commentLower.includes(kw));
+    if (matchesStructuredTopic || matchesText) {
+      matchedKeys.add(def.topicKey);
+    }
+  }
+
+  return Array.from(matchedKeys);
+}
+
+function getIsoWeekStart(isoDate: string): string {
+  const dt = new Date(`${isoDate}T00:00:00.000Z`);
+  if (Number.isNaN(dt.getTime())) return isoDate;
+  const day = dt.getUTCDay(); // 0=Sun..6=Sat
+  const diffToMonday = day === 0 ? -6 : 1 - day;
+  dt.setUTCDate(dt.getUTCDate() + diffToMonday);
+  return dt.toISOString().slice(0, 10);
+}
+
+function formatTrendPeriodLabel(period: string, granularity: 'day' | 'week' | 'month'): string {
+  if (granularity === 'month') {
+    const dt = new Date(`${period}-01T00:00:00.000Z`);
+    if (Number.isNaN(dt.getTime())) return period;
+    return new Intl.DateTimeFormat('en-IN', {
+      month: 'short',
+      year: '2-digit',
+      timeZone: 'UTC',
+    }).format(dt);
+  }
+  const dt = new Date(`${period}T00:00:00.000Z`);
+  if (Number.isNaN(dt.getTime())) return period;
+  const formatted = new Intl.DateTimeFormat('en-IN', {
+    day: '2-digit',
+    month: 'short',
+    timeZone: 'UTC',
+  }).format(dt);
+  return granularity === 'week' ? `Wk ${formatted}` : formatted;
+}
+
+function buildPeriodPoint(
+  period: string,
+  granularity: 'day' | 'week' | 'month',
+  counts: { positive: number; neutral: number; negative: number }
+): SentimentTrendPeriodPoint {
+  const total = counts.positive + counts.neutral + counts.negative;
+  return {
+    period,
+    label: formatTrendPeriodLabel(period, granularity),
+    positive: counts.positive,
+    neutral: counts.neutral,
+    negative: counts.negative,
+    total,
+    positivePct: total > 0 ? Math.round((counts.positive / total) * 100) : 0,
+    negativePct: total > 0 ? Math.round((counts.negative / total) * 100) : 0,
+    netSentimentScore:
+      total > 0 ? Math.round(((counts.positive - counts.negative) / total) * 100) : 0,
+  };
+}
+
+export function computeSentimentTrendAnalysis(
+  allReviews: ReviewItem[],
+  analyses: ReviewAnalysisItem[],
+  responses: ReviewResponseItem[],
+  filters: ReviewFilterParams = {}
+): ReviewSentimentTrendsReport {
+  const analysesByReview = new Map<number, ReviewAnalysisItem>();
+  for (const a of analyses) analysesByReview.set(a.reviewId, a);
+  const responsesByReview = new Map<number, ReviewResponseItem>();
+  for (const r of responses) responsesByReview.set(r.reviewId, r);
+
+  const scoped = filterReviews(allReviews, analysesByReview, responsesByReview, filters)
+    .filter(
+      (r) =>
+        inferEffectiveWorkflowStatus(r, analysesByReview.get(r.id), responsesByReview.get(r.id)) !==
+        'archived'
+    )
+    .map((r) => {
+      const analysis = analysesByReview.get(r.id);
+      const rawDate = String(r.reviewDate || r.createdAt || '').slice(0, 10);
+      const validDate = /^\d{4}-\d{2}-\d{2}$/.test(rawDate)
+        ? rawDate
+        : new Date().toISOString().slice(0, 10);
+      const sRaw = (
+        analysis?.sentiment ||
+        r.sentiment ||
+        (r.rating >= 4 ? 'Positive' : r.rating === 3 ? 'Neutral' : 'Negative')
+      ).toLowerCase();
+      const sentiment: 'positive' | 'neutral' | 'negative' =
+        sRaw === 'positive' ? 'positive' : sRaw === 'negative' ? 'negative' : 'neutral';
+      const topicKeys = extractCanonicalSentimentTopics(r, analysis);
+      return {
+        review: r,
+        date: validDate,
+        sentiment,
+        topicKeys,
+      };
+    })
+    .sort((a, b) => a.date.localeCompare(b.date) || Number(a.review.id) - Number(b.review.id));
+
+  let granularity: 'day' | 'week' | 'month' = 'day';
+  if (scoped.length >= 2) {
+    const firstMs = Date.parse(`${scoped[0].date}T00:00:00.000Z`);
+    const lastMs = Date.parse(`${scoped[scoped.length - 1].date}T00:00:00.000Z`);
+    const spanDays = Number.isFinite(firstMs) && Number.isFinite(lastMs)
+      ? Math.round((lastMs - firstMs) / (24 * 60 * 60 * 1000))
+      : 0;
+    if (spanDays > 120) {
+      granularity = 'month';
+    } else if (spanDays > 21) {
+      granularity = 'week';
+    } else {
+      granularity = 'day';
+    }
+  }
+
+  const bucketKeyForDate = (date: string): string => {
+    if (granularity === 'month') return date.slice(0, 7);
+    if (granularity === 'week') return getIsoWeekStart(date);
+    return date;
+  };
+
+  const allPeriodSet = new Set<string>();
+  const overallBuckets = new Map<string, { positive: number; neutral: number; negative: number }>();
+
+  for (const item of scoped) {
+    const period = bucketKeyForDate(item.date);
+    allPeriodSet.add(period);
+    const bucket = overallBuckets.get(period) || { positive: 0, neutral: 0, negative: 0 };
+    bucket[item.sentiment] += 1;
+    overallBuckets.set(period, bucket);
+  }
+
+  const sortedPeriods = Array.from(allPeriodSet).sort((a, b) => a.localeCompare(b));
+  const overallTimeline: SentimentTrendPeriodPoint[] = sortedPeriods.map((period) =>
+    buildPeriodPoint(
+      period,
+      granularity,
+      overallBuckets.get(period) || { positive: 0, neutral: 0, negative: 0 }
+    )
+  );
+
+  const topics: TopicSentimentTrendSummary[] = [];
+  const negativeTrendAlerts: NegativeSentimentTrendAlert[] = [];
+
+  for (const def of CANONICAL_SENTIMENT_TOPICS) {
+    const topicMentions = scoped.filter((item) => item.topicKeys.includes(def.topicKey));
+    if (!def.core && topicMentions.length === 0) {
+      continue;
+    }
+
+    const topicBuckets = new Map<string, { positive: number; neutral: number; negative: number }>();
+    let positiveCount = 0;
+    let neutralCount = 0;
+    let negativeCount = 0;
+
+    for (const m of topicMentions) {
+      if (m.sentiment === 'positive') positiveCount += 1;
+      else if (m.sentiment === 'negative') negativeCount += 1;
+      else neutralCount += 1;
+
+      const period = bucketKeyForDate(m.date);
+      const b = topicBuckets.get(period) || { positive: 0, neutral: 0, negative: 0 };
+      b[m.sentiment] += 1;
+      topicBuckets.set(period, b);
+    }
+
+    const totalMentions = topicMentions.length;
+    const positivePct = totalMentions > 0 ? Math.round((positiveCount / totalMentions) * 100) : 0;
+    const negativePct = totalMentions > 0 ? Math.round((negativeCount / totalMentions) * 100) : 0;
+    const netSentimentScore =
+      totalMentions > 0 ? Math.round(((positiveCount - negativeCount) / totalMentions) * 100) : 0;
+
+    const timeline: SentimentTrendPeriodPoint[] = sortedPeriods.map((period) =>
+      buildPeriodPoint(
+        period,
+        granularity,
+        topicBuckets.get(period) || { positive: 0, neutral: 0, negative: 0 }
+      )
+    );
+
+    const activeTopicPeriods = timeline.filter((pt) => pt.total > 0);
+    let previousNegativePct: number | null = null;
+    let recentNegativePct: number | null = null;
+    let negativeDeltaPct: number | null = null;
+    let recentNegativeCount = 0;
+    let recentReviewIds: number[] = [];
+
+    if (activeTopicPeriods.length >= 2) {
+      const splitIdx = Math.floor(activeTopicPeriods.length / 2);
+      const prevSlice = activeTopicPeriods.slice(0, splitIdx);
+      const recentSlice = activeTopicPeriods.slice(splitIdx);
+
+      const prevTotal = prevSlice.reduce((sum, p) => sum + p.total, 0);
+      const prevNeg = prevSlice.reduce((sum, p) => sum + p.negative, 0);
+      const recTotal = recentSlice.reduce((sum, p) => sum + p.total, 0);
+      const recNeg = recentSlice.reduce((sum, p) => sum + p.negative, 0);
+
+      previousNegativePct = prevTotal > 0 ? Math.round((prevNeg / prevTotal) * 100) : 0;
+      recentNegativePct = recTotal > 0 ? Math.round((recNeg / recTotal) * 100) : 0;
+      negativeDeltaPct = recentNegativePct - previousNegativePct;
+      recentNegativeCount = recNeg;
+
+      const recentPeriodSet = new Set(recentSlice.map((p) => p.period));
+      recentReviewIds = topicMentions
+        .filter((m) => m.sentiment === 'negative' && recentPeriodSet.has(bucketKeyForDate(m.date)))
+        .map((m) => m.review.id);
+    } else if (topicMentions.length >= 2) {
+      const splitIdx = Math.floor(topicMentions.length / 2);
+      const prevSlice = topicMentions.slice(0, splitIdx);
+      const recentSlice = topicMentions.slice(splitIdx);
+
+      const prevNeg = prevSlice.filter((m) => m.sentiment === 'negative').length;
+      const recNegItems = recentSlice.filter((m) => m.sentiment === 'negative');
+      const recNeg = recNegItems.length;
+
+      previousNegativePct = prevSlice.length > 0 ? Math.round((prevNeg / prevSlice.length) * 100) : 0;
+      recentNegativePct = recentSlice.length > 0 ? Math.round((recNeg / recentSlice.length) * 100) : 0;
+      negativeDeltaPct = recentNegativePct - previousNegativePct;
+      recentNegativeCount = recNeg;
+      recentReviewIds = recNegItems.map((m) => m.review.id);
+    } else if (topicMentions.length === 1) {
+      recentNegativeCount = topicMentions[0].sentiment === 'negative' ? 1 : 0;
+      recentNegativePct = recentNegativeCount * 100;
+      recentReviewIds = recentNegativeCount > 0 ? [topicMentions[0].review.id] : [];
+    }
+
+    let trendDirection: TopicSentimentTrendSummary['trendDirection'] = 'insufficient_data';
+    if (totalMentions >= 2 && negativeDeltaPct !== null) {
+      if (negativeDeltaPct >= 15) {
+        trendDirection = 'declining';
+      } else if (negativeDeltaPct <= -15) {
+        trendDirection = 'improving';
+      } else {
+        trendDirection = 'stable';
+      }
+    }
+
+    topics.push({
+      topicKey: def.topicKey,
+      label: def.label,
+      sourceTopics: def.sourceTopics,
+      totalMentions,
+      positiveCount,
+      neutralCount,
+      negativeCount,
+      positivePct,
+      negativePct,
+      netSentimentScore,
+      previousNegativePct,
+      recentNegativePct,
+      negativeDeltaPct,
+      trendDirection,
+      timeline,
+    });
+
+    // Significant Negative Trend Alert Detection
+    const latestActivePeriod = activeTopicPeriods[activeTopicPeriods.length - 1] || null;
+    const isCriticalSurge =
+      negativeDeltaPct !== null && negativeDeltaPct >= 25 && recentNegativeCount >= 2;
+    const isCriticalSustained =
+      negativePct >= 50 && negativeCount >= 3 && recentNegativeCount >= 2;
+    const isWarningSurge =
+      negativeDeltaPct !== null && negativeDeltaPct >= 15 && recentNegativeCount >= 2;
+    const isWarningLatestSpike =
+      Boolean(latestActivePeriod) &&
+      latestActivePeriod.negative >= 2 &&
+      latestActivePeriod.negative > latestActivePeriod.positive;
+
+    if (isCriticalSurge || isCriticalSustained || isWarningSurge || isWarningLatestSpike) {
+      const severity: 'critical' | 'warning' =
+        isCriticalSurge || isCriticalSustained ? 'critical' : 'warning';
+      const effectiveRecentPct = recentNegativePct ?? negativePct;
+      const sampleIds = (
+        recentReviewIds.length > 0
+          ? recentReviewIds
+          : topicMentions.filter((m) => m.sentiment === 'negative').map((m) => m.review.id)
+      ).slice(0, 5);
+
+      const summary =
+        negativeDeltaPct !== null && negativeDeltaPct >= 15
+          ? `Negative mentions for ${def.label} jumped by +${negativeDeltaPct}% (from ${previousNegativePct ?? 0}% to ${effectiveRecentPct}%) with ${recentNegativeCount} recent negative review${recentNegativeCount === 1 ? '' : 's'}.`
+          : isCriticalSustained
+            ? `${def.label} shows sustained negative sentiment (${negativePct}% negative across ${totalMentions} mentions, including ${recentNegativeCount} recent complaint${recentNegativeCount === 1 ? '' : 's'}).`
+            : `${def.label} recorded ${latestActivePeriod?.negative ?? recentNegativeCount} negative reviews in the latest period (${latestActivePeriod?.label ?? 'recent'}), outweighing positive feedback.`;
+
+      negativeTrendAlerts.push({
+        id: `neg-trend-${def.topicKey}`,
+        topicKey: def.topicKey,
+        topicLabel: def.label,
+        severity,
+        title:
+          severity === 'critical'
+            ? `Significant Negative Trend Detected in ${def.label}`
+            : `Rising Negative Sentiment in ${def.label}`,
+        summary,
+        recentNegativeCount,
+        recentNegativePct: effectiveRecentPct,
+        previousNegativePct,
+        deltaPct: negativeDeltaPct,
+        recommendedAction: def.recommendedAction,
+        sampleReviewIds: sampleIds,
+      });
+    }
+  }
+
+  negativeTrendAlerts.sort((a, b) => {
+    if (a.severity !== b.severity) return a.severity === 'critical' ? -1 : 1;
+    return (b.deltaPct ?? 0) - (a.deltaPct ?? 0) || b.recentNegativeCount - a.recentNegativeCount;
+  });
+
+  return {
+    granularity,
+    totalAnalysedReviews: scoped.length,
+    overallTimeline,
+    topics,
+    negativeTrendAlerts,
   };
 }
 

@@ -1,5 +1,6 @@
 import { Router, type Response } from 'express';
 import {
+  deleteDoc,
   getDoc,
   nextNumericId,
   patchDoc,
@@ -13,6 +14,7 @@ import type {
   ReviewItem,
   ReviewResponseApprovalItem,
   ReviewResponseItem,
+  ReviewResponseTemplateItem,
   ReviewSourceItem,
   ReviewSyncLogItem,
 } from '../lib/api.ts';
@@ -32,6 +34,7 @@ import {
   filterReviews,
   generateBilingualResponseDraft,
   inferEffectiveWorkflowStatus,
+  validateAndSanitizeReviewTemplateInput,
   type ReviewFilterParams,
 } from '../services/reviews-intelligence.ts';
 import { aiRateLimiter, handleAiRouteError } from '../middleware/ai-error.ts';
@@ -192,13 +195,14 @@ reviewsIntelligenceRouter.get(
       const rParent = `restaurants/${restaurantId}`;
       const ownerFilter = [{ field: 'ownerUid', op: 'EQUAL' as const, value: uid }];
 
-      const [reviews, analyses, responses, approvals, syncLogs, sources] = await Promise.all([
+      const [reviews, analyses, responses, approvals, syncLogs, sources, templates] = await Promise.all([
         queryCollection<ReviewItem>(rParent, 'reviews', ownerFilter, token),
         queryCollection<ReviewAnalysisItem>(rParent, 'reviewAnalyses', ownerFilter, token).catch(() => []),
         queryCollection<ReviewResponseItem>(rParent, 'reviewResponses', ownerFilter, token).catch(() => []),
         queryCollection<ReviewResponseApprovalItem>(rParent, 'reviewResponseApprovals', ownerFilter, token).catch(() => []),
         queryCollection<ReviewSyncLogItem>(rParent, 'reviewSyncLogs', ownerFilter, token).catch(() => []),
         ensureAndRefreshReviewSources({ restaurantId, ownerUid: uid, idToken: token }),
+        queryCollection<ReviewResponseTemplateItem>(rParent, 'reviewResponseTemplates', ownerFilter, token).catch(() => []),
       ]);
 
       const analysesMap = new Map<number, ReviewAnalysisItem>();
@@ -241,6 +245,7 @@ reviewsIntelligenceRouter.get(
 
       approvals.sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
       syncLogs.sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
+      templates.sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)));
 
       res.json({
         reviews: filteredReviews,
@@ -250,6 +255,7 @@ reviewsIntelligenceRouter.get(
         approvals: approvals.slice(0, 80),
         sources,
         syncLogs: syncLogs.slice(0, 40),
+        templates,
         overview,
       });
     } catch (error: any) {
@@ -1091,6 +1097,36 @@ reviewsIntelligenceRouter.put(
         token
       );
 
+      // Optional template usage telemetry (never bypasses owner approval)
+      const appliedTemplateId = Number(req.body?.appliedTemplateId || 0);
+      if (Number.isInteger(appliedTemplateId) && appliedTemplateId > 0) {
+        const tpl = await getDoc<ReviewResponseTemplateItem & { ownerUid?: string }>(
+          `${rParent}/reviewResponseTemplates/${appliedTemplateId}`,
+          token
+        ).catch(() => null);
+        if (tpl && tpl.ownerUid === uid) {
+          await patchDoc(
+            `${rParent}/reviewResponseTemplates/${appliedTemplateId}`,
+            {
+              usageCount: Number(tpl.usageCount || 0) + 1,
+              updatedAt: nowIso,
+            },
+            token
+          ).catch(() => {});
+          await logReviewsAudit({
+            organisationId: req.organisationId!,
+            restaurantId,
+            ownerUid: uid,
+            actorUid: uid,
+            action: 'review.response_template_applied',
+            entityType: 'review_response_template',
+            entityId: appliedTemplateId,
+            metadata: { reviewId, responseVersion: savedResp.version, requiresOwnerApproval: true },
+            idToken: token,
+          });
+        }
+      }
+
       res.json({ response: savedResp, approvalInvalidated });
     } catch (error: any) {
       res.status(500).json({ error: error.message || 'Failed to save response draft.' });
@@ -1473,6 +1509,213 @@ reviewsIntelligenceRouter.post(
       res.json(updated);
     } catch (error: any) {
       res.status(500).json({ error: error.message || 'Failed to archive review.' });
+    }
+  }
+);
+
+// 11. List Saved Review Response Templates
+reviewsIntelligenceRouter.get(
+  '/restaurants/:restaurantId/reviews-intel/templates',
+  requireAuth,
+  async (req: AuthRequest, res: Response) => {
+    try {
+      const restaurantId = Number(req.params.restaurantId);
+      const token = req.idToken!;
+      const uid = req.user!.uid;
+      const restaurant = await verifyRestaurantTenant(restaurantId, req.organisationId!, token);
+      if (!restaurant) return res.status(404).json({ error: 'Restaurant not found.' });
+
+      const templates = await queryCollection<ReviewResponseTemplateItem>(
+        `restaurants/${restaurantId}`,
+        'reviewResponseTemplates',
+        [{ field: 'ownerUid', op: 'EQUAL', value: uid }],
+        token
+      ).catch(() => []);
+
+      templates.sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)));
+      res.json({ templates });
+    } catch (error: any) {
+      res.status(500).json({ error: error.message || 'Failed to load review response templates.' });
+    }
+  }
+);
+
+// 12. Create Review Response Template
+reviewsIntelligenceRouter.post(
+  '/restaurants/:restaurantId/reviews-intel/templates',
+  requireAuth,
+  requireRole(['owner', 'manager']),
+  async (req: AuthRequest, res: Response) => {
+    try {
+      const restaurantId = Number(req.params.restaurantId);
+      const token = req.idToken!;
+      const uid = req.user!.uid;
+      const restaurant = await verifyRestaurantTenant(restaurantId, req.organisationId!, token);
+      if (!restaurant) return res.status(404).json({ error: 'Restaurant not found.' });
+
+      let sanitized: ReturnType<typeof validateAndSanitizeReviewTemplateInput>;
+      try {
+        sanitized = validateAndSanitizeReviewTemplateInput({
+          title: req.body?.title,
+          category: req.body?.category,
+          language: req.body?.language,
+          body: req.body?.body,
+        });
+      } catch (validationErr: any) {
+        return res.status(400).json({ error: validationErr?.message || 'Invalid template input.' });
+      }
+
+      const templateId = nextNumericId();
+      const nowIso = new Date().toISOString();
+      const created = await setDoc<ReviewResponseTemplateItem & { ownerUid: string }>(
+        `restaurants/${restaurantId}/reviewResponseTemplates/${templateId}`,
+        {
+          id: templateId,
+          restaurantId,
+          ownerUid: uid,
+          title: sanitized.title,
+          category: sanitized.category,
+          language: sanitized.language,
+          body: sanitized.body,
+          usageCount: 0,
+          createdAt: nowIso,
+          updatedAt: nowIso,
+        },
+        token
+      );
+
+      await logReviewsAudit({
+        organisationId: req.organisationId!,
+        restaurantId,
+        ownerUid: uid,
+        actorUid: uid,
+        action: 'review.response_template_created',
+        entityType: 'review_response_template',
+        entityId: templateId,
+        metadata: { title: sanitized.title, category: sanitized.category, language: sanitized.language },
+        idToken: token,
+      });
+
+      res.status(201).json({ template: created });
+    } catch (error: any) {
+      res.status(500).json({ error: error.message || 'Failed to create review response template.' });
+    }
+  }
+);
+
+// 13. Update Review Response Template
+reviewsIntelligenceRouter.put(
+  '/restaurants/:restaurantId/reviews-intel/templates/:templateId',
+  requireAuth,
+  requireRole(['owner', 'manager']),
+  async (req: AuthRequest, res: Response) => {
+    try {
+      const restaurantId = Number(req.params.restaurantId);
+      const templateId = Number(req.params.templateId);
+      const token = req.idToken!;
+      const uid = req.user!.uid;
+      const restaurant = await verifyRestaurantTenant(restaurantId, req.organisationId!, token);
+      if (!restaurant) return res.status(404).json({ error: 'Restaurant not found.' });
+
+      if (!Number.isInteger(templateId) || templateId <= 0) {
+        return res.status(400).json({ error: 'Invalid template ID.' });
+      }
+
+      const existing = await getDoc<ReviewResponseTemplateItem & { ownerUid?: string }>(
+        `restaurants/${restaurantId}/reviewResponseTemplates/${templateId}`,
+        token
+      );
+      if (!existing || existing.ownerUid !== uid) {
+        return res.status(404).json({ error: 'Response template not found.' });
+      }
+
+      let sanitized: ReturnType<typeof validateAndSanitizeReviewTemplateInput>;
+      try {
+        sanitized = validateAndSanitizeReviewTemplateInput({
+          title: req.body?.title ?? existing.title,
+          category: req.body?.category ?? existing.category,
+          language: req.body?.language ?? existing.language,
+          body: req.body?.body ?? existing.body,
+        });
+      } catch (validationErr: any) {
+        return res.status(400).json({ error: validationErr?.message || 'Invalid template input.' });
+      }
+
+      const nowIso = new Date().toISOString();
+      const updated = await patchDoc<ReviewResponseTemplateItem>(
+        `restaurants/${restaurantId}/reviewResponseTemplates/${templateId}`,
+        {
+          title: sanitized.title,
+          category: sanitized.category,
+          language: sanitized.language,
+          body: sanitized.body,
+          updatedAt: nowIso,
+        },
+        token
+      );
+
+      await logReviewsAudit({
+        organisationId: req.organisationId!,
+        restaurantId,
+        ownerUid: uid,
+        actorUid: uid,
+        action: 'review.response_template_updated',
+        entityType: 'review_response_template',
+        entityId: templateId,
+        metadata: { title: sanitized.title, category: sanitized.category, language: sanitized.language },
+        idToken: token,
+      });
+
+      res.json({ template: updated });
+    } catch (error: any) {
+      res.status(500).json({ error: error.message || 'Failed to update review response template.' });
+    }
+  }
+);
+
+// 14. Delete Review Response Template
+reviewsIntelligenceRouter.delete(
+  '/restaurants/:restaurantId/reviews-intel/templates/:templateId',
+  requireAuth,
+  requireRole(['owner', 'manager']),
+  async (req: AuthRequest, res: Response) => {
+    try {
+      const restaurantId = Number(req.params.restaurantId);
+      const templateId = Number(req.params.templateId);
+      const token = req.idToken!;
+      const uid = req.user!.uid;
+      const restaurant = await verifyRestaurantTenant(restaurantId, req.organisationId!, token);
+      if (!restaurant) return res.status(404).json({ error: 'Restaurant not found.' });
+
+      if (!Number.isInteger(templateId) || templateId <= 0) {
+        return res.status(400).json({ error: 'Invalid template ID.' });
+      }
+
+      const existing = await getDoc<ReviewResponseTemplateItem & { ownerUid?: string }>(
+        `restaurants/${restaurantId}/reviewResponseTemplates/${templateId}`,
+        token
+      );
+      if (!existing || existing.ownerUid !== uid) {
+        return res.status(404).json({ error: 'Response template not found.' });
+      }
+
+      await deleteDoc(`restaurants/${restaurantId}/reviewResponseTemplates/${templateId}`, token);
+
+      await logReviewsAudit({
+        organisationId: req.organisationId!,
+        restaurantId,
+        ownerUid: uid,
+        actorUid: uid,
+        action: 'review.response_template_deleted',
+        entityType: 'review_response_template',
+        entityId: templateId,
+        metadata: { title: existing.title },
+        idToken: token,
+      });
+
+      res.json({ deleted: true, templateId });
+    } catch (error: any) {
+      res.status(500).json({ error: error.message || 'Failed to delete review response template.' });
     }
   }
 );

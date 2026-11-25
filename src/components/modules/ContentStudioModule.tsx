@@ -25,13 +25,16 @@ import {
   VideoGenerationSection,
 } from '../content-studio/CampaignCreationAndLifecycleSections';
 import { RtcfEngineSection } from '../content-studio/RtcfEngineSection';
+import { PomelliBrandStudioSection } from '../content-studio/PomelliBrandStudioSection';
 import {
   Calendar,
+  Palette,
   RefreshCw,
   Sparkles,
 } from 'lucide-react';
 
 type StudioSectionId =
+  | 'pomelli_brand_dna'
   | 'rtcf_engine'
   | 'marketing_intel'
   | 'review_feedback'
@@ -48,6 +51,7 @@ type StudioSectionId =
   | 'campaign_calendar';
 
 const WORKFLOW_TABS: Array<{ id: StudioSectionId; step: string; label: string }> = [
+  { id: 'pomelli_brand_dna', step: 'DNA', label: 'Google Pomelli Studio' },
   { id: 'rtcf_engine', step: '00', label: 'RTCF SEO + Meta Engine' },
   { id: 'marketing_intel', step: '01', label: 'Marketing Intelligence' },
   { id: 'review_feedback', step: '02', label: 'Review & Feedback Analysis' },
@@ -85,7 +89,7 @@ export function ContentStudioView({
   onDraftForCampaign?: (campaignId: number) => void;
 }) {
   const [section, setSection] = useState<StudioSectionId>(
-    controlledTab === 'campaigns' ? 'campaign_calendar' : 'rtcf_engine'
+    controlledTab === 'campaigns' ? 'campaign_calendar' : 'pomelli_brand_dna'
   );
   const [studio, setStudio] = useState<ContentStudioWorkspaceResponse | null>(null);
   const [loadingStudio, setLoadingStudio] = useState(true);
@@ -212,6 +216,18 @@ export function ContentStudioView({
           >
             <RefreshCw className={`w-3.5 h-3.5 ${loadingStudio ? 'animate-spin' : ''}`} />
             <span>Refresh Intelligence</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => handleSelectSection('pomelli_brand_dna')}
+            className={`inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium rounded-md border cursor-pointer whitespace-nowrap ${
+              section === 'pomelli_brand_dna'
+                ? 'bg-slate-900 text-white border-slate-900'
+                : 'bg-white text-slate-800 border-slate-300 hover:bg-slate-50'
+            }`}
+          >
+            <Palette className="w-3.5 h-3.5" />
+            <span>Google Pomelli Studio</span>
           </button>
           <button
             type="button"
@@ -412,7 +428,18 @@ export function ContentStudioView({
         )}
 
       {/* Main Content View */}
-      {section === 'rtcf_engine' ? (
+      {section === 'pomelli_brand_dna' ? (
+        <PomelliBrandStudioSection
+          restaurantId={restaurantId}
+          restaurantName={workspace.restaurant.name}
+          restaurantWebsite={(workspace.restaurant as any).website || ''}
+          menuItems={workspace.menuItems || []}
+          recentAssets={workspace.assets || []}
+          onAssetCreated={async () => {
+            await onRefresh();
+          }}
+        />
+      ) : section === 'rtcf_engine' ? (
         <RtcfEngineSection
           restaurantId={restaurantId}
           restaurantName={workspace.restaurant.name}

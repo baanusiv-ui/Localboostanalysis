@@ -208,6 +208,32 @@ export class SocialIntelligenceRepository {
     return snap.posts.find((p) => p.id === postId) || null;
   }
 
+  public updatePostContentTags(
+    restaurantId: number,
+    postId: number,
+    input: {
+      contentType: SocialPostRecord['contentType'];
+      contentTags: NonNullable<SocialPostRecord['contentTags']>;
+      contentTagSource: NonNullable<SocialPostRecord['contentTagSource']>;
+      contentTagConfidence: number | null;
+      contentTagHash: string | null;
+    }
+  ): SocialPostRecord | null {
+    const b = this.getBucket(restaurantId);
+    const post = b.posts.find((p) => p.restaurantId === restaurantId && p.id === postId);
+    if (!post) return null;
+    const now = new Date().toISOString();
+    post.contentType = input.contentType ?? null;
+    post.contentTags = input.contentTags;
+    post.contentTagSource = input.contentTagSource;
+    post.contentTagConfidence = input.contentTagConfidence;
+    post.contentTagHash = input.contentTagHash;
+    post.contentTaggedAt = now;
+    post.updatedAt = now;
+    this.persist();
+    return post;
+  }
+
   // 3. Historical Post Metrics Snapshots (append-only to preserve historical trend!)
   public appendPostMetricsSnapshot(
     input: Omit<SocialPostMetricSnapshot, 'id'>

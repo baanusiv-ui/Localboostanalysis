@@ -9,6 +9,7 @@ import {
   setDoc,
 } from '../db/firestore-rest.ts';
 import { decryptCredential } from '../lib/crypto.ts';
+import { resolveEffectiveWhatsappPhoneNumberId } from '../lib/whatsapp.ts';
 import type {
   CommunicationPreferenceRecord,
   CrmCampaignRecord,
@@ -706,9 +707,7 @@ async function resolveMessagingProviderStatus(params: {
       if (dec?.accessToken) waToken = dec.accessToken;
     } catch {}
   }
-  const phoneNumberId = String(
-    waInt?.metadata?.phoneNumberId || process.env.WHATSAPP_PHONE_NUMBER_ID || ''
-  ).trim();
+  const phoneNumberId = resolveEffectiveWhatsappPhoneNumberId(waInt?.metadata?.phoneNumberId);
   if (!waToken && (process.env.WHATSAPP_ACCESS_TOKEN || '').trim()) {
     waToken = process.env.WHATSAPP_ACCESS_TOKEN!.trim();
   }

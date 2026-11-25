@@ -8,6 +8,12 @@ import {
 const PRESET_GMB_EMAIL = 'psivakumar1974@gmail.com';
 export const DEFAULT_META_ID = (process.env.META_APP_ID || '29188659877407279').trim();
 const pendingBootstraps = new Map<string, Promise<{ organisationId: number; role: string }>>();
+const completedBootstraps = new Map<
+  string,
+  { organisationId: number; role: string; expiresAtMs: number }
+>();
+const presetMigrationCheckedUids = new Set<string>();
+const BOOTSTRAP_CACHE_TTL_MS = 30 * 60 * 1000;
 
 export async function ensureUserWorkspace(
   uid: string,
@@ -15,6 +21,11 @@ export async function ensureUserWorkspace(
   displayName: string,
   idToken: string
 ): Promise<{ organisationId: number; role: string }> {
+  const cached = completedBootstraps.get(uid);
+  if (cached && cached.expiresAtMs > Date.now()) {
+    return { organisationId: cached.organisationId, role: cached.role };
+  }
+
   const existingPromise = pendingBootstraps.get(uid);
   if (existingPromise) {
     return existingPromise;
@@ -71,7 +82,8 @@ export async function ensureUserWorkspace(
       }
 
       // One-time preset migration for psivakumar1974@gmail.com to Paanagam (பானகம்)
-      if (isPresetGmbOwner) {
+      if (isPresetGmbOwner && !presetMigrationCheckedUids.has(uid)) {
+        presetMigrationCheckedUids.add(uid);
         try {
           const ownerRestaurants = await queryCollection<Record<string, any>>(
             null,
@@ -614,7 +626,13 @@ export async function ensureUserWorkspace(
 
   pendingBootstraps.set(uid, run);
   try {
-    return await run;
+    const result = await run;
+    completedBootstraps.set(uid, {
+      organisationId: result.organisationId,
+      role: result.role,
+      expiresAtMs: Date.now() + BOOTSTRAP_CACHE_TTL_MS,
+    });
+    return result;
   } finally {
     pendingBootstraps.delete(uid);
   }

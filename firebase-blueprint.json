@@ -756,6 +756,24 @@
       },
       "required": ["id", "restaurantId", "ownerUid", "reviewId", "responseId", "responseVersion", "destinationPlatform", "action", "actorUid", "createdAt"]
     },
+    "ReviewResponseTemplate": {
+      "title": "ReviewResponseTemplate",
+      "description": "Reusable review reply template for quick draft insertion in Review Intelligence (drafts still require explicit owner approval before publishing).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "integer" },
+        "restaurantId": { "type": "integer" },
+        "ownerUid": { "type": "string", "maxLength": 128 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "category": { "type": "string", "enum": ["positive", "neutral", "negative", "apology", "service_recovery", "general"] },
+        "language": { "type": "string", "enum": ["en", "ta", "bilingual"] },
+        "body": { "type": "string", "minLength": 1, "maxLength": 2000 },
+        "usageCount": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "restaurantId", "ownerUid", "title", "category", "language", "body", "usageCount", "createdAt", "updatedAt"]
+    },
     "ReviewSyncLog": {
       "title": "ReviewSyncLog",
       "description": "Immutable log of review platform API sync attempts, pagination counts, and errors.",
@@ -1596,6 +1614,7 @@
     "/restaurants/{restaurantId}/reviewAnalyses/{analysisId}": { "schema": "ReviewAnalysis", "description": "Separate AI review analysis record" },
     "/restaurants/{restaurantId}/reviewResponses/{respId}": { "schema": "ReviewResponse", "description": "Versioned review reply draft and publish record" },
     "/restaurants/{restaurantId}/reviewResponseApprovals/{appId}": { "schema": "ReviewResponseApproval", "description": "Immutable review reply approval audit trail" },
+    "/restaurants/{restaurantId}/reviewResponseTemplates/{templateId}": { "schema": "ReviewResponseTemplate", "description": "Reusable review reply templates for quick draft insertion" },
     "/restaurants/{restaurantId}/reviewSyncLogs/{logId}": { "schema": "ReviewSyncLog", "description": "Immutable review platform sync log" },
     "/restaurants/{restaurantId}/customers/{custId}": { "schema": "Customer", "description": "CRM restaurant guest profile" },
     "/restaurants/{restaurantId}/customerIdentities/{identId}": { "schema": "CustomerIdentity", "description": "Normalized customer identity index" },

@@ -52,7 +52,7 @@ import {
   getActiveAiProviderSummary,
   validateAiConfigAtStartup,
 } from './src/services/ai-provider.ts';
-import { aiRateLimiter, handleAiRouteError } from './src/middleware/ai-error.ts';
+import { aiRateLimiter, classifyGeminiApiError, handleAiRouteError } from './src/middleware/ai-error.ts';
 import { runDeterministicIntelligenceSuite } from './src/services/intelligence-engine.ts';
 import { DEFAULT_META_ID } from './src/db/seed.ts';
 import {
@@ -78,6 +78,10 @@ import { geminiDataAnalyst } from './src/services/gemini-data-analyst.ts';
 import { LOCAL_EXPRESS_PORT, getPaanagamHandshakeSecret } from './src/lib/pos-handshake.ts';
 import { adminAuth } from './src/lib/firebase-admin.ts';
 import {
+  fetchMetaAccountMetrics,
+  normalizeMetaMetricsWindowDays,
+} from './src/services/meta-account-metrics.ts';
+import {
   buildMetaGraphMessagePayload,
   buildWhatsappAutoReplyAnalytics,
   buildWhatsappAutoReplyRecord,
@@ -85,7 +89,9 @@ import {
   computeMetaWebhookSignature,
   DEFAULT_WHATSAPP_AUTO_REPLY_PRESETS,
   DEFAULT_WHATSAPP_AUTO_REPLY_SETTINGS,
+  DEFAULT_WHATSAPP_BUSINESS_ACCOUNT_ID,
   DEFAULT_WHATSAPP_PHONE_NUMBER_ID,
+  LEGACY_WHATSAPP_PHONE_NUMBER_ID,
   drainPendingWebhookMessages,
   enqueuePendingWebhookMessages,
   isAutoReplyOnCooldown,
@@ -96,6 +102,7 @@ import {
   redactWhatsappSecrets,
   registerRuntimeWhatsappOwnerSession,
   registerRuntimeWhatsappWebhookConfig,
+  resolveEffectiveWhatsappPhoneNumberId,
   resolveRuntimeWhatsappOwnerSession,
   sanitizeAutoReplyKeywords,
   validateE164Digits,
@@ -106,6 +113,11 @@ import {
   type WhatsappMessageRecord,
   type WhatsappOutboundMode,
 } from './src/lib/whatsapp.ts';
+import {
+  handleWhatsAppCloudWebhookGet,
+  handleWhatsAppCloudWebhookPost,
+  probeWhatsAppCloudAccountAndTemplates,
+} from './src/services/whatsapp-cloud-webhook.ts';
 import {
   analyzeAndDraftWhatsappReply,
   attachAiSuggestionToMessage,
@@ -132,6 +144,13 @@ import {
   makeDefaultBusinessProfileId,
   type GbpSyncStateRecord,
 } from './src/services/gbp-sync-manager.ts';
+import {
+  buildPomelliExternalBrief,
+  extractBusinessDnaWithGemini,
+  generateOnBrandCampaignsWithGemini,
+  sanitizeBusinessDnaProfile,
+  type BusinessDnaProfile,
+} from './src/services/pomelli-brand-studio.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -606,6 +625,24 @@ app.get('/api/v1/restaurants/:restaurantId/workspace', requireAuth, async (req: 
     integrationsList.sort((a, b) => Number(a.id) - Number(b.id));
 
     const waIntegration = integrationsList.find((i: any) => i.provider === 'whatsapp');
+    const resolvedWaPhoneId = resolveEffectiveWhatsappPhoneNumberId(waIntegration?.metadata?.phoneNumberId);
+    if (waIntegration && waIntegration.metadata?.phoneNumberId === LEGACY_WHATSAPP_PHONE_NUMBER_ID) {
+      const nextMeta = {
+        ...(waIntegration.metadata || {}),
+        phoneNumberId: resolvedWaPhoneId,
+        wabaId:
+          waIntegration.metadata?.wabaId ||
+          process.env.WHATSAPP_BUSINESS_ACCOUNT_ID ||
+          process.env.WHATSAPP_WABA_ID ||
+          DEFAULT_WHATSAPP_BUSINESS_ACCOUNT_ID,
+      };
+      waIntegration.metadata = nextMeta;
+      void patchDoc(
+        `restaurants/${restaurantId}/integrations/${waIntegration.id}`,
+        { metadata: nextMeta, updatedAt: new Date().toISOString() },
+        token
+      ).catch(() => {});
+    }
     registerRuntimeWhatsappOwnerSession({
       restaurantId,
       organisationId: req.organisationId!,
@@ -614,12 +651,10 @@ app.get('/api/v1/restaurants/:restaurantId/workspace', requireAuth, async (req: 
       token,
       webhookVerifyToken:
         waIntegration?.metadata?.webhookVerifyToken ||
+        process.env.WHATSAPP_VERIFY_TOKEN ||
         process.env.WHATSAPP_WEBHOOK_VERIFY_TOKEN ||
         'localboost_wa_verify',
-      phoneNumberId:
-        waIntegration?.metadata?.phoneNumberId ||
-        process.env.WHATSAPP_PHONE_NUMBER_ID ||
-        DEFAULT_WHATSAPP_PHONE_NUMBER_ID,
+      phoneNumberId: resolvedWaPhoneId,
     });
     keywordsList.sort((a, b) => Number(b.opportunityScore || 0) - Number(a.opportunityScore || 0));
     reviewsList.sort((a, b) => Number(b.id) - Number(a.id));
@@ -1780,6 +1815,7 @@ async function syncGoogleBusinessWithToken(params: {
   expiresAt: Date;
   locationIndex: number;
   isInitialExchange: boolean;
+  fallbackLocationResource?: string | null;
 }): Promise<GoogleSyncResult> {
   const {
     restaurantId,
@@ -1792,6 +1828,7 @@ async function syncGoogleBusinessWithToken(params: {
     expiresAt,
     locationIndex,
     isInitialExchange,
+    fallbackLocationResource,
   } = params;
 
   const detectedErrors: GoogleApiErrorEntry[] = [];
@@ -1942,7 +1979,9 @@ async function syncGoogleBusinessWithToken(params: {
             `Google Business Information API returned HTTP ${locationsFetch.status}.`
           );
           detectedErrors.push(errEntry);
-          if (!apiNotice) apiNotice = errEntry.message;
+          if (!apiNotice) {
+            apiNotice = `Business Information API (HTTP ${locationsFetch.status}): ${errEntry.message}`;
+          }
           continue;
         }
 
@@ -1963,7 +2002,10 @@ async function syncGoogleBusinessWithToken(params: {
         }
       }
 
-      if (gLocations.length === 0 && !apiNotice) {
+      if (gLocations.length > 0) {
+        // Clear non-fatal errors from other personal/secondary accounts once valid locations are found
+        apiNotice = null;
+      } else if (!apiNotice) {
         apiNotice = `Connected ${accounts.length} Google Business account(s) (${primaryAccount.accountName || primaryAccount.name}), but 0 storefront locations were returned.`;
       }
     }
@@ -2118,8 +2160,14 @@ async function syncGoogleBusinessWithToken(params: {
     dailyViewsTrend: [],
   };
 
-  if (targetLoc?.name) {
-    const perfLocationResource = toPerformanceLocationResource(String(targetLoc.name));
+  const rawPerfLocationCandidate = targetLoc?.name
+    ? String(targetLoc.name)
+    : fallbackLocationResource
+      ? String(fallbackLocationResource)
+      : '';
+
+  if (rawPerfLocationCandidate) {
+    const perfLocationResource = toPerformanceLocationResource(rawPerfLocationCandidate);
     fetchedPerfMetrics.locationResource = perfLocationResource;
     try {
       const endUtc = new Date();
@@ -2210,9 +2258,12 @@ async function syncGoogleBusinessWithToken(params: {
           `Business Profile Performance API returned HTTP ${perfFetch.status}. Enable the Business Profile Performance API in Google Cloud Console to load real 30-day Search, Maps, Direction, Website, and Call metrics.`
         );
         detectedErrors.push(perfErr);
-        performanceApiError = perfErr.message;
-        fetchedPerfMetrics.apiError = perfErr.message;
-        if (!apiNotice) apiNotice = perfErr.message;
+        const formattedPerfErr = perfErr.message.includes('HTTP ')
+          ? perfErr.message
+          : `Business Profile Performance API (HTTP ${perfFetch.status}): ${perfErr.message}`;
+        performanceApiError = formattedPerfErr;
+        fetchedPerfMetrics.apiError = formattedPerfErr;
+        if (!apiNotice) apiNotice = formattedPerfErr;
       } else {
         const dayMap = new Map<
           string,
@@ -2509,10 +2560,11 @@ gbpSyncManager.setExecutor(async (ctx) => {
     expiresAt: ctx.tokenExpiresAt,
     locationIndex: ctx.record.location_index,
     isInitialExchange: ctx.trigger === 'oauth_connect',
+    fallbackLocationResource: ctx.record.cached_performance?.locationResource || null,
   });
 
   return {
-    success: res.synced,
+    success: res.synced || res.performanceSynced,
     performanceSynced: res.performanceSynced,
     rateLimited: res.rateLimited,
     tokenRejected: res.tokenRejected,
@@ -4800,11 +4852,15 @@ app.get('/api/v1/restaurants/:restaurantId/google/diagnostics', requireAuth, asy
         detail:
           cachedSyncState.sync_status === 'rate_limited'
             ? `${GBP_QUOTA_USER_MESSAGE}${cachedSyncState.next_sync_ist ? ` Next permitted window: ${cachedSyncState.next_sync_ist}.` : ''}`
-            : `Status: ${cachedSyncState.status_label} · Last Sync: ${cachedSyncState.last_successful_sync_ist || 'Not synced yet'} · Next Sync: ${cachedSyncState.next_sync_ist || 'Scheduled'} · Retries: ${cachedSyncState.retry_count}/${cachedSyncState.max_retries}.`,
+            : `Status: ${cachedSyncState.status_label} · Last Sync: ${cachedSyncState.last_successful_sync_ist || 'Not synced yet'} · Next Sync: ${cachedSyncState.next_sync_ist || 'Scheduled'} · Retries: ${cachedSyncState.retry_count}/${cachedSyncState.max_retries}${cachedSyncState.last_error ? ` · Error: ${cachedSyncState.last_error}` : ''}.`,
         remediation:
           cachedSyncState.sync_status === 'rate_limited'
             ? 'No action required. LocalBoost automatically paused outbound Google API calls for 60 minutes to protect quota.'
-            : null,
+            : cachedSyncState.sync_status === 'failed'
+              ? /permission|403/i.test(cachedSyncState.last_error || '')
+                ? 'Google returned 403 Permission Denied. Confirm the signed-in Google account is an Owner/Manager of this Business Profile, ensure Business Information & Performance APIs are enabled in Google Cloud Console, and reconnect Google Business Profile.'
+                : 'Reconnect Google Business Profile or inspect the error above. Cached performance metrics remain preserved until the next scheduled sync succeeds.'
+              : null,
       },
       {
         id: 'quota_protection',
@@ -6569,6 +6625,281 @@ app.post('/api/v1/ai/image', requireAuth, aiRateLimiter, async (req: AuthRequest
   }
 });
 
+const POMELLI_WEB_URL = 'https://labs.google.com/pomelli';
+const POMELLI_ALLOWED_RATIOS = new Set(['1:1', '3:4', '4:3', '9:16', '16:9']);
+
+// Pomelli Brand DNA Studio: fetch stored Business DNA profile
+app.get('/api/v1/restaurants/:restaurantId/pomelli/brand-dna', requireAuth, async (req: AuthRequest, res) => {
+  try {
+    const token = req.idToken!;
+    const restaurant = await verifyRestaurantTenant(Number(req.params.restaurantId), req.organisationId!, token);
+    if (!restaurant) return res.status(404).json({ error: 'Restaurant not found.' });
+
+    const storedDna =
+      restaurant.businessDna && typeof restaurant.businessDna === 'object'
+        ? sanitizeBusinessDnaProfile(restaurant.businessDna as Partial<BusinessDnaProfile>, String(restaurant.name || 'Restaurant'))
+        : null;
+
+    res.json({
+      dna: storedDna,
+      externalBrief: storedDna ? buildPomelliExternalBrief(storedDna) : null,
+      pomelliWebUrl: POMELLI_WEB_URL,
+    });
+  } catch (error: any) {
+    console.error('Pomelli Brand DNA fetch error:', error);
+    res.status(500).json({ error: error?.message || 'Failed to load Business DNA profile.' });
+  }
+});
+
+// Pomelli Brand DNA Studio: extract Business DNA from website + restaurant profile + menu using Gemini
+app.post(
+  '/api/v1/restaurants/:restaurantId/pomelli/brand-dna/extract',
+  requireAuth,
+  aiRateLimiter,
+  async (req: AuthRequest, res) => {
+    try {
+      const token = req.idToken!;
+      const uid = req.user!.uid;
+      const restaurant = await verifyRestaurantTenant(Number(req.params.restaurantId), req.organisationId!, token);
+      if (!restaurant) return res.status(404).json({ error: 'Restaurant not found.' });
+
+      const websiteUrl = typeof req.body?.websiteUrl === 'string' ? req.body.websiteUrl.trim().slice(0, 240) : '';
+      const additionalNotes =
+        typeof req.body?.additionalNotes === 'string' ? req.body.additionalNotes.trim().slice(0, 800) : '';
+
+      const rawMenuItems = await queryCollection<Record<string, any>>(
+        `restaurants/${restaurant.id}`,
+        'menuItems',
+        [{ field: 'ownerUid', op: 'EQUAL', value: uid }],
+        token
+      ).catch(() => []);
+
+      const menuItems = rawMenuItems.map((m) => ({
+        name: String(m.name || '').trim(),
+        category: typeof m.category === 'string' ? m.category : undefined,
+        price: m.price !== undefined && m.price !== null ? String(m.price) : undefined,
+        description: typeof m.description === 'string' ? m.description : undefined,
+      })).filter((m) => m.name);
+
+      const result = await extractBusinessDnaWithGemini({
+        restaurantName: String(restaurant.name || 'Restaurant'),
+        cuisineType: typeof restaurant.cuisineType === 'string' ? restaurant.cuisineType : undefined,
+        city: typeof restaurant.city === 'string' ? restaurant.city : undefined,
+        brandDescription:
+          typeof restaurant.brandDescription === 'string'
+            ? restaurant.brandDescription
+            : typeof restaurant.description === 'string'
+              ? restaurant.description
+              : undefined,
+        menuItems,
+        websiteUrl: websiteUrl || (typeof restaurant.website === 'string' ? restaurant.website : ''),
+        additionalNotes,
+      });
+
+      await patchDoc(
+        `restaurants/${restaurant.id}`,
+        { businessDna: result.dna },
+        token
+      );
+
+      res.json({
+        dna: result.dna,
+        websiteScanned: result.websiteScanned,
+        scanWarning: result.scanWarning,
+        externalBrief: buildPomelliExternalBrief(result.dna),
+        pomelliWebUrl: POMELLI_WEB_URL,
+      });
+    } catch (error: any) {
+      const classified = classifyGeminiApiError(error, 'Business DNA extraction failed');
+      if (classified.isExpectedClientError) {
+        console.warn(`Pomelli Brand DNA extraction blocked [${classified.statusCode} ${classified.code}]: ${classified.message}`);
+      } else {
+        console.error('Pomelli Brand DNA extraction error:', error);
+      }
+      handleAiRouteError(res, error, 'Business DNA extraction failed');
+    }
+  }
+);
+
+// Pomelli Brand DNA Studio: save owner edits to Business DNA
+app.put('/api/v1/restaurants/:restaurantId/pomelli/brand-dna', requireAuth, async (req: AuthRequest, res) => {
+  try {
+    const token = req.idToken!;
+    const restaurant = await verifyRestaurantTenant(Number(req.params.restaurantId), req.organisationId!, token);
+    if (!restaurant) return res.status(404).json({ error: 'Restaurant not found.' });
+
+    const incoming = req.body?.dna && typeof req.body.dna === 'object' ? req.body.dna : req.body;
+    if (!incoming || typeof incoming !== 'object') {
+      return res.status(400).json({ error: 'Valid Business DNA payload is required.' });
+    }
+
+    const sanitized = sanitizeBusinessDnaProfile(
+      incoming as Partial<BusinessDnaProfile>,
+      String(restaurant.name || 'Restaurant')
+    );
+
+    await patchDoc(
+      `restaurants/${restaurant.id}`,
+      { businessDna: sanitized },
+      token
+    );
+
+    res.json({
+      dna: sanitized,
+      externalBrief: buildPomelliExternalBrief(sanitized),
+      pomelliWebUrl: POMELLI_WEB_URL,
+    });
+  } catch (error: any) {
+    console.error('Pomelli Brand DNA save error:', error);
+    res.status(500).json({ error: error?.message || 'Failed to save Business DNA profile.' });
+  }
+});
+
+// Pomelli Brand DNA Studio: generate 3 on-brand bilingual campaign concepts
+app.post(
+  '/api/v1/restaurants/:restaurantId/pomelli/campaigns',
+  requireAuth,
+  aiRateLimiter,
+  async (req: AuthRequest, res) => {
+    try {
+      const token = req.idToken!;
+      const restaurant = await verifyRestaurantTenant(Number(req.params.restaurantId), req.organisationId!, token);
+      if (!restaurant) return res.status(404).json({ error: 'Restaurant not found.' });
+
+      const rawDna =
+        req.body?.dna && typeof req.body.dna === 'object'
+          ? req.body.dna
+          : restaurant.businessDna;
+      if (!rawDna || typeof rawDna !== 'object') {
+        return res.status(400).json({
+          error: 'Extract or save a Business DNA profile first before generating on-brand campaigns.',
+        });
+      }
+
+      const dna = sanitizeBusinessDnaProfile(
+        rawDna as Partial<BusinessDnaProfile>,
+        String(restaurant.name || 'Restaurant')
+      );
+      const objective = String(req.body?.objective || 'Dine-In Bookings').trim().slice(0, 80);
+      const platform = String(req.body?.platform || 'Instagram').trim().slice(0, 60);
+      const requestedRatio = String(req.body?.aspectRatio || '1:1').trim();
+      const aspectRatio = (
+        POMELLI_ALLOWED_RATIOS.has(requestedRatio) ? requestedRatio : '1:1'
+      ) as '1:1' | '3:4' | '4:3' | '9:16' | '16:9';
+      const focusDish = typeof req.body?.focusDish === 'string' ? req.body.focusDish.trim().slice(0, 120) : '';
+      const customBrief =
+        typeof req.body?.customBrief === 'string' ? req.body.customBrief.trim().slice(0, 600) : '';
+
+      const concepts = await generateOnBrandCampaignsWithGemini({
+        dna,
+        objective,
+        platform,
+        aspectRatio,
+        focusDish: focusDish || undefined,
+        customBrief: customBrief || undefined,
+      });
+
+      res.json({ concepts });
+    } catch (error: any) {
+      const classified = classifyGeminiApiError(error, 'On-brand campaign generation failed');
+      if (classified.isExpectedClientError) {
+        console.warn(`Pomelli campaign generation blocked [${classified.statusCode} ${classified.code}]: ${classified.message}`);
+      } else {
+        console.error('Pomelli campaign generation error:', error);
+      }
+      handleAiRouteError(res, error, 'On-brand campaign generation failed');
+    }
+  }
+);
+
+// Pomelli Brand DNA Studio: render studio-lit AI food photoshoot visual & save to Content Studio assets
+app.post(
+  '/api/v1/restaurants/:restaurantId/pomelli/photoshoot',
+  requireAuth,
+  aiRateLimiter,
+  async (req: AuthRequest, res) => {
+    try {
+      const token = req.idToken!;
+      const uid = req.user!.uid;
+      const restaurant = await verifyRestaurantTenant(Number(req.params.restaurantId), req.organisationId!, token);
+      if (!restaurant) return res.status(404).json({ error: 'Restaurant not found.' });
+
+      const prompt = String(req.body?.prompt || '').trim();
+      if (!prompt) {
+        return res.status(400).json({ error: 'Photoshoot art-direction prompt is required.' });
+      }
+      if (prompt.length > 2000) {
+        return res.status(400).json({ error: 'Prompt must be 2000 characters or fewer.' });
+      }
+
+      const requestedRatio = String(req.body?.aspectRatio || '1:1').trim();
+      const aspectRatio = (
+        POMELLI_ALLOWED_RATIOS.has(requestedRatio) ? requestedRatio : '1:1'
+      ) as '1:1' | '3:4' | '4:3' | '9:16' | '16:9';
+
+      let referenceImages: string[] | undefined;
+      if (typeof req.body?.referenceImageDataUrl === 'string' && req.body.referenceImageDataUrl.trim()) {
+        const refImg = req.body.referenceImageDataUrl.trim();
+        if (!/^data:image\/(png|jpeg|jpg|webp);base64,[A-Za-z0-9+/=\s]+$/.test(refImg)) {
+          return res.status(400).json({
+            error: 'Reference dish photo must be a valid PNG, JPEG, or WebP image.',
+          });
+        }
+        if (refImg.length > 6_000_000) {
+          return res.status(400).json({
+            error: 'Reference dish photo is too large (max ~4 MB).',
+          });
+        }
+        referenceImages = [refImg];
+      }
+
+      const generated = await generateImageFromPrompt({
+        restaurantId: restaurant.id,
+        ownerUid: uid,
+        idToken: token,
+        prompt,
+        provider: 'gemini',
+        aspectRatio,
+        referenceImages,
+      });
+
+      const mediaUrl = saveGeneratedMedia(generated.dataUrl);
+      const assetId = nextNumericId();
+      const savedAsset = await setDoc(
+        `restaurants/${restaurant.id}/assets/${assetId}`,
+        {
+          id: assetId,
+          restaurantId: restaurant.id,
+          ownerUid: uid,
+          campaignId: null,
+          contentItemId: null,
+          type: 'image',
+          source: 'pomelli_brand_studio',
+          promptUsed: prompt,
+          provider: `${generated.provider}:${generated.model}`,
+          modelId: generated.model,
+          modelFamily: null,
+          modelDisplayName: `Pomelli Studio (${generated.model})`,
+          aspectRatio: generated.aspectRatio,
+          quality: generated.quality,
+          outputFormat: generated.outputFormat,
+          referenceImageCount: generated.referenceImageCount,
+          estimatedCostUsd: generated.estimatedCostUsd,
+          dataUrl: mediaUrl,
+          acceptanceStatus: 'pending',
+          createdAt: new Date().toISOString(),
+        },
+        token
+      );
+
+      res.status(201).json({ asset: savedAsset });
+    } catch (error: any) {
+      console.error('Pomelli photoshoot generation error:', error);
+      handleAiRouteError(res, error, 'AI photoshoot rendering failed');
+    }
+  }
+);
+
 // Accept or Reject generated asset & link to content item
 app.post('/api/v1/assets/:assetId/decision', requireAuth, async (req: AuthRequest, res) => {
   try {
@@ -7385,11 +7716,15 @@ app.get('/api/v1/restaurants/:restaurantId/meta/oauth/url', requireAuth, async (
       'pages_show_list',
       'pages_read_engagement',
       'pages_manage_posts',
+      'read_insights',
       'instagram_basic',
       'instagram_content_publish',
+      'instagram_manage_insights',
       'whatsapp_business_management',
       'whatsapp_business_messaging',
     ];
+
+    const reauth = String(req.query.reauth || '').trim() === '1' || String(req.query.reauth || '').trim() === 'true';
 
     const params = new URLSearchParams({
       client_id: metaAppId,
@@ -7398,6 +7733,9 @@ app.get('/api/v1/restaurants/:restaurantId/meta/oauth/url', requireAuth, async (
       response_type: responseType,
       scope: scopes.join(','),
     });
+    if (reauth) {
+      params.set('auth_type', 'rerequest');
+    }
 
     const authUrl = `https://www.facebook.com/v21.0/dialog/oauth?${params.toString()}`;
     res.json({
@@ -7610,22 +7948,43 @@ app.post(
       }
 
       const meRes = await fetch(
-        `https://graph.facebook.com/v21.0/me?fields=id,name&access_token=${encodeURIComponent(accessToken)}`
+        `https://graph.facebook.com/v21.0/me?fields=id,name,instagram_business_account{id,username}&access_token=${encodeURIComponent(accessToken)}`
       );
       const meJson: any = await meRes.json().catch(() => ({}));
       if (!meRes.ok || meJson?.error) {
-        return res.status(401).json({
-          error: meJson?.error?.message || 'Meta Graph API rejected the access token.',
-        });
+        // Retry minimal /me?fields=id,name for tokens without instagram_business_account field on User node
+        const basicMeRes = await fetch(
+          `https://graph.facebook.com/v21.0/me?fields=id,name&access_token=${encodeURIComponent(accessToken)}`
+        );
+        const basicMeJson: any = await basicMeRes.json().catch(() => ({}));
+        if (!basicMeRes.ok || basicMeJson?.error) {
+          return res.status(401).json({
+            error:
+              basicMeJson?.error?.message ||
+              meJson?.error?.message ||
+              'Meta Graph API rejected the access token.',
+          });
+        }
+        meJson.id = basicMeJson.id;
+        meJson.name = basicMeJson.name;
+        delete meJson.error;
       }
 
       const pagesRes = await fetch(
-        `https://graph.facebook.com/v21.0/me/accounts?fields=id,name,instagram_business_account{id,username}&access_token=${encodeURIComponent(accessToken)}`
+        `https://graph.facebook.com/v21.0/me/accounts?fields=id,name,access_token,instagram_business_account{id,username}&access_token=${encodeURIComponent(accessToken)}`
       );
       const pagesJson: any = await pagesRes.json().catch(() => ({}));
       const pages: Array<any> = Array.isArray(pagesJson?.data) ? pagesJson.data : [];
-      const primaryPage = pages.find((p) => String(p.id) === metaId) || pages[0] || null;
-      const igAccount = primaryPage?.instagram_business_account || null;
+      let primaryPage = pages.find((p) => String(p.id) === metaId) || pages[0] || null;
+      if (!primaryPage && meJson?.id && (meJson?.instagram_business_account || !pagesRes.ok)) {
+        primaryPage = {
+          id: meJson.id,
+          name: meJson.name,
+          access_token: accessToken,
+          instagram_business_account: meJson.instagram_business_account || null,
+        };
+      }
+      const igAccount = primaryPage?.instagram_business_account || meJson?.instagram_business_account || null;
 
       const nowIso = new Date().toISOString();
       const expiresAtIso = new Date(Date.now() + Math.max(300, expiresInSec) * 1000).toISOString();
@@ -7634,6 +7993,7 @@ app.post(
 
       const encrypted = encryptCredential({
         accessToken,
+        pageAccessToken: primaryPage?.access_token ? String(primaryPage.access_token) : null,
         metaId,
         metaUserId: String(meJson.id || ''),
         metaUserName: String(meJson.name || ''),
@@ -7927,6 +8287,368 @@ app.get('/api/v1/restaurants/:restaurantId/meta/diagnostics', requireAuth, async
   }
 });
 
+// List authorized Facebook Pages & linked Instagram Business accounts from vaulted Meta OAuth token
+app.get('/api/v1/restaurants/:restaurantId/meta/pages', requireAuth, async (req: AuthRequest, res) => {
+  try {
+    const restaurantId = Number(req.params.restaurantId);
+    const token = req.idToken!;
+    const uid = req.user!.uid;
+    const restaurant = await verifyRestaurantTenant(restaurantId, req.organisationId!, token);
+    if (!restaurant) return res.status(404).json({ error: 'Restaurant not found.' });
+
+    const [allInts, credDoc] = await Promise.all([
+      queryCollection<Record<string, any>>(
+        `restaurants/${restaurantId}`,
+        'integrations',
+        [{ field: 'ownerUid', op: 'EQUAL', value: uid }],
+        token
+      ),
+      getDoc<Record<string, any>>(`restaurants/${restaurantId}/credentials/meta`, token),
+    ]);
+
+    const fbInt = allInts.find((i) => i.provider === 'facebook');
+    const igInt = allInts.find((i) => i.provider === 'instagram');
+    const linkedFacebookPageId = fbInt?.metadata?.facebookPageId ? String(fbInt.metadata.facebookPageId) : null;
+    const linkedInstagramBusinessId = igInt?.metadata?.instagramBusinessId
+      ? String(igInt.metadata.instagramBusinessId)
+      : null;
+
+    if (!credDoc) {
+      return res.json({
+        hasVaultToken: false,
+        pages: [],
+        linkedFacebookPageId,
+        linkedInstagramBusinessId,
+        notice: 'Authorize with Meta OAuth2 to discover and link Facebook Pages and Instagram Business accounts.',
+      });
+    }
+
+    let decrypted: { accessToken?: string } = {};
+    try {
+      decrypted = decryptCredential<{ accessToken?: string }>(
+        credDoc.encryptedPayload,
+        credDoc.iv,
+        credDoc.authTag
+      );
+    } catch {
+      return res.json({
+        hasVaultToken: false,
+        pages: [],
+        linkedFacebookPageId,
+        linkedInstagramBusinessId,
+        notice: 'Stored Meta OAuth credentials could not be decrypted. Please re-authenticate via Meta OAuth.',
+      });
+    }
+
+    if (!decrypted.accessToken) {
+      return res.json({
+        hasVaultToken: false,
+        pages: [],
+        linkedFacebookPageId,
+        linkedInstagramBusinessId,
+        notice: 'No active Meta access token found in vault. Re-authenticate via Meta OAuth.',
+      });
+    }
+
+    const pagesRes = await fetch(
+      `https://graph.facebook.com/v21.0/me/accounts?fields=id,name,category,instagram_business_account{id,username,name}&access_token=${encodeURIComponent(decrypted.accessToken)}`
+    );
+    const pagesJson: any = await pagesRes.json().catch(() => ({}));
+    if (!pagesRes.ok || pagesJson?.error) {
+      return res.status(pagesRes.status === 401 ? 401 : 400).json({
+        error:
+          pagesJson?.error?.message ||
+          'Meta Graph API could not list Facebook Pages. Your OAuth session may have expired — re-authenticate via Meta OAuth.',
+      });
+    }
+
+    const pages = (Array.isArray(pagesJson?.data) ? pagesJson.data : []).map((page: any) => ({
+      id: String(page.id),
+      name: String(page.name || 'Unnamed Page'),
+      category: typeof page.category === 'string' ? page.category : null,
+      instagramBusinessAccount: page.instagram_business_account?.id
+        ? {
+            id: String(page.instagram_business_account.id),
+            username: page.instagram_business_account.username
+              ? String(page.instagram_business_account.username)
+              : null,
+            name: page.instagram_business_account.name
+              ? String(page.instagram_business_account.name)
+              : null,
+          }
+        : null,
+    }));
+
+    res.json({
+      hasVaultToken: true,
+      pages,
+      linkedFacebookPageId,
+      linkedInstagramBusinessId,
+      notice:
+        pages.length === 0
+          ? 'No Facebook Pages were returned for this Meta account. Re-authenticate with Meta OAuth and grant Page permissions.'
+          : null,
+    });
+  } catch (error: any) {
+    res.status(500).json({ error: error.message || 'Failed to fetch Meta Pages.' });
+  }
+});
+
+// Select / re-link a specific authorized Facebook Page and its linked Instagram Business Account
+app.post(
+  '/api/v1/restaurants/:restaurantId/meta/pages/select',
+  requireAuth,
+  requireRole(['owner', 'manager']),
+  async (req: AuthRequest, res) => {
+    try {
+      const restaurantId = Number(req.params.restaurantId);
+      const token = req.idToken!;
+      const uid = req.user!.uid;
+      const restaurant = await verifyRestaurantTenant(restaurantId, req.organisationId!, token);
+      if (!restaurant) return res.status(404).json({ error: 'Restaurant not found.' });
+
+      const requestedPageId = String(req.body?.pageId || '').trim();
+      if (!/^[0-9]{4,40}$/.test(requestedPageId)) {
+        return res.status(400).json({ error: 'A valid numeric Facebook Page ID is required.' });
+      }
+
+      const credDoc = await getDoc<Record<string, any>>(
+        `restaurants/${restaurantId}/credentials/meta`,
+        token
+      );
+      if (!credDoc) {
+        return res.status(400).json({
+          error: 'No Meta OAuth session found. Authorize with Meta OAuth first before linking a Page.',
+        });
+      }
+
+      let decrypted: Record<string, any>;
+      try {
+        decrypted = decryptCredential<Record<string, any>>(
+          credDoc.encryptedPayload,
+          credDoc.iv,
+          credDoc.authTag
+        );
+      } catch {
+        return res.status(400).json({
+          error: 'Stored Meta OAuth credentials could not be read. Please re-authenticate via Meta OAuth.',
+        });
+      }
+
+      const accessToken = String(decrypted.accessToken || '').trim();
+      if (!accessToken) {
+        return res.status(400).json({ error: 'Meta user access token missing. Please re-authenticate.' });
+      }
+
+      const pagesRes = await fetch(
+        `https://graph.facebook.com/v21.0/me/accounts?fields=id,name,access_token,instagram_business_account{id,username,name}&access_token=${encodeURIComponent(accessToken)}`
+      );
+      const pagesJson: any = await pagesRes.json().catch(() => ({}));
+      if (!pagesRes.ok || pagesJson?.error) {
+        return res.status(400).json({
+          error: pagesJson?.error?.message || 'Meta Graph API rejected page listing. Re-authenticate via Meta OAuth.',
+        });
+      }
+
+      const pages: Array<any> = Array.isArray(pagesJson?.data) ? pagesJson.data : [];
+      const selectedPage = pages.find((p) => String(p.id) === requestedPageId);
+      if (!selectedPage) {
+        return res.status(404).json({
+          error: 'Selected Facebook Page was not found in your authorized Meta Pages list. Re-authenticate to grant access.',
+        });
+      }
+
+      const igAccount = selectedPage.instagram_business_account || null;
+      const nowIso = new Date().toISOString();
+      const metaId = String(decrypted.metaId || DEFAULT_META_ID);
+
+      const updatedEncrypted = encryptCredential({
+        ...decrypted,
+        pageAccessToken: selectedPage.access_token ? String(selectedPage.access_token) : decrypted.pageAccessToken || null,
+        pageId: String(selectedPage.id),
+        instagramBusinessId: igAccount?.id ? String(igAccount.id) : null,
+      });
+
+      await setDoc(
+        `restaurants/${restaurantId}/credentials/meta`,
+        {
+          ...credDoc,
+          encryptedPayload: updatedEncrypted.encryptedPayload,
+          iv: updatedEncrypted.iv,
+          authTag: updatedEncrypted.authTag,
+          updatedAt: nowIso,
+        },
+        token
+      );
+
+      const allInts = await queryCollection<Record<string, any>>(
+        `restaurants/${restaurantId}`,
+        'integrations',
+        [{ field: 'ownerUid', op: 'EQUAL', value: uid }],
+        token
+      );
+      const fbExisting = allInts.find((i) => i.provider === 'facebook');
+      const igExisting = allInts.find((i) => i.provider === 'instagram');
+
+      const fbLabel = `${selectedPage.name} (Page ${selectedPage.id})`;
+      const igLabel = igAccount?.username
+        ? `@${igAccount.username} (IG ${igAccount.id})`
+        : igAccount?.id
+          ? `IG Business ${igAccount.id}`
+          : `No Instagram linked to ${selectedPage.name}`;
+
+      if (fbExisting) {
+        await patchDoc(
+          `restaurants/${restaurantId}/integrations/${fbExisting.id}`,
+          {
+            accountIdentity: fbLabel.slice(0, 240),
+            status: 'connected',
+            permissions: ['pages_show_list', 'pages_read_engagement', 'pages_manage_posts'],
+            lastSyncAt: nowIso,
+            tokenExpiresAt: credDoc.expiresAt || null,
+            metadata: {
+              ...(fbExisting.metadata || {}),
+              metaId,
+              metaAppId: metaId,
+              metaIdConfigured: true,
+              facebookPageId: String(selectedPage.id),
+              facebookPageName: String(selectedPage.name || restaurant.name),
+              storageMode: 'server_encrypted_aes256_gcm',
+              lastPageLinkedAt: nowIso,
+            },
+            updatedAt: nowIso,
+          },
+          token
+        );
+      }
+
+      if (igExisting) {
+        await patchDoc(
+          `restaurants/${restaurantId}/integrations/${igExisting.id}`,
+          {
+            accountIdentity: igLabel.slice(0, 240),
+            status: igAccount?.id ? 'connected' : 'disconnected',
+            permissions: igAccount?.id
+              ? ['instagram_basic', 'instagram_content_publish', 'pages_show_list']
+              : [],
+            lastSyncAt: nowIso,
+            tokenExpiresAt: igAccount?.id ? credDoc.expiresAt || null : null,
+            metadata: {
+              ...(igExisting.metadata || {}),
+              metaId,
+              metaAppId: metaId,
+              metaIdConfigured: true,
+              instagramBusinessId: igAccount?.id ? String(igAccount.id) : null,
+              instagramHandle: igAccount?.username ? `@${igAccount.username}` : null,
+              storageMode: 'server_encrypted_aes256_gcm',
+              lastPageLinkedAt: nowIso,
+            },
+            updatedAt: nowIso,
+          },
+          token
+        );
+      }
+
+      await logAudit({
+        organisationId: req.organisationId!,
+        restaurantId,
+        ownerUid: uid,
+        actorUid: uid,
+        action: 'integration.relinked_page.meta',
+        entityType: 'integration',
+        entityId: String(selectedPage.id),
+        metadata: {
+          facebookPageId: String(selectedPage.id),
+          facebookPageName: String(selectedPage.name || ''),
+          instagramBusinessId: igAccount?.id ? String(igAccount.id) : null,
+          instagramHandle: igAccount?.username ? `@${igAccount.username}` : null,
+        },
+        idToken: token,
+      });
+
+      res.json({
+        linked: true,
+        facebookPageId: String(selectedPage.id),
+        facebookIdentity: fbLabel,
+        instagramBusinessId: igAccount?.id ? String(igAccount.id) : null,
+        instagramIdentity: igLabel,
+      });
+    } catch (error: any) {
+      res.status(500).json({ error: error.message || 'Failed to link Facebook Page.' });
+    }
+  }
+);
+
+// Fetch live Meta Graph API v21.0 reach, engagement, and follower growth for linked Facebook Page & Instagram Business
+app.get('/api/v1/restaurants/:restaurantId/meta/account-metrics', requireAuth, async (req: AuthRequest, res) => {
+  try {
+    const restaurantId = Number(req.params.restaurantId);
+    const token = req.idToken!;
+    const uid = req.user!.uid;
+    const restaurant = await verifyRestaurantTenant(restaurantId, req.organisationId!, token);
+    if (!restaurant) return res.status(404).json({ error: 'Restaurant not found.' });
+
+    const windowDays = normalizeMetaMetricsWindowDays(req.query.days);
+
+    const [allInts, credDoc] = await Promise.all([
+      queryCollection<Record<string, any>>(
+        `restaurants/${restaurantId}`,
+        'integrations',
+        [{ field: 'ownerUid', op: 'EQUAL', value: uid }],
+        token
+      ),
+      getDoc<Record<string, any>>(`restaurants/${restaurantId}/credentials/meta`, token),
+    ]);
+
+    const fbInt = allInts.find((i) => i.provider === 'facebook');
+    const igInt = allInts.find((i) => i.provider === 'instagram');
+
+    let decrypted: {
+      accessToken?: string;
+      pageAccessToken?: string;
+      pageId?: string;
+      instagramBusinessId?: string;
+    } = {};
+
+    if (credDoc) {
+      try {
+        decrypted = decryptCredential(credDoc.encryptedPayload, credDoc.iv, credDoc.authTag);
+      } catch {
+        decrypted = {};
+      }
+    }
+
+    const facebookPageId =
+      (fbInt?.metadata?.facebookPageId ? String(fbInt.metadata.facebookPageId) : null) ||
+      (decrypted.pageId ? String(decrypted.pageId) : null);
+    const instagramBusinessId =
+      (igInt?.metadata?.instagramBusinessId ? String(igInt.metadata.instagramBusinessId) : null) ||
+      (decrypted.instagramBusinessId ? String(decrypted.instagramBusinessId) : null);
+
+    const report = await fetchMetaAccountMetrics({
+      userAccessToken: decrypted.accessToken || null,
+      pageAccessToken: decrypted.pageAccessToken || null,
+      facebookPageId,
+      facebookPageName: fbInt?.metadata?.facebookPageName
+        ? String(fbInt.metadata.facebookPageName)
+        : fbInt?.accountIdentity
+          ? String(fbInt.accountIdentity)
+          : null,
+      instagramBusinessId,
+      instagramHandle: igInt?.metadata?.instagramHandle
+        ? String(igInt.metadata.instagramHandle)
+        : igInt?.accountIdentity
+          ? String(igInt.accountIdentity)
+          : null,
+      windowDays,
+    });
+
+    res.json(report);
+  } catch (error: any) {
+    res.status(500).json({ error: error.message || 'Failed to load Meta account metrics.' });
+  }
+});
+
 // Configure WhatsApp Business Cloud API (Display Phone, Phone Number ID, WABA ID, Encrypted Token, Webhook Verify Token)
 app.post(
   '/api/v1/restaurants/:restaurantId/whatsapp/configure',
@@ -7946,9 +8668,15 @@ app.post(
           process.env.WHATSAPP_PHONE_NUMBER_ID ||
           DEFAULT_WHATSAPP_PHONE_NUMBER_ID
       ).trim();
-      const wabaId = String(req.body?.wabaId || process.env.WHATSAPP_WABA_ID || '').trim();
+      const wabaId = String(
+        req.body?.wabaId ||
+          process.env.WHATSAPP_BUSINESS_ACCOUNT_ID ||
+          process.env.WHATSAPP_WABA_ID ||
+          DEFAULT_WHATSAPP_BUSINESS_ACCOUNT_ID
+      ).trim();
       const webhookVerifyToken = String(
         req.body?.webhookVerifyToken ||
+          process.env.WHATSAPP_VERIFY_TOKEN ||
           process.env.WHATSAPP_WEBHOOK_VERIFY_TOKEN ||
           'localboost_wa_verify'
       ).trim();
@@ -8185,14 +8913,18 @@ app.get('/api/v1/restaurants/:restaurantId/whatsapp/diagnostics', requireAuth, a
 
     const waInt = waRows[0];
     const meta = (waInt?.metadata || {}) as Record<string, any>;
-    const phoneNumberId = String(
-      meta.phoneNumberId ||
-        process.env.WHATSAPP_PHONE_NUMBER_ID ||
-        DEFAULT_WHATSAPP_PHONE_NUMBER_ID
+    const phoneNumberId = resolveEffectiveWhatsappPhoneNumberId(meta.phoneNumberId);
+    const wabaId = String(
+      meta.wabaId ||
+        process.env.WHATSAPP_BUSINESS_ACCOUNT_ID ||
+        process.env.WHATSAPP_WABA_ID ||
+        DEFAULT_WHATSAPP_BUSINESS_ACCOUNT_ID
     );
-    const wabaId = String(meta.wabaId || process.env.WHATSAPP_WABA_ID || '');
     const webhookVerifyToken = String(
-      meta.webhookVerifyToken || process.env.WHATSAPP_WEBHOOK_VERIFY_TOKEN || 'localboost_wa_verify'
+      meta.webhookVerifyToken ||
+        process.env.WHATSAPP_VERIFY_TOKEN ||
+        process.env.WHATSAPP_WEBHOOK_VERIFY_TOKEN ||
+        'localboost_wa_verify'
     );
     registerRuntimeWhatsappOwnerSession({
       restaurantId,
@@ -8452,9 +9184,7 @@ app.post(
       ]);
 
       const waInt = waRows[0];
-      const phoneNumberId = String(
-        waInt?.metadata?.phoneNumberId || process.env.WHATSAPP_PHONE_NUMBER_ID || ''
-      ).trim();
+      const phoneNumberId = resolveEffectiveWhatsappPhoneNumberId(waInt?.metadata?.phoneNumberId);
 
       if (!phoneNumberId) {
         return res.status(422).json({
@@ -8604,7 +9334,7 @@ const handleWhatsappWebhookVerification: express.RequestHandler = (req, res) => 
       1,
     challengeResult.ok
   );
-  return res.status(challengeResult.status).send(challengeResult.body);
+  return res.status(challengeResult.status).type('text/plain').send(challengeResult.body);
 };
 
 const handleWhatsappWebhookInbound: express.RequestHandler = async (req, res) => {
@@ -8737,6 +9467,10 @@ const handleWhatsappWebhookInbound: express.RequestHandler = async (req, res) =>
 app.get(WHATSAPP_WEBHOOK_PATHS, handleWhatsappWebhookVerification);
 app.post(WHATSAPP_WEBHOOK_PATHS, handleWhatsappWebhookInbound);
 
+// Meta WhatsApp Business Cloud API Direct Webhook (/webhook) -> Gemini Reply -> Meta Graph API
+app.get(['/webhook', '/webhook/'], handleWhatsAppCloudWebhookGet);
+app.post(['/webhook', '/webhook/'], handleWhatsAppCloudWebhookPost);
+
 async function resolveWhatsappCredentialsAndSettings(params: {
   restaurantId: number;
   uid: string;
@@ -8762,9 +9496,7 @@ async function resolveWhatsappCredentialsAndSettings(params: {
   ]);
 
   const waInt = waRows[0] || null;
-  const phoneNumberId = String(
-    waInt?.metadata?.phoneNumberId || process.env.WHATSAPP_PHONE_NUMBER_ID || ''
-  ).trim();
+  const phoneNumberId = resolveEffectiveWhatsappPhoneNumberId(waInt?.metadata?.phoneNumberId);
 
   let accessToken: string | null = null;
   for (const cred of [waCred, metaCred]) {
@@ -9303,6 +10035,62 @@ app.post(
 );
 
 app.post(
+  '/api/v1/restaurants/:restaurantId/whatsapp/auto-replies/suggest-keywords',
+  requireAuth,
+  requireRole(['owner', 'manager']),
+  aiRateLimiter,
+  async (req: AuthRequest, res) => {
+    try {
+      const restaurantId = Number(req.params.restaurantId);
+      const token = req.idToken!;
+      const restaurant = await verifyRestaurantTenant(restaurantId, req.organisationId!, token);
+      if (!restaurant) return res.status(404).json({ error: 'Restaurant not found.' });
+
+      const replyBody = String(req.body?.replyBody || '').trim();
+      if (!replyBody) {
+        return res.status(400).json({
+          error: 'Enter an automated response message body first so Gemini can suggest trigger keywords.',
+        });
+      }
+
+      const existingKeywords = sanitizeAutoReplyKeywords(req.body?.existingKeywords);
+      const result = await geminiDataAnalyst.suggestAutoReplyKeywords({
+        restaurantName: String(restaurant.name || 'Restaurant'),
+        replyBody,
+        title: typeof req.body?.title === 'string' ? req.body.title : undefined,
+        category: typeof req.body?.category === 'string' ? req.body.category : undefined,
+        matchType: typeof req.body?.matchType === 'string' ? req.body.matchType : undefined,
+        language:
+          req.body?.language === 'en' || req.body?.language === 'ta' || req.body?.language === 'bilingual'
+            ? req.body.language
+            : 'bilingual',
+        existingKeywords,
+      });
+
+      res.json({
+        englishKeywords: result.englishKeywords,
+        tamilKeywords: result.tamilKeywords,
+        combinedKeywords: result.combinedKeywords,
+        rationale: result.rationale,
+        execution: {
+          model: result.execution.model,
+          fallbackUsed: result.execution.fallbackUsed,
+          durationMs: result.execution.durationMs,
+        },
+      });
+    } catch (error: any) {
+      const status = Number(error?.status || error?.statusCode || 0);
+      if (status >= 400 && status < 600) {
+        return res.status(status).json({
+          error: error.message || 'Failed to generate Tamil and English trigger keywords.',
+        });
+      }
+      return handleAiRouteError(res, error, 'Failed to generate Tamil and English trigger keywords.');
+    }
+  }
+);
+
+app.post(
   '/api/v1/restaurants/:restaurantId/whatsapp/auto-replies',
   requireAuth,
   requireRole(['owner', 'manager']),
@@ -9438,6 +10226,73 @@ app.delete(
   }
 );
 
+async function drainAndPersistQueuedWhatsAppMessages(params: {
+  organisationId: number;
+  restaurantId: number;
+  restaurantName: string;
+  uid: string;
+  token: string;
+  phoneNumberId: string;
+  dispatchAutoReplies?: boolean;
+}): Promise<number> {
+  const pendingInbound = drainPendingWebhookMessages({
+    restaurantId: params.restaurantId,
+    phoneNumberId: params.phoneNumberId,
+  });
+
+  if (pendingInbound.length === 0) return 0;
+
+  let persistedCount = 0;
+  for (const queued of pendingInbound) {
+    const msgId = nextNumericId();
+    const record = buildWhatsappMessageRecord({
+      id: msgId,
+      restaurantId: params.restaurantId,
+      ownerUid: params.uid,
+      customerPhone: queued.customerPhone,
+      customerName: queued.customerName,
+      waId: queued.waId,
+      direction: 'inbound',
+      messageType: queued.messageType,
+      body: queued.body,
+      wamid: queued.wamid,
+      deliveryMode: 'meta_webhook',
+      status: 'received',
+      mediaMetadata: queued.mediaMetadata || null,
+      createdAt: queued.receivedAt,
+    });
+
+    await setDoc(
+      `restaurants/${params.restaurantId}/whatsappMessages/${msgId}`,
+      record,
+      params.token
+    )
+      .then(() => {
+        persistedCount += 1;
+      })
+      .catch((err) => {
+        console.error('Failed persisting queued webhook message:', err);
+      });
+
+    if (params.dispatchAutoReplies) {
+      await evaluateAndDispatchWhatsappAutoReply({
+        organisationId: params.organisationId,
+        restaurantId: params.restaurantId,
+        restaurantName: params.restaurantName,
+        uid: params.uid,
+        token: params.token,
+        customerPhone: queued.customerPhone,
+        customerName: queued.customerName,
+        inboundBody: queued.body,
+      }).catch((err) => {
+        console.error('Queued webhook auto-reply dispatch failed:', err);
+      });
+    }
+  }
+
+  return persistedCount;
+}
+
 // Fetch WhatsApp messages for a restaurant (authenticated)
 app.get('/api/v1/restaurants/:restaurantId/whatsapp/messages', requireAuth, async (req: AuthRequest, res) => {
   try {
@@ -9447,21 +10302,15 @@ app.get('/api/v1/restaurants/:restaurantId/whatsapp/messages', requireAuth, asyn
     const restaurant = await verifyRestaurantTenant(restaurantId, req.organisationId!, token);
     if (!restaurant) return res.status(404).json({ error: 'Restaurant not found.' });
 
-    const waRows = await queryCollection<Record<string, any>>(
-      `restaurants/${restaurantId}`,
-      'integrations',
-      [
-        { field: 'ownerUid', op: 'EQUAL', value: uid },
-        { field: 'provider', op: 'EQUAL', value: 'whatsapp' },
-      ],
-      token
-    ).catch(() => []);
-    const configuredPhoneId = waRows[0]?.metadata?.phoneNumberId
-      ? String(waRows[0].metadata.phoneNumberId)
-      : process.env.WHATSAPP_PHONE_NUMBER_ID || DEFAULT_WHATSAPP_PHONE_NUMBER_ID;
-    const configuredVerifyToken = waRows[0]?.metadata?.webhookVerifyToken
-      ? String(waRows[0].metadata.webhookVerifyToken)
-      : process.env.WHATSAPP_WEBHOOK_VERIFY_TOKEN || 'localboost_wa_verify';
+    const { waInt, phoneNumberId } = await resolveWhatsappCredentialsAndSettings({
+      restaurantId,
+      uid,
+      token,
+    });
+    const configuredPhoneId = phoneNumberId || DEFAULT_WHATSAPP_PHONE_NUMBER_ID;
+    const configuredVerifyToken = waInt?.metadata?.webhookVerifyToken
+      ? String(waInt.metadata.webhookVerifyToken)
+      : process.env.WHATSAPP_VERIFY_TOKEN || process.env.WHATSAPP_WEBHOOK_VERIFY_TOKEN || 'localboost_wa_verify';
 
     registerRuntimeWhatsappOwnerSession({
       restaurantId,
@@ -9473,46 +10322,15 @@ app.get('/api/v1/restaurants/:restaurantId/whatsapp/messages', requireAuth, asyn
       phoneNumberId: configuredPhoneId,
     });
 
-    const pendingInbound = drainPendingWebhookMessages({
+    await drainAndPersistQueuedWhatsAppMessages({
+      organisationId: req.organisationId!,
       restaurantId,
+      restaurantName: String(restaurant.name || 'Paanagam'),
+      uid,
+      token,
       phoneNumberId: configuredPhoneId,
+      dispatchAutoReplies: true,
     });
-    for (const queued of pendingInbound) {
-      const msgId = nextNumericId();
-      await setDoc(
-        `restaurants/${restaurantId}/whatsappMessages/${msgId}`,
-        buildWhatsappMessageRecord({
-          id: msgId,
-          restaurantId,
-          ownerUid: uid,
-          customerPhone: queued.customerPhone,
-          customerName: queued.customerName,
-          direction: 'inbound',
-          messageType: queued.messageType,
-          body: queued.body,
-          wamid: queued.wamid,
-          deliveryMode: 'meta_webhook',
-          status: 'received',
-          createdAt: queued.receivedAt,
-        }),
-        token
-      ).catch((err) => {
-        console.error('Failed persisting queued webhook message:', err);
-      });
-
-      await evaluateAndDispatchWhatsappAutoReply({
-        organisationId: req.organisationId!,
-        restaurantId,
-        restaurantName: String(restaurant.name || 'Paanagam'),
-        uid,
-        token,
-        customerPhone: queued.customerPhone,
-        customerName: queued.customerName,
-        inboundBody: queued.body,
-      }).catch((err) => {
-        console.error('Queued webhook auto-reply dispatch failed:', err);
-      });
-    }
 
     const rawMessages = await queryCollection<WhatsappMessageRecord>(
       `restaurants/${restaurantId}`,
@@ -9551,9 +10369,10 @@ app.get('/api/v1/restaurants/:restaurantId/whatsapp/inbox', requireAuth, async (
       uid,
       token,
     });
+    const configuredPhoneId = phoneNumberId || DEFAULT_WHATSAPP_PHONE_NUMBER_ID;
     const configuredVerifyToken = waInt?.metadata?.webhookVerifyToken
       ? String(waInt.metadata.webhookVerifyToken)
-      : process.env.WHATSAPP_WEBHOOK_VERIFY_TOKEN || 'localboost_wa_verify';
+      : process.env.WHATSAPP_VERIFY_TOKEN || process.env.WHATSAPP_WEBHOOK_VERIFY_TOKEN || 'localboost_wa_verify';
 
     registerRuntimeWhatsappOwnerSession({
       restaurantId,
@@ -9562,7 +10381,17 @@ app.get('/api/v1/restaurants/:restaurantId/whatsapp/inbox', requireAuth, async (
       uid,
       token,
       webhookVerifyToken: configuredVerifyToken,
-      phoneNumberId: phoneNumberId || DEFAULT_WHATSAPP_PHONE_NUMBER_ID,
+      phoneNumberId: configuredPhoneId,
+    });
+
+    await drainAndPersistQueuedWhatsAppMessages({
+      organisationId: req.organisationId!,
+      restaurantId,
+      restaurantName: String(restaurant.name || 'Paanagam'),
+      uid,
+      token,
+      phoneNumberId: configuredPhoneId,
+      dispatchAutoReplies: true,
     });
 
     const rawMessages = await queryCollection<WhatsappMessageRecord>(
@@ -9581,6 +10410,118 @@ app.get('/api/v1/restaurants/:restaurantId/whatsapp/inbox', requireAuth, async (
     res.json(redactWhatsappSecrets(inbox));
   } catch (error: any) {
     res.status(500).json({ error: error.message || 'Failed to load WhatsApp inbox' });
+  }
+});
+
+// Explicit "Fetch WhatsApp Chats" Sync: drains queued Meta webhooks, syncs Firestore + local store,
+// and probes Meta WhatsApp Cloud API v21.0 live phone health & approved templates.
+app.post('/api/v1/restaurants/:restaurantId/whatsapp/fetch-chats', requireAuth, async (req: AuthRequest, res) => {
+  try {
+    const restaurantId = Number(req.params.restaurantId);
+    const token = req.idToken!;
+    const uid = req.user!.uid;
+    const restaurant = await verifyRestaurantTenant(restaurantId, req.organisationId!, token);
+    if (!restaurant) return res.status(404).json({ error: 'Restaurant not found.' });
+
+    await purgeLegacyTestData({
+      restaurantId,
+      ownerUid: uid,
+      idToken: token,
+    });
+
+    const { waInt, phoneNumberId, accessToken } = await resolveWhatsappCredentialsAndSettings({
+      restaurantId,
+      uid,
+      token,
+    });
+    const configuredPhoneId = phoneNumberId || DEFAULT_WHATSAPP_PHONE_NUMBER_ID;
+    const configuredWabaId = String(
+      waInt?.metadata?.wabaId ||
+        process.env.WHATSAPP_BUSINESS_ACCOUNT_ID ||
+        DEFAULT_WHATSAPP_BUSINESS_ACCOUNT_ID
+    ).trim();
+    const configuredVerifyToken = waInt?.metadata?.webhookVerifyToken
+      ? String(waInt.metadata.webhookVerifyToken)
+      : process.env.WHATSAPP_VERIFY_TOKEN || process.env.WHATSAPP_WEBHOOK_VERIFY_TOKEN || 'localboost_wa_verify';
+
+    registerRuntimeWhatsappOwnerSession({
+      restaurantId,
+      organisationId: req.organisationId!,
+      restaurantName: String(restaurant.name || 'Paanagam'),
+      uid,
+      token,
+      webhookVerifyToken: configuredVerifyToken,
+      phoneNumberId: configuredPhoneId,
+    });
+
+    const drainedQueuedCount = await drainAndPersistQueuedWhatsAppMessages({
+      organisationId: req.organisationId!,
+      restaurantId,
+      restaurantName: String(restaurant.name || 'Paanagam'),
+      uid,
+      token,
+      phoneNumberId: configuredPhoneId,
+      dispatchAutoReplies: true,
+    });
+
+    const [rawMessages, cloudProbe] = await Promise.all([
+      queryCollection<WhatsappMessageRecord>(
+        `restaurants/${restaurantId}`,
+        'whatsappMessages',
+        [{ field: 'ownerUid', op: 'EQUAL', value: uid }],
+        token
+      ).catch(() => []),
+      probeWhatsAppCloudAccountAndTemplates({
+        phoneNumberId: configuredPhoneId,
+        wabaId: configuredWabaId,
+        accessToken,
+      }),
+    ]);
+
+    const cleanFirestoreMessages = rawMessages.filter((m) => !isSimulatedWhatsappMessage(m));
+    const inbox = buildWhatsappInboxPayload({
+      restaurantId,
+      firestoreMessages: cleanFirestoreMessages,
+    });
+
+    const totalConversations = inbox.conversations.length;
+    const totalMessages = inbox.messages.length;
+
+    let note = '';
+    if (totalConversations > 0) {
+      note = `Fetched ${totalConversations} WhatsApp conversation${totalConversations === 1 ? '' : 's'} (${totalMessages} message${totalMessages === 1 ? '' : 's'})${drainedQueuedCount > 0 ? `, including ${drainedQueuedCount} newly queued webhook message${drainedQueuedCount === 1 ? '' : 's'}` : ''}.`;
+    } else if (cloudProbe.cloudApiConnected) {
+      note = `Meta Cloud API v21.0 is connected for Phone ID ${cloudProbe.phoneNumberId}${cloudProbe.verifiedName ? ` (${cloudProbe.verifiedName})` : ''}, with 0 stored chats so far. Meta Cloud API delivers customer chats via real-time webhooks (POST /webhook) rather than pulling historical phone messages—send a test WhatsApp message to ${cloudProbe.displayPhoneNumber || '+91 78717 97171'} once the webhook is subscribed.`;
+    } else {
+      note = `Synced Firestore & webhook queue (0 conversations found). ${cloudProbe.error || 'Connect Meta WhatsApp Cloud API access token & webhook subscription in Health & Setup to receive live customer chats.'}`;
+    }
+
+    res.json(
+      redactWhatsappSecrets({
+        ...inbox,
+        syncSummary: {
+          syncedAt: new Date().toISOString(),
+          firestoreMessagesCount: cleanFirestoreMessages.length,
+          drainedQueuedCount,
+          totalConversations,
+          totalMessages,
+          phoneNumberId: cloudProbe.phoneNumberId,
+          wabaId: cloudProbe.wabaId,
+          apiVersion: cloudProbe.apiVersion,
+          cloudApiConnected: cloudProbe.cloudApiConnected,
+          displayPhoneNumber: cloudProbe.displayPhoneNumber,
+          verifiedName: cloudProbe.verifiedName,
+          qualityRating: cloudProbe.qualityRating,
+          accountStatus: cloudProbe.accountStatus,
+          templatesCount: cloudProbe.approvedTemplates.length,
+          approvedTemplates: cloudProbe.approvedTemplates,
+          cloudError: cloudProbe.error,
+          note,
+        },
+      })
+    );
+  } catch (error: any) {
+    res.status(500).json({ error: error.message || 'Failed to fetch WhatsApp chats' });
   }
 });
 
@@ -10141,7 +11082,7 @@ async function startServer() {
   if (process.env.NODE_ENV !== 'production') {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
-      server: { middlewareMode: true, hmr: false },
+      server: { middlewareMode: true, hmr: false, allowedHosts: true },
       appType: 'spa',
     });
     app.use(vite.middlewares);

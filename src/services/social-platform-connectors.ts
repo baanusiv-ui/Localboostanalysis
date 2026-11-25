@@ -176,7 +176,8 @@ export async function discoverMetaIdentitiesFromToken(
   tokenExpired: boolean;
   errorMessage: string | null;
 }> {
-  if (!metaVault.accessToken) {
+  const effectiveToken = metaVault.accessToken || metaVault.pageAccessToken || null;
+  if (!effectiveToken) {
     return {
       pageId: metaVault.pageId || null,
       pageName: metaVault.pageName || null,
@@ -200,34 +201,75 @@ export async function discoverMetaIdentitiesFromToken(
   }
 
   const res = await fetchJsonWithRetry(
-    `https://graph.facebook.com/v21.0/me/accounts?fields=id,name,access_token,instagram_business_account{id,username}&access_token=${encodeURIComponent(metaVault.accessToken)}`,
+    `https://graph.facebook.com/v21.0/me/accounts?fields=id,name,access_token,instagram_business_account{id,username}&access_token=${encodeURIComponent(effectiveToken)}`,
     { method: 'GET' },
     fetchImpl
   );
-  if (!res.ok) {
+  if (res.tokenExpired) {
     return {
       pageId: metaVault.pageId || null,
       pageName: metaVault.pageName || null,
-      pageAccessToken: metaVault.pageAccessToken || metaVault.accessToken,
+      pageAccessToken: null,
       instagramBusinessId: metaVault.instagramBusinessId || null,
       instagramHandle: metaVault.instagramHandle || null,
-      tokenExpired: res.tokenExpired,
-      errorMessage: res.json?.error?.message || null,
+      tokenExpired: true,
+      errorMessage: res.json?.error?.message || 'Meta OAuth token expired.',
     };
   }
 
-  const pages: any[] = Array.isArray(res.json?.data) ? res.json.data : [];
-  const chosen =
+  const pages: any[] = res.ok && Array.isArray(res.json?.data) ? res.json.data : [];
+  let chosen =
     (metaVault.pageId ? pages.find((p) => String(p.id) === String(metaVault.pageId)) : null) ||
     pages[0] ||
     null;
+
+  // Fallback for direct Page Access Tokens where /me IS the Page node itself
+  if (!chosen) {
+    const mePageRes = await fetchJsonWithRetry(
+      `https://graph.facebook.com/v21.0/me?fields=id,name,instagram_business_account{id,username}&access_token=${encodeURIComponent(effectiveToken)}`,
+      { method: 'GET' },
+      fetchImpl,
+      1
+    );
+    if (mePageRes.tokenExpired) {
+      return {
+        pageId: metaVault.pageId || null,
+        pageName: metaVault.pageName || null,
+        pageAccessToken: null,
+        instagramBusinessId: metaVault.instagramBusinessId || null,
+        instagramHandle: metaVault.instagramHandle || null,
+        tokenExpired: true,
+        errorMessage: mePageRes.json?.error?.message || 'Meta OAuth token expired.',
+      };
+    }
+    if (mePageRes.ok && mePageRes.json?.id && (mePageRes.json?.instagram_business_account || !res.ok)) {
+      chosen = {
+        id: mePageRes.json.id,
+        name: mePageRes.json.name,
+        access_token: effectiveToken,
+        instagram_business_account: mePageRes.json.instagram_business_account || null,
+      };
+    }
+  }
+
+  if (!res.ok && !chosen) {
+    return {
+      pageId: metaVault.pageId || null,
+      pageName: metaVault.pageName || null,
+      pageAccessToken: metaVault.pageAccessToken || effectiveToken,
+      instagramBusinessId: metaVault.instagramBusinessId || null,
+      instagramHandle: metaVault.instagramHandle || null,
+      tokenExpired: false,
+      errorMessage: res.json?.error?.message || null,
+    };
+  }
 
   return {
     pageId: chosen?.id ? String(chosen.id) : metaVault.pageId || null,
     pageName: chosen?.name ? String(chosen.name) : metaVault.pageName || null,
     pageAccessToken: chosen?.access_token
       ? String(chosen.access_token)
-      : metaVault.pageAccessToken || metaVault.accessToken,
+      : metaVault.pageAccessToken || effectiveToken,
     instagramBusinessId: chosen?.instagram_business_account?.id
       ? String(chosen.instagram_business_account.id)
       : metaVault.instagramBusinessId || null,
@@ -256,11 +298,12 @@ export async function syncFacebookPagePostsAndComments(params: {
   const { restaurantId, ownerUid, metaVault, menuNames } = params;
   const maxPosts = Math.min(Math.max(params.maxPosts || 25, 1), 50);
 
-  if (!metaVault.accessToken) {
+  const effectiveMetaToken = metaVault.accessToken || metaVault.pageAccessToken || null;
+  if (!effectiveMetaToken) {
     const hasConfiguredMetaId = Boolean(metaVault.metaId || metaVault.pageId);
     const msg = hasConfiguredMetaId
-      ? 'Facebook Page Meta ID is linked, but a live Meta Graph OAuth token is not authorized yet in Channel Connections.'
-      : 'Facebook Page is not authorized. Connect Meta OAuth in Channel Connections to sync live post metrics.';
+      ? 'Facebook Page Meta ID is linked, but a live Meta Graph token is not authorized yet in Channel Connections.'
+      : 'Facebook Page is not authorized. Connect Meta OAuth or a Graph Access Token in Channel Connections to sync live post metrics.';
     return {
       platform: 'facebook',
       status: hasConfiguredMetaId ? 'partial' : 'error',
@@ -319,7 +362,7 @@ export async function syncFacebookPagePostsAndComments(params: {
   }
 
   const pageId = identity.pageId;
-  const pageToken = identity.pageAccessToken || metaVault.accessToken;
+  const pageToken = identity.pageAccessToken || effectiveMetaToken;
   if (!pageId) {
     return {
       platform: 'facebook',
@@ -548,11 +591,12 @@ export async function syncInstagramPostsAndComments(params: {
   const { restaurantId, ownerUid, metaVault, menuNames } = params;
   const maxPosts = Math.min(Math.max(params.maxPosts || 25, 1), 50);
 
-  if (!metaVault.accessToken) {
+  const effectiveMetaToken = metaVault.accessToken || metaVault.pageAccessToken || null;
+  if (!effectiveMetaToken) {
     const hasConfiguredMetaId = Boolean(metaVault.metaId || metaVault.instagramBusinessId);
     const msg = hasConfiguredMetaId
-      ? 'Instagram Meta ID is linked, but a live Meta Graph OAuth token is not authorized yet in Channel Connections.'
-      : 'Instagram Business is not authorized. Connect Meta OAuth in Channel Connections to sync live media metrics.';
+      ? 'Instagram Meta ID is linked, but a live Meta Graph token is not authorized yet in Channel Connections.'
+      : 'Instagram Business is not authorized. Connect Meta OAuth or a Graph Access Token in Channel Connections to sync live media metrics.';
     return {
       platform: 'instagram',
       status: hasConfiguredMetaId ? 'partial' : 'error',
@@ -611,7 +655,7 @@ export async function syncInstagramPostsAndComments(params: {
   }
 
   const igId = identity.instagramBusinessId;
-  const token = metaVault.accessToken;
+  const token = identity.pageAccessToken || effectiveMetaToken;
   if (!igId) {
     return {
       platform: 'instagram',

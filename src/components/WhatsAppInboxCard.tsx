@@ -5,12 +5,14 @@ import {
   MessageSquare,
   Phone,
   Plus,
+  QrCode,
   RefreshCw,
   Send,
   Trash2,
   X,
 } from 'lucide-react';
 import { apiRequest } from '../lib/api';
+import { WhatsAppQrGenerator } from './WhatsAppQrGenerator';
 
 interface WhatsAppMessage {
   id: string | number;
@@ -39,6 +41,7 @@ interface MessageTemplate {
 interface WhatsAppInboxCardProps {
   restaurantId: number;
   restaurantName: string;
+  whatsappPhone?: string;
   canManage: boolean;
   refreshSignal?: number;
   onAutoReplyTriggered?: () => void;
@@ -114,6 +117,7 @@ const DEFAULT_TEMPLATES: MessageTemplate[] = [
 export function WhatsAppInboxCard({
   restaurantId,
   restaurantName,
+  whatsappPhone = '+91 78717 97171',
   canManage,
   refreshSignal,
   onAutoReplyTriggered,
@@ -143,6 +147,7 @@ export function WhatsAppInboxCard({
     return DEFAULT_TEMPLATES;
   });
   const [showTemplatesModal, setShowTemplatesModal] = useState(false);
+  const [showQrModal, setShowQrModal] = useState(false);
   const [newTemplateTitle, setNewTemplateTitle] = useState('');
   const [newTemplateCategory, setNewTemplateCategory] = useState('Marketing');
   const [newTemplateBody, setNewTemplateBody] = useState('');
@@ -239,7 +244,7 @@ export function WhatsAppInboxCard({
     [restaurantId]
   );
 
-  // Automatic 10-second background polling that pauses when tab/browser is hidden and resumes on focus
+  // Automatic 60-second background polling that pauses when tab/browser is hidden (conserves Firestore quota)
   useEffect(() => {
     void fetchMessages(false);
 
@@ -247,7 +252,7 @@ export function WhatsAppInboxCard({
       if (typeof document === 'undefined' || document.visibilityState === 'visible') {
         void fetchMessages(false);
       }
-    }, 10000);
+    }, 60000);
 
     const handleVisibilityChange = () => {
       const visible = document.visibilityState === 'visible';
@@ -426,7 +431,7 @@ export function WhatsAppInboxCard({
                 WhatsApp Live Inbox &amp; Chat Console
               </h3>
               <span className="text-xs text-emerald-700 font-medium">
-                · {isTabVisible ? 'Auto-sync every 10s' : 'Polling paused (tab hidden)'}
+                · {isTabVisible ? 'Auto-sync every 60s' : 'Polling paused (tab hidden)'}
               </span>
               {lastSyncedAt && (
                 <span className="text-[11px] font-mono tabular-nums text-slate-400">
@@ -440,11 +445,19 @@ export function WhatsAppInboxCard({
           </div>
         </div>
 
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => setShowQrModal(true)}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-md hover:bg-slate-50 cursor-pointer whitespace-nowrap shrink-0"
+          >
+            <QrCode className="w-3.5 h-3.5 text-emerald-600" />
+            <span>Chat QR Code</span>
+          </button>
           <button
             type="button"
             onClick={() => setShowTemplatesModal(true)}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-md hover:bg-slate-50 cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-md hover:bg-slate-50 cursor-pointer whitespace-nowrap shrink-0"
           >
             <FileText className="w-3.5 h-3.5 text-emerald-600" />
             <span>Message Templates ({templates.length})</span>
@@ -453,7 +466,7 @@ export function WhatsAppInboxCard({
             type="button"
             onClick={() => fetchMessages(true)}
             disabled={loading}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-md hover:bg-slate-50 cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-md hover:bg-slate-50 cursor-pointer whitespace-nowrap shrink-0"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
             <span>Refresh</span>
@@ -846,6 +859,44 @@ export function WhatsAppInboxCard({
               <button
                 type="button"
                 onClick={() => setShowTemplatesModal(false)}
+                className="px-4 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50 cursor-pointer"
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+      {/* WhatsApp Customer Chat QR Code Modal */}
+      {showQrModal && (
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-lg shadow-xl max-w-3xl w-full max-h-[90vh] flex flex-col overflow-hidden">
+            <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between bg-slate-50">
+              <div className="flex items-center gap-2">
+                <QrCode className="w-5 h-5 text-emerald-600" />
+                <h3 className="text-sm font-semibold text-slate-900">
+                  WhatsApp Customer Chat QR Code — {restaurantName}
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowQrModal(false)}
+                className="text-slate-400 hover:text-slate-600 cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <div className="p-5 overflow-y-auto flex-1">
+              <WhatsAppQrGenerator
+                restaurantName={restaurantName}
+                initialPhone={whatsappPhone}
+                compact
+              />
+            </div>
+            <div className="px-5 py-3 border-t border-slate-200 bg-slate-50 flex justify-end">
+              <button
+                type="button"
+                onClick={() => setShowQrModal(false)}
                 className="px-4 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50 cursor-pointer"
               >
                 Close

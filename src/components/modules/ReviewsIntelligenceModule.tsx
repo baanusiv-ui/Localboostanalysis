@@ -1,8 +1,11 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  Area,
+  AreaChart,
   Bar,
   BarChart,
   CartesianGrid,
+  Legend,
   Line,
   LineChart,
   ResponsiveContainer,
@@ -16,6 +19,8 @@ import {
   type ReviewItem,
   type ReviewResponseApprovalItem,
   type ReviewResponseItem,
+  type ReviewResponseTemplateCategory,
+  type ReviewResponseTemplateItem,
   type ReviewsOverviewMetrics,
   type ReviewSourceItem,
   type ReviewSyncLogItem,
@@ -24,13 +29,20 @@ import {
 import {
   AlertTriangle,
   Archive,
+  BookText,
   Check,
   Copy,
+  Minus,
+  Pencil,
+  Plus,
   RefreshCw,
   Search,
   Send,
   Sparkles,
   Star,
+  Trash2,
+  TrendingDown,
+  TrendingUp,
   X,
 } from 'lucide-react';
 
@@ -39,6 +51,7 @@ type ReviewsTab =
   | 'inbox'
   | 'analysis'
   | 'responses'
+  | 'templates'
   | 'trends'
   | 'sources'
   | 'settings';
@@ -51,6 +64,7 @@ interface ReviewsIntelPayload {
   approvals: ReviewResponseApprovalItem[];
   sources: ReviewSourceItem[];
   syncLogs: ReviewSyncLogItem[];
+  templates?: ReviewResponseTemplateItem[];
   overview: ReviewsOverviewMetrics;
 }
 
@@ -65,6 +79,48 @@ const WORKFLOW_LABELS: Record<string, string> = {
   reply_failed: 'Reply Failed',
   archived: 'Archived',
 };
+
+const TEMPLATE_CATEGORY_LABELS: Record<ReviewResponseTemplateCategory, string> = {
+  positive: 'Positive Praise',
+  neutral: 'Neutral Feedback',
+  negative: 'Negative / Complaint',
+  apology: 'Apology',
+  service_recovery: 'Service Recovery',
+  general: 'General',
+};
+
+const TEMPLATE_LANGUAGE_LABELS: Record<ReviewResponseTemplateItem['language'], string> = {
+  en: 'English',
+  ta: 'Tamil (தமிழ்)',
+  bilingual: 'Bilingual (Tamil + English)',
+};
+
+const TEMPLATE_PLACEHOLDERS = [
+  { token: '{{customerName}}', label: 'Customer Name' },
+  { token: '{{restaurantName}}', label: 'Restaurant Name' },
+  { token: '{{rating}}', label: 'Star Rating' },
+] as const;
+
+function applyTemplatePlaceholders(
+  templateBody: string,
+  context: {
+    customerName?: string | null;
+    restaurantName?: string | null;
+    rating?: number | null;
+  }
+): string {
+  const customerName = String(context.customerName || 'Valued Guest').trim() || 'Valued Guest';
+  const restaurantName = String(context.restaurantName || 'our restaurant').trim() || 'our restaurant';
+  const ratingText =
+    typeof context.rating === 'number' && Number.isFinite(context.rating)
+      ? `${context.rating}/5`
+      : '';
+
+  return String(templateBody || '')
+    .replace(/\{\{\s*customerName\s*\}\}/gi, customerName)
+    .replace(/\{\{\s*restaurantName\s*\}\}/gi, restaurantName)
+    .replace(/\{\{\s*rating\s*\}\}/gi, ratingText);
+}
 
 export function ReviewsIntelligenceView({
   workspace,
@@ -109,6 +165,19 @@ export function ReviewsIntelligenceView({
   const [editingDestination, setEditingDestination] = useState('');
   const [rejectionReason, setRejectionReason] = useState('');
   const [copiedMsg, setCopiedMsg] = useState<string | null>(null);
+
+  // Response Templates State
+  const [selectedTemplateId, setSelectedTemplateId] = useState<string>('');
+  const [lastAppliedTemplateId, setLastAppliedTemplateId] = useState<number | null>(null);
+  const [editingTemplateId, setEditingTemplateId] = useState<number | null>(null);
+  const [tplTitle, setTplTitle] = useState('');
+  const [tplCategory, setTplCategory] = useState<ReviewResponseTemplateCategory>('positive');
+  const [tplLanguage, setTplLanguage] = useState<ReviewResponseTemplateItem['language']>('en');
+  const [tplBody, setTplBody] = useState('');
+  const [tplCategoryFilter, setTplCategoryFilter] = useState<'all' | ReviewResponseTemplateCategory>('all');
+  const [tplSearch, setTplSearch] = useState('');
+  const [confirmDeleteTemplateId, setConfirmDeleteTemplateId] = useState<number | null>(null);
+  const [selectedTrendTopicKey, setSelectedTrendTopicKey] = useState<string>('all');
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -161,12 +230,64 @@ export function ReviewsIntelligenceView({
     return list.find((r) => r.id === selectedReviewId) || list[0];
   }, [data?.reviews, selectedReviewId]);
 
+  const templates = useMemo(() => data?.templates || [], [data?.templates]);
+
+  const sortedTemplatesForReview = useMemo(() => {
+    if (!templates.length) return [];
+    const targetSentiment = selectedReview
+      ? String(analysesByReviewId.get(selectedReview.id)?.sentiment || selectedReview.sentiment || '').toLowerCase()
+      : '';
+    const isNegative = targetSentiment === 'negative' || (selectedReview ? selectedReview.rating <= 2 : false);
+    const isNeutral = targetSentiment === 'neutral' || (selectedReview ? selectedReview.rating === 3 : false);
+
+    const scoreTemplate = (tpl: ReviewResponseTemplateItem): number => {
+      if (isNegative && (tpl.category === 'negative' || tpl.category === 'apology' || tpl.category === 'service_recovery')) {
+        return 0;
+      }
+      if (isNeutral && tpl.category === 'neutral') return 0;
+      if (!isNegative && !isNeutral && tpl.category === 'positive') return 0;
+      if (tpl.category === 'general') return 1;
+      return 2;
+    };
+
+    return [...templates].sort((a, b) => {
+      const diff = scoreTemplate(a) - scoreTemplate(b);
+      if (diff !== 0) return diff;
+      return String(b.updatedAt).localeCompare(String(a.updatedAt));
+    });
+  }, [templates, selectedReview, analysesByReviewId]);
+
+  const filteredTemplates = useMemo(() => {
+    const q = tplSearch.trim().toLowerCase();
+    return templates.filter((tpl) => {
+      if (tplCategoryFilter !== 'all' && tpl.category !== tplCategoryFilter) return false;
+      if (!q) return true;
+      return (
+        tpl.title.toLowerCase().includes(q) ||
+        tpl.body.toLowerCase().includes(q) ||
+        TEMPLATE_CATEGORY_LABELS[tpl.category].toLowerCase().includes(q)
+      );
+    });
+  }, [templates, tplCategoryFilter, tplSearch]);
+
   useEffect(() => {
     if (!selectedReview) return;
     const resp = responsesByReviewId.get(selectedReview.id);
     setEditingDraftText(resp?.draftText || selectedReview.replyDraft || '');
     setEditingDestination(resp?.destinationPlatform || selectedReview.source || 'Google Business');
+    setLastAppliedTemplateId(null);
   }, [selectedReview, responsesByReviewId]);
+
+  useEffect(() => {
+    if (!sortedTemplatesForReview.length) {
+      setSelectedTemplateId('');
+      return;
+    }
+    const stillExists = sortedTemplatesForReview.some((t) => String(t.id) === selectedTemplateId);
+    if (!stillExists) {
+      setSelectedTemplateId(String(sortedTemplatesForReview[0].id));
+    }
+  }, [sortedTemplatesForReview, selectedTemplateId]);
 
   const handleLogReview = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -266,17 +387,165 @@ export function ReviewsIntelligenceView({
           body: JSON.stringify({
             draftText: editingDraftText.trim(),
             destinationPlatform: editingDestination,
+            ...(lastAppliedTemplateId ? { appliedTemplateId: lastAppliedTemplateId } : {}),
           }),
         }
       );
+      setLastAppliedTemplateId(null);
       setActionMsg(
         res.approvalInvalidated
-          ? `Saved edit (v${res.response.version}). Prior owner approval was automatically invalidated — re-approval is required.`
-          : `Saved response draft v${res.response.version}.`
+          ? `Saved edit (v${res.response.version}). Prior owner approval was automatically invalidated — fresh Owner Approval is required before publishing.`
+          : `Saved response draft v${res.response.version}. Awaiting explicit Owner Approval before publishing.`
       );
       await loadData();
     } catch (err: any) {
       setError(err?.message || 'Failed to save reply edit.');
+    } finally {
+      setBusyKey(null);
+    }
+  };
+
+  const handleInsertTemplate = (mode: 'replace' | 'append', overrideTemplateId?: number) => {
+    const targetId = overrideTemplateId ?? Number(selectedTemplateId);
+    const tpl = templates.find((t) => t.id === targetId);
+    if (!tpl) {
+      setError('Select a saved template to insert.');
+      return;
+    }
+    if (!selectedReview) {
+      setError('Select a review in Response Centre first.');
+      return;
+    }
+
+    const rendered = applyTemplatePlaceholders(tpl.body, {
+      customerName: selectedReview.authorName,
+      restaurantName: workspace.restaurant.name,
+      rating: selectedReview.rating,
+    }).trim();
+
+    setEditingDraftText((prev) => {
+      if (mode === 'append' && prev.trim()) {
+        return `${prev.trim()}\n\n${rendered}`;
+      }
+      return rendered;
+    });
+    setReplyLanguage(tpl.language);
+    setLastAppliedTemplateId(tpl.id);
+    setError(null);
+    setActionMsg(
+      `${mode === 'append' ? 'Appended' : 'Inserted'} template "${tpl.title}" into draft. Click "Save Edit (Bumps Version)" and obtain explicit Owner Approval before publishing.`
+    );
+  };
+
+  const handleSaveDraftAsTemplate = () => {
+    const draft = editingDraftText.trim();
+    if (!draft) {
+      setError('Write or generate a reply draft before saving it as a template.');
+      return;
+    }
+    const inferredCategory: ReviewResponseTemplateCategory = selectedReview
+      ? selectedReview.rating <= 2
+        ? 'service_recovery'
+        : selectedReview.rating === 3
+          ? 'neutral'
+          : 'positive'
+      : 'general';
+    const inferredLang: ReviewResponseTemplateItem['language'] =
+      replyLanguage === 'ta' || replyLanguage === 'bilingual' ? replyLanguage : 'en';
+
+    setEditingTemplateId(null);
+    setTplTitle(
+      selectedReview ? `${TEMPLATE_CATEGORY_LABELS[inferredCategory]} Reply` : 'Saved Review Reply'
+    );
+    setTplCategory(inferredCategory);
+    setTplLanguage(inferredLang);
+    setTplBody(draft.slice(0, 2000));
+    setActiveTab('templates');
+    setError(null);
+    setActionMsg('Loaded current draft into the template editor. Name and save it for future reuse.');
+  };
+
+  const handleStartEditTemplate = (tpl: ReviewResponseTemplateItem) => {
+    setEditingTemplateId(tpl.id);
+    setTplTitle(tpl.title);
+    setTplCategory(tpl.category);
+    setTplLanguage(tpl.language);
+    setTplBody(tpl.body);
+    setConfirmDeleteTemplateId(null);
+    setError(null);
+  };
+
+  const handleResetTemplateForm = () => {
+    setEditingTemplateId(null);
+    setTplTitle('');
+    setTplCategory('positive');
+    setTplLanguage('en');
+    setTplBody('');
+    setError(null);
+  };
+
+  const handleSaveTemplate = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleanTitle = tplTitle.trim();
+    const cleanBody = tplBody.trim();
+    if (!cleanTitle || cleanTitle.length > 120) {
+      setError('Template title must be between 1 and 120 characters.');
+      return;
+    }
+    if (!cleanBody || cleanBody.length > 2000) {
+      setError('Template body must be between 1 and 2000 characters.');
+      return;
+    }
+
+    setBusyKey(editingTemplateId ? `update-tpl-${editingTemplateId}` : 'create-tpl');
+    setError(null);
+    try {
+      const endpoint = editingTemplateId
+        ? `/api/v1/restaurants/${restaurantId}/reviews-intel/templates/${editingTemplateId}`
+        : `/api/v1/restaurants/${restaurantId}/reviews-intel/templates`;
+      const method = editingTemplateId ? 'PUT' : 'POST';
+      const res = await apiRequest<{ template: ReviewResponseTemplateItem }>(endpoint, {
+        method,
+        body: JSON.stringify({
+          title: cleanTitle,
+          category: tplCategory,
+          language: tplLanguage,
+          body: cleanBody,
+        }),
+      });
+      setSelectedTemplateId(String(res.template.id));
+      setActionMsg(
+        editingTemplateId
+          ? `Updated response template "${res.template.title}".`
+          : `Saved new response template "${res.template.title}". Ready for quick insertion in Response Centre.`
+      );
+      handleResetTemplateForm();
+      await loadData();
+    } catch (err: any) {
+      setError(err?.message || 'Failed to save response template.');
+    } finally {
+      setBusyKey(null);
+    }
+  };
+
+  const handleDeleteTemplate = async (templateId: number) => {
+    setBusyKey(`delete-tpl-${templateId}`);
+    setError(null);
+    try {
+      await apiRequest(`/api/v1/restaurants/${restaurantId}/reviews-intel/templates/${templateId}`, {
+        method: 'DELETE',
+      });
+      if (editingTemplateId === templateId) {
+        handleResetTemplateForm();
+      }
+      if (lastAppliedTemplateId === templateId) {
+        setLastAppliedTemplateId(null);
+      }
+      setConfirmDeleteTemplateId(null);
+      setActionMsg('Response template deleted.');
+      await loadData();
+    } catch (err: any) {
+      setError(err?.message || 'Failed to delete response template.');
     } finally {
       setBusyKey(null);
     }
@@ -417,17 +686,26 @@ export function ReviewsIntelligenceView({
     return Array.from(s);
   }, [data?.reviews]);
 
+  const overview = data?.overview;
+  const sentimentTrends = overview?.sentimentTrends;
+  const negativeTrendAlerts = sentimentTrends?.negativeTrendAlerts || [];
+
   const tabs: Array<{ id: ReviewsTab; label: string }> = [
     { id: 'overview', label: 'Overview' },
     { id: 'inbox', label: 'Review Inbox' },
     { id: 'analysis', label: 'AI Review Analysis' },
     { id: 'responses', label: 'Response Centre' },
-    { id: 'trends', label: 'Review Trends' },
+    { id: 'templates', label: `Response Templates (${templates.length})` },
+    {
+      id: 'trends',
+      label:
+        negativeTrendAlerts.length > 0
+          ? `Review Trends (${negativeTrendAlerts.length} alert${negativeTrendAlerts.length === 1 ? '' : 's'})`
+          : 'Review Trends',
+    },
     { id: 'sources', label: 'Review Sources' },
     { id: 'settings', label: 'Settings' },
   ];
-
-  const overview = data?.overview;
 
   return (
     <div className="space-y-6">
@@ -681,6 +959,45 @@ export function ReviewsIntelligenceView({
       {/* TAB 1: OVERVIEW */}
       {activeTab === 'overview' && overview && (
         <div className="space-y-6">
+          {negativeTrendAlerts.length > 0 && (
+            <div className="bg-rose-50/70 border border-rose-200 rounded-lg p-4 flex flex-col md:flex-row md:items-center justify-between gap-3">
+              <div className="flex items-start gap-3">
+                <AlertTriangle className="w-4 h-4 text-rose-700 shrink-0 mt-0.5" />
+                <div className="space-y-1">
+                  <p className="text-xs font-semibold text-rose-900">
+                    Owner Alert: Significant negative sentiment trend detected in{' '}
+                    {negativeTrendAlerts.map((a) => a.topicLabel).join(', ')}
+                  </p>
+                  <p className="text-xs text-rose-800 leading-relaxed">
+                    {negativeTrendAlerts[0].summary}
+                  </p>
+                </div>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedTrendTopicKey(negativeTrendAlerts[0].topicKey);
+                    setActiveTab('trends');
+                  }}
+                  className="px-3 py-1.5 text-xs font-medium bg-rose-700 hover:bg-rose-800 text-white rounded-md cursor-pointer whitespace-nowrap shrink-0"
+                >
+                  View Trend Analysis
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSentimentFilter('negative');
+                    setActiveTab('inbox');
+                  }}
+                  className="px-3 py-1.5 text-xs font-medium bg-white border border-rose-200 hover:bg-rose-50 text-rose-900 rounded-md cursor-pointer whitespace-nowrap shrink-0"
+                >
+                  Inspect Negative Reviews
+                </button>
+              </div>
+            </div>
+          )}
+
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
             <div className="bg-white border border-slate-200 rounded-lg p-4">
               <p className="text-xs text-slate-500">Total Stored Reviews</p>
@@ -1054,12 +1371,17 @@ export function ReviewsIntelligenceView({
               (() => {
                 const resp = responsesByReviewId.get(selectedReview.id);
                 const analysis = analysesByReviewId.get(selectedReview.id);
+                const hasUnsavedDraftChanges =
+                  (!resp && Boolean(editingDraftText.trim())) ||
+                  (resp !== undefined &&
+                    (resp.draftText.trim() !== editingDraftText.trim() ||
+                      resp.destinationPlatform !== editingDestination));
                 const isVersionApproved =
                   resp &&
+                  !hasUnsavedDraftChanges &&
                   resp.status === 'approved' &&
                   resp.approvedVersion === resp.version &&
-                  resp.approvedDestination === editingDestination &&
-                  resp.draftText.trim() === editingDraftText.trim();
+                  resp.approvedDestination === editingDestination;
 
                 return (
                   <>
@@ -1111,8 +1433,87 @@ export function ReviewsIntelligenceView({
                       </div>
                     </div>
 
+                    {/* Quick-Insert Saved Response Templates */}
+                    <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-md space-y-2.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-900">
+                          <BookText className="w-3.5 h-3.5 text-slate-600" />
+                          <span>Quick-Insert Response Template</span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setActiveTab('templates')}
+                          className="text-xs font-medium text-blue-700 hover:underline cursor-pointer whitespace-nowrap shrink-0"
+                        >
+                          Manage Templates ({templates.length})
+                        </button>
+                      </div>
+
+                      {sortedTemplatesForReview.length === 0 ? (
+                        <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600">
+                          <span>No saved response templates yet. Create reusable bilingual templates to speed up drafting.</span>
+                          {userRole !== 'operator' && (
+                            <button
+                              type="button"
+                              onClick={() => setActiveTab('templates')}
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium bg-white border border-slate-200 hover:bg-slate-100 text-slate-800 rounded-md cursor-pointer whitespace-nowrap shrink-0"
+                            >
+                              <Plus className="w-3.5 h-3.5" />
+                              Create Template
+                            </button>
+                          )}
+                        </div>
+                      ) : (
+                        <div className="flex flex-col sm:flex-row sm:items-center gap-2">
+                          <select
+                            aria-label="Select response template"
+                            value={selectedTemplateId}
+                            onChange={(e) => setSelectedTemplateId(e.target.value)}
+                            disabled={userRole === 'operator'}
+                            className="flex-1 min-w-0 px-2.5 py-1.5 text-xs bg-white border border-slate-200 rounded-md"
+                          >
+                            {sortedTemplatesForReview.map((tpl) => (
+                              <option key={tpl.id} value={String(tpl.id)}>
+                                {tpl.title} · {TEMPLATE_CATEGORY_LABELS[tpl.category]} · {tpl.language.toUpperCase()}
+                              </option>
+                            ))}
+                          </select>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => handleInsertTemplate('replace')}
+                              disabled={!selectedTemplateId || userRole === 'operator'}
+                              className="px-2.5 py-1.5 text-xs font-medium bg-slate-900 hover:bg-slate-800 text-white rounded-md cursor-pointer disabled:opacity-50 whitespace-nowrap shrink-0"
+                            >
+                              Insert (Replace)
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleInsertTemplate('append')}
+                              disabled={!selectedTemplateId || userRole === 'operator'}
+                              className="px-2.5 py-1.5 text-xs font-medium bg-white border border-slate-200 hover:bg-slate-100 text-slate-800 rounded-md cursor-pointer disabled:opacity-50 whitespace-nowrap shrink-0"
+                            >
+                              Append
+                            </button>
+                            <button
+                              type="button"
+                              onClick={handleSaveDraftAsTemplate}
+                              disabled={!editingDraftText.trim() || userRole === 'operator'}
+                              className="px-2.5 py-1.5 text-xs font-medium bg-white border border-slate-200 hover:bg-slate-100 text-slate-700 rounded-md cursor-pointer disabled:opacity-50 whitespace-nowrap shrink-0"
+                            >
+                              Save Draft as Template
+                            </button>
+                          </div>
+                        </div>
+                      )}
+
+                      <p className="text-[11px] text-slate-500">
+                        Templates populate draft text only — saving creates a new draft version and still requires explicit Owner Approval before publishing.
+                      </p>
+                    </div>
+
                     <div className="space-y-2">
-                      <div className="flex items-center justify-between">
+                      <div className="flex items-center justify-between gap-2">
                         <label className="text-xs font-medium text-slate-800">
                           Reply Draft {resp ? `(v${resp.version} · Status: ${resp.status})` : '(Not drafted)'}
                         </label>
@@ -1120,7 +1521,7 @@ export function ReviewsIntelligenceView({
                           type="button"
                           onClick={() => handleGenerateDraft(selectedReview.id)}
                           disabled={busyKey === `draft-${selectedReview.id}` || userRole === 'operator'}
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-slate-100 hover:bg-slate-200 text-slate-800 rounded-md cursor-pointer disabled:opacity-50"
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-slate-100 hover:bg-slate-200 text-slate-800 rounded-md cursor-pointer disabled:opacity-50 whitespace-nowrap shrink-0"
                         >
                           <Sparkles className="w-3.5 h-3.5" />
                           {busyKey === `draft-${selectedReview.id}`
@@ -1134,24 +1535,30 @@ export function ReviewsIntelligenceView({
                         rows={5}
                         value={editingDraftText}
                         onChange={(e) => setEditingDraftText(e.target.value)}
-                        placeholder="Generate or write reply in Tamil or English. Editing an approved response automatically invalidates prior approval."
+                        placeholder="Generate, insert a saved template, or write a reply in Tamil or English. Editing or inserting a template invalidates prior approval until saved and re-approved by the owner."
                         className="w-full px-3 py-2.5 text-xs border border-slate-200 rounded-md"
                       />
+                      {((!resp && editingDraftText.trim()) ||
+                        (resp && resp.draftText.trim() !== editingDraftText.trim())) && (
+                        <p className="text-[11px] text-amber-800">
+                          Unsaved draft changes detected. Click &ldquo;Save Edit (Bumps Version)&rdquo; before Owner Approval can be granted.
+                        </p>
+                      )}
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <button
                           type="button"
                           onClick={() => handleSaveEditedDraft(selectedReview.id)}
-                          disabled={busyKey === `save-draft-${selectedReview.id}` || userRole === 'operator'}
-                          className="px-3 py-1.5 text-xs font-medium border border-slate-200 hover:bg-slate-50 rounded-md cursor-pointer disabled:opacity-50"
+                          disabled={!editingDraftText.trim() || busyKey === `save-draft-${selectedReview.id}` || userRole === 'operator'}
+                          className="px-3 py-1.5 text-xs font-medium border border-slate-200 hover:bg-slate-50 rounded-md cursor-pointer disabled:opacity-50 whitespace-nowrap shrink-0"
                         >
-                          Save Edit (Bumps Version)
+                          {busyKey === `save-draft-${selectedReview.id}` ? 'Saving...' : 'Save Edit (Bumps Version)'}
                         </button>
 
                         <button
                           type="button"
                           onClick={() => copyDraftToClipboard(editingDraftText)}
                           disabled={!editingDraftText.trim()}
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium border border-slate-200 hover:bg-slate-50 rounded-md cursor-pointer disabled:opacity-50"
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium border border-slate-200 hover:bg-slate-50 rounded-md cursor-pointer disabled:opacity-50 whitespace-nowrap shrink-0"
                         >
                           <Copy className="w-3.5 h-3.5" />
                           {copiedMsg || 'Copy Text'}
@@ -1180,8 +1587,13 @@ export function ReviewsIntelligenceView({
                             <button
                               type="button"
                               onClick={() => handleApproveOrReject(selectedReview.id, 'approve')}
-                              disabled={!resp || Boolean(isVersionApproved) || busyKey === `approve-${selectedReview.id}`}
-                              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium bg-emerald-700 hover:bg-emerald-800 text-white rounded-md cursor-pointer disabled:opacity-40"
+                              disabled={
+                                !resp ||
+                                hasUnsavedDraftChanges ||
+                                Boolean(isVersionApproved) ||
+                                busyKey === `approve-${selectedReview.id}`
+                              }
+                              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium bg-emerald-700 hover:bg-emerald-800 text-white rounded-md cursor-pointer disabled:opacity-40 whitespace-nowrap shrink-0"
                             >
                               <Check className="w-3.5 h-3.5" />
                               Approve Exact Version
@@ -1242,27 +1654,802 @@ export function ReviewsIntelligenceView({
         </div>
       )}
 
-      {/* TAB 5: REVIEW TRENDS */}
-      {activeTab === 'trends' && overview && (
-        <div className="space-y-6">
-          <div className="bg-white border border-slate-200 rounded-lg p-5 space-y-4">
-            <h3 className="text-sm font-semibold text-slate-900">Topic Mention Volume</h3>
-            {overview.recurringPatterns.length === 0 ? (
-              <p className="text-xs text-slate-500">No topic data available for current filters.</p>
+      {/* TAB 4B: RESPONSE TEMPLATES */}
+      {activeTab === 'templates' && (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+          {/* Left: Create / Edit Template Form */}
+          <form
+            onSubmit={handleSaveTemplate}
+            className="lg:col-span-5 bg-white border border-slate-200 rounded-lg p-5 space-y-4 self-start"
+          >
+            <div className="flex items-center justify-between gap-2 pb-3 border-b border-slate-100">
+              <div>
+                <h3 className="text-sm font-semibold text-slate-900">
+                  {editingTemplateId ? 'Edit Response Template' : 'Create Response Template'}
+                </h3>
+                <p className="text-[11px] text-slate-500 mt-0.5">
+                  Reusable drafts for quick insertion. Every reply using a template still requires Owner Approval before publishing.
+                </p>
+              </div>
+              {editingTemplateId && (
+                <button
+                  type="button"
+                  onClick={handleResetTemplateForm}
+                  className="text-xs text-slate-500 hover:text-slate-900 cursor-pointer whitespace-nowrap shrink-0"
+                >
+                  Cancel Edit
+                </button>
+              )}
+            </div>
+
+            {userRole === 'operator' && (
+              <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-md p-2.5">
+                Role &lsquo;{userRole}&rsquo; has read-only access to templates. Owners and managers can create or modify saved templates.
+              </p>
+            )}
+
+            <div className="space-y-1">
+              <div className="flex items-center justify-between">
+                <label className="text-[11px] font-medium text-slate-700">Template Name</label>
+                <span className="text-[11px] font-mono tabular-nums text-slate-400">
+                  {tplTitle.length}/120
+                </span>
+              </div>
+              <input
+                type="text"
+                required
+                maxLength={120}
+                disabled={userRole === 'operator'}
+                value={tplTitle}
+                onChange={(e) => setTplTitle(e.target.value)}
+                placeholder="e.g. 5-Star Filter Coffee Thank You (Tamil)"
+                className="w-full px-3 py-2 text-xs border border-slate-200 rounded-md bg-white disabled:bg-slate-50"
+              />
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="space-y-1">
+                <label className="block text-[11px] font-medium text-slate-700">Category</label>
+                <select
+                  value={tplCategory}
+                  disabled={userRole === 'operator'}
+                  onChange={(e) => setTplCategory(e.target.value as ReviewResponseTemplateCategory)}
+                  className="w-full px-2.5 py-2 text-xs border border-slate-200 rounded-md bg-slate-50"
+                >
+                  {(Object.keys(TEMPLATE_CATEGORY_LABELS) as ReviewResponseTemplateCategory[]).map((cat) => (
+                    <option key={cat} value={cat}>
+                      {TEMPLATE_CATEGORY_LABELS[cat]}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="space-y-1">
+                <label className="block text-[11px] font-medium text-slate-700">Language</label>
+                <select
+                  value={tplLanguage}
+                  disabled={userRole === 'operator'}
+                  onChange={(e) => setTplLanguage(e.target.value as ReviewResponseTemplateItem['language'])}
+                  className="w-full px-2.5 py-2 text-xs border border-slate-200 rounded-md bg-slate-50"
+                >
+                  {(Object.keys(TEMPLATE_LANGUAGE_LABELS) as Array<ReviewResponseTemplateItem['language']>).map((lang) => (
+                    <option key={lang} value={lang}>
+                      {TEMPLATE_LANGUAGE_LABELS[lang]}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <label className="text-[11px] font-medium text-slate-700">Template Body</label>
+                <span className="text-[11px] font-mono tabular-nums text-slate-400">
+                  {tplBody.length}/2000
+                </span>
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="text-[11px] text-slate-500">Insert placeholder:</span>
+                {TEMPLATE_PLACEHOLDERS.map((ph) => (
+                  <button
+                    key={ph.token}
+                    type="button"
+                    disabled={userRole === 'operator'}
+                    onClick={() =>
+                      setTplBody((prev) => `${prev}${prev && !prev.endsWith(' ') ? ' ' : ''}${ph.token}`.slice(0, 2000))
+                    }
+                    className="px-2 py-0.5 text-[11px] font-mono bg-slate-100 hover:bg-slate-200 text-slate-700 rounded cursor-pointer disabled:opacity-50 whitespace-nowrap shrink-0"
+                  >
+                    {ph.token}
+                  </button>
+                ))}
+              </div>
+              <textarea
+                required
+                rows={6}
+                maxLength={2000}
+                disabled={userRole === 'operator'}
+                value={tplBody}
+                onChange={(e) => setTplBody(e.target.value)}
+                placeholder="Thank you {{customerName}} for your {{rating}} review of {{restaurantName}}! We look forward to welcoming you again."
+                className="w-full px-3 py-2 text-xs border border-slate-200 rounded-md bg-white disabled:bg-slate-50"
+              />
+            </div>
+
+            {tplBody.trim() && (
+              <div className="p-3 bg-slate-50 border border-slate-200 rounded-md space-y-1">
+                <p className="text-[11px] font-medium text-slate-600">
+                  Live Preview ({selectedReview ? `using ${selectedReview.authorName}` : 'sample guest'})
+                </p>
+                <p className="text-xs text-slate-800 whitespace-pre-wrap leading-relaxed">
+                  {applyTemplatePlaceholders(tplBody, {
+                    customerName: selectedReview?.authorName || 'Karthik',
+                    restaurantName: workspace.restaurant.name,
+                    rating: selectedReview?.rating ?? 5,
+                  })}
+                </p>
+              </div>
+            )}
+
+            <div className="flex items-center justify-end gap-2 pt-1">
+              {editingTemplateId && (
+                <button
+                  type="button"
+                  onClick={handleResetTemplateForm}
+                  className="px-3 py-2 text-xs font-medium border border-slate-200 hover:bg-slate-50 rounded-md cursor-pointer whitespace-nowrap shrink-0"
+                >
+                  Cancel
+                </button>
+              )}
+              <button
+                type="submit"
+                disabled={
+                  userRole === 'operator' ||
+                  busyKey === 'create-tpl' ||
+                  busyKey === `update-tpl-${editingTemplateId}`
+                }
+                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium bg-slate-900 hover:bg-slate-800 text-white rounded-md cursor-pointer disabled:opacity-50 whitespace-nowrap shrink-0"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                {busyKey === 'create-tpl' || busyKey === `update-tpl-${editingTemplateId}`
+                  ? 'Saving...'
+                  : editingTemplateId
+                    ? 'Save Template Changes'
+                    : 'Save Response Template'}
+              </button>
+            </div>
+          </form>
+
+          {/* Right: Saved Templates Library */}
+          <div className="lg:col-span-7 bg-white border border-slate-200 rounded-lg p-5 space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-100">
+              <div>
+                <h3 className="text-sm font-semibold text-slate-900">
+                  Saved Response Templates ({filteredTemplates.length})
+                </h3>
+                <p className="text-[11px] text-slate-500 mt-0.5">
+                  Click &ldquo;Use in Response Centre&rdquo; to insert a template into the active review draft for Owner Approval.
+                </p>
+              </div>
+              <div className="relative min-w-[180px] sm:w-56">
+                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2" />
+                <input
+                  type="text"
+                  value={tplSearch}
+                  onChange={(e) => setTplSearch(e.target.value)}
+                  placeholder="Search templates..."
+                  className="w-full pl-8 pr-2.5 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-md"
+                />
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-1 p-1 bg-slate-100 rounded-md">
+              <button
+                type="button"
+                onClick={() => setTplCategoryFilter('all')}
+                className={`px-2.5 py-1 text-xs font-medium rounded cursor-pointer whitespace-nowrap shrink-0 ${
+                  tplCategoryFilter === 'all' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                All
+              </button>
+              {(Object.keys(TEMPLATE_CATEGORY_LABELS) as ReviewResponseTemplateCategory[]).map((cat) => (
+                <button
+                  key={cat}
+                  type="button"
+                  onClick={() => setTplCategoryFilter(cat)}
+                  className={`px-2.5 py-1 text-xs font-medium rounded cursor-pointer whitespace-nowrap shrink-0 ${
+                    tplCategoryFilter === cat ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  {TEMPLATE_CATEGORY_LABELS[cat]}
+                </button>
+              ))}
+            </div>
+
+            {filteredTemplates.length === 0 ? (
+              <div className="py-10 text-center space-y-1.5 border border-dashed border-slate-200 rounded-md">
+                <p className="text-xs font-medium text-slate-700">
+                  {templates.length === 0
+                    ? 'No response templates saved yet.'
+                    : 'No templates match your current filter.'}
+                </p>
+                <p className="text-[11px] text-slate-500">
+                  Create templates on the left for positive praise, apologies, or service recovery in English or Tamil.
+                </p>
+              </div>
             ) : (
-              <div className="h-64">
-                <ResponsiveContainer width="100%" height="100%">
-                  <BarChart data={overview.recurringPatterns}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
-                    <XAxis dataKey="topic" tick={{ fontSize: 11 }} />
-                    <YAxis allowDecimals={false} tick={{ fontSize: 11 }} />
-                    <Tooltip />
-                    <Bar dataKey="count" fill="#0f172a" name="Review Mentions" />
-                  </BarChart>
-                </ResponsiveContainer>
+              <div className="divide-y divide-slate-100">
+                {filteredTemplates.map((tpl) => (
+                  <div key={tpl.id} className="py-4 first:pt-1 last:pb-1 space-y-2.5">
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                      <div>
+                        <h4 className="text-sm font-semibold text-slate-900">{tpl.title}</h4>
+                        <p className="text-[11px] text-slate-500 mt-0.5">
+                          <span>{TEMPLATE_CATEGORY_LABELS[tpl.category]}</span>
+                          <span aria-hidden="true"> · </span>
+                          <span>{TEMPLATE_LANGUAGE_LABELS[tpl.language]}</span>
+                          <span aria-hidden="true"> · </span>
+                          <span className="font-mono tabular-nums">Used {tpl.usageCount || 0} times</span>
+                          <span aria-hidden="true"> · </span>
+                          <span className="font-mono tabular-nums">Updated {String(tpl.updatedAt).slice(0, 10)}</span>
+                        </p>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSelectedTemplateId(String(tpl.id));
+                            setActiveTab('responses');
+                            if (selectedReview) {
+                              handleInsertTemplate('replace', tpl.id);
+                            }
+                          }}
+                          disabled={userRole === 'operator'}
+                          className="px-2.5 py-1.5 text-xs font-medium bg-slate-900 hover:bg-slate-800 text-white rounded-md cursor-pointer disabled:opacity-50 whitespace-nowrap shrink-0"
+                        >
+                          Use in Response Centre
+                        </button>
+                        {userRole !== 'operator' && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => handleStartEditTemplate(tpl)}
+                              title="Edit template"
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium border border-slate-200 hover:bg-slate-50 text-slate-700 rounded-md cursor-pointer whitespace-nowrap shrink-0"
+                            >
+                              <Pencil className="w-3 h-3" />
+                              Edit
+                            </button>
+                            {confirmDeleteTemplateId === tpl.id ? (
+                              <div className="inline-flex items-center gap-1">
+                                <button
+                                  type="button"
+                                  onClick={() => handleDeleteTemplate(tpl.id)}
+                                  disabled={busyKey === `delete-tpl-${tpl.id}`}
+                                  className="px-2.5 py-1.5 text-xs font-medium bg-red-600 hover:bg-red-700 text-white rounded-md cursor-pointer disabled:opacity-50 whitespace-nowrap shrink-0"
+                                >
+                                  {busyKey === `delete-tpl-${tpl.id}` ? 'Deleting...' : 'Confirm Delete'}
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setConfirmDeleteTemplateId(null)}
+                                  className="px-2 py-1.5 text-xs text-slate-500 hover:text-slate-800 cursor-pointer whitespace-nowrap shrink-0"
+                                >
+                                  Cancel
+                                </button>
+                              </div>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => setConfirmDeleteTemplateId(tpl.id)}
+                                title="Delete template"
+                                className="inline-flex items-center gap-1 px-2 py-1.5 text-xs font-medium border border-slate-200 hover:bg-red-50 hover:border-red-200 hover:text-red-700 text-slate-500 rounded-md cursor-pointer whitespace-nowrap shrink-0"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                          </>
+                        )}
+                      </div>
+                    </div>
+
+                    <p className="text-xs text-slate-700 whitespace-pre-wrap leading-relaxed bg-slate-50 border border-slate-100 rounded-md p-3">
+                      {tpl.body}
+                    </p>
+                  </div>
+                ))}
               </div>
             )}
           </div>
+        </div>
+      )}
+
+      {/* TAB 5: REVIEW TRENDS */}
+      {activeTab === 'trends' && overview && (
+        <div className="space-y-6">
+          {(() => {
+            const trends = overview.sentimentTrends;
+            const topicList = trends?.topics || [];
+            const activeTopic =
+              selectedTrendTopicKey === 'all'
+                ? null
+                : topicList.find((t) => t.topicKey === selectedTrendTopicKey) || null;
+            const activeTimeline = activeTopic ? activeTopic.timeline : trends?.overallTimeline || [];
+            const coreTopicKeys = ['food_quality', 'service_speed', 'ambiance'];
+            const coreTopics = coreTopicKeys
+              .map((k) => topicList.find((t) => t.topicKey === k))
+              .filter((t): t is NonNullable<typeof t> => Boolean(t));
+            const granularityLabel =
+              trends?.granularity === 'month'
+                ? 'Monthly'
+                : trends?.granularity === 'week'
+                  ? 'Weekly'
+                  : 'Daily';
+
+            const activePosCount = activeTopic
+              ? activeTopic.positiveCount
+              : activeTimeline.reduce((s, p) => s + p.positive, 0);
+            const activeNegCount = activeTopic
+              ? activeTopic.negativeCount
+              : activeTimeline.reduce((s, p) => s + p.negative, 0);
+            const activeTotalCount = activeTopic
+              ? activeTopic.totalMentions
+              : activeTimeline.reduce((s, p) => s + p.total, 0);
+            const activePosPct =
+              activeTotalCount > 0 ? Math.round((activePosCount / activeTotalCount) * 100) : 0;
+            const activeNegPct =
+              activeTotalCount > 0 ? Math.round((activeNegCount / activeTotalCount) * 100) : 0;
+            const activeNetScore =
+              activeTotalCount > 0
+                ? Math.round(((activePosCount - activeNegCount) / activeTotalCount) * 100)
+                : 0;
+
+            return (
+              <>
+                {/* Owner Negative Trend Alerts */}
+                {negativeTrendAlerts.length > 0 ? (
+                  <div className="bg-rose-50/60 border border-rose-200 rounded-lg divide-y divide-rose-200/70">
+                    <div className="px-5 py-3.5 flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <AlertTriangle className="w-4 h-4 text-rose-700 shrink-0" />
+                        <h3 className="text-sm font-semibold text-rose-950">
+                          Owner Negative Sentiment Trend Alerts
+                        </h3>
+                      </div>
+                      <span className="text-xs font-mono tabular-nums text-rose-800">
+                        {negativeTrendAlerts.length} active alert
+                        {negativeTrendAlerts.length === 1 ? '' : 's'}
+                      </span>
+                    </div>
+
+                    {negativeTrendAlerts.map((alert) => (
+                      <div
+                        key={alert.id}
+                        className="px-5 py-4 flex flex-col lg:flex-row lg:items-start justify-between gap-4"
+                      >
+                        <div className="space-y-1.5 min-w-0">
+                          <div className="flex flex-wrap items-center gap-2 text-xs">
+                            <span
+                              className={`font-semibold uppercase tracking-wide text-[11px] ${
+                                alert.severity === 'critical' ? 'text-rose-700' : 'text-amber-800'
+                              }`}
+                            >
+                              {alert.severity === 'critical' ? 'Critical Alert' : 'Warning'}
+                            </span>
+                            <span className="text-slate-400">·</span>
+                            <span className="font-semibold text-slate-900">{alert.title}</span>
+                          </div>
+                          <p className="text-xs text-slate-700 leading-relaxed">{alert.summary}</p>
+                          <p className="text-[11px] font-mono tabular-nums text-slate-600">
+                            Recent negative: {alert.recentNegativePct}% ({alert.recentNegativeCount})
+                            {alert.previousNegativePct !== null
+                              ? ` · Earlier baseline: ${alert.previousNegativePct}%`
+                              : ''}
+                            {alert.deltaPct !== null
+                              ? ` · Shift: ${alert.deltaPct >= 0 ? '+' : ''}${alert.deltaPct}%`
+                              : ''}
+                          </p>
+                          <p className="text-xs text-slate-800 pt-0.5">
+                            <span className="font-medium text-slate-900">Recommended action:</span>{' '}
+                            {alert.recommendedAction}
+                          </p>
+                        </div>
+
+                        <div className="flex items-center gap-2 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => setSelectedTrendTopicKey(alert.topicKey)}
+                            className="px-3 py-1.5 text-xs font-medium bg-white border border-slate-200 hover:bg-slate-50 text-slate-800 rounded-md cursor-pointer whitespace-nowrap shrink-0"
+                          >
+                            Focus Topic Chart
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSentimentFilter('negative');
+                              setActiveTab('inbox');
+                            }}
+                            className="px-3 py-1.5 text-xs font-medium bg-slate-900 hover:bg-slate-800 text-white rounded-md cursor-pointer whitespace-nowrap shrink-0"
+                          >
+                            Inspect Negative Reviews
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="bg-white border border-slate-200 rounded-lg px-5 py-3.5 flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 text-xs text-slate-700">
+                      <Check className="w-4 h-4 text-emerald-700 shrink-0" />
+                      <span>
+                        No significant negative sentiment trends detected across Food Quality, Service
+                        Speed, or Ambiance for the current filter window.
+                      </span>
+                    </div>
+                    <span className="text-[11px] font-mono tabular-nums text-slate-500">
+                      {trends?.totalAnalysedReviews ?? 0} reviews monitored · {granularityLabel} view
+                    </span>
+                  </div>
+                )}
+
+                {/* Primary Positive vs. Negative Sentiment Trend Chart */}
+                <div className="bg-white border border-slate-200 rounded-lg p-5 space-y-4">
+                  <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+                    <div>
+                      <h3 className="text-sm font-semibold text-slate-900">
+                        Customer Sentiment Over Time{' '}
+                        {activeTopic ? `— ${activeTopic.label}` : '— All Topics'}
+                      </h3>
+                      <p className="text-xs text-slate-500 mt-0.5 font-mono tabular-nums">
+                        {granularityLabel} buckets · Positive {activePosPct}% ({activePosCount}) ·
+                        Negative {activeNegPct}% ({activeNegCount}) · Net{' '}
+                        {activeNetScore >= 0 ? `+${activeNetScore}` : activeNetScore}
+                      </p>
+                    </div>
+
+                    <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
+                      <button
+                        type="button"
+                        onClick={() => setSelectedTrendTopicKey('all')}
+                        className={`px-2.5 py-1.5 text-xs font-medium rounded-md cursor-pointer whitespace-nowrap shrink-0 border ${
+                          selectedTrendTopicKey === 'all'
+                            ? 'bg-slate-900 text-white border-slate-900'
+                            : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                        }`}
+                      >
+                        All Topics
+                      </button>
+                      {topicList.map((topic) => (
+                        <button
+                          key={topic.topicKey}
+                          type="button"
+                          onClick={() => setSelectedTrendTopicKey(topic.topicKey)}
+                          className={`px-2.5 py-1.5 text-xs font-medium rounded-md cursor-pointer whitespace-nowrap shrink-0 border ${
+                            selectedTrendTopicKey === topic.topicKey
+                              ? 'bg-slate-900 text-white border-slate-900'
+                              : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                          }`}
+                        >
+                          {topic.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {activeTimeline.length === 0 ? (
+                    <p className="text-xs text-slate-500 py-8 text-center">
+                      No review sentiment history available for the selected filters.
+                    </p>
+                  ) : (
+                    <div className="h-72">
+                      <ResponsiveContainer width="100%" height="100%">
+                        <AreaChart data={activeTimeline}>
+                          <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+                          <XAxis dataKey="label" tick={{ fontSize: 11 }} />
+                          <YAxis allowDecimals={false} tick={{ fontSize: 11 }} />
+                          <Tooltip />
+                          <Legend wrapperStyle={{ fontSize: 12 }} />
+                          <Area
+                            type="monotone"
+                            dataKey="positive"
+                            name="Positive"
+                            stroke="#059669"
+                            fill="#059669"
+                            fillOpacity={0.14}
+                            strokeWidth={2}
+                          />
+                          <Area
+                            type="monotone"
+                            dataKey="negative"
+                            name="Negative"
+                            stroke="#e11d48"
+                            fill="#e11d48"
+                            fillOpacity={0.16}
+                            strokeWidth={2}
+                          />
+                          <Area
+                            type="monotone"
+                            dataKey="neutral"
+                            name="Neutral"
+                            stroke="#64748b"
+                            fill="#64748b"
+                            fillOpacity={0.08}
+                            strokeWidth={1.5}
+                          />
+                        </AreaChart>
+                      </ResponsiveContainer>
+                    </div>
+                  )}
+                </div>
+
+                {/* Core Key Topics Side-by-Side Trend Cards: Food Quality, Service Speed, Ambiance */}
+                <div className="space-y-3">
+                  <div className="flex items-baseline justify-between">
+                    <h3 className="text-sm font-semibold text-slate-900">
+                      Key Topic Sentiment Trends
+                    </h3>
+                    <span className="text-xs text-slate-500">
+                      Positive vs. negative trajectory for Food Quality, Service Speed, and Ambiance
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+                    {coreTopics.map((topic) => {
+                      const hasAlert = negativeTrendAlerts.some(
+                        (a) => a.topicKey === topic.topicKey
+                      );
+                      const isSelected = selectedTrendTopicKey === topic.topicKey;
+                      return (
+                        <div
+                          key={topic.topicKey}
+                          className={`bg-white border rounded-lg p-4 space-y-3 ${
+                            hasAlert
+                              ? 'border-rose-300'
+                              : isSelected
+                                ? 'border-slate-900'
+                                : 'border-slate-200'
+                          }`}
+                        >
+                          <div className="flex items-start justify-between gap-2">
+                            <div>
+                              <h4 className="text-sm font-semibold text-slate-900">
+                                {topic.label}
+                              </h4>
+                              <p className="text-[11px] font-mono tabular-nums text-slate-500 mt-0.5">
+                                {topic.totalMentions} mention{topic.totalMentions === 1 ? '' : 's'}{' '}
+                                · Pos {topic.positivePct}% · Neg {topic.negativePct}%
+                              </p>
+                            </div>
+                            <div
+                              className={`flex items-center gap-1 text-xs font-medium shrink-0 ${
+                                topic.trendDirection === 'improving'
+                                  ? 'text-emerald-700'
+                                  : topic.trendDirection === 'declining'
+                                    ? 'text-rose-700'
+                                    : 'text-slate-600'
+                              }`}
+                            >
+                              {topic.trendDirection === 'improving' ? (
+                                <TrendingUp className="w-3.5 h-3.5" />
+                              ) : topic.trendDirection === 'declining' ? (
+                                <TrendingDown className="w-3.5 h-3.5" />
+                              ) : (
+                                <Minus className="w-3.5 h-3.5" />
+                              )}
+                              <span>
+                                {topic.trendDirection === 'improving'
+                                  ? 'Improving'
+                                  : topic.trendDirection === 'declining'
+                                    ? 'Declining'
+                                    : topic.trendDirection === 'stable'
+                                      ? 'Stable'
+                                      : 'Low data'}
+                              </span>
+                            </div>
+                          </div>
+
+                          {topic.timeline.length > 0 && topic.totalMentions > 0 ? (
+                            <div className="h-36">
+                              <ResponsiveContainer width="100%" height="100%">
+                                <LineChart data={topic.timeline}>
+                                  <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" />
+                                  <XAxis dataKey="label" tick={{ fontSize: 10 }} />
+                                  <YAxis allowDecimals={false} tick={{ fontSize: 10 }} width={24} />
+                                  <Tooltip />
+                                  <Line
+                                    type="monotone"
+                                    dataKey="positive"
+                                    name="Positive"
+                                    stroke="#059669"
+                                    strokeWidth={2}
+                                    dot={{ r: 2.5 }}
+                                  />
+                                  <Line
+                                    type="monotone"
+                                    dataKey="negative"
+                                    name="Negative"
+                                    stroke="#e11d48"
+                                    strokeWidth={2}
+                                    dot={{ r: 2.5 }}
+                                  />
+                                </LineChart>
+                              </ResponsiveContainer>
+                            </div>
+                          ) : (
+                            <div className="h-36 flex items-center justify-center bg-slate-50 border border-slate-100 rounded text-xs text-slate-500">
+                              No mentions logged for {topic.label} yet.
+                            </div>
+                          )}
+
+                          <div className="flex items-center justify-between pt-2 border-t border-slate-100 text-[11px]">
+                            <span className="font-mono tabular-nums text-slate-600">
+                              Net:{' '}
+                              <strong
+                                className={
+                                  topic.netSentimentScore > 0
+                                    ? 'text-emerald-700'
+                                    : topic.netSentimentScore < 0
+                                      ? 'text-rose-700'
+                                      : 'text-slate-700'
+                                }
+                              >
+                                {topic.netSentimentScore >= 0
+                                  ? `+${topic.netSentimentScore}`
+                                  : topic.netSentimentScore}
+                              </strong>
+                              {topic.negativeDeltaPct !== null && (
+                                <span
+                                  className={`ml-2 ${
+                                    topic.negativeDeltaPct >= 15
+                                      ? 'text-rose-700'
+                                      : topic.negativeDeltaPct <= -15
+                                        ? 'text-emerald-700'
+                                        : 'text-slate-500'
+                                  }`}
+                                >
+                                  Neg Δ {topic.negativeDeltaPct >= 0 ? '+' : ''}
+                                  {topic.negativeDeltaPct}%
+                                </span>
+                              )}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => setSelectedTrendTopicKey(topic.topicKey)}
+                              className="text-slate-700 hover:text-slate-950 font-medium underline underline-offset-2 cursor-pointer whitespace-nowrap shrink-0"
+                            >
+                              {isSelected ? 'Focused' : 'Focus Chart'}
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Topic Sentiment Comparison Chart & Structured Breakdown Table */}
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                  <div className="bg-white border border-slate-200 rounded-lg p-5 space-y-4">
+                    <h3 className="text-sm font-semibold text-slate-900">
+                      Positive vs. Negative Sentiment by Topic
+                    </h3>
+                    {topicList.length === 0 ? (
+                      <p className="text-xs text-slate-500">
+                        No topic sentiment breakdown available for current filters.
+                      </p>
+                    ) : (
+                      <div className="h-64">
+                        <ResponsiveContainer width="100%" height="100%">
+                          <BarChart data={topicList}>
+                            <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+                            <XAxis dataKey="label" tick={{ fontSize: 11 }} />
+                            <YAxis allowDecimals={false} tick={{ fontSize: 11 }} />
+                            <Tooltip />
+                            <Legend wrapperStyle={{ fontSize: 12 }} />
+                            <Bar dataKey="positiveCount" name="Positive" fill="#059669" />
+                            <Bar dataKey="neutralCount" name="Neutral" fill="#94a3b8" />
+                            <Bar dataKey="negativeCount" name="Negative" fill="#e11d48" />
+                          </BarChart>
+                        </ResponsiveContainer>
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="bg-white border border-slate-200 rounded-lg p-5 space-y-3">
+                    <h3 className="text-sm font-semibold text-slate-900">
+                      Topic Sentiment Trend Breakdown
+                    </h3>
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-left text-xs">
+                        <thead>
+                          <tr className="border-b border-slate-200 text-slate-500">
+                            <th className="py-2 pr-3 font-medium">Topic</th>
+                            <th className="py-2 px-2 font-medium text-right">Mentions</th>
+                            <th className="py-2 px-2 font-medium text-right">Pos %</th>
+                            <th className="py-2 px-2 font-medium text-right">Neg %</th>
+                            <th className="py-2 px-2 font-medium text-right">Neg Δ</th>
+                            <th className="py-2 pl-2 font-medium text-right">Trend</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100">
+                          {topicList.map((t) => (
+                            <tr
+                              key={t.topicKey}
+                              onClick={() => setSelectedTrendTopicKey(t.topicKey)}
+                              className="hover:bg-slate-50 cursor-pointer"
+                            >
+                              <td className="py-2.5 pr-3 font-medium text-slate-900">{t.label}</td>
+                              <td className="py-2.5 px-2 text-right font-mono tabular-nums text-slate-700">
+                                {t.totalMentions}
+                              </td>
+                              <td className="py-2.5 px-2 text-right font-mono tabular-nums text-emerald-700">
+                                {t.positivePct}%
+                              </td>
+                              <td className="py-2.5 px-2 text-right font-mono tabular-nums text-rose-700">
+                                {t.negativePct}%
+                              </td>
+                              <td
+                                className={`py-2.5 px-2 text-right font-mono tabular-nums ${
+                                  t.negativeDeltaPct !== null && t.negativeDeltaPct >= 15
+                                    ? 'text-rose-700 font-semibold'
+                                    : t.negativeDeltaPct !== null && t.negativeDeltaPct <= -15
+                                      ? 'text-emerald-700 font-semibold'
+                                      : 'text-slate-500'
+                                }`}
+                              >
+                                {t.negativeDeltaPct !== null
+                                  ? `${t.negativeDeltaPct >= 0 ? '+' : ''}${t.negativeDeltaPct}%`
+                                  : '—'}
+                              </td>
+                              <td
+                                className={`py-2.5 pl-2 text-right font-medium ${
+                                  t.trendDirection === 'declining'
+                                    ? 'text-rose-700'
+                                    : t.trendDirection === 'improving'
+                                      ? 'text-emerald-700'
+                                      : 'text-slate-600'
+                                }`}
+                              >
+                                {t.trendDirection === 'declining'
+                                  ? 'Declining'
+                                  : t.trendDirection === 'improving'
+                                    ? 'Improving'
+                                    : t.trendDirection === 'stable'
+                                      ? 'Stable'
+                                      : 'Low data'}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Existing Topic Mention Volume Bar Chart */}
+                <div className="bg-white border border-slate-200 rounded-lg p-5 space-y-4">
+                  <h3 className="text-sm font-semibold text-slate-900">Topic Mention Volume</h3>
+                  {overview.recurringPatterns.length === 0 ? (
+                    <p className="text-xs text-slate-500">
+                      No topic data available for current filters.
+                    </p>
+                  ) : (
+                    <div className="h-64">
+                      <ResponsiveContainer width="100%" height="100%">
+                        <BarChart data={overview.recurringPatterns}>
+                          <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+                          <XAxis dataKey="topic" tick={{ fontSize: 11 }} />
+                          <YAxis allowDecimals={false} tick={{ fontSize: 11 }} />
+                          <Tooltip />
+                          <Bar dataKey="count" fill="#0f172a" name="Review Mentions" />
+                        </BarChart>
+                      </ResponsiveContainer>
+                    </div>
+                  )}
+                </div>
+              </>
+            );
+          })()}
         </div>
       )}
 
@@ -1363,7 +2550,7 @@ export function ReviewsIntelligenceView({
           <div className="bg-white border border-slate-200 rounded-lg p-5 space-y-3">
             <h3 className="text-sm font-semibold text-slate-900">Governance & Auto-Reply Safeguards</h3>
             <p className="text-xs text-slate-600">
-              Automatic reply publishing is permanently disabled. Every AI-generated response requires explicit owner approval on the exact final text version and destination platform before release.
+              Automatic reply publishing is permanently disabled. Every AI-generated or template-inserted response requires explicit owner approval on the exact final text version and destination platform before release.
             </p>
           </div>
 

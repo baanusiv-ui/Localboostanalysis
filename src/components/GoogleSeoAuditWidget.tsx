@@ -324,7 +324,7 @@ export function GoogleSeoAuditWidget({
             onClick={() => onNavigate('google')}
             className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium text-slate-800 bg-slate-100 hover:bg-slate-200 rounded-md cursor-pointer whitespace-nowrap shrink-0"
           >
-            <span>Full Audit</span>
+            <span>Audit &amp; Checklist</span>
             <ArrowUpRight className="w-3.5 h-3.5" />
           </button>
         </div>

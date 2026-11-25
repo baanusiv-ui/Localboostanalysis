@@ -2,6 +2,16 @@ import crypto from 'node:crypto';
 
 export type SocialPlatform = 'facebook' | 'instagram' | 'google_business';
 export type SocialPostType = 'Image' | 'Reel' | 'Video' | 'Carousel' | 'Google Update';
+export const SOCIAL_POST_CONTENT_TAGS = [
+  'Promo',
+  'Behind-the-scenes',
+  'Community',
+  'Menu Showcase',
+  'Seasonal & Festival',
+  'Customer Proof',
+  'Announcement',
+] as const;
+export type SocialPostContentTag = (typeof SOCIAL_POST_CONTENT_TAGS)[number];
 export type SentimentLabel = 'Positive' | 'Negative' | 'Neutral' | 'Mixed';
 export type DetectedLanguage = 'en' | 'ta' | 'tanglish' | 'mixed';
 export type ReplyTone = 'Friendly' | 'Professional' | 'Warm and personal';
@@ -117,6 +127,12 @@ export interface SocialPostRecord {
   publishedAt: string; // UTC ISO
   lastSyncedAt: string; // UTC ISO
   menuTags: string[];
+  contentType?: SocialPostContentTag | null;
+  contentTags?: SocialPostContentTag[];
+  contentTagSource?: 'gemini_ai' | 'manual' | null;
+  contentTagConfidence?: number | null;
+  contentTagHash?: string | null;
+  contentTaggedAt?: string | null;
   rawMetadata: Record<string, unknown>;
   updatedAt: string;
 }
@@ -487,6 +503,28 @@ export function detectLanguageHeuristic(text: string): DetectedLanguage {
   return 'en';
 }
 
+export function normalizeSocialPostContentTag(raw: unknown): SocialPostContentTag | null {
+  const clean = String(raw || '').trim();
+  if (!clean) return null;
+  const exact = SOCIAL_POST_CONTENT_TAGS.find(
+    (tag) => tag.toLowerCase() === clean.toLowerCase()
+  );
+  if (exact) return exact;
+  const lower = clean.toLowerCase();
+  if (/promo|offer|discount|deal|combo|coupon|sale|launch|limited/i.test(lower)) return 'Promo';
+  if (/behind|kitchen|chef|making|prep|bts|recipe|craft|team/i.test(lower)) return 'Behind-the-scenes';
+  if (/communit|guest|family|story|local|poll|question|culture|people|shoutout/i.test(lower)) return 'Community';
+  if (/menu|dish|food|drink|beverage|coffee|dessert|signature|taste|showcase/i.test(lower)) return 'Menu Showcase';
+  if (/season|festival|pongal|diwali|christmas|new year|summer|monsoon|holiday|weekend/i.test(lower)) return 'Seasonal & Festival';
+  if (/review|testimonial|proof|rating|customer|feedback|award/i.test(lower)) return 'Customer Proof';
+  if (/announce|update|timing|hour|open|new branch|event|notice/i.test(lower)) return 'Announcement';
+  return null;
+}
+
+export function computePostContentTagHash(postType: string, caption: string): string {
+  return computeContentHash(`${String(postType || '').trim()}::${String(caption || '').trim()}`);
+}
+
 export type EngagementAlertType = 'high' | 'low';
 export type EngagementAlertSeverity = 'critical' | 'warning';
 
@@ -497,6 +535,8 @@ export interface SocialEngagementAlert {
   platform: SocialPlatform;
   accountName: string;
   postType: SocialPostType;
+  contentType: SocialPostContentTag | null;
+  contentTags: SocialPostContentTag[];
   captionExcerpt: string;
   publishedAt: string;
   publishedAtIst: string | null;
@@ -522,6 +562,7 @@ export interface SocialEngagementAlertsSummary {
   highCount: number;
   lowCount: number;
   totalAlerts: number;
+  availableContentTypes: SocialPostContentTag[];
   alerts: SocialEngagementAlert[];
 }
 
@@ -583,6 +624,7 @@ export function computeEngagementRateAlerts(params: {
         highCount: 0,
         lowCount: 0,
         totalAlerts: 0,
+        availableContentTypes: [],
         alerts: [],
       },
       byPostId,
@@ -640,6 +682,13 @@ export function computeEngagementRateAlerts(params: {
         ? `${captionTrim.slice(0, 93)}...`
         : captionTrim || `(${post.postType} · ${post.externalPostId})`;
 
+    const normalizedPrimary = post.contentType ?? (post.contentTags?.[0] ?? null);
+    const normalizedTags = Array.isArray(post.contentTags)
+      ? post.contentTags
+      : normalizedPrimary
+        ? [normalizedPrimary]
+        : [];
+
     const alert: SocialEngagementAlert = {
       id: `eng_alert_${post.id}`,
       postId: post.id,
@@ -647,6 +696,8 @@ export function computeEngagementRateAlerts(params: {
       platform: post.platform,
       accountName: post.accountName,
       postType: post.postType,
+      contentType: normalizedPrimary,
+      contentTags: normalizedTags,
       captionExcerpt,
       publishedAt: post.publishedAt,
       publishedAtIst: formatIstTimestamp(post.publishedAt),
@@ -676,6 +727,14 @@ export function computeEngagementRateAlerts(params: {
     return magB - magA;
   });
 
+  const availableContentTypes = Array.from(
+    new Set(
+      alerts
+        .flatMap((a) => (a.contentTags.length > 0 ? a.contentTags : a.contentType ? [a.contentType] : []))
+        .filter((t): t is SocialPostContentTag => Boolean(t))
+    )
+  );
+
   return {
     summary: {
       windowDays,
@@ -686,6 +745,7 @@ export function computeEngagementRateAlerts(params: {
       highCount: alerts.filter((a) => a.alertType === 'high').length,
       lowCount: alerts.filter((a) => a.alertType === 'low').length,
       totalAlerts: alerts.length,
+      availableContentTypes,
       alerts,
     },
     byPostId,

@@ -569,6 +569,26 @@ export interface ReviewResponseApprovalItem {
   createdAt: string;
 }
 
+export type ReviewResponseTemplateCategory =
+  | 'positive'
+  | 'neutral'
+  | 'negative'
+  | 'apology'
+  | 'service_recovery'
+  | 'general';
+
+export interface ReviewResponseTemplateItem {
+  id: number;
+  restaurantId: number;
+  title: string;
+  category: ReviewResponseTemplateCategory;
+  language: 'en' | 'ta' | 'bilingual';
+  body: string;
+  usageCount: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface ReviewSyncLogItem {
   id: number;
   restaurantId: number;
@@ -580,6 +600,59 @@ export interface ReviewSyncLogItem {
   duplicatesSkipped: number;
   errorMessage: string | null;
   createdAt: string;
+}
+
+export interface SentimentTrendPeriodPoint {
+  period: string;
+  label: string;
+  positive: number;
+  neutral: number;
+  negative: number;
+  total: number;
+  positivePct: number;
+  negativePct: number;
+  netSentimentScore: number;
+}
+
+export interface TopicSentimentTrendSummary {
+  topicKey: string;
+  label: string;
+  sourceTopics: string[];
+  totalMentions: number;
+  positiveCount: number;
+  neutralCount: number;
+  negativeCount: number;
+  positivePct: number;
+  negativePct: number;
+  netSentimentScore: number;
+  previousNegativePct: number | null;
+  recentNegativePct: number | null;
+  negativeDeltaPct: number | null;
+  trendDirection: 'improving' | 'declining' | 'stable' | 'insufficient_data';
+  timeline: SentimentTrendPeriodPoint[];
+}
+
+export interface NegativeSentimentTrendAlert {
+  id: string;
+  topicKey: string;
+  topicLabel: string;
+  severity: 'critical' | 'warning';
+  title: string;
+  summary: string;
+  recentNegativeCount: number;
+  recentNegativePct: number;
+  previousNegativePct: number | null;
+  deltaPct: number | null;
+  recommendedAction: string;
+  sampleReviewIds: number[];
+}
+
+export interface ReviewSentimentTrendsReport {
+  granularity: 'day' | 'week' | 'month';
+  totalAnalysedReviews: number;
+  overallTimeline: SentimentTrendPeriodPoint[];
+  topics: TopicSentimentTrendSummary[];
+  negativeTrendAlerts: NegativeSentimentTrendAlert[];
 }
 
 export interface ReviewsOverviewMetrics {
@@ -613,6 +686,7 @@ export interface ReviewsOverviewMetrics {
     count: number;
     sampleSummary: string;
   }>;
+  sentimentTrends?: ReviewSentimentTrendsReport;
 }
 
 export interface CustomerRecord {
@@ -3681,6 +3755,10 @@ export interface SocialPostSummaryItem {
   lastSyncedAtIst: string | null;
   campaignId: number | null;
   menuTags: string[];
+  contentType?: SocialPostContentTag | null;
+  contentTags?: SocialPostContentTag[];
+  contentTagSource?: 'gemini_ai' | 'manual' | null;
+  contentTagConfidence?: number | null;
   latestMetrics: SocialPostMetricsItem | null;
   previousMetrics: SocialPostMetricsItem | null;
   commentCountStored: number;
@@ -3692,6 +3770,55 @@ export interface SocialPostSummaryItem {
   engagementAlert?: SocialEngagementAlertItem | null;
 }
 
+export type SocialPostContentTag =
+  | 'Promo'
+  | 'Behind-the-scenes'
+  | 'Community'
+  | 'Menu Showcase'
+  | 'Seasonal & Festival'
+  | 'Customer Proof'
+  | 'Announcement';
+
+export interface SocialPostReplySuggestionItem {
+  label: string;
+  tone: 'Friendly' | 'Warm and personal' | 'Professional';
+  replyText: string;
+  whyItWorks: string;
+  callToAction: string;
+}
+
+export interface SocialPostReplySuggestionsResponse {
+  postId: number;
+  commentId: number | null;
+  restaurantName: string;
+  detectedLanguage: 'en' | 'ta' | 'tanglish' | 'mixed';
+  engagementGoal: string;
+  escalationWarning: string | null;
+  suggestions: SocialPostReplySuggestionItem[];
+  execution: {
+    model: string;
+    fallbackUsed: boolean;
+    durationMs: number;
+  };
+}
+
+export interface SocialPostTagClassificationResponse {
+  classifiedCount: number;
+  skippedCachedCount: number;
+  tags: Array<{
+    postId: number;
+    contentType: SocialPostContentTag;
+    contentTags: SocialPostContentTag[];
+    confidence: number;
+    rationale: string;
+  }>;
+  execution: {
+    model: string;
+    fallbackUsed: boolean;
+    durationMs: number;
+  } | null;
+}
+
 export interface SocialEngagementAlertItem {
   id: string;
   postId: number;
@@ -3699,6 +3826,8 @@ export interface SocialEngagementAlertItem {
   platform: SocialPlatformId;
   accountName: string;
   postType: SocialPostTypeLabel;
+  contentType: SocialPostContentTag | null;
+  contentTags: SocialPostContentTag[];
   captionExcerpt: string;
   publishedAt: string;
   publishedAtIst: string | null;
@@ -3724,6 +3853,7 @@ export interface SocialEngagementAlertsSummary {
   highCount: number;
   lowCount: number;
   totalAlerts: number;
+  availableContentTypes: SocialPostContentTag[];
   alerts: SocialEngagementAlertItem[];
 }
 

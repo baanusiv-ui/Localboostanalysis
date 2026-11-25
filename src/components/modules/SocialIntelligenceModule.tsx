@@ -16,7 +16,10 @@ import {
   type SocialGrowthIntelligenceResponse,
   type SocialOverviewResponse,
   type SocialPlatformId,
+  type SocialPostContentTag,
   type SocialPostDetailResponse,
+  type SocialPostReplySuggestionsResponse,
+  type SocialPostTagClassificationResponse,
   type SocialReplyTone,
   type SocialSentimentCategory,
   type SocialSentimentDashboardResponse,
@@ -84,6 +87,7 @@ export function SocialIntelligenceView({
   const [activeTab, setActiveTab] = useState<SocialTabId>('posts');
   const [platformFilter, setPlatformFilter] = useState<'all' | SocialPlatformId>('all');
   const [postTypeFilter, setPostTypeFilter] = useState<string>('all');
+  const [contentTypeFilter, setContentTypeFilter] = useState<string>('all');
   const [sortBy, setSortBy] = useState<'publishedAt' | 'engagement' | 'reach' | 'engagementRate'>('publishedAt');
   const [searchQuery, setSearchQuery] = useState('');
   const [alertThresholdPct, setAlertThresholdPct] = useState<number>(30);
@@ -121,6 +125,11 @@ export function SocialIntelligenceView({
   const [analyzingGrowth, setAnalyzingGrowth] = useState(false);
   const [busyReplyAction, setBusyReplyAction] = useState<string | null>(null);
   const [convertingInsightId, setConvertingInsightId] = useState<number | null>(null);
+  const [classifyingTags, setClassifyingTags] = useState(false);
+  const [suggestingReply, setSuggestingReply] = useState(false);
+  const [suggestingCommentId, setSuggestingCommentId] = useState<number | null>(null);
+  const [replySuggestions, setReplySuggestions] = useState<SocialPostReplySuggestionsResponse | null>(null);
+  const [replySuggestionError, setReplySuggestionError] = useState<string | null>(null);
   const [notice, setNotice] = useState<{ type: 'ok' | 'warn' | 'err'; text: string } | null>(null);
 
   const loadOverview = useCallback(async () => {
@@ -129,6 +138,7 @@ export function SocialIntelligenceView({
       const qs = new URLSearchParams({
         platform: platformFilter,
         postType: postTypeFilter,
+        contentType: contentTypeFilter,
         sortBy,
         search: searchQuery,
         alertThresholdPct: String(alertThresholdPct),
@@ -142,7 +152,7 @@ export function SocialIntelligenceView({
     } finally {
       setLoadingOverview(false);
     }
-  }, [restaurantId, platformFilter, postTypeFilter, sortBy, searchQuery, alertThresholdPct]);
+  }, [restaurantId, platformFilter, postTypeFilter, contentTypeFilter, sortBy, searchQuery, alertThresholdPct]);
 
   const loadPostDetail = useCallback(
     async (postId: number) => {
@@ -288,7 +298,62 @@ export function SocialIntelligenceView({
 
   const handleOpenPostDetail = (postId: number) => {
     setSelectedPostId(postId);
+    setReplySuggestions(null);
+    setReplySuggestionError(null);
     setActiveTab('post_detail');
+  };
+
+  const handleAutoClassifyTags = async () => {
+    if (!canManage) return;
+    setClassifyingTags(true);
+    setNotice(null);
+    try {
+      const res = await apiRequest<SocialPostTagClassificationResponse>(
+        `/api/v1/restaurants/${restaurantId}/social-intel/posts/classify-tags`,
+        {
+          method: 'POST',
+          body: JSON.stringify({ force: false }),
+        }
+      );
+      setNotice({
+        type: 'ok',
+        text:
+          res.classifiedCount > 0
+            ? `Auto-tagged ${res.classifiedCount} post${res.classifiedCount === 1 ? '' : 's'} with Gemini AI content categories (${res.skippedCachedCount} already tagged).`
+            : `All ${res.skippedCachedCount} synchronized posts already have up-to-date AI content tags.`,
+      });
+      await loadOverview();
+      if (selectedPostId !== null) await loadPostDetail(selectedPostId);
+    } catch (err: any) {
+      setNotice({
+        type: 'err',
+        text: err?.message || 'Failed to auto-tag social posts with Gemini AI.',
+      });
+    } finally {
+      setClassifyingTags(false);
+    }
+  };
+
+  const handleSuggestPostReply = async (postId: number, commentId: number | null = null) => {
+    setSuggestingReply(true);
+    setSuggestingCommentId(commentId);
+    setReplySuggestionError(null);
+    try {
+      const res = await apiRequest<SocialPostReplySuggestionsResponse>(
+        `/api/v1/restaurants/${restaurantId}/social-intel/posts/${postId}/suggest-reply`,
+        {
+          method: 'POST',
+          body: JSON.stringify({ commentId }),
+        }
+      );
+      setReplySuggestions(res);
+    } catch (err: any) {
+      setReplySuggestionError(
+        err?.message || 'Unable to generate Gemini reply suggestions right now.'
+      );
+    } finally {
+      setSuggestingReply(false);
+    }
   };
 
   const handleRefreshSinglePost = async (postId: number) => {
@@ -616,66 +681,110 @@ export function SocialIntelligenceView({
       <section className="grid grid-cols-1 md:grid-cols-3 gap-4">
         {(overview?.accounts || []).map((acc) => {
           const needsOAuthToken = acc.connectionStatus === 'connected' && !acc.hasActiveOAuthToken;
+          const isFullyConnected = acc.connectionStatus === 'connected' && acc.hasActiveOAuthToken;
+          const providerAuthLabel =
+            acc.platform === 'google_business'
+              ? 'Google OAuth'
+              : 'Meta OAuth or Graph Token';
+          const accountParts = String(acc.accountName || '').split(' · ');
+          const primaryAccountTitle = accountParts[0] || acc.accountName;
+          const secondaryAccountMeta = accountParts.length > 1 ? accountParts.slice(1).join(' · ') : null;
+
           return (
             <div
               key={acc.platform}
-              className="bg-white border border-slate-200 rounded-lg p-4 flex items-start justify-between gap-3"
+              className="bg-white border border-slate-200 rounded-lg p-4 flex flex-col justify-between gap-3"
             >
-              <div className="min-w-0 space-y-1">
-                <div className="flex items-center gap-2">
-                  <PlatformIcon platform={acc.platform} />
-                  <span className="text-xs font-semibold text-slate-900 truncate">
-                    {PLATFORM_LABELS[acc.platform]}
+              <div className="space-y-1.5 min-w-0">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <PlatformIcon platform={acc.platform} />
+                    <span className="text-xs font-semibold text-slate-900 truncate">
+                      {PLATFORM_LABELS[acc.platform]}
+                    </span>
+                  </div>
+                  <span
+                    className={`text-[11px] font-medium shrink-0 ${
+                      isFullyConnected
+                        ? 'text-emerald-700'
+                        : needsOAuthToken
+                          ? 'text-blue-700'
+                          : acc.connectionStatus === 'expired'
+                            ? 'text-amber-700'
+                            : 'text-slate-500'
+                    }`}
+                  >
+                    {isFullyConnected
+                      ? 'Connected'
+                      : needsOAuthToken
+                        ? 'ID Linked'
+                        : acc.connectionStatus === 'expired'
+                          ? 'Expired'
+                          : 'Not Linked'}
                   </span>
                 </div>
-                <p className="text-xs text-slate-700 font-medium truncate">{acc.accountName}</p>
-                <p className="text-[11px] font-mono text-slate-500 truncate">
-                  {acc.lastSyncedIst ? `Synced ${acc.lastSyncedIst}` : 'Not synced yet'}
-                </p>
-                {acc.lastError && (
-                  <p className="text-[11px] text-amber-800 line-clamp-2 pt-0.5">{acc.lastError}</p>
-                )}
-              </div>
-              <div className="flex flex-col items-end gap-1.5 shrink-0">
-                <span
-                  className={`text-[11px] font-medium ${
-                    acc.connectionStatus === 'connected' && acc.hasActiveOAuthToken
-                      ? 'text-emerald-700'
-                      : needsOAuthToken
-                        ? 'text-blue-700'
-                        : acc.connectionStatus === 'expired'
-                          ? 'text-amber-700'
-                          : 'text-slate-500'
-                  }`}
-                >
-                  {acc.connectionStatus === 'connected' && acc.hasActiveOAuthToken
-                    ? 'Connected'
+
+                <div className="space-y-0.5 min-w-0">
+                  <p className="text-xs text-slate-800 font-medium break-words">
+                    {primaryAccountTitle}
+                  </p>
+                  {secondaryAccountMeta && (
+                    <p className="text-[11px] font-mono text-slate-500 break-all">
+                      {secondaryAccountMeta}
+                    </p>
+                  )}
+                </div>
+
+                <p className="text-[11px] font-mono text-slate-500 break-words">
+                  {acc.lastSyncedIst
+                    ? `Synced ${acc.lastSyncedIst}`
                     : needsOAuthToken
-                      ? 'ID Linked'
-                      : acc.connectionStatus === 'expired'
-                        ? 'Expired'
-                        : 'Not Linked'}
-                </span>
-                {canManage && acc.connectionStatus === 'connected' && acc.hasActiveOAuthToken && (
-                  <button
-                    type="button"
-                    disabled={syncingPlatform !== null}
-                    onClick={() => void handleSyncPlatforms(acc.platform)}
-                    className="text-[11px] font-medium text-blue-700 hover:underline cursor-pointer disabled:opacity-50 whitespace-nowrap"
-                  >
-                    {syncingPlatform === acc.platform ? 'Syncing...' : 'Sync Now'}
-                  </button>
+                      ? 'Ready to sync after token authorization'
+                      : 'Not synced yet'}
+                </p>
+
+                {needsOAuthToken && !acc.lastError && (
+                  <p className="text-[11px] text-slate-600 leading-relaxed pt-0.5">
+                    Identity linked. Authorize {providerAuthLabel} in Channel Connections to sync live posts &amp; comments.
+                  </p>
                 )}
-                {canManage && (needsOAuthToken || acc.connectionStatus === 'expired') && (
-                  <button
-                    type="button"
-                    onClick={() => onNavigate('connections')}
-                    className="text-[11px] font-medium text-blue-700 hover:underline cursor-pointer whitespace-nowrap"
-                  >
-                    {acc.connectionStatus === 'expired' ? 'Reconnect' : 'Authorize OAuth'}
-                  </button>
+
+                {acc.lastError && (
+                  <p className="text-[11px] text-amber-800 leading-relaxed pt-0.5 break-words">
+                    {acc.lastError}
+                  </p>
                 )}
               </div>
+
+              {canManage && (isFullyConnected || needsOAuthToken || acc.connectionStatus === 'expired') && (
+                <div className="pt-2 border-t border-slate-100 flex items-center justify-between gap-2">
+                  {isFullyConnected ? (
+                    <button
+                      type="button"
+                      disabled={syncingPlatform !== null}
+                      onClick={() => void handleSyncPlatforms(acc.platform)}
+                      className="inline-flex items-center gap-1.5 text-xs font-medium text-blue-700 hover:text-blue-800 hover:underline cursor-pointer disabled:opacity-50"
+                    >
+                      <RefreshCw className={`w-3.5 h-3.5 ${syncingPlatform === acc.platform ? 'animate-spin' : ''}`} />
+                      <span>{syncingPlatform === acc.platform ? 'Syncing...' : 'Sync Now'}</span>
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => onNavigate('connections')}
+                      className="inline-flex items-center gap-1.5 text-xs font-medium text-blue-700 hover:text-blue-800 hover:underline cursor-pointer"
+                    >
+                      <span>
+                        {acc.connectionStatus === 'expired'
+                          ? 'Reconnect in Channel Connections'
+                          : acc.platform === 'google_business'
+                            ? 'Authorize Google OAuth'
+                            : 'Connect Meta in Channel Connections'}
+                      </span>
+                    </button>
+                  )}
+                </div>
+              )}
             </div>
           );
         })}
@@ -803,6 +912,8 @@ export function SocialIntelligenceView({
             alertsSummary={overview?.engagementAlerts}
             thresholdPct={alertThresholdPct}
             dismissedIds={dismissedAlertIds}
+            canManage={canManage}
+            classifyingTags={classifyingTags}
             onThresholdChange={(next) => setAlertThresholdPct(next)}
             onInspectPost={(postId) => handleOpenPostDetail(postId)}
             onDismissAlert={(alertId) =>
@@ -813,6 +924,7 @@ export function SocialIntelligenceView({
               })
             }
             onRestoreDismissed={() => setDismissedAlertIds(new Set())}
+            onAutoClassifyTags={() => void handleAutoClassifyTags()}
           />
 
           {/* Filter Toolbar */}
@@ -859,6 +971,30 @@ export function SocialIntelligenceView({
                 <option value="flagged">Flagged Outliers Only</option>
                 <option value="high">Above 30d Avg</option>
                 <option value="low">Below 30d Avg</option>
+              </select>
+              <select
+                value={contentTypeFilter}
+                onChange={(e) => setContentTypeFilter(e.target.value)}
+                aria-label="Filter posts by AI content type"
+                className="px-2.5 py-1.5 text-xs border border-slate-300 rounded-md bg-white"
+              >
+                <option value="all">All Content Types</option>
+                {(
+                  [
+                    'Promo',
+                    'Behind-the-scenes',
+                    'Community',
+                    'Menu Showcase',
+                    'Seasonal & Festival',
+                    'Customer Proof',
+                    'Announcement',
+                  ] as SocialPostContentTag[]
+                ).map((tag) => (
+                  <option key={tag} value={tag}>
+                    {tag}
+                  </option>
+                ))}
+                <option value="untagged">Untagged</option>
               </select>
               <select
                 value={postTypeFilter}
@@ -963,7 +1099,12 @@ export function SocialIntelligenceView({
                           </div>
                         </td>
                         <td className="py-3 px-4 whitespace-nowrap">
-                          <p className="font-medium text-slate-800">{post.postType}</p>
+                          <p className="font-medium text-slate-800">
+                            {post.postType}
+                            {post.contentType ? (
+                              <span className="font-normal text-slate-500"> · {post.contentType}</span>
+                            ) : null}
+                          </p>
                           <p className="text-[11px] font-mono text-slate-500 mt-0.5">
                             {post.publishedAtIst || post.publishedAt}
                           </p>
@@ -1055,13 +1196,26 @@ export function SocialIntelligenceView({
           canManage={canManage}
           refreshingPostMetrics={refreshingPostMetrics}
           trendChartMode={trendChartMode}
+          suggestingReply={suggestingReply}
+          suggestingCommentId={suggestingCommentId}
+          replySuggestions={replySuggestions}
+          replySuggestionError={replySuggestionError}
           onBackToPosts={() => setActiveTab('posts')}
-          onSelectPost={(postId) => setSelectedPostId(postId)}
+          onSelectPost={(postId) => {
+            setSelectedPostId(postId);
+            setReplySuggestions(null);
+            setReplySuggestionError(null);
+          }}
           onRefreshPostMetrics={(postId) => void handleRefreshSinglePost(postId)}
           onTrendChartModeChange={setTrendChartMode}
           onOpenReplyAssistant={(commentId) => {
             if (commentId !== undefined) setSelectedCommentId(commentId);
             setActiveTab('replies');
+          }}
+          onSuggestReply={(postId, commentId) => void handleSuggestPostReply(postId, commentId ?? null)}
+          onClearReplySuggestions={() => {
+            setReplySuggestions(null);
+            setReplySuggestionError(null);
           }}
         />
       )}

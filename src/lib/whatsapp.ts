@@ -121,9 +121,26 @@ export interface ParsedMetaWebhookPayload {
   webhookFields: string[];
 }
 
-export const DEFAULT_WHATSAPP_PHONE_NUMBER_ID = '1353107624562971';
+export const LEGACY_WHATSAPP_PHONE_NUMBER_ID = '1353107624562971';
+export const DEFAULT_WHATSAPP_PHONE_NUMBER_ID = '779454168588200';
+export const DEFAULT_WHATSAPP_BUSINESS_ACCOUNT_ID = '659350459843324';
+export const DEFAULT_META_BUSINESS_ID = '5650861795028175';
+export const DEFAULT_WHATSAPP_DISPLAY_NUMBER = '917871797171';
 export const DEFAULT_WHATSAPP_DISPLAY_PHONE = '+91 78717 97171';
+export const DEFAULT_WHATSAPP_API_VERSION = 'v21.0';
 export const WHATSAPP_SERVICE_WINDOW_MS = 24 * 60 * 60 * 1000;
+
+export function resolveEffectiveWhatsappPhoneNumberId(
+  storedPhoneNumberId?: unknown,
+  envPhoneNumberId?: string
+): string {
+  const stored = String(storedPhoneNumberId ?? '').trim();
+  const envVal = String(envPhoneNumberId ?? process.env.WHATSAPP_PHONE_NUMBER_ID ?? '').trim();
+  if (stored && stored !== LEGACY_WHATSAPP_PHONE_NUMBER_ID) {
+    return stored;
+  }
+  return envVal || DEFAULT_WHATSAPP_PHONE_NUMBER_ID;
+}
 
 const runtimeVerifyTokens = new Map<string, string>(); // key: restaurantId -> verifyToken
 const runtimePhoneToRestaurant = new Map<string, number>(); // key: phoneNumberId -> restaurantId
@@ -267,13 +284,28 @@ export function resolveRuntimeWhatsappOwnerSession(params: {
 
 export function resolveExpectedWebhookTokens(envToken?: string): string[] {
   const tokens = new Set<string>();
-  const primary = (envToken ?? process.env.WHATSAPP_WEBHOOK_VERIFY_TOKEN ?? 'localboost_wa_verify').trim();
+  const primary = (
+    envToken ??
+    process.env.WHATSAPP_VERIFY_TOKEN ??
+    process.env.WHATSAPP_WEBHOOK_VERIFY_TOKEN ??
+    'localboost_wa_verify'
+  ).trim();
   if (primary) tokens.add(primary);
+  const legacyEnv = (process.env.WHATSAPP_WEBHOOK_VERIFY_TOKEN || '').trim();
+  if (legacyEnv) tokens.add(legacyEnv);
   tokens.add('localboost_wa_verify');
   for (const configured of runtimeVerifyTokens.values()) {
     if (configured) tokens.add(configured);
   }
   return Array.from(tokens);
+}
+
+function timingSafeStringMatch(a: string, b: string): boolean {
+  if (!a || !b) return false;
+  const bufA = Buffer.from(a, 'utf8');
+  const bufB = Buffer.from(b, 'utf8');
+  if (bufA.length !== bufB.length) return false;
+  return crypto.timingSafeEqual(bufA, bufB);
 }
 
 export function verifyWebhookChallenge(params: {
@@ -289,7 +321,9 @@ export function verifyWebhookChallenge(params: {
     ? [params.expectedToken.trim()]
     : resolveExpectedWebhookTokens();
 
-  if (mode === 'subscribe' && challenge.length > 0 && allowedTokens.includes(verifyToken)) {
+  const tokenMatches = allowedTokens.some((expected) => timingSafeStringMatch(verifyToken, expected));
+
+  if (mode === 'subscribe' && challenge.length > 0 && tokenMatches) {
     return { ok: true, status: 200, body: challenge };
   }
   return {
@@ -1547,4 +1581,405 @@ export function buildWhatsappAutoReplyAnalytics(params: {
     generatedAt: new Date(nowMs).toISOString(),
   };
 }
+
+export type WhatsappSentimentLabel = 'positive' | 'neutral' | 'negative';
+
+const WHATSAPP_NEGATIVE_SENTIMENT_RE =
+  /(complain|worst|bad|cold food|stale|rude|refund|spoiled|hair|dirty|wrong order|missing item|overcharg|disgust|horrible|unacceptable|terrible|late delivery|delayed|cheat|mosam|kevalam|sari illa|pugar|மோசம்|தாமதம்|புகார்|சரி இல்ல)/i;
+const WHATSAPP_POSITIVE_SENTIMENT_RE =
+  /(feedback|review|delicious|amazing|tasty|loved|superb|awesome|good food|great|excellent|wonderful|thank you|thanks|nandri|super|arumai|nalla|நன்றி|சூப்பர்|அருமை|நல்லா|சுவை)/i;
+
+export function classifyWhatsappMessageSentiment(
+  body: string,
+  existingSentiment?: string | null
+): WhatsappSentimentLabel {
+  const normalizedExisting = String(existingSentiment || '').trim().toLowerCase();
+  if (
+    normalizedExisting === 'positive' ||
+    normalizedExisting === 'neutral' ||
+    normalizedExisting === 'negative'
+  ) {
+    return normalizedExisting;
+  }
+
+  const text = String(body || '').trim();
+  if (!text) return 'neutral';
+  if (WHATSAPP_NEGATIVE_SENTIMENT_RE.test(text)) return 'negative';
+  if (WHATSAPP_POSITIVE_SENTIMENT_RE.test(text)) return 'positive';
+  return 'neutral';
+}
+
+export interface WhatsappInboxDailyMetricPoint {
+  date: string;
+  label: string;
+  inboundCount: number;
+  outboundCount: number;
+  triggeredCount: number;
+  totalVolume: number;
+  positiveCount: number;
+  neutralCount: number;
+  negativeCount: number;
+  sentimentScore: number | null;
+  avgResponseMinutes: number | null;
+  medianResponseMinutes: number | null;
+  repliedCount: number;
+  withinSlaCount: number;
+}
+
+export interface WhatsappResponseTimeBucket {
+  id: string;
+  label: string;
+  count: number;
+  sharePct: number;
+}
+
+export interface WhatsappInboxChartMetrics {
+  restaurantId: number;
+  windowDays: number;
+  dailySeries: WhatsappInboxDailyMetricPoint[];
+  volumeSummary: {
+    totalVolume: number;
+    totalInbound: number;
+    totalOutbound: number;
+    totalTriggered: number;
+    avgDailyVolume: number;
+    peakDay: {
+      date: string;
+      label: string;
+      totalVolume: number;
+      inboundCount: number;
+      outboundCount: number;
+    } | null;
+  };
+  sentimentSummary: {
+    positiveCount: number;
+    neutralCount: number;
+    negativeCount: number;
+    totalScored: number;
+    positivePct: number | null;
+    neutralPct: number | null;
+    negativePct: number | null;
+    avgSentimentScore: number | null;
+  };
+  responseTimeSummary: {
+    avgMinutes: number | null;
+    medianMinutes: number | null;
+    fastestMinutes: number | null;
+    p90Minutes: number | null;
+    repliedCount: number;
+    totalInboundInWindow: number;
+    responseRatePct: number | null;
+    slaWithin15mPct: number | null;
+  };
+  responseTimeBuckets: WhatsappResponseTimeBucket[];
+  generatedAt: string;
+}
+
+function computePercentile(sortedValues: number[], percentile: number): number | null {
+  if (sortedValues.length === 0) return null;
+  const idx = Math.min(
+    sortedValues.length - 1,
+    Math.max(0, Math.ceil((percentile / 100) * sortedValues.length) - 1)
+  );
+  return Math.round(sortedValues[idx] * 10) / 10;
+}
+
+function computeMedian(sortedValues: number[]): number | null {
+  if (sortedValues.length === 0) return null;
+  const mid = Math.floor(sortedValues.length / 2);
+  const value =
+    sortedValues.length % 2 === 0
+      ? (sortedValues[mid - 1] + sortedValues[mid]) / 2
+      : sortedValues[mid];
+  return Math.round(value * 10) / 10;
+}
+
+/**
+ * Computes daily message volume, sentiment trends, and response-time metrics
+ * by composing the existing buildWhatsappAutoReplyAnalytics helper with
+ * per-conversation reply latency pairing and bilingual sentiment scoring.
+ */
+export function buildWhatsappInboxChartMetrics(params: {
+  restaurantId: number;
+  messages: WhatsappMessageRecord[];
+  rules?: WhatsappAutoReplyRecord[];
+  triggerAuditLogs?: Array<{
+    id: string | number;
+    entityId?: string;
+    metadata?: Record<string, any>;
+    createdAt: string;
+  }>;
+  days?: number;
+  nowMs?: number;
+}): WhatsappInboxChartMetrics {
+  const nowMs = params.nowMs ?? Date.now();
+  const windowDays = Math.max(7, Math.min(30, Math.round(params.days || 14)));
+
+  const cleanMessages = (params.messages || []).filter((m) => {
+    const wamid = String(m?.wamid || '');
+    return !(
+      m?.deliveryMode === 'simulated_inbound' ||
+      m?.customerName === 'Automated Probe' ||
+      wamid.startsWith('wamid.probe_') ||
+      wamid.startsWith('wamid.sim_')
+    );
+  });
+
+  // Reuse the authoritative daily volume and trigger buckets from buildWhatsappAutoReplyAnalytics
+  const baseAnalytics = buildWhatsappAutoReplyAnalytics({
+    restaurantId: params.restaurantId,
+    engineEnabled: true,
+    rules: params.rules || [],
+    messages: cleanMessages,
+    triggerAuditLogs: params.triggerAuditLogs || [],
+    days: windowDays,
+    nowMs,
+  });
+
+  interface MutableDayBucket {
+    date: string;
+    label: string;
+    inboundCount: number;
+    outboundCount: number;
+    triggeredCount: number;
+    positiveCount: number;
+    neutralCount: number;
+    negativeCount: number;
+    responseMinutes: number[];
+  }
+
+  const dayMap = new Map<string, MutableDayBucket>();
+  for (const day of baseAnalytics.dailyVolume) {
+    dayMap.set(day.date, {
+      date: day.date,
+      label: day.label,
+      inboundCount: day.inboundCount,
+      outboundCount: 0,
+      triggeredCount: day.triggeredCount,
+      positiveCount: 0,
+      neutralCount: 0,
+      negativeCount: 0,
+      responseMinutes: [],
+    });
+  }
+
+  // Group all clean messages by normalized customer phone to compute true first-reply latencies
+  const byPhone = new Map<string, WhatsappMessageRecord[]>();
+  for (const msg of cleanMessages) {
+    const dayKey = String(msg.createdAt || '').slice(0, 10);
+    const bucket = dayMap.get(dayKey);
+
+    if (msg.direction === 'outbound' && bucket) {
+      bucket.outboundCount += 1;
+    }
+
+    if (msg.direction === 'inbound' && bucket) {
+      const sentiment = classifyWhatsappMessageSentiment(
+        msg.body,
+        msg.aiSuggestion?.sentiment || null
+      );
+      if (sentiment === 'positive') bucket.positiveCount += 1;
+      else if (sentiment === 'negative') bucket.negativeCount += 1;
+      else bucket.neutralCount += 1;
+    }
+
+    const phone = normalizePhoneDigits(msg.customerPhone);
+    if (phone.length >= 6) {
+      const list = byPhone.get(phone) || [];
+      list.push(msg);
+      byPhone.set(phone, list);
+    }
+  }
+
+  const allResponseMinutes: number[] = [];
+  for (const thread of byPhone.values()) {
+    thread.sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt));
+
+    for (let i = 0; i < thread.length; i += 1) {
+      const msg = thread[i];
+      if (msg.direction !== 'inbound') continue;
+
+      const dayKey = String(msg.createdAt || '').slice(0, 10);
+      const bucket = dayMap.get(dayKey);
+      if (!bucket) continue;
+
+      const inMs = Date.parse(msg.createdAt);
+      if (!Number.isFinite(inMs)) continue;
+
+      // Find earliest outbound response in this customer thread within the 24-hour service window
+      let replyMs: number | null = null;
+      for (let j = i + 1; j < thread.length; j += 1) {
+        const candidate = thread[j];
+        if (candidate.direction === 'inbound') {
+          // Next customer message starts a new turn unless already replied
+          continue;
+        }
+        const outMs = Date.parse(candidate.createdAt);
+        if (Number.isFinite(outMs) && outMs >= inMs && outMs - inMs <= WHATSAPP_SERVICE_WINDOW_MS) {
+          replyMs = outMs;
+          break;
+        }
+      }
+
+      // Fallback to msg.repliedAt if no explicit outbound record exists
+      if (replyMs === null && msg.repliedAt) {
+        const repMs = Date.parse(msg.repliedAt);
+        if (Number.isFinite(repMs) && repMs >= inMs && repMs - inMs <= WHATSAPP_SERVICE_WINDOW_MS) {
+          replyMs = repMs;
+        }
+      }
+
+      if (replyMs !== null) {
+        const diffMin = Math.max(0.1, Math.round(((replyMs - inMs) / 60_000) * 10) / 10);
+        bucket.responseMinutes.push(diffMin);
+        allResponseMinutes.push(diffMin);
+      }
+    }
+  }
+
+  const dailySeries: WhatsappInboxDailyMetricPoint[] = [];
+  let totalInbound = 0;
+  let totalOutbound = 0;
+  let totalTriggered = 0;
+  let positiveTotal = 0;
+  let neutralTotal = 0;
+  let negativeTotal = 0;
+
+  for (const bucket of dayMap.values()) {
+    const totalVolume = bucket.inboundCount + bucket.outboundCount;
+    totalInbound += bucket.inboundCount;
+    totalOutbound += bucket.outboundCount;
+    totalTriggered += bucket.triggeredCount;
+    positiveTotal += bucket.positiveCount;
+    neutralTotal += bucket.neutralCount;
+    negativeTotal += bucket.negativeCount;
+
+    const scoredDay = bucket.positiveCount + bucket.neutralCount + bucket.negativeCount;
+    const sentimentScore =
+      scoredDay > 0
+        ? Math.round(
+            ((bucket.positiveCount * 100 + bucket.neutralCount * 50) / scoredDay)
+          )
+        : null;
+
+    const sortedResp = [...bucket.responseMinutes].sort((a, b) => a - b);
+    const avgResponseMinutes =
+      sortedResp.length > 0
+        ? Math.round(
+            (sortedResp.reduce((sum, v) => sum + v, 0) / sortedResp.length) * 10
+          ) / 10
+        : null;
+    const medianResponseMinutes = computeMedian(sortedResp);
+    const withinSlaCount = sortedResp.filter((m) => m <= 15).length;
+
+    dailySeries.push({
+      date: bucket.date,
+      label: bucket.label,
+      inboundCount: bucket.inboundCount,
+      outboundCount: bucket.outboundCount,
+      triggeredCount: bucket.triggeredCount,
+      totalVolume,
+      positiveCount: bucket.positiveCount,
+      neutralCount: bucket.neutralCount,
+      negativeCount: bucket.negativeCount,
+      sentimentScore,
+      avgResponseMinutes,
+      medianResponseMinutes,
+      repliedCount: sortedResp.length,
+      withinSlaCount,
+    });
+  }
+
+  const totalVolume = totalInbound + totalOutbound;
+  const peakCandidate = dailySeries.reduce<WhatsappInboxDailyMetricPoint | null>((best, cur) => {
+    if (!best || cur.totalVolume > best.totalVolume) return cur;
+    return best;
+  }, null);
+  const peakDay =
+    peakCandidate && peakCandidate.totalVolume > 0
+      ? {
+          date: peakCandidate.date,
+          label: peakCandidate.label,
+          totalVolume: peakCandidate.totalVolume,
+          inboundCount: peakCandidate.inboundCount,
+          outboundCount: peakCandidate.outboundCount,
+        }
+      : null;
+
+  const totalScored = positiveTotal + neutralTotal + negativeTotal;
+  const avgSentimentScore =
+    totalScored > 0
+      ? Math.round((positiveTotal * 100 + neutralTotal * 50) / totalScored)
+      : null;
+
+  const sortedAllResp = [...allResponseMinutes].sort((a, b) => a - b);
+  const avgMinutes =
+    sortedAllResp.length > 0
+      ? Math.round(
+          (sortedAllResp.reduce((sum, v) => sum + v, 0) / sortedAllResp.length) * 10
+        ) / 10
+      : null;
+  const medianMinutes = computeMedian(sortedAllResp);
+  const fastestMinutes = sortedAllResp.length > 0 ? sortedAllResp[0] : null;
+  const p90Minutes = computePercentile(sortedAllResp, 90);
+  const slaWithin15mCount = sortedAllResp.filter((m) => m <= 15).length;
+
+  const bucketDefs: Array<{ id: string; label: string; test: (m: number) => boolean }> = [
+    { id: 'under_2m', label: '< 2m', test: (m) => m < 2 },
+    { id: '2_to_5m', label: '2–5m', test: (m) => m >= 2 && m < 5 },
+    { id: '5_to_15m', label: '5–15m', test: (m) => m >= 5 && m <= 15 },
+    { id: '15_to_60m', label: '15–60m', test: (m) => m > 15 && m <= 60 },
+    { id: 'over_60m', label: '> 60m', test: (m) => m > 60 },
+  ];
+  const responseTimeBuckets: WhatsappResponseTimeBucket[] = bucketDefs.map((b) => {
+    const count = sortedAllResp.filter(b.test).length;
+    return {
+      id: b.id,
+      label: b.label,
+      count,
+      sharePct: sortedAllResp.length > 0 ? Math.round((count / sortedAllResp.length) * 100) : 0,
+    };
+  });
+
+  return {
+    restaurantId: params.restaurantId,
+    windowDays,
+    dailySeries,
+    volumeSummary: {
+      totalVolume,
+      totalInbound,
+      totalOutbound,
+      totalTriggered,
+      avgDailyVolume: Math.round((totalVolume / windowDays) * 10) / 10,
+      peakDay,
+    },
+    sentimentSummary: {
+      positiveCount: positiveTotal,
+      neutralCount: neutralTotal,
+      negativeCount: negativeTotal,
+      totalScored,
+      positivePct: totalScored > 0 ? Math.round((positiveTotal / totalScored) * 100) : null,
+      neutralPct: totalScored > 0 ? Math.round((neutralTotal / totalScored) * 100) : null,
+      negativePct: totalScored > 0 ? Math.round((negativeTotal / totalScored) * 100) : null,
+      avgSentimentScore,
+    },
+    responseTimeSummary: {
+      avgMinutes,
+      medianMinutes,
+      fastestMinutes,
+      p90Minutes,
+      repliedCount: sortedAllResp.length,
+      totalInboundInWindow: totalInbound,
+      responseRatePct:
+        totalInbound > 0 ? Math.min(100, Math.round((sortedAllResp.length / totalInbound) * 100)) : null,
+      slaWithin15mPct:
+        sortedAllResp.length > 0
+          ? Math.round((slaWithin15mCount / sortedAllResp.length) * 100)
+          : null,
+    },
+    responseTimeBuckets,
+    generatedAt: new Date(nowMs).toISOString(),
+  };
+}
+
 

@@ -31,14 +31,120 @@ import {
 import {
   computeEngagementRateAlerts,
   computePercentChange,
+  computePostContentTagHash,
   computePreviousPeriodComparison,
   extractIstDayAndHour,
   formatIstTimestamp,
+  normalizeSocialPostContentTag,
   type ReplyTone,
   type SocialPlatform,
+  type SocialPostContentTag,
+  type SocialPostRecord,
 } from '../services/social-intelligence-types.ts';
+import {
+  geminiDataAnalyst,
+  getGeminiAnalystModelConfig,
+} from '../services/gemini-data-analyst.ts';
 
 export const socialIntelligenceRouter = Router();
+
+async function classifyPostsWithGemini(params: {
+  restaurantId: number;
+  restaurantName: string;
+  posts: SocialPostRecord[];
+  force?: boolean;
+  maxPosts?: number;
+}) {
+  const candidates: Array<{
+    post: SocialPostRecord;
+    hash: string;
+  }> = [];
+  let skippedCachedCount = 0;
+
+  for (const post of params.posts) {
+    const hash = computePostContentTagHash(post.postType, post.caption);
+    const alreadyTagged =
+      Boolean(post.contentType) && post.contentTagHash === hash;
+    if (!params.force && alreadyTagged) {
+      skippedCachedCount += 1;
+      continue;
+    }
+    candidates.push({ post, hash });
+  }
+
+  const bounded =
+    typeof params.maxPosts === 'number' && params.maxPosts > 0
+      ? candidates.slice(0, params.maxPosts)
+      : candidates;
+
+  if (bounded.length === 0) {
+    return {
+      classifiedCount: 0,
+      skippedCachedCount,
+      tags: [] as Array<{
+        postId: number;
+        contentType: SocialPostContentTag;
+        contentTags: SocialPostContentTag[];
+        confidence: number;
+        rationale: string;
+      }>,
+      execution: null as {
+        model: string;
+        fallbackUsed: boolean;
+        durationMs: number;
+      } | null,
+    };
+  }
+
+  const out = await geminiDataAnalyst.classifySocialPostContentTags({
+    restaurantName: params.restaurantName,
+    posts: bounded.map(({ post }) => ({
+      postId: post.id,
+      platform: post.platform,
+      postType: post.postType,
+      caption: post.caption,
+    })),
+  });
+
+  const hashById = new Map(bounded.map(({ post, hash }) => [post.id, hash]));
+  const persistedTags: Array<{
+    postId: number;
+    contentType: SocialPostContentTag;
+    contentTags: SocialPostContentTag[];
+    confidence: number;
+    rationale: string;
+  }> = [];
+
+  for (const c of out.classifications) {
+    socialIntelligenceRepo.updatePostContentTags(params.restaurantId, c.postId, {
+      contentType: c.primaryTag,
+      contentTags: c.tags,
+      contentTagSource: 'gemini_ai',
+      contentTagConfidence: c.confidence,
+      contentTagHash: hashById.get(c.postId) || null,
+    });
+    persistedTags.push({
+      postId: c.postId,
+      contentType: c.primaryTag,
+      contentTags: c.tags,
+      confidence: c.confidence,
+      rationale: c.rationale,
+    });
+  }
+
+  return {
+    classifiedCount: persistedTags.length,
+    skippedCachedCount,
+    tags: persistedTags,
+    execution: out.execution
+      ? {
+          model: out.execution.model,
+          fallbackUsed: out.execution.fallbackUsed,
+          durationMs: out.execution.durationMs,
+        }
+      : null,
+  };
+}
 
 function safeDecryptRecord(doc: Record<string, any> | null | undefined): Record<string, any> {
   if (!doc?.encryptedPayload || !doc?.iv || !doc?.authTag) return {};
@@ -78,6 +184,87 @@ function extractValidGbpLocationResource(params: {
   return null;
 }
 
+export function resolveMetaVaultBundle(params: {
+  metaCredDoc?: Record<string, any> | null;
+  fbCredDoc?: Record<string, any> | null;
+  igCredDoc?: Record<string, any> | null;
+  waCredDoc?: Record<string, any> | null;
+  fbInt?: Record<string, any> | null;
+  igInt?: Record<string, any> | null;
+  env?: Record<string, string | undefined>;
+}): MetaVaultBundle {
+  const metaDecrypted = safeDecryptRecord(params.metaCredDoc);
+  const fbDecrypted = safeDecryptRecord(params.fbCredDoc);
+  const igDecrypted = safeDecryptRecord(params.igCredDoc);
+  const waDecrypted = safeDecryptRecord(params.waCredDoc);
+  const envSource = params.env ?? process.env;
+
+  const envMetaToken =
+    envSource.META_PAGE_ACCESS_TOKEN ||
+    envSource.META_ACCESS_TOKEN ||
+    envSource.FACEBOOK_ACCESS_TOKEN ||
+    envSource.INSTAGRAM_ACCESS_TOKEN ||
+    envSource.WHATSAPP_ACCESS_TOKEN ||
+    null;
+
+  const candidates: Array<{ token: string | null; expiresAt: string | null }> = [
+    {
+      token: metaDecrypted.accessToken ? String(metaDecrypted.accessToken).trim() : null,
+      expiresAt: params.metaCredDoc?.expiresAt || null,
+    },
+    {
+      token: metaDecrypted.pageAccessToken ? String(metaDecrypted.pageAccessToken).trim() : null,
+      expiresAt: params.metaCredDoc?.expiresAt || null,
+    },
+    {
+      token: fbDecrypted.accessToken ? String(fbDecrypted.accessToken).trim() : null,
+      expiresAt: params.fbCredDoc?.expiresAt || null,
+    },
+    {
+      token: fbDecrypted.pageAccessToken ? String(fbDecrypted.pageAccessToken).trim() : null,
+      expiresAt: params.fbCredDoc?.expiresAt || null,
+    },
+    {
+      token: igDecrypted.accessToken ? String(igDecrypted.accessToken).trim() : null,
+      expiresAt: params.igCredDoc?.expiresAt || null,
+    },
+    {
+      token: waDecrypted.accessToken ? String(waDecrypted.accessToken).trim() : null,
+      expiresAt: params.waCredDoc?.expiresAt || null,
+    },
+    {
+      token: envMetaToken ? String(envMetaToken).trim() : null,
+      expiresAt: null,
+    },
+  ];
+
+  const chosen = candidates.find((c) => Boolean(c.token)) || { token: null, expiresAt: null };
+
+  return {
+    accessToken: chosen.token,
+    // CRITICAL: Only attach expiresAt from an actual OAuth credential vault (never from stale seeded fbInt.tokenExpiresAt)
+    expiresAt: chosen.token ? chosen.expiresAt : null,
+    metaId:
+      metaDecrypted.metaId ||
+      fbDecrypted.metaId ||
+      params.fbInt?.metadata?.metaId ||
+      params.igInt?.metadata?.metaId ||
+      null,
+    pageId: metaDecrypted.pageId || fbDecrypted.pageId || params.fbInt?.metadata?.facebookPageId || null,
+    pageName: params.fbInt?.metadata?.facebookPageName || params.fbInt?.accountIdentity || null,
+    pageAccessToken:
+      (metaDecrypted.pageAccessToken ? String(metaDecrypted.pageAccessToken).trim() : null) ||
+      (fbDecrypted.pageAccessToken ? String(fbDecrypted.pageAccessToken).trim() : null) ||
+      null,
+    instagramBusinessId:
+      metaDecrypted.instagramBusinessId ||
+      igDecrypted.instagramBusinessId ||
+      params.igInt?.metadata?.instagramBusinessId ||
+      null,
+    instagramHandle: params.igInt?.metadata?.instagramHandle || params.igInt?.accountIdentity || null,
+  };
+}
+
 async function loadExistingCredentialVaults(params: {
   restaurantId: number;
   ownerUid: string;
@@ -91,6 +278,7 @@ async function loadExistingCredentialVaults(params: {
     metaCredDoc,
     fbCredDoc,
     igCredDoc,
+    waCredDoc,
     gbpCredDoc,
     gbpOauthClientDoc,
     googleProfiles,
@@ -104,6 +292,7 @@ async function loadExistingCredentialVaults(params: {
     getDoc<Record<string, any>>(`${rParent}/credentials/meta`, params.idToken).catch(() => null),
     getDoc<Record<string, any>>(`${rParent}/credentials/facebook`, params.idToken).catch(() => null),
     getDoc<Record<string, any>>(`${rParent}/credentials/instagram`, params.idToken).catch(() => null),
+    getDoc<Record<string, any>>(`${rParent}/credentials/whatsapp`, params.idToken).catch(() => null),
     getDoc<Record<string, any>>(`${rParent}/credentials/google_business`, params.idToken).catch(() => null),
     getDoc<Record<string, any>>(`${rParent}/credentials/google_oauth_client`, params.idToken).catch(() => null),
     queryCollection<Record<string, any>>(rParent, 'googleProfiles', ownerFilter, params.idToken).catch(() => []),
@@ -121,48 +310,14 @@ async function loadExistingCredentialVaults(params: {
   const gbpSyncState = gbpSyncManager.store.getByRestaurantId(params.restaurantId) || null;
 
   // Multi-vault Meta credential lookup (never resets or mutates existing credentials)
-  const metaDecrypted = safeDecryptRecord(metaCredDoc);
-  const fbDecrypted = safeDecryptRecord(fbCredDoc);
-  const igDecrypted = safeDecryptRecord(igCredDoc);
-
-  const envMetaToken =
-    process.env.META_PAGE_ACCESS_TOKEN ||
-    process.env.META_ACCESS_TOKEN ||
-    process.env.FACEBOOK_ACCESS_TOKEN ||
-    process.env.INSTAGRAM_ACCESS_TOKEN ||
-    null;
-
-  const resolvedMetaAccessToken =
-    (metaDecrypted.accessToken ? String(metaDecrypted.accessToken) : null) ||
-    (fbDecrypted.accessToken ? String(fbDecrypted.accessToken) : null) ||
-    (igDecrypted.accessToken ? String(igDecrypted.accessToken) : null) ||
-    (envMetaToken ? String(envMetaToken).trim() : null);
-
-  // CRITICAL: Only attach expiresAt from an actual OAuth credential vault (never from stale seeded fbInt.tokenExpiresAt)
-  const resolvedMetaExpiresAt = resolvedMetaAccessToken
-    ? metaCredDoc?.expiresAt || fbCredDoc?.expiresAt || igCredDoc?.expiresAt || null
-    : null;
-
-  const metaVault: MetaVaultBundle = {
-    accessToken: resolvedMetaAccessToken,
-    expiresAt: resolvedMetaExpiresAt,
-    metaId:
-      metaDecrypted.metaId ||
-      fbDecrypted.metaId ||
-      fbInt?.metadata?.metaId ||
-      igInt?.metadata?.metaId ||
-      null,
-    pageId: metaDecrypted.pageId || fbDecrypted.pageId || fbInt?.metadata?.facebookPageId || null,
-    pageName: fbInt?.metadata?.facebookPageName || fbInt?.accountIdentity || null,
-    pageAccessToken:
-      metaDecrypted.pageAccessToken || fbDecrypted.pageAccessToken || null,
-    instagramBusinessId:
-      metaDecrypted.instagramBusinessId ||
-      igDecrypted.instagramBusinessId ||
-      igInt?.metadata?.instagramBusinessId ||
-      null,
-    instagramHandle: igInt?.metadata?.instagramHandle || igInt?.accountIdentity || null,
-  };
+  const metaVault = resolveMetaVaultBundle({
+    metaCredDoc,
+    fbCredDoc,
+    igCredDoc,
+    waCredDoc,
+    fbInt,
+    igInt,
+  });
 
   // GBP credential lookup: Firestore vault first, then gbpSyncManager encrypted keep-alive vault
   let gbpDecrypted = safeDecryptRecord(gbpCredDoc);
@@ -306,7 +461,10 @@ async function loadExistingCredentialVaults(params: {
   };
 }
 
-function buildAccountStatusSummary(
+const PRE_AUTH_PENDING_ERROR_PATTERN =
+  /identity linked|not authorized yet|oauth token is not authorized|graph token is not authorized/i;
+
+export function buildAccountStatusSummary(
   fbInt: Record<string, any> | null,
   igInt: Record<string, any> | null,
   gbpInt: Record<string, any> | null,
@@ -346,6 +504,17 @@ function buildAccountStatusSummary(
           : gbpVault.selectedLocationName ||
             (stored?.externalAccountId?.includes('locations/') ? stored.externalAccountId : null);
 
+    // Only surface a lastSyncedAt timestamp when an actual post sync happened OR an active OAuth token is synced.
+    // Avoid showing the old ID-configuration timestamp as if posts were synced when no token is present.
+    const effectiveLastSyncedAt = stored?.lastSyncedAt || (hasToken ? intDoc?.lastSyncAt || null : null);
+
+    // Do not treat the normal "ID linked, token pending" state as an error banner, and clear stale pre-auth messages once a token is active.
+    const rawStoredError = stored?.lastError || null;
+    const cleanedStoredError =
+      rawStoredError && (hasToken || connected) && PRE_AUTH_PENDING_ERROR_PATTERN.test(rawStoredError)
+        ? null
+        : rawStoredError;
+
     return {
       platform,
       accountName:
@@ -365,20 +534,19 @@ function buildAccountStatusSummary(
         ? `${label} authorization expired. Reconnect in Channel Connections — historical analytics remain preserved.`
         : null,
       tokenExpiresAt: hasToken ? expiresAt || null : null,
-      lastSyncedAt: stored?.lastSyncedAt || intDoc?.lastSyncAt || null,
-      lastSyncedIst: formatIstTimestamp(stored?.lastSyncedAt || intDoc?.lastSyncAt || null),
-      lastError:
-        !hasToken && connected
-          ? `${label} identity linked; authorize ${platform === 'google_business' ? 'Google' : 'Meta'} OAuth in Channel Connections to sync live posts & comments.`
-          : stored?.lastError || null,
+      lastSyncedAt: effectiveLastSyncedAt,
+      lastSyncedIst: formatIstTimestamp(effectiveLastSyncedAt),
+      lastError: !hasToken && connected ? null : cleanedStoredError,
     };
   };
+
+  const hasMetaToken = Boolean(metaVault.accessToken || metaVault.pageAccessToken);
 
   return [
     buildOne(
       'facebook',
       fbInt,
-      Boolean(metaVault.accessToken),
+      hasMetaToken,
       metaVault.expiresAt,
       'Facebook Page',
       Boolean(metaVault.metaId || metaVault.pageId)
@@ -386,7 +554,7 @@ function buildAccountStatusSummary(
     buildOne(
       'instagram',
       igInt,
-      Boolean(metaVault.accessToken),
+      hasMetaToken,
       metaVault.expiresAt,
       'Instagram Professional',
       Boolean(metaVault.metaId || metaVault.instagramBusinessId)
@@ -416,6 +584,13 @@ socialIntelligenceRouter.get(
 
       const platformFilter = String(req.query.platform || 'all').toLowerCase();
       const postTypeFilter = String(req.query.postType || 'all');
+      const contentTypeFilterRaw = String(req.query.contentType || 'all').trim();
+      const contentTypeFilter =
+        contentTypeFilterRaw.toLowerCase() === 'all'
+          ? 'all'
+          : contentTypeFilterRaw.toLowerCase() === 'untagged'
+            ? 'untagged'
+            : normalizeSocialPostContentTag(contentTypeFilterRaw) || 'all';
       const search = String(req.query.search || '').trim().toLowerCase();
       const sortBy = String(req.query.sortBy || 'publishedAt');
       const parsedThreshold = Number(req.query.alertThresholdPct);
@@ -533,6 +708,28 @@ socialIntelligenceRouter.get(
         }
       }
 
+      // Automatically classify any untagged posts using Gemini AI when configured (bounded & non-fatal)
+      if (getGeminiAnalystModelConfig().apiKeyConfigured) {
+        const preSnap = socialIntelligenceRepo.getTenantSnapshot(restaurantId, uid);
+        const needsTagging = preSnap.posts.some((p) => {
+          const hash = computePostContentTagHash(p.postType, p.caption);
+          return !p.contentType || p.contentTagHash !== hash;
+        });
+        if (needsTagging) {
+          try {
+            await classifyPostsWithGemini({
+              restaurantId,
+              restaurantName: String(restaurant.name || 'Restaurant'),
+              posts: preSnap.posts,
+              force: false,
+              maxPosts: 15,
+            });
+          } catch {
+            // Non-fatal on passive overview load; user can run on-demand Auto-Tag Posts for explicit error details
+          }
+        }
+      }
+
       const snap = socialIntelligenceRepo.getTenantSnapshot(restaurantId, uid);
       const latestMetrics = socialIntelligenceRepo.getLatestMetricsMap(restaurantId);
       const snapshots30d = socialIntelligenceRepo.getMetricsWindowForRestaurant(restaurantId, 30);
@@ -584,12 +781,22 @@ socialIntelligenceRouter.get(
       if (postTypeFilter !== 'all') {
         posts = posts.filter((p) => p.postType === postTypeFilter);
       }
+      if (contentTypeFilter === 'untagged') {
+        posts = posts.filter((p) => !p.contentType);
+      } else if (contentTypeFilter !== 'all') {
+        posts = posts.filter(
+          (p) =>
+            p.contentType === contentTypeFilter ||
+            (Array.isArray(p.contentTags) && p.contentTags.includes(contentTypeFilter))
+        );
+      }
       if (search) {
         posts = posts.filter(
           (p) =>
             p.caption.toLowerCase().includes(search) ||
             p.accountName.toLowerCase().includes(search) ||
-            p.externalPostId.toLowerCase().includes(search)
+            p.externalPostId.toLowerCase().includes(search) ||
+            (p.contentType ? p.contentType.toLowerCase().includes(search) : false)
         );
       }
 
@@ -635,10 +842,29 @@ socialIntelligenceRouter.get(
         }
       }
 
-      const scopedAlerts =
+      const platformScopedAlerts =
         platformFilter !== 'all'
           ? alertEval.summary.alerts.filter((a) => a.platform === platformFilter)
           : alertEval.summary.alerts;
+
+      const availableAlertContentTypesSet = new Set<SocialPostContentTag>();
+      for (const a of platformScopedAlerts) {
+        if (a.contentType) availableAlertContentTypesSet.add(a.contentType);
+        for (const tag of a.contentTags || []) {
+          availableAlertContentTypesSet.add(tag);
+        }
+      }
+
+      const scopedAlerts =
+        contentTypeFilter === 'untagged'
+          ? platformScopedAlerts.filter((a) => !a.contentType)
+          : contentTypeFilter !== 'all'
+            ? platformScopedAlerts.filter(
+                (a) =>
+                  a.contentType === contentTypeFilter ||
+                  (Array.isArray(a.contentTags) && a.contentTags.includes(contentTypeFilter))
+              )
+            : platformScopedAlerts;
 
       res.json({
         timezone: 'Asia/Kolkata',
@@ -665,6 +891,7 @@ socialIntelligenceRouter.get(
           highCount: scopedAlerts.filter((a) => a.alertType === 'high').length,
           lowCount: scopedAlerts.filter((a) => a.alertType === 'low').length,
           totalAlerts: scopedAlerts.length,
+          availableContentTypes: Array.from(availableAlertContentTypesSet),
           alerts: scopedAlerts,
         },
         posts,
@@ -814,9 +1041,28 @@ socialIntelligenceRouter.post(
         });
       }
 
+      // Automatically classify newly synced or updated posts with Gemini AI classifier
+      let postsAutoTagged = 0;
+      if (getGeminiAnalystModelConfig().apiKeyConfigured) {
+        try {
+          const postSyncSnap = socialIntelligenceRepo.getTenantSnapshot(restaurantId, uid);
+          const tagOut = await classifyPostsWithGemini({
+            restaurantId,
+            restaurantName: String(restaurant.name || 'Restaurant'),
+            posts: postSyncSnap.posts,
+            force: false,
+            maxPosts: 20,
+          });
+          postsAutoTagged = tagOut.classifiedCount;
+        } catch {
+          // Non-fatal: sync results remain valid even if AI classifier is rate-limited
+        }
+      }
+
       res.json({
         syncedAt: new Date().toISOString(),
         syncedAtIst: formatIstTimestamp(new Date().toISOString()),
+        postsAutoTagged,
         results: syncResults,
       });
     } catch (error: any) {
@@ -1150,6 +1396,165 @@ socialIntelligenceRouter.post(
       });
     } catch (error: any) {
       res.status(500).json({ error: error.message || 'Failed to refresh post metrics.' });
+    }
+  }
+);
+
+// 3c. POST Auto-Classify Social Posts by Content Type via Gemini AI Classifier
+socialIntelligenceRouter.post(
+  '/restaurants/:restaurantId/social-intel/posts/classify-tags',
+  requireAuth,
+  requireRole(['owner', 'manager']),
+  aiRateLimiter,
+  async (req: AuthRequest, res: Response) => {
+    try {
+      const restaurantId = Number(req.params.restaurantId);
+      const token = req.idToken!;
+      const uid = req.user!.uid;
+      const restaurant = await verifyRestaurantTenant(restaurantId, req.organisationId!, token);
+      if (!restaurant) return res.status(404).json({ error: 'Restaurant not found.' });
+
+      const force = Boolean(req.body?.force);
+      const requestedIds: number[] | null = Array.isArray(req.body?.postIds)
+        ? req.body.postIds.map((id: unknown) => Number(id)).filter((n: number) => Number.isFinite(n))
+        : null;
+
+      const snap = socialIntelligenceRepo.getTenantSnapshot(restaurantId, uid);
+      const targetPosts = requestedIds
+        ? snap.posts.filter((p) => requestedIds.includes(p.id))
+        : snap.posts;
+
+      const out = await classifyPostsWithGemini({
+        restaurantId,
+        restaurantName: String(restaurant.name || 'Restaurant'),
+        posts: targetPosts,
+        force,
+      });
+
+      res.json(out);
+    } catch (error: any) {
+      const status = Number(error?.status || error?.statusCode || 0);
+      if (status >= 400 && status < 600) {
+        return res.status(status).json({ error: error.message || 'Gemini post tagging failed.' });
+      }
+      return handleAiRouteError(res, error, 'Failed to auto-tag social posts with Gemini AI.');
+    }
+  }
+);
+
+// 3d. POST Suggest Reply for a Social Post (or Specific Comment) via Gemini AI Analyst
+socialIntelligenceRouter.post(
+  '/restaurants/:restaurantId/social-intel/posts/:postId/suggest-reply',
+  requireAuth,
+  aiRateLimiter,
+  async (req: AuthRequest, res: Response) => {
+    try {
+      const restaurantId = Number(req.params.restaurantId);
+      const postId = Number(req.params.postId);
+      const token = req.idToken!;
+      const uid = req.user!.uid;
+      const restaurant = await verifyRestaurantTenant(restaurantId, req.organisationId!, token);
+      if (!restaurant) return res.status(404).json({ error: 'Restaurant not found.' });
+
+      const post = socialIntelligenceRepo.getPostById(restaurantId, uid, postId);
+      if (!post) return res.status(404).json({ error: 'Social post not found.' });
+
+      const rawCommentId = req.body?.commentId;
+      const commentId =
+        rawCommentId !== null && rawCommentId !== undefined && Number.isFinite(Number(rawCommentId))
+          ? Number(rawCommentId)
+          : null;
+
+      const snap = socialIntelligenceRepo.getTenantSnapshot(restaurantId, uid);
+      const latestMap = socialIntelligenceRepo.getLatestMetricsMap(restaurantId);
+      const snapshots30d = socialIntelligenceRepo.getMetricsWindowForRestaurant(restaurantId, 30);
+      const alertEval = computeEngagementRateAlerts({
+        posts: snap.posts,
+        snapshots30d,
+        latestMetricsByPost: latestMap,
+        windowDays: 30,
+        thresholdPct: 30,
+      });
+      const postAlert = alertEval.byPostId.get(post.id) || null;
+      const latestMetrics = latestMap.get(post.id)?.latest || null;
+
+      const sentimentByTarget = new Map(snap.sentiments.map((s) => [s.targetId, s]));
+      const postComments = snap.comments.filter((c) => c.socialPostId === post.id);
+      const postSentiments = postComments
+        .map((c) => sentimentByTarget.get(c.id))
+        .filter((s): s is NonNullable<typeof s> => Boolean(s));
+
+      const recentThemesSet = new Set<string>();
+      for (const s of postSentiments) {
+        for (const intent of s.intents || []) recentThemesSet.add(intent);
+        for (const prod of s.mentionedProducts || []) recentThemesSet.add(prod);
+      }
+
+      const targetCommentRecord =
+        commentId !== null
+          ? postComments.find((c) => c.id === commentId) ||
+            snap.comments.find((c) => c.id === commentId) ||
+            null
+          : null;
+      const targetSentiment = targetCommentRecord
+        ? sentimentByTarget.get(targetCommentRecord.id) || null
+        : null;
+
+      const result = await geminiDataAnalyst.suggestSocialPostReplies({
+        restaurantName: String(restaurant.name || 'Restaurant'),
+        brandVoice: String((restaurant as any).brandVoice || '').trim() || undefined,
+        platform: post.platform,
+        postType: post.postType,
+        contentType: post.contentType || null,
+        postCaption: post.caption,
+        metricsSummary: latestMetrics
+          ? {
+              likes: latestMetrics.likes,
+              comments: latestMetrics.comments,
+              shares: latestMetrics.shares,
+              engagementRate: latestMetrics.engagementRate,
+              alertHeadline: postAlert?.headline || null,
+            }
+          : undefined,
+        sentimentSummary: {
+          totalComments: postComments.length,
+          positive: postSentiments.filter((s) => s.sentiment === 'Positive').length,
+          negative: postSentiments.filter((s) => s.sentiment === 'Negative').length,
+          neutral: postSentiments.filter((s) => s.sentiment === 'Neutral').length,
+          mixed: postSentiments.filter((s) => s.sentiment === 'Mixed').length,
+          recentThemes: Array.from(recentThemesSet).slice(0, 8),
+        },
+        targetComment: targetCommentRecord
+          ? {
+              authorName: targetCommentRecord.authorName,
+              message: targetCommentRecord.message,
+              detectedLanguage: targetCommentRecord.detectedLanguage,
+              sentiment: targetSentiment?.sentiment || null,
+              intents: targetSentiment?.intents || [],
+            }
+          : null,
+      });
+
+      res.json({
+        postId: post.id,
+        commentId: targetCommentRecord?.id ?? null,
+        restaurantName: String(restaurant.name || 'Restaurant'),
+        detectedLanguage: result.detectedLanguage,
+        engagementGoal: result.engagementGoal,
+        escalationWarning: result.escalationWarning,
+        suggestions: result.suggestions,
+        execution: {
+          model: result.execution.model,
+          fallbackUsed: result.execution.fallbackUsed,
+          durationMs: result.execution.durationMs,
+        },
+      });
+    } catch (error: any) {
+      const status = Number(error?.status || error?.statusCode || 0);
+      if (status >= 400 && status < 600) {
+        return res.status(status).json({ error: error.message || 'Gemini reply suggestion failed.' });
+      }
+      return handleAiRouteError(res, error, 'Failed to generate Gemini reply suggestions.');
     }
   }
 );

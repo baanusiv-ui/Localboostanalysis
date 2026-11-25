@@ -102,6 +102,176 @@ export function fromFirestoreDoc<T = Record<string, any>>(doc: {
   return result as T;
 }
 
+interface CacheEntry<T> {
+  value: T;
+  fetchedAtMs: number;
+  freshUntilMs: number;
+}
+
+const READ_CACHE_PATH = path.join(
+  os.tmpdir(),
+  `localboost-firestore-cache-${PROJECT_ID}-${DATABASE_ID}.json`
+);
+const DEFAULT_DOC_TTL_MS = 15 * 1000;
+const METADATA_DOC_TTL_MS = 5 * 60 * 1000;
+const DEFAULT_QUERY_TTL_MS = 15 * 1000;
+const METADATA_QUERY_TTL_MS = 5 * 60 * 1000;
+const QUOTA_COOLDOWN_MS = 30 * 1000;
+const MAX_CACHE_ENTRIES = 600;
+
+const docCache = new Map<string, CacheEntry<any>>();
+const queryCache = new Map<string, CacheEntry<any[]>>();
+const inflightDocs = new Map<string, Promise<any>>();
+const inflightQueries = new Map<string, Promise<any[]>>();
+let quotaCooldownUntilMs = 0;
+let lastQuotaWarnAtMs = 0;
+let diskFlushTimer: ReturnType<typeof setTimeout> | null = null;
+
+function isQuotaError(err: any): boolean {
+  const status = Number(err?.status || err?.code || 0);
+  const msg = String(err?.message || '').toLowerCase();
+  return (
+    status === 429 ||
+    msg.includes('429') ||
+    msg.includes('quota exceeded') ||
+    msg.includes('resource_exhausted')
+  );
+}
+
+function getDocTtlMs(docPath: string): number {
+  if (
+    docPath.startsWith('users/') ||
+    docPath.startsWith('organisations/') ||
+    /^restaurants\/\d+$/.test(docPath)
+  ) {
+    return METADATA_DOC_TTL_MS;
+  }
+  return DEFAULT_DOC_TTL_MS;
+}
+
+function getQueryTtlMs(parentDocPath: string | null, collectionId: string): number {
+  if (
+    collectionId === 'organisations' ||
+    collectionId === 'members' ||
+    (parentDocPath === null && collectionId === 'restaurants')
+  ) {
+    return METADATA_QUERY_TTL_MS;
+  }
+  return DEFAULT_QUERY_TTL_MS;
+}
+
+function makeQueryCacheKey(
+  parentDocPath: string | null,
+  collectionId: string,
+  filters: QueryFilter[]
+): string {
+  const normalizedFilters = [...filters]
+    .map((f) => ({ field: f.field, op: f.op, value: f.value }))
+    .sort((a, b) => a.field.localeCompare(b.field) || a.op.localeCompare(b.op));
+  return `${parentDocPath || ''}/${collectionId}::${JSON.stringify(normalizedFilters)}`;
+}
+
+function hydrateReadCacheFromDisk(): void {
+  try {
+    if (!fs.existsSync(READ_CACHE_PATH)) return;
+    const raw = fs.readFileSync(READ_CACHE_PATH, 'utf8');
+    const parsed = JSON.parse(raw);
+    if (parsed && typeof parsed === 'object') {
+      if (parsed.docs && typeof parsed.docs === 'object') {
+        for (const [k, entry] of Object.entries<any>(parsed.docs)) {
+          if (entry && typeof entry.fetchedAtMs === 'number') {
+            // Hydrated entries start slightly stale for normal reads (so live reads refresh when quota is available),
+            // except metadata docs which stay fresh for 60s, and ALL entries serve as immediate 429 fallbacks.
+            const isMeta =
+              k.startsWith('users/') ||
+              k.startsWith('organisations/') ||
+              /^restaurants\/\d+$/.test(k);
+            docCache.set(k, {
+              value: entry.value,
+              fetchedAtMs: entry.fetchedAtMs,
+              freshUntilMs: isMeta ? Date.now() + 60 * 1000 : 0,
+            });
+          }
+        }
+      }
+      if (parsed.queries && typeof parsed.queries === 'object') {
+        for (const [k, entry] of Object.entries<any>(parsed.queries)) {
+          if (entry && Array.isArray(entry.value) && typeof entry.fetchedAtMs === 'number') {
+            const isMeta =
+              k.startsWith('/organisations::') ||
+              k.includes('/members::') ||
+              k.startsWith('/restaurants::');
+            queryCache.set(k, {
+              value: entry.value,
+              fetchedAtMs: entry.fetchedAtMs,
+              freshUntilMs: isMeta ? Date.now() + 60 * 1000 : 0,
+            });
+          }
+        }
+      }
+    }
+  } catch {
+    // Non-fatal: ignore corrupt or unavailable tmpdir cache
+  }
+}
+
+function scheduleDiskCacheFlush(): void {
+  if (diskFlushTimer) return;
+  diskFlushTimer = setTimeout(() => {
+    diskFlushTimer = null;
+    try {
+      const docsObj: Record<string, { value: any; fetchedAtMs: number }> = {};
+      const queriesObj: Record<string, { value: any[]; fetchedAtMs: number }> = {};
+      let docCount = 0;
+      for (const [k, v] of docCache.entries()) {
+        if (docCount++ >= MAX_CACHE_ENTRIES) break;
+        docsObj[k] = { value: v.value, fetchedAtMs: v.fetchedAtMs };
+      }
+      let queryCount = 0;
+      for (const [k, v] of queryCache.entries()) {
+        if (queryCount++ >= MAX_CACHE_ENTRIES) break;
+        queriesObj[k] = { value: v.value, fetchedAtMs: v.fetchedAtMs };
+      }
+      fs.writeFileSync(
+        READ_CACHE_PATH,
+        JSON.stringify({ updatedAt: Date.now(), docs: docsObj, queries: queriesObj }),
+        'utf8'
+      );
+    } catch {
+      // Non-fatal: ignore tmpdir write failures
+    }
+  }, 1500);
+}
+
+function invalidateCacheForDocPath(docPath: string): void {
+  docCache.delete(docPath);
+  const parts = docPath.split('/').filter(Boolean);
+  if (parts.length >= 2) {
+    const collectionId = parts[parts.length - 2];
+    const parentDocPath = parts.slice(0, parts.length - 2).join('/');
+    const prefix = `${parentDocPath}/${collectionId}::`;
+    for (const key of Array.from(queryCache.keys())) {
+      if (key.startsWith(prefix)) {
+        queryCache.delete(key);
+      }
+    }
+  }
+  scheduleDiskCacheFlush();
+}
+
+function recordQuotaHit(context: string): void {
+  const now = Date.now();
+  quotaCooldownUntilMs = now + QUOTA_COOLDOWN_MS;
+  if (now - lastQuotaWarnAtMs > 15_000) {
+    lastQuotaWarnAtMs = now;
+    console.warn(
+      `[Firestore Quota Guard] HTTP 429 on ${context}; serving cached snapshots for ${Math.round(QUOTA_COOLDOWN_MS / 1000)}s.`
+    );
+  }
+}
+
+hydrateReadCacheFromDisk();
+
 async function parseFirestoreError(res: Response, context: string): Promise<Error> {
   const text = await res.text().catch(() => '');
   let message = `Firestore ${context} failed (HTTP ${res.status})`;
@@ -121,16 +291,61 @@ export async function getDoc<T = Record<string, any>>(
   docPath: string,
   idToken: string
 ): Promise<T | null> {
-  const res = await fetch(`${DOCS_BASE_URL}/${docPath}`, {
-    method: 'GET',
-    headers: {
-      Authorization: `Bearer ${idToken}`,
-    },
-  });
-  if (res.status === 404) return null;
-  if (!res.ok) throw await parseFirestoreError(res, `GET ${docPath}`);
-  const json = await res.json();
-  return fromFirestoreDoc<T>(json);
+  const now = Date.now();
+  const cached = docCache.get(docPath);
+  if (cached && (cached.freshUntilMs > now || quotaCooldownUntilMs > now)) {
+    return cached.value as T | null;
+  }
+
+  const inflight = inflightDocs.get(docPath);
+  if (inflight) {
+    return inflight as Promise<T | null>;
+  }
+
+  const task = (async (): Promise<T | null> => {
+    try {
+      const res = await fetch(`${DOCS_BASE_URL}/${docPath}`, {
+        method: 'GET',
+        headers: {
+          Authorization: `Bearer ${idToken}`,
+        },
+      });
+      if (res.status === 404) {
+        docCache.set(docPath, {
+          value: null,
+          fetchedAtMs: Date.now(),
+          freshUntilMs: Date.now() + DEFAULT_DOC_TTL_MS,
+        });
+        return null;
+      }
+      if (!res.ok) throw await parseFirestoreError(res, `GET ${docPath}`);
+      const json = await res.json();
+      const doc = fromFirestoreDoc<T>(json);
+      const ts = Date.now();
+      docCache.set(docPath, {
+        value: doc,
+        fetchedAtMs: ts,
+        freshUntilMs: ts + getDocTtlMs(docPath),
+      });
+      scheduleDiskCacheFlush();
+      return doc;
+    } catch (err: any) {
+      if (isQuotaError(err)) {
+        recordQuotaHit(`GET ${docPath}`);
+        if (cached) {
+          return cached.value as T | null;
+        }
+      }
+      throw err;
+    }
+  })();
+
+  inflightDocs.set(docPath, task);
+  try {
+    return await task;
+  } finally {
+    inflightDocs.delete(docPath);
+  }
 }
 
 export async function setDoc<T extends Record<string, any>>(
@@ -150,7 +365,15 @@ export async function setDoc<T extends Record<string, any>>(
   });
   if (!res.ok) throw await parseFirestoreError(res, `SET ${docPath}`);
   const json = await res.json();
-  return fromFirestoreDoc<T>(json);
+  const saved = fromFirestoreDoc<T>(json);
+  invalidateCacheForDocPath(docPath);
+  const ts = Date.now();
+  docCache.set(docPath, {
+    value: saved,
+    fetchedAtMs: ts,
+    freshUntilMs: ts + getDocTtlMs(docPath),
+  });
+  return saved;
 }
 
 export async function patchDoc<T = Record<string, any>>(
@@ -184,7 +407,15 @@ export async function patchDoc<T = Record<string, any>>(
   });
   if (!res.ok) throw await parseFirestoreError(res, `PATCH ${docPath}`);
   const json = await res.json();
-  return fromFirestoreDoc<T>(json);
+  const saved = fromFirestoreDoc<T>(json);
+  invalidateCacheForDocPath(docPath);
+  const ts = Date.now();
+  docCache.set(docPath, {
+    value: saved,
+    fetchedAtMs: ts,
+    freshUntilMs: ts + getDocTtlMs(docPath),
+  });
+  return saved;
 }
 
 export async function deleteDoc(docPath: string, idToken: string): Promise<void> {
@@ -194,8 +425,12 @@ export async function deleteDoc(docPath: string, idToken: string): Promise<void>
       Authorization: `Bearer ${idToken}`,
     },
   });
-  if (res.status === 404) return;
+  if (res.status === 404) {
+    invalidateCacheForDocPath(docPath);
+    return;
+  }
   if (!res.ok) throw await parseFirestoreError(res, `DELETE ${docPath}`);
+  invalidateCacheForDocPath(docPath);
 }
 
 export interface QueryFilter {
@@ -210,6 +445,18 @@ export async function queryCollection<T = Record<string, any>>(
   filters: QueryFilter[],
   idToken: string
 ): Promise<T[]> {
+  const cacheKey = makeQueryCacheKey(parentDocPath, collectionId, filters);
+  const now = Date.now();
+  const cached = queryCache.get(cacheKey);
+  if (cached && (cached.freshUntilMs > now || quotaCooldownUntilMs > now)) {
+    return cached.value as T[];
+  }
+
+  const inflight = inflightQueries.get(cacheKey);
+  if (inflight) {
+    return inflight as Promise<T[]>;
+  }
+
   const targetUrl = parentDocPath
     ? `${DOCS_BASE_URL}/${parentDocPath}:runQuery`
     : `${DOCS_BASE_URL}:runQuery`;
@@ -241,24 +488,53 @@ export async function queryCollection<T = Record<string, any>>(
     };
   }
 
-  const res = await fetch(targetUrl, {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${idToken}`,
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({ structuredQuery }),
-  });
+  const task = (async (): Promise<T[]> => {
+    try {
+      const res = await fetch(targetUrl, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${idToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ structuredQuery }),
+      });
 
-  if (!res.ok) {
-    throw await parseFirestoreError(res, `QUERY ${parentDocPath || ''}/${collectionId}`);
+      if (!res.ok) {
+        throw await parseFirestoreError(res, `QUERY ${parentDocPath || ''}/${collectionId}`);
+      }
+
+      const rows: any[] = await res.json();
+      const parsed = !Array.isArray(rows)
+        ? []
+        : rows
+            .filter((row) => row && row.document)
+            .map((row) => fromFirestoreDoc<T>(row.document));
+
+      const ts = Date.now();
+      queryCache.set(cacheKey, {
+        value: parsed,
+        fetchedAtMs: ts,
+        freshUntilMs: ts + getQueryTtlMs(parentDocPath, collectionId),
+      });
+      scheduleDiskCacheFlush();
+      return parsed;
+    } catch (err: any) {
+      if (isQuotaError(err)) {
+        recordQuotaHit(`QUERY ${parentDocPath || ''}/${collectionId}`);
+        if (cached) {
+          return cached.value as T[];
+        }
+      }
+      throw err;
+    }
+  })();
+
+  inflightQueries.set(cacheKey, task);
+  try {
+    return await task;
+  } finally {
+    inflightQueries.delete(cacheKey);
   }
-
-  const rows: any[] = await res.json();
-  if (!Array.isArray(rows)) return [];
-  return rows
-    .filter((row) => row && row.document)
-    .map((row) => fromFirestoreDoc<T>(row.document));
 }
 
 // Media storage helper so generated AI images never exceed Firestore's 1 MB doc limit

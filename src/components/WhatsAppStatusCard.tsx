@@ -21,7 +21,9 @@ import {
   type WhatsAppHealthPanelResponse,
 } from '../lib/api';
 
-const DEFAULT_PHONE_NUMBER_ID = '1353107624562971';
+const LEGACY_PHONE_NUMBER_ID = '1353107624562971';
+const DEFAULT_PHONE_NUMBER_ID = '779454168588200';
+const DEFAULT_WABA_ID = '659350459843324';
 const SHARED_WEBHOOK_URL =
   'https://ais-pre-gcrimvoqaxc2hy6q52kzfw-628429809448.asia-east1.run.app/api/webhooks/whatsapp';
 const DEV_WEBHOOK_URL =
@@ -118,16 +120,20 @@ export function WhatsAppStatusCard({
 
   const isConnected = integration?.status === 'connected' || healthData?.connectionStatus === 'connected';
   const meta = (integration?.metadata || {}) as Record<string, any>;
-  const phoneNumberId = String(
+  const rawPhoneNumberId = String(
     healthData?.phoneNumberId || meta.phoneNumberId || diagnostics?.phoneNumberId || DEFAULT_PHONE_NUMBER_ID
-  );
+  ).trim();
+  const phoneNumberId =
+    !rawPhoneNumberId || rawPhoneNumberId === LEGACY_PHONE_NUMBER_ID
+      ? DEFAULT_PHONE_NUMBER_ID
+      : rawPhoneNumberId;
   const displayPhone = String(
     healthData?.displayPhoneNumber ||
       meta.displayPhoneNumber ||
       integration?.accountIdentity ||
       '+91 78717 97171'
   );
-  const wabaId = String(meta.wabaId || diagnostics?.wabaId || phoneNumberId);
+  const wabaId = String(meta.wabaId || diagnostics?.wabaId || DEFAULT_WABA_ID);
   const hasVaultToken = Boolean(
     healthData?.hasAccessTokenVaulted || meta.hasVaultToken || diagnostics?.vault?.present
   );
@@ -235,13 +241,13 @@ export function WhatsAppStatusCard({
 
       {/* Primary Identity & Connection Metrics */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-3 border-t border-slate-100 text-xs">
-        <div className="p-2.5 bg-slate-50 rounded-md">
+        <div className="p-2.5 bg-slate-50 rounded-md min-w-0">
           <p className="text-[11px] font-medium text-slate-500">Connected Phone</p>
-          <p className="font-mono tabular-nums text-slate-900 mt-0.5 truncate">{displayPhone}</p>
+          <p className="font-mono text-[11px] sm:text-xs tabular-nums text-slate-900 mt-0.5 break-all">{displayPhone}</p>
         </div>
-        <div className="p-2.5 bg-slate-50 rounded-md">
+        <div className="p-2.5 bg-slate-50 rounded-md min-w-0">
           <p className="text-[11px] font-medium text-slate-500">Phone Number ID</p>
-          <p className="font-mono tabular-nums text-slate-900 mt-0.5 truncate">{phoneNumberId}</p>
+          <p className="font-mono text-[11px] sm:text-xs tabular-nums text-slate-900 mt-0.5 break-all">{phoneNumberId}</p>
         </div>
         <div className="p-2.5 bg-slate-50 rounded-md">
           <p className="text-[11px] font-medium text-slate-500">Webhook Verification</p>
@@ -420,9 +426,13 @@ export function WhatsAppStatusCard({
                 </>
               )}
             </button>
+            </div>
           </div>
+
+          <p className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded-md px-3 py-2">
+            Meta’s validator requires a publicly reachable HTTPS URL (no Google login redirect). AI Studio preview URLs (<code className="font-mono">ais-dev-*</code>) redirect external callers (<code className="font-mono">302</code>) — deploy/publish your app to Cloud Run first, then paste your live Cloud Run URL ending in <code className="font-mono">/api/webhooks/whatsapp</code> or <code className="font-mono">/webhook</code>.
+          </p>
         </div>
-      </div>
 
       {/* Action Buttons Bar: Test Webhook, Send Test Message, Verify Connection, Open WhatsApp Inbox */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pt-2 border-t border-slate-100">
@@ -430,7 +440,8 @@ export function WhatsAppStatusCard({
           <Lock className="w-3.5 h-3.5 text-slate-400 shrink-0" />
           <span>
             Tokens encrypted with AES-256-GCM server-side · Supports{' '}
-            <code className="font-mono text-slate-700">/api/webhooks/whatsapp</code> &amp;{' '}
+            <code className="font-mono text-slate-700">/api/webhooks/whatsapp</code>,{' '}
+            <code className="font-mono text-slate-700">/webhook</code> &amp;{' '}
             <code className="font-mono text-slate-700">/whatsapp/webhook</code>
           </span>
         </div>

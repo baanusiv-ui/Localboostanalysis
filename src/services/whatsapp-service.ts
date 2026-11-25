@@ -11,6 +11,7 @@ import {
 import {
   buildMetaGraphMessagePayload,
   buildWhatsappMessageRecord,
+  DEFAULT_WHATSAPP_API_VERSION,
   DEFAULT_WHATSAPP_DISPLAY_PHONE,
   DEFAULT_WHATSAPP_PHONE_NUMBER_ID,
   evaluate24HourServiceWindow,
@@ -1591,7 +1592,9 @@ export async function dispatchWhatsappOutboundMessage(
 
   if (effectivePhoneId && params.accessToken && !params.forceSandbox) {
     const fetcher = params.fetchImpl || fetch;
-    const url = `https://graph.facebook.com/v21.0/${encodeURIComponent(effectivePhoneId)}/messages`;
+    const rawApiVersion = String(process.env.WHATSAPP_API_VERSION || DEFAULT_WHATSAPP_API_VERSION).trim();
+    const apiVersion = /^v\d+\.\d+$/.test(rawApiVersion) ? rawApiVersion : DEFAULT_WHATSAPP_API_VERSION;
+    const url = `https://graph.facebook.com/${apiVersion}/${encodeURIComponent(effectivePhoneId)}/messages`;
     const maxAttempts = 3;
     let lastHttpStatus: number | null = null;
     let lastErrorText = '';
@@ -1771,6 +1774,85 @@ export async function dispatchWhatsappOutboundMessage(
     message: record,
     warning,
   };
+}
+
+export async function recordExternalCloudOutboundReply(params: {
+  restaurantId: number;
+  ownerUid?: string;
+  idToken?: string;
+  customerPhone: string;
+  customerName?: string | null;
+  body: string;
+  wamid: string | null;
+  createdAt?: string;
+}): Promise<WhatsappMessageRecord | null> {
+  const store = getRestaurantStore(params.restaurantId);
+  const cleanWamid = params.wamid ? String(params.wamid).trim() : null;
+  if (cleanWamid && store.processedWamids[cleanWamid]) {
+    return store.messages.find((m) => m.wamid === cleanWamid) || null;
+  }
+
+  const normalizedPhone = normalizePhoneDigits(params.customerPhone);
+  if (normalizedPhone.length < 8) return null;
+
+  const nowIso = params.createdAt || new Date().toISOString();
+  const crmContact = store.crmContacts[normalizedPhone];
+  const record = buildWhatsappMessageRecord({
+    id: nextNumericId(),
+    restaurantId: params.restaurantId,
+    ownerUid: params.ownerUid || 'webhook_system',
+    customerPhone: normalizedPhone,
+    customerName: String(params.customerName || crmContact?.customerName || 'Guest').trim(),
+    waId: normalizedPhone,
+    direction: 'outbound',
+    messageType: 'text',
+    body: String(params.body || '').trim().slice(0, 4096),
+    wamid: cleanWamid,
+    deliveryMode: 'meta_cloud_api',
+    status: 'sent',
+    readByOperator: true,
+    customerId: crmContact?.customerId ?? null,
+    createdAt: nowIso,
+  });
+
+  store.messages.push(record);
+  if (record.wamid) {
+    store.processedWamids[record.wamid] = record.id;
+  }
+  store.health.lastOutgoingMessageAt = nowIso;
+  recomputeDeliveryStats(store);
+
+  if (crmContact) {
+    crmContact.lastContactAt = nowIso;
+    if (crmContact.followUpStatus === 'pending') {
+      crmContact.followUpStatus = 'completed';
+    }
+    crmContact.updatedAt = nowIso;
+  }
+
+  if (params.ownerUid && params.idToken) {
+    await setDoc(
+      `restaurants/${params.restaurantId}/whatsappMessages/${record.id}`,
+      record,
+      params.idToken
+    ).catch((err) => {
+      console.warn('Firestore external outbound WhatsApp write warning:', err);
+    });
+  }
+
+  schedulePersist();
+  emitRealtime({
+    restaurantId: params.restaurantId,
+    type: 'whatsapp:message',
+    payload: { message: record },
+  });
+  emitRealtime({
+    restaurantId: params.restaurantId,
+    type: 'whatsapp:health',
+    payload: { health: store.health },
+  });
+
+  return record;
 }
 
 // =============================================================================
