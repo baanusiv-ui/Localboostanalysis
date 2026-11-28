@@ -479,7 +479,7 @@ export function GrowthConsultantView({
               <div className="space-y-4">
                 <div className="p-4 bg-slate-50 border border-slate-200 rounded-lg text-xs text-slate-600 space-y-1">
                   <p className="font-semibold text-slate-900">
-                    வணக்கம்! Welcome to the LocalBoost Growth Consultant for {restaurant.name}.
+                    வணக்கம்! Welcome to the Paanagam Intelligence Growth Consultant for {restaurant.name}.
                   </p>
                   <p>
                     Ask in Tamil or English about POS sales velocity, menu &amp; combo pricing, launch readiness, marketing ROI, or KPI goal recovery. Select a prompt below or type your own question:

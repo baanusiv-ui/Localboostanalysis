@@ -14,17 +14,24 @@ export const GOOGLE_DRIVE_BACKUP_FOLDER_NAME = 'Paanagam Intelligence Backups';
 export const SUPPORTED_BACKUP_SCHEMA_VERSIONS = new Set<string>(['2.0.0', '1.0.0']);
 
 // Tenant subcollections safely included in backups.
-// CRITICAL SECURITY RULE: 'credentials', OAuth tokens, API secrets, and encryption keys are NEVER included.
+// CRITICAL SECURITY & STATELESS GATEWAY RULE:
+// 1. 'credentials', OAuth tokens, API secrets, and encryption keys are NEVER included.
+// 2. Transferred POS/SOP/invoice business payloads (posSalesSummaries, posProductStats,
+//    posOperatingExpenses, posDailySummaries, posSalesRecords, faloodaOrders, faloodaInventory,
+//    whatsappMessages) are NEVER stored in Intelligence backups.
 export const BACKUP_SUBCOLLECTIONS = [
-  'menuItems',
   'campaigns',
   'contentItems',
   'reviews',
   'reviewResponderReviews',
   'reviewResponderReplies',
   'reviewResponderSettings',
-  'whatsappMessages',
   'customers',
+  'customerConsents',
+  'communicationPreferences',
+  'loyaltyAccounts',
+  'loyaltyTransactions',
+  'loyaltyRewards',
   'competitors',
   'localSeoKeywords',
   'growthGoals',
@@ -33,11 +40,23 @@ export const BACKUP_SUBCOLLECTIONS = [
   'appPreferences',
   'ecosystemRecords',
   'auditLogs',
+] as const;
+
+export const EXCLUDED_TRANSFERRED_PAYLOAD_COLLECTIONS = new Set<string>([
+  'credentials',
+  'posSalesSummaries',
+  'posProductStats',
+  'posOperatingExpenses',
   'posDailySummaries',
   'posSalesRecords',
+  'posPaymentSummaries',
+  'posRecipesBom',
+  'posPurchaseLots',
+  'posStockMovements',
   'faloodaOrders',
   'faloodaInventory',
-] as const;
+  'whatsappMessages',
+]);
 
 const SENSITIVE_FIELD_PATTERNS = [
   /token/i,

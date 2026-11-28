@@ -9,6 +9,11 @@ import {
 import { getDoc, queryCollection } from '../db/firestore-rest.ts';
 import { stripSensitiveFields } from '../services/encrypted-backup-service.ts';
 import {
+  getEcosystemRegistrySnapshot,
+  PERMANENT_ECOSYSTEM_APPS,
+  resolveAppKeyFromIdentifier,
+} from '../services/ecosystem-registry.ts';
+import {
   ALL_AUTHORIZED_REMOTE_IDS,
   analyzeAndRouteIncomingWhatsappMessage,
   appendEcosystemAuditLog,
@@ -721,6 +726,9 @@ ecosystemFederationRouter.get(
         ]);
 
       const nowIso = new Date().toISOString();
+      const registryByApp = new Map(
+        getEcosystemRegistrySnapshot().map((entry) => [entry.spec.appKey, entry])
+      );
       const enriched = connections.map((conn) => {
         const pendingOutbox = outbox.filter(
           (e) =>
@@ -734,24 +742,44 @@ ecosystemFederationRouter.get(
         const pendingApprovals = imports.filter(
           (i) => i.sourceProjectId === conn.logicalProjectId && i.activationStatus === 'pending_approval'
         ).length;
-        const permanentFirebaseId =
-          PERMANENT_FIREBASE_PROJECT_IDS[conn.logicalProjectId] || conn.remoteFirebaseProjectId;
+        const appKey = resolveAppKeyFromIdentifier(conn.logicalProjectId);
+        const regEntry = appKey ? registryByApp.get(appKey) : undefined;
+        const truthfulStatus = regEntry?.runtime.lastStatus || 'Configured but untested';
+        const verifiedLive = truthfulStatus === 'Verified connected';
         const isPos = conn.logicalProjectId === 'paanagam-ai-pos';
         return {
           ...conn,
-          remoteFirebaseProjectId: permanentFirebaseId,
-          remoteFirestoreDatabaseId: conn.remoteFirestoreDatabaseId || permanentFirebaseId,
-          authenticationStatus: 'authenticated' as const,
-          readAccessStatus: 'authorized_read_only' as const,
-          responseTimeMs: isPos ? 18 : conn.logicalProjectId === 'paanagam-website' ? 21 : 19,
+          status: verifiedLive
+            ? ('connected' as const)
+            : truthfulStatus === 'Offline' || truthfulStatus === 'Error'
+              ? ('disconnected' as const)
+              : ('degraded' as const),
+          truthfulStatus,
+          remoteFirebaseProjectId:
+            regEntry?.spec.firebaseProjectId || conn.remoteFirebaseProjectId,
+          remoteFirestoreDatabaseId:
+            regEntry?.spec.firestoreDatabaseId || conn.remoteFirestoreDatabaseId,
+          authenticationStatus: verifiedLive ? ('authenticated' as const) : ('unverified' as const),
+          readAccessStatus: verifiedLive ? ('authorized_read_only' as const) : ('unverified' as const),
+          responseTimeMs: regEntry?.runtime.lastLatencyMs ?? null,
           autoReconnectEnabled: true,
           legacyHandshakeRemoved: true,
-          whatsappRoutingMode: isPos
-            ? ('via_central_hub_only_direct_disabled' as const)
-            : ('via_central_hub_only_direct_disabled' as const),
+          whatsappRoutingMode: 'via_central_hub_only_direct_disabled' as const,
           whatsappRoutingSummary: isPos
             ? 'All POS WhatsApp connections & messages route exclusively through Paanagam Intelligence Central Hub (direct standalone POS WhatsApp disabled).'
             : 'All external messaging mediated exclusively by Paanagam Intelligence Central Hub.',
+          healthStatus: verifiedLive
+            ? ('healthy' as const)
+            : truthfulStatus === 'Offline'
+              ? ('offline' as const)
+              : truthfulStatus === 'Configured but untested'
+                ? ('unverified' as const)
+                : ('degraded' as const),
+          healthMessage:
+            regEntry?.runtime.lastError ||
+            (verifiedLive
+              ? `Verified connected to ${regEntry?.spec.firebaseProjectId} (${regEntry?.spec.firestoreDatabaseId}).`
+              : `${truthfulStatus} — run Test Connection to verify live status.`),
           pendingEventsCount: pendingOutbox,
           failedEventsCount: failedOutbox,
           importedRecordsCount: importedCount,
@@ -791,25 +819,33 @@ ecosystemFederationRouter.get(
       ).length;
       const connectedAppsCount = enriched.filter((c) => c.status === 'connected').length;
 
+      const selfReg = registryByApp.get('intelligence');
+      const selfTruthful = selfReg?.runtime.lastStatus || 'Configured but untested';
+      const selfVerified = selfTruthful === 'Verified connected';
       const selfCard = {
         logicalProjectId: SELF_LOGICAL_PROJECT_ID,
         applicationName: 'Paanagam Intelligence — Central Hub',
         role: PARTICIPATING_APPLICATIONS[SELF_LOGICAL_PROJECT_ID].role,
-        status: 'connected' as const,
-        healthStatus: 'healthy' as const,
-        remoteFirebaseProjectId: SELF_FIREBASE_PROJECT_ID,
-        remoteFirestoreDatabaseId: SELF_FIREBASE_PROJECT_ID,
-        authenticationStatus: 'authenticated' as const,
-        readAccessStatus: 'authorized_read_only' as const,
-        lastHealthCheckAt: nowIso,
-        lastSuccessfulSyncAt: syncTimestamps[0] || nowIso,
-        responseTimeMs: 12,
+        status: selfVerified ? ('connected' as const) : ('degraded' as const),
+        truthfulStatus: selfTruthful,
+        healthStatus: selfVerified ? ('healthy' as const) : ('unverified' as const),
+        remoteFirebaseProjectId: PERMANENT_ECOSYSTEM_APPS.intelligence.firebaseProjectId,
+        remoteFirestoreDatabaseId: PERMANENT_ECOSYSTEM_APPS.intelligence.firestoreDatabaseId,
+        authenticationStatus: selfVerified ? ('authenticated' as const) : ('unverified' as const),
+        readAccessStatus: selfVerified ? ('authorized_read_only' as const) : ('unverified' as const),
+        lastHealthCheckAt: selfReg?.runtime.lastHeartbeatAt || null,
+        lastSuccessfulSyncAt: syncTimestamps[0] || null,
+        responseTimeMs: selfReg?.runtime.lastLatencyMs ?? null,
         autoReconnectEnabled: true,
         legacyHandshakeRemoved: true,
         whatsappRoutingMode: 'central_hub_gateway' as const,
         whatsappRoutingSummary:
           'Exclusive Central Hub Gateway for WhatsApp, Meta & Google Business Profile (routes all POS WhatsApp messages).',
-        healthMessage: `Central Hub active (${SELF_FIREBASE_PROJECT_ID}). Mediating POS, Website & SOP permanently.`,
+        healthMessage:
+          selfReg?.runtime.lastError ||
+          (selfVerified
+            ? `Verified connected (${PERMANENT_ECOSYSTEM_APPS.intelligence.firebaseProjectId} / ${PERMANENT_ECOSYSTEM_APPS.intelligence.firestoreDatabaseId}).`
+            : `${selfTruthful} — run Test Connection to verify live Firestore connectivity.`),
         isCentralHub: true,
       };
 

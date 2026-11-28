@@ -498,7 +498,7 @@ export function DataIntelligenceView({
       aiInterpretation: selectedReport,
     };
     downloadBlob(
-      `localboost-data-intelligence-${overview.deterministic.dateWindow.startDate}.json`,
+      `paanagam-data-intelligence-${overview.deterministic.dateWindow.startDate}.json`,
       JSON.stringify(exportObj, null, 2),
       'application/json'
     );
@@ -514,7 +514,7 @@ export function DataIntelligenceView({
         .join(',')
     );
     downloadBlob(
-      `localboost-gemini-recommendations-${selectedReport.result.analysis_date.slice(0, 10)}.csv`,
+      `paanagam-gemini-recommendations-${selectedReport.result.analysis_date.slice(0, 10)}.csv`,
       [headers.join(','), ...rows].join('\n'),
       'text/csv;charset=utf-8'
     );
@@ -524,7 +524,7 @@ export function DataIntelligenceView({
     if (!overview || !selectedReport) return;
     const r = selectedReport.result;
     const lines = [
-      `LOCALBOOST GEMINI DATA ANALYSIS REPORT — ${workspace.restaurant.name}`,
+      `PAANAGAM INTELLIGENCE GEMINI DATA ANALYSIS REPORT — ${workspace.restaurant.name}`,
       `Analysis Date: ${r.analysis_date}`,
       `Reporting Period: ${r.period}`,
       `Model: ${selectedReport.execution.model}`,
@@ -556,7 +556,7 @@ export function DataIntelligenceView({
       `Assumptions: ${r.forecast.assumptions.join('; ') || 'None'}`,
     ];
     downloadBlob(
-      `localboost-gemini-report-${r.analysis_date.slice(0, 10)}.txt`,
+      `paanagam-gemini-report-${r.analysis_date.slice(0, 10)}.txt`,
       lines.join('\n'),
       'text/plain;charset=utf-8'
     );

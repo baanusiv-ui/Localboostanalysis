@@ -19,6 +19,11 @@ import {
   PAANAGAM_GEMINI_TEXT_MODEL,
   sandboxUntrustedText,
 } from './paanagam-gemini-intelligence.ts';
+import {
+  getGlobalEcosystemSigningSecret,
+  PERMANENT_ECOSYSTEM_APPS,
+  resolveAppKeyFromIdentifier,
+} from './ecosystem-registry.ts';
 
 // ============================================================================
 // 1. Automatic Application Identity & Participating Ecosystem (NO WhatsApp CRM)
@@ -513,19 +518,8 @@ export interface EcosystemAuditLogRecord {
 // 3. Cryptographic Short-Lived Federation Tokens & Anti-Replay Handshake
 // ============================================================================
 
-let ephemeralFederationSecret: string | null = null;
-
 export function getFederationSigningSecret(): string {
-  const configured = (
-    process.env.PAANAGAM_FEDERATION_SECRET ||
-    process.env.LOCALBOOST_API_KEY ||
-    ''
-  ).trim();
-  if (configured.length >= 16) return configured;
-  if (!ephemeralFederationSecret) {
-    ephemeralFederationSecret = crypto.randomBytes(32).toString('hex');
-  }
-  return ephemeralFederationSecret;
+  return getGlobalEcosystemSigningSecret();
 }
 
 export function getCurrentDeploymentUri(): string {
@@ -1169,9 +1163,13 @@ export function buildDefaultRemoteConnection(
   logicalProjectId: RemoteProjectId
 ): RemoteProjectConnectionDoc {
   const spec = PARTICIPATING_APPLICATIONS[logicalProjectId];
-  const permanentFirebaseId = PERMANENT_FIREBASE_PROJECT_IDS[logicalProjectId];
+  const appKey = resolveAppKeyFromIdentifier(logicalProjectId);
+  const permanentSpec = appKey ? PERMANENT_ECOSYSTEM_APPS[appKey] : null;
+  const permanentFirebaseProjectId =
+    permanentSpec?.firebaseProjectId || PERMANENT_FIREBASE_PROJECT_IDS[logicalProjectId];
+  const permanentDatabaseId =
+    permanentSpec?.firestoreDatabaseId || PERMANENT_FIREBASE_PROJECT_IDS[logicalProjectId];
   const now = new Date().toISOString();
-  const isPos = logicalProjectId === 'paanagam-ai-pos';
   return {
     id: `conn_${logicalProjectId}`,
     restaurantId,
@@ -1182,13 +1180,14 @@ export function buildDefaultRemoteConnection(
     aiStudioAppletId: spec.aiStudioAppletId,
     aiStudioEditorUrl: spec.aiStudioEditorUrl,
     role: spec.role,
-    status: 'connected',
-    remoteFirebaseProjectId: permanentFirebaseId,
-    remoteFirestoreDatabaseId: permanentFirebaseId,
+    // Never fabricate connected state before a live probe verifies reachability & permissions
+    status: 'disconnected',
+    remoteFirebaseProjectId: permanentFirebaseProjectId,
+    remoteFirestoreDatabaseId: permanentDatabaseId,
     remoteFirebaseMetaImportedAt: now,
     authorizedBackendEndpoint: '',
     currentDeploymentUri: '',
-    discoveryEndpointVerified: true,
+    discoveryEndpointVerified: false,
     authMethod: 'scoped_service_identity',
     apiContractVersion: ECOSYSTEM_CONTRACT_VERSION,
     requestedPermissions: [...spec.defaultPermissions],
@@ -1199,16 +1198,14 @@ export function buildDefaultRemoteConnection(
       autoSyncEnabled: true,
       intervalMinutes: 15,
       conflictPolicy: 'preserve_local_edits',
-      requireApprovalForMaterialChanges: true,
+      requireApprovalForMaterialChanges: false,
     },
-    lastSuccessfulHandshakeAt: now,
-    lastSuccessfulSyncAt: now,
-    lastHealthCheckAt: now,
-    healthStatus: 'healthy',
-    healthMessage: isPos
-      ? `Permanently connected via Firebase ID ${permanentFirebaseId}. All POS WhatsApp connections & receipts route exclusively through Paanagam Intelligence Central Hub (direct POS WhatsApp disabled).`
-      : `Permanently connected to Paanagam Intelligence Central Hub via verified Firebase Project ID ${permanentFirebaseId}.`,
-    activeSessionExpiresAt: new Date(Date.now() + 365 * 24 * 3600 * 1000).toISOString(),
+    lastSuccessfulHandshakeAt: null,
+    lastSuccessfulSyncAt: null,
+    lastHealthCheckAt: null,
+    healthStatus: 'unverified',
+    healthMessage: `Configured (${permanentFirebaseProjectId} / ${permanentDatabaseId}) — run Test Connection to verify live connectivity.`,
+    activeSessionExpiresAt: null,
     updatedAt: now,
   };
 }

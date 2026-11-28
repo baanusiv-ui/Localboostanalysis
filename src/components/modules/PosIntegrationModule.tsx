@@ -1069,7 +1069,7 @@ export function PosIntegrationView({
                   {hasVaultedKey
                     ? '(Leave blank to keep vaulted key)'
                     : posProvider === 'paanagam_readonly'
-                      ? '(Optional — leave blank to use server LocalBoost handshake key)'
+                      ? '(Optional — leave blank to use persistent Paanagam signing key)'
                       : '*'}
                 </label>
                 <div className="relative">
@@ -1122,7 +1122,7 @@ export function PosIntegrationView({
                   className="rounded border-slate-300"
                 />
                 <span>
-                  Import newly discovered POS menu items into LocalBoost catalog (deduplicated)
+                  Import newly discovered POS menu items into Paanagam Intelligence catalog (deduplicated)
                 </span>
               </label>
 
@@ -1214,7 +1214,7 @@ export function PosIntegrationView({
               <span>Sales Summary &amp; Product Performance Import (SHA-256 Deduplicated)</span>
             </h2>
             <p className="text-xs text-slate-500 mt-0.5">
-              Import verified daily POS Z-report summaries and SKU velocity into LocalBoost without writing to or altering your POS database. Re-submitting identical batches safely skips duplicates.
+              Query and reconcile verified daily POS Z-report summaries and SKU velocity in Paanagam Intelligence without writing to or altering your POS database. Re-submitting identical batches safely skips duplicates.
             </p>
           </div>
 

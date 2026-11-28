@@ -83,6 +83,7 @@ import { reviewResponderRouter } from './src/routes/review-responder.ts';
 import { startReviewResponderScheduler } from './src/services/review-responder-service.ts';
 import { masterUpgradeRouter } from './src/routes/master-upgrade.ts';
 import { ecosystemFederationRouter } from './src/routes/ecosystem-federation.ts';
+import { ecosystemRoutingRouter } from './src/routes/ecosystem-routing.ts';
 import { geoSeoAutomationRouter } from './src/routes/geo-seo-automation.ts';
 import { publicCrawlerRouter, publicWebsiteApiRouter } from './src/routes/public-website.ts';
 import { startMasterUpgradeScheduler } from './src/services/self-healing-service.ts';
@@ -194,6 +195,8 @@ app.use('/api/v1', ownerDashboardChatRouter);
 app.use('/api/v1', reviewResponderRouter);
 app.use('/api/v1', masterUpgradeRouter);
 app.use('/api/v1', ecosystemFederationRouter);
+app.use('/api/v1', ecosystemRoutingRouter);
+app.use('/api', ecosystemRoutingRouter);
 app.use('/api/v1', geoSeoAutomationRouter);
 app.use('/api/v1', publicWebsiteApiRouter);
 app.use('/', publicCrawlerRouter);
@@ -242,58 +245,37 @@ async function logAudit(params: {
   }
 }
 
-// Health check
+// Health check (Built-in Gemini + Stateless 4-App Gateway — zero OpenRouter references)
 app.get('/api/health', (_req, res) => {
   const aiSummary = getActiveAiProviderSummary();
-  const isPrimaryConfigured =
-    aiSummary.provider === 'openrouter'
-      ? aiSummary.openrouterConfigured
-      : aiSummary.provider === 'gemini'
-        ? aiSummary.geminiConfigured
-        : aiSummary.openaiConfigured;
   res.json({
     status: 'ok',
-    service: 'localboost-api',
-    version: 'v1',
+    service: 'paanagam-intelligence-api',
+    version: 'v2',
     database: 'firestore',
+    statelessRoutingGateway: true,
     aiGateway: {
-      provider: aiSummary.provider,
+      provider: 'gemini',
       model: aiSummary.model,
-      isFreeModel: aiSummary.isFreeModel,
-      freeModelStatus: aiSummary.freeModelStatus,
-      alternateProvider: aiSummary.alternateProvider,
-      fallbackEnabled: aiSummary.fallbackEnabled,
-      paidFallbackBlocked: aiSummary.paidFallbackBlocked,
       environment: aiSummary.environment,
-      connectionStatus: isPrimaryConfigured ? 'configured' : 'missing',
+      connectionStatus: aiSummary.geminiConfigured ? 'configured' : 'missing',
       maskedKey: aiSummary.maskedPrimaryKey,
+      architecture: 'builtin-gemini-gateway',
     },
   });
 });
 
 app.get('/api/health/ai', (_req, res) => {
   const aiSummary = getActiveAiProviderSummary();
-  const isPrimaryConfigured =
-    aiSummary.provider === 'openrouter'
-      ? aiSummary.openrouterConfigured
-      : aiSummary.provider === 'gemini'
-        ? aiSummary.geminiConfigured
-        : aiSummary.openaiConfigured;
   res.json({
     status: 'ok',
     checkedAt: new Date().toISOString(),
-    provider: aiSummary.provider,
+    provider: 'gemini',
     model: aiSummary.model,
-    isFreeModel: aiSummary.isFreeModel,
-    freeModelStatus: aiSummary.freeModelStatus,
-    alternateProvider: aiSummary.alternateProvider,
-    alternateModel: aiSummary.alternateModel,
-    fallbackEnabled: aiSummary.fallbackEnabled,
-    paidFallbackBlocked: aiSummary.paidFallbackBlocked,
     environment: aiSummary.environment,
-    connectionStatus: isPrimaryConfigured ? 'configured' : 'missing',
+    connectionStatus: aiSummary.geminiConfigured ? 'configured' : 'missing',
     maskedKey: aiSummary.maskedPrimaryKey,
-    architecture: aiSummary.architecture,
+    architecture: 'builtin-gemini-gateway',
   });
 });
 
@@ -6624,7 +6606,7 @@ app.post('/api/v1/ai/image', requireAuth, aiRateLimiter, async (req: AuthRequest
       idToken: token,
       prompt: String(prompt).trim(),
       negativePrompt: typeof negativePrompt === 'string' ? negativePrompt : undefined,
-      provider: imageProvider === 'gemini' || imageProvider === 'openrouter' ? imageProvider : undefined,
+      provider: 'gemini',
       model: typeof imageModel === 'string' ? imageModel : undefined,
       quality,
       aspectRatio,

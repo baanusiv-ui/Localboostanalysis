@@ -25,35 +25,33 @@ import { OwnerDashboardChatWidget } from './components/OwnerDashboardChatWidget'
 import { useTheme } from './hooks/useTheme';
 import {
   ArrowLeft,
-  BarChart3,
   ChevronLeft,
   ChevronRight,
-  Compass,
-  FileBarChart2,
   LayoutDashboard,
   LogOut,
-  Megaphone,
   Menu,
+  MessageSquare,
   Moon,
   MoreHorizontal,
+  Network,
   Search,
-  Settings,
   Sun,
   Users,
   X,
 } from 'lucide-react';
+import { NAV_SECTIONS, type MainSectionId } from './config/navigation';
 
 clearLegacyGoogleOAuthClientCache();
 
-// Lazy-loaded Paanagam Intelligence & preserved legacy modules for fast initial load
+// Lazy-loaded Paanagam Intelligence modules for fast initial load
 const MasterDashboardModule = lazy(() =>
   import('./components/modules/MasterDashboardModule').then((m) => ({
     default: m.MasterDashboardModule,
   }))
 );
-const MasterConnectedServicesModule = lazy(() =>
-  import('./components/modules/MasterConnectedServicesModule').then((m) => ({
-    default: m.MasterConnectedServicesModule,
+const EcosystemConnectionsModule = lazy(() =>
+  import('./components/modules/EcosystemConnectionsModule').then((m) => ({
+    default: m.EcosystemConnectionsModule,
   }))
 );
 const MasterBackupRestoreModule = lazy(() =>
@@ -79,16 +77,6 @@ const MasterAiPreferencesView = lazy(() =>
 const MasterScheduledPostsView = lazy(() =>
   import('./components/modules/MasterAiPreferencesAndScheduler').then((m) => ({
     default: m.MasterScheduledPostsView,
-  }))
-);
-const MasterFirebaseConfigModule = lazy(() =>
-  import('./components/modules/MasterFirebaseConfigModule').then((m) => ({
-    default: m.MasterFirebaseConfigModule,
-  }))
-);
-const MasterProjectConnectionsModule = lazy(() =>
-  import('./components/modules/MasterProjectConnectionsModule').then((m) => ({
-    default: m.MasterProjectConnectionsModule,
   }))
 );
 
@@ -210,149 +198,7 @@ interface MeResponse {
   members: OrgMember[];
 }
 
-type MainSectionId =
-  | 'dashboard'
-  | 'analytics'
-  | 'marketing'
-  | 'customers'
-  | 'local_growth'
-  | 'search_ai_visibility'
-  | 'reports'
-  | 'settings';
 
-interface SubTabDef {
-  id: string;
-  label: string;
-  keywords: string[];
-}
-
-interface MainSectionDef {
-  id: MainSectionId;
-  label: string;
-  subtitle: string;
-  icon: typeof LayoutDashboard;
-  subTabs: SubTabDef[];
-}
-
-const NAV_SECTIONS: MainSectionDef[] = [
-  {
-    id: 'dashboard',
-    label: 'Dashboard',
-    subtitle: 'Overview, Briefing & Alerts',
-    icon: LayoutDashboard,
-    subTabs: [
-      { id: 'overview', label: 'Business Overview', keywords: ['home', 'kpi', 'place card', 'charts'] },
-      { id: 'daily_briefing', label: 'AI Daily Briefing', keywords: ['gemini', 'tamil', 'summary', 'briefing'] },
-      { id: 'action_centre', label: 'Action Centre', keywords: ['tasks', 'approvals', 'next steps'] },
-      { id: 'alerts', label: 'Important Alerts', keywords: ['warnings', 'notifications', 'issues'] },
-    ],
-  },
-  {
-    id: 'analytics',
-    label: 'Analytics',
-    subtitle: 'Unified & Channel Telemetry',
-    icon: BarChart3,
-    subTabs: [
-      { id: 'unified', label: 'Unified Analytics', keywords: ['overview', 'ga4', 'metrics', 'growth'] },
-      { id: 'facebook', label: 'Facebook', keywords: ['meta', 'page', 'reach'] },
-      { id: 'instagram', label: 'Instagram', keywords: ['ig', 'reels', 'engagement'] },
-      { id: 'gbp', label: 'Google Business Profile', keywords: ['gmb', 'maps', 'calls', 'directions'] },
-      { id: 'whatsapp', label: 'WhatsApp', keywords: ['messages', 'replies', 'chat'] },
-      { id: 'competitors', label: 'Competitor Performance', keywords: ['benchmark', 'rivals'] },
-    ],
-  },
-  {
-    id: 'marketing',
-    label: 'Marketing',
-    subtitle: 'Content Studio & Publishing',
-    icon: Megaphone,
-    subTabs: [
-      { id: 'studio', label: 'AI Content Studio', keywords: ['gemini', 'captions', 'images', 'create'] },
-      { id: 'campaigns', label: 'Campaign Manager', keywords: ['offers', 'promotions', 'launch'] },
-      { id: 'calendar', label: 'Content Calendar', keywords: ['schedule', 'plan', 'dates'] },
-      { id: 'scheduled', label: 'Scheduled Posts', keywords: ['queue', 'ist', 'asia/kolkata', 'auto'] },
-      { id: 'published', label: 'Published Posts', keywords: ['live', 'history', 'approvals'] },
-      { id: 'media', label: 'Media Library', keywords: ['photos', 'assets', 'brand'] },
-    ],
-  },
-  {
-    id: 'customers',
-    label: 'Customers',
-    subtitle: 'Inbox, Reviews & CRM',
-    icon: Users,
-    subTabs: [
-      { id: 'inbox', label: 'Unified Inbox', keywords: ['messages', 'guest', 'support'] },
-      { id: 'whatsapp', label: 'WhatsApp Conversations', keywords: ['chat', 'templates', 'auto-reply'] },
-      { id: 'leads', label: 'Customer Leads', keywords: ['crm', 'loyalty', 'qr'] },
-      { id: 'reviews', label: 'Reviews', keywords: ['responder', 'google', 'meta', 'drafts', 'approve'] },
-      { id: 'sentiment', label: 'Sentiment Analysis', keywords: ['positive', 'negative', 'feedback'] },
-      { id: 'followups', label: 'Customer Follow-ups', keywords: ['retention', 'winback', 'crm'] },
-    ],
-  },
-  {
-    id: 'local_growth',
-    label: 'Local Growth',
-    subtitle: 'Maps, SEO & Competitors',
-    icon: Compass,
-    subTabs: [
-      { id: 'place_cards', label: 'Business Place Cards', keywords: ['profile', 'google maps', 'rating'] },
-      { id: 'maps', label: 'Google Maps Performance', keywords: ['gmb', 'gbp', 'directions', 'calls'] },
-      { id: 'seo', label: 'Local SEO', keywords: ['keywords', 'rankings', 'search'] },
-      { id: 'competitors', label: 'Competitor Intelligence', keywords: ['benchmark', 'compare'] },
-      { id: 'recommendations', label: 'Growth Recommendations', keywords: ['consultant', 'ai', 'strategy', 'tamil'] },
-    ],
-  },
-  {
-    id: 'search_ai_visibility',
-    label: 'Search & AI Visibility',
-    subtitle: 'GEO, AEO & Local SEO Automation',
-    icon: Search,
-    subTabs: [
-      { id: 'overview', label: 'Overview', keywords: ['geo', 'seo', 'overview', 'score'] },
-      { id: 'geo_analysis', label: 'GEO Analysis', keywords: ['generative', 'ai', 'overview'] },
-      { id: 'local_seo', label: 'Local SEO', keywords: ['nap', 'maps', 'address'] },
-      { id: 'ai_monitoring', label: 'AI Search Monitoring', keywords: ['gemini', 'chatgpt', 'perplexity', 'monitoring'] },
-      { id: 'gbp', label: 'Google Business Profile', keywords: ['gmb', 'gbp', 'reviews', 'hours'] },
-      { id: 'search_console', label: 'Search Console', keywords: ['impressions', 'clicks', 'ctr'] },
-      { id: 'keywords', label: 'Keywords', keywords: ['rankings', 'intent', 'tamil'] },
-      { id: 'audit', label: 'Website Audit', keywords: ['schema', 'sitemap', 'robots', 'mobile'] },
-      { id: 'faq', label: 'FAQ & Content', keywords: ['faq', 'answers', 'generator'] },
-      { id: 'competitors', label: 'Competitor Analysis', keywords: ['namakkal', 'rivals', 'visibility'] },
-      { id: 'automation', label: 'Automation', keywords: ['schedule', 'daily', 'weekly'] },
-      { id: 'settings', label: 'Settings', keywords: ['crawlers', 'policy', 'config'] },
-    ],
-  },
-  {
-    id: 'reports',
-    label: 'Reports',
-    subtitle: 'Daily, Weekly, Monthly & Export',
-    icon: FileBarChart2,
-    subTabs: [
-      { id: 'daily', label: 'Daily Report', keywords: ['today', 'summary'] },
-      { id: 'weekly', label: 'Weekly Report', keywords: ['7d', 'week'] },
-      { id: 'monthly', label: 'Monthly Report', keywords: ['30d', 'month'] },
-      { id: 'custom', label: 'Custom Reports', keywords: ['date range', 'filter'] },
-      { id: 'export', label: 'Export', keywords: ['csv', 'json', 'download'] },
-    ],
-  },
-  {
-    id: 'settings',
-    label: 'Settings',
-    subtitle: 'Connections, Backups & Health',
-    icon: Settings,
-    subTabs: [
-      { id: 'profile', label: 'Business Profile', keywords: ['restaurant', 'address', 'hours', 'menu'] },
-      { id: 'connections', label: 'Connected Services', keywords: ['oauth', 'meta', 'google', 'whatsapp', 'drive'] },
-      { id: 'firebase_config', label: 'Firebase Configuration', keywords: ['firebase', 'firestore', 'backend', 'independent', 'json'] },
-      { id: 'project_connections', label: 'Project Connections', keywords: ['integration centre', 'pos', 'sop', 'website', 'campaign', 'handshake', 'sync'] },
-      { id: 'ai_preferences', label: 'AI Preferences', keywords: ['gemini', 'theme', 'language', 'opening day'] },
-      { id: 'backups', label: 'Backup and Restore', keywords: ['aes', 'encrypted', 'drive', 'restore', 'cleanup'] },
-      { id: 'health', label: 'System Health', keywords: ['diagnostics', 'self-healing', 'repair', 'circuit'] },
-      { id: 'security', label: 'Security', keywords: ['owner', 'auth', 'provider', 'tokens'] },
-      { id: 'audit', label: 'Audit Logs', keywords: ['governance', 'history', 'compliance'] },
-    ],
-  },
-];
 
 interface NavRouteState {
   section: MainSectionId;
@@ -438,7 +284,10 @@ function AuthenticatedApp() {
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
 
-  const [route, setRoute] = useState<NavRouteState>({ section: 'analytics', subTab: 'unified' });
+  const [route, setRoute] = useState<NavRouteState>({
+    section: 'overview',
+    subTab: 'business_summary',
+  });
   const [historyStack, setHistoryStack] = useState<NavRouteState[]>([]);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -485,7 +334,7 @@ function AuthenticatedApp() {
     });
   }, []);
 
-  // Compatibility bridge for legacy module onNavigate(id) callbacks and Command Palette
+  // Compatibility bridge for module onNavigate(id) callbacks and Command Palette
   const handleLegacyOrPaletteNavigate = useCallback(
     (target: string) => {
       if (target.includes(':')) {
@@ -498,52 +347,72 @@ function AuthenticatedApp() {
       switch (target) {
         case 'overview':
         case 'dashboard':
-          navigateTo('dashboard', 'overview');
+          navigateTo('overview', 'business_summary');
           return;
-        case 'reviews':
-        case 'review_responder':
-          navigateTo('customers', 'reviews');
+        case 'connection_health':
+          navigateTo('overview', 'connection_health');
+          return;
+        case 'pos':
+          navigateTo('ecosystem', 'pos');
+          return;
+        case 'website':
+          navigateTo('ecosystem', 'website');
+          return;
+        case 'sop':
+          navigateTo('ecosystem', 'sop');
+          return;
+        case 'routing_monitor':
+          navigateTo('ecosystem', 'routing_monitor');
           return;
         case 'whatsapp':
         case 'customer_whatsapp':
-          navigateTo('customers', 'whatsapp');
+        case 'inbox':
+          navigateTo('communication', 'whatsapp_inbox');
+          return;
+        case 'receipts':
+          navigateTo('communication', 'receipts');
           return;
         case 'crm':
-          navigateTo('customers', 'leads');
+        case 'loyalty':
+          navigateTo('customers', 'loyalty');
+          return;
+        case 'reviews':
+        case 'review_responder':
+          navigateTo('local_visibility', 'reviews');
           return;
         case 'studio':
         case 'marketing_studio':
-          navigateTo('marketing', 'studio');
+          navigateTo('marketing', 'content_studio');
           return;
         case 'campaigns':
           navigateTo('marketing', 'campaigns');
           return;
         case 'google':
         case 'local_visibility':
-          navigateTo('local_growth', 'maps');
+        case 'gbp':
+          navigateTo('local_visibility', 'google_business_profile');
           return;
         case 'seo':
-          navigateTo('local_growth', 'seo');
-          return;
         case 'competitors':
-          navigateTo('local_growth', 'competitors');
+          navigateTo('local_visibility', 'seo');
+          return;
+        case 'geo':
+          navigateTo('local_visibility', 'geo');
           return;
         case 'consultant':
         case 'ai_assistant':
-          navigateTo('local_growth', 'recommendations');
-          return;
         case 'business_intelligence':
         case 'intelligence':
         case 'data_intelligence':
         case 'goals':
-        case 'pos':
-          navigateTo('analytics', 'unified');
-          return;
         case 'growth_suite':
-          navigateTo('analytics', 'facebook');
+          navigateTo('marketing', 'analytics');
           return;
         case 'settings':
-          navigateTo('settings', 'connections');
+        case 'connections':
+        case 'firebase_config':
+        case 'project_connections':
+          navigateTo('settings', 'firebase_and_security');
           return;
         default:
           if (NAV_SECTIONS.some((s) => s.id === target)) {
@@ -554,7 +423,7 @@ function AuthenticatedApp() {
     [navigateTo]
   );
 
-  // Command palette items across all 7 clean sections (Falooda POS intentionally excluded / archived)
+  // Command palette items across all 8 unified Paanagam Intelligence sections
   const paletteItems = useMemo<CommandPaletteModuleItem[]>(() => {
     const items: CommandPaletteModuleItem[] = [];
     for (const sec of NAV_SECTIONS) {
@@ -995,7 +864,7 @@ function AuthenticatedApp() {
           </div>
 
           {/* Active Workspace Content */}
-          <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-7xl w-full mx-auto">
+          <main className="flex-1 p-4 sm:p-6 lg:p-8 pb-24 lg:pb-8 max-w-7xl w-full mx-auto">
             {loading && !workspace ? (
               <ModuleSkeleton />
             ) : loadError ? (
@@ -1011,77 +880,126 @@ function AuthenticatedApp() {
               </div>
             ) : workspace ? (
               <Suspense fallback={<ModuleSkeleton />}>
-                {/* 1. DASHBOARD */}
-                {route.section === 'dashboard' && (
+                {/* 1. OVERVIEW */}
+                {route.section === 'overview' && route.subTab === 'business_summary' && (
                   <MasterDashboardModule
                     restaurantId={workspace.restaurant.id}
-                    subTab={route.subTab as any}
-                    onNavigateTarget={(sec, sub) =>
-                      navigateTo(sec as MainSectionId, sub)
-                    }
+                    subTab="overview"
+                    onNavigateTarget={(sec, sub) => handleLegacyOrPaletteNavigate(sub ? `${sec}:${sub}` : sec)}
+                  />
+                )}
+                {route.section === 'overview' && route.subTab === 'connection_health' && (
+                  <EcosystemConnectionsModule
+                    restaurantId={workspace.restaurant.id}
+                    mode="connections_all"
+                    onNavigate={(sec, sub) => navigateTo(sec as MainSectionId, sub)}
+                  />
+                )}
+                {route.section === 'overview' && route.subTab === 'priority_alerts' && (
+                  <MasterDashboardModule
+                    restaurantId={workspace.restaurant.id}
+                    subTab="alerts"
+                    onNavigateTarget={(sec, sub) => handleLegacyOrPaletteNavigate(sub ? `${sec}:${sub}` : sec)}
+                  />
+                )}
+                {route.section === 'overview' && route.subTab === 'automation_performance' && (
+                  <div className="space-y-6">
+                    <EcosystemConnectionsModule
+                      restaurantId={workspace.restaurant.id}
+                      mode="active_workflows"
+                      onNavigate={(sec, sub) => navigateTo(sec as MainSectionId, sub)}
+                    />
+                    <MasterReportsModule
+                      restaurantId={workspace.restaurant.id}
+                      periodTab="daily"
+                    />
+                  </div>
+                )}
+
+                {/* 2. ECOSYSTEM */}
+                {route.section === 'ecosystem' && route.subTab === 'pos' && (
+                  <EcosystemConnectionsModule
+                    restaurantId={workspace.restaurant.id}
+                    mode="pos"
+                    onNavigate={(sec, sub) => navigateTo(sec as MainSectionId, sub)}
+                  />
+                )}
+                {route.section === 'ecosystem' && route.subTab === 'website' && (
+                  <EcosystemConnectionsModule
+                    restaurantId={workspace.restaurant.id}
+                    mode="website"
+                    onNavigate={(sec, sub) => navigateTo(sec as MainSectionId, sub)}
+                  />
+                )}
+                {route.section === 'ecosystem' && route.subTab === 'sop' && (
+                  <EcosystemConnectionsModule
+                    restaurantId={workspace.restaurant.id}
+                    mode="sop"
+                    onNavigate={(sec, sub) => navigateTo(sec as MainSectionId, sub)}
+                  />
+                )}
+                {route.section === 'ecosystem' && route.subTab === 'routing_monitor' && (
+                  <EcosystemConnectionsModule
+                    restaurantId={workspace.restaurant.id}
+                    mode="routing_monitor"
+                    onNavigate={(sec, sub) => navigateTo(sec as MainSectionId, sub)}
                   />
                 )}
 
-                {/* 2. ANALYTICS */}
-                {route.section === 'analytics' && route.subTab === 'unified' && (
-                  <div className="space-y-6">
-                    <DataIntelligenceView
+                {/* 3. COMMUNICATION */}
+                {route.section === 'communication' &&
+                  (route.subTab === 'whatsapp_inbox' || route.subTab === 'orders') && (
+                    <WhatsAppInboxView
                       workspace={workspace}
                       userRole={role}
-                      onRefresh={refreshWorkspace}
+                      onNavigate={handleLegacyOrPaletteNavigate}
                     />
-                    <GrowthIntelligenceNativeView
+                  )}
+                {route.section === 'communication' && route.subTab === 'receipts' && (
+                  <EcosystemConnectionsModule
+                    restaurantId={workspace.restaurant.id}
+                    mode="receipts"
+                    onNavigate={(sec, sub) => navigateTo(sec as MainSectionId, sub)}
+                  />
+                )}
+                {route.section === 'communication' && route.subTab === 'message_activity' && (
+                  <EcosystemConnectionsModule
+                    restaurantId={workspace.restaurant.id}
+                    mode="routing_monitor"
+                    onNavigate={(sec, sub) => navigateTo(sec as MainSectionId, sub)}
+                  />
+                )}
+
+                {/* 4. CUSTOMERS */}
+                {route.section === 'customers' &&
+                  (route.subTab === 'customer_insights' ||
+                    route.subTab === 'loyalty' ||
+                    route.subTab === 'consent') && (
+                    <RestaurantCrmView
                       workspace={workspace}
                       userRole={role}
                       onRefresh={refreshWorkspace}
                       onNavigate={handleLegacyOrPaletteNavigate}
                     />
-                  </div>
-                )}
-                {route.section === 'analytics' &&
-                  (route.subTab === 'facebook' || route.subTab === 'instagram') && (
-                    <div className="space-y-6">
-                      <SocialIntelligenceView
-                        workspace={workspace}
-                        userRole={role}
-                        onRefresh={refreshWorkspace}
-                        onNavigate={handleLegacyOrPaletteNavigate}
-                      />
-                      <MetaGmbGrowthSuiteView workspace={workspace} />
-                    </div>
                   )}
-                {route.section === 'analytics' && route.subTab === 'gbp' && (
-                  <GoogleBusinessView
-                    workspace={workspace}
-                    userRole={role}
-                    onRefresh={refreshWorkspace}
-                    onNavigate={handleLegacyOrPaletteNavigate}
-                    gmbConnectionStatus={gmbConnectionStatus}
-                    onGmbConnectionStatusChange={setGmbConnectionStatus}
+                {route.section === 'customers' && route.subTab === 'personalized_rewards' && (
+                  <EcosystemConnectionsModule
+                    restaurantId={workspace.restaurant.id}
+                    mode="personalized_loyalty"
+                    onNavigate={(sec, sub) => navigateTo(sec as MainSectionId, sub)}
                   />
                 )}
-                {route.section === 'analytics' && route.subTab === 'whatsapp' && (
-                  <WhatsAppInboxView
-                    workspace={workspace}
-                    userRole={role}
-                    onNavigate={handleLegacyOrPaletteNavigate}
-                  />
-                )}
-                {route.section === 'analytics' && route.subTab === 'competitors' && (
-                  <CompetitorWatchView
-                    workspace={workspace}
-                    userRole={role}
-                    onRefresh={refreshWorkspace}
-                    onNavigate={handleLegacyOrPaletteNavigate}
+                {route.section === 'customers' && route.subTab === 'win_back' && (
+                  <EcosystemConnectionsModule
+                    restaurantId={workspace.restaurant.id}
+                    mode="win_back"
+                    onNavigate={(sec, sub) => navigateTo(sec as MainSectionId, sub)}
                   />
                 )}
 
-                {/* 3. MARKETING */}
+                {/* 5. MARKETING */}
                 {route.section === 'marketing' &&
-                  (route.subTab === 'studio' ||
-                    route.subTab === 'campaigns' ||
-                    route.subTab === 'calendar' ||
-                    route.subTab === 'media') && (
+                  (route.subTab === 'content_studio' || route.subTab === 'campaigns') && (
                     <ContentStudioView
                       workspace={workspace}
                       userRole={role}
@@ -1094,143 +1012,139 @@ function AuthenticatedApp() {
                       onDraftForCampaign={(campaignId) => {
                         setStudioDraftCampaignId(campaignId);
                         setStudioSubTab('studio');
-                        navigateTo('marketing', 'studio');
+                        navigateTo('marketing', 'content_studio');
                       }}
                     />
                   )}
-                {route.section === 'marketing' && route.subTab === 'scheduled' && (
-                  <MasterScheduledPostsView restaurantId={workspace.restaurant.id} />
-                )}
-                {route.section === 'marketing' && route.subTab === 'published' && (
-                  <ApprovalsAndPublishingView
-                    workspace={workspace}
-                    userRole={role}
-                    onRefresh={refreshWorkspace}
-                    onNavigate={handleLegacyOrPaletteNavigate}
-                  />
-                )}
-
-                {/* 4. CUSTOMERS */}
-                {route.section === 'customers' &&
-                  (route.subTab === 'inbox' || route.subTab === 'whatsapp') && (
-                    <WhatsAppInboxView
-                      workspace={workspace}
-                      userRole={role}
-                      onNavigate={handleLegacyOrPaletteNavigate}
-                    />
-                  )}
-                {route.section === 'customers' &&
-                  (route.subTab === 'leads' || route.subTab === 'followups') && (
-                    <RestaurantCrmView
+                {route.section === 'marketing' && route.subTab === 'social_publishing' && (
+                  <div className="space-y-6">
+                    <MasterScheduledPostsView restaurantId={workspace.restaurant.id} />
+                    <ApprovalsAndPublishingView
                       workspace={workspace}
                       userRole={role}
                       onRefresh={refreshWorkspace}
                       onNavigate={handleLegacyOrPaletteNavigate}
                     />
+                  </div>
+                )}
+                {route.section === 'marketing' && route.subTab === 'analytics' && (
+                  <div className="space-y-6">
+                    <SocialIntelligenceView
+                      workspace={workspace}
+                      userRole={role}
+                      onRefresh={refreshWorkspace}
+                      onNavigate={handleLegacyOrPaletteNavigate}
+                    />
+                    <DataIntelligenceView
+                      workspace={workspace}
+                      userRole={role}
+                      onRefresh={refreshWorkspace}
+                    />
+                    <GrowthIntelligenceNativeView
+                      workspace={workspace}
+                      userRole={role}
+                      onRefresh={refreshWorkspace}
+                      onNavigate={handleLegacyOrPaletteNavigate}
+                    />
+                    <MetaGmbGrowthSuiteView workspace={workspace} />
+                  </div>
+                )}
+
+                {/* 6. LOCAL VISIBILITY */}
+                {route.section === 'local_visibility' &&
+                  route.subTab === 'google_business_profile' && (
+                    <GoogleBusinessView
+                      workspace={workspace}
+                      userRole={role}
+                      onRefresh={refreshWorkspace}
+                      onNavigate={handleLegacyOrPaletteNavigate}
+                      gmbConnectionStatus={gmbConnectionStatus}
+                      onGmbConnectionStatusChange={setGmbConnectionStatus}
+                    />
                   )}
-                {route.section === 'customers' && route.subTab === 'reviews' && (
-                  <ReviewResponderView workspace={workspace} userRole={role} />
+                {route.section === 'local_visibility' && route.subTab === 'reviews' && (
+                  <div className="space-y-6">
+                    <ReviewResponderView workspace={workspace} userRole={role} />
+                    <ReviewsIntelligenceView
+                      workspace={workspace}
+                      userRole={role}
+                      onRefresh={refreshWorkspace}
+                      onNavigate={handleLegacyOrPaletteNavigate}
+                    />
+                  </div>
                 )}
-                {route.section === 'customers' && route.subTab === 'sentiment' && (
-                  <ReviewsIntelligenceView
-                    workspace={workspace}
-                    userRole={role}
-                    onRefresh={refreshWorkspace}
-                    onNavigate={handleLegacyOrPaletteNavigate}
-                  />
+                {route.section === 'local_visibility' && route.subTab === 'seo' && (
+                  <div className="space-y-6">
+                    <LocalSeoKeywordsView workspace={workspace} onRefresh={refreshWorkspace} />
+                    <CompetitorWatchView
+                      workspace={workspace}
+                      userRole={role}
+                      onRefresh={refreshWorkspace}
+                      onNavigate={handleLegacyOrPaletteNavigate}
+                    />
+                    <GrowthConsultantView
+                      workspace={workspace}
+                      userRole={role}
+                      onRefresh={refreshWorkspace}
+                      onNavigate={handleLegacyOrPaletteNavigate}
+                    />
+                  </div>
                 )}
-
-                {/* 5. LOCAL GROWTH */}
-                {route.section === 'local_growth' && route.subTab === 'place_cards' && (
-                  <MasterDashboardModule
-                    restaurantId={workspace.restaurant.id}
-                    subTab="overview"
-                    onNavigateTarget={(sec, sub) =>
-                      navigateTo(sec as MainSectionId, sub)
-                    }
-                  />
-                )}
-                {route.section === 'local_growth' && route.subTab === 'maps' && (
-                  <GoogleBusinessView
-                    workspace={workspace}
-                    userRole={role}
-                    onRefresh={refreshWorkspace}
-                    onNavigate={handleLegacyOrPaletteNavigate}
-                    gmbConnectionStatus={gmbConnectionStatus}
-                    onGmbConnectionStatusChange={setGmbConnectionStatus}
-                  />
-                )}
-                {route.section === 'local_growth' && route.subTab === 'seo' && (
-                  <LocalSeoKeywordsView workspace={workspace} onRefresh={refreshWorkspace} />
-                )}
-                {route.section === 'local_growth' && route.subTab === 'competitors' && (
-                  <CompetitorWatchView
-                    workspace={workspace}
-                    userRole={role}
-                    onRefresh={refreshWorkspace}
-                    onNavigate={handleLegacyOrPaletteNavigate}
-                  />
-                )}
-                {route.section === 'local_growth' && route.subTab === 'recommendations' && (
-                  <GrowthConsultantView
-                    workspace={workspace}
-                    userRole={role}
-                    onRefresh={refreshWorkspace}
-                    onNavigate={handleLegacyOrPaletteNavigate}
-                  />
-                )}
-
-                {/* SEARCH & AI VISIBILITY (GEO, AEO, Local SEO) */}
-                {route.section === 'search_ai_visibility' && (
+                {route.section === 'local_visibility' && route.subTab === 'geo' && (
                   <SearchAndAiVisibilityView
                     restaurantId={workspace.restaurant.id}
-                    subTab={route.subTab}
+                    subTab="geo_analysis"
                   />
                 )}
-
-                {/* 6. REPORTS */}
-                {route.section === 'reports' && (
-                  <MasterReportsModule
+                {route.section === 'local_visibility' && route.subTab === 'website_audit' && (
+                  <SearchAndAiVisibilityView
                     restaurantId={workspace.restaurant.id}
-                    periodTab={route.subTab as any}
+                    subTab="audit"
                   />
                 )}
 
-                {/* 7. SETTINGS */}
-                {route.section === 'settings' && route.subTab === 'profile' && (
+                {/* 7. AUTOMATIONS */}
+                {route.section === 'automations' && route.subTab === 'active_workflows' && (
+                  <EcosystemConnectionsModule
+                    restaurantId={workspace.restaurant.id}
+                    mode="active_workflows"
+                    onNavigate={(sec, sub) => navigateTo(sec as MainSectionId, sub)}
+                  />
+                )}
+                {route.section === 'automations' && route.subTab === 'event_activity' && (
+                  <EcosystemConnectionsModule
+                    restaurantId={workspace.restaurant.id}
+                    mode="routing_monitor"
+                    onNavigate={(sec, sub) => navigateTo(sec as MainSectionId, sub)}
+                  />
+                )}
+                {route.section === 'automations' && route.subTab === 'failures' && (
+                  <EcosystemConnectionsModule
+                    restaurantId={workspace.restaurant.id}
+                    mode="failures"
+                    onNavigate={(sec, sub) => navigateTo(sec as MainSectionId, sub)}
+                  />
+                )}
+                {route.section === 'automations' && route.subTab === 'self_healing' && (
+                  <MasterSystemHealthModule restaurantId={workspace.restaurant.id} />
+                )}
+
+                {/* 8. SETTINGS */}
+                {route.section === 'settings' && route.subTab === 'business_profile' && (
                   <RestaurantProfileView
                     workspace={workspace}
                     userRole={role}
                     onRefresh={refreshWorkspace}
                   />
                 )}
-                {route.section === 'settings' && route.subTab === 'connections' && (
-                  <MasterConnectedServicesModule
-                    restaurantId={workspace.restaurant.id}
-                    onOpenLegacyProviderSetup={() => navigateTo('settings', 'security')}
-                  />
-                )}
-                {route.section === 'settings' && route.subTab === 'firebase_config' && (
-                  <MasterFirebaseConfigModule restaurantId={workspace.restaurant.id} />
-                )}
-                {route.section === 'settings' && route.subTab === 'project_connections' && (
-                  <MasterProjectConnectionsModule restaurantId={workspace.restaurant.id} />
-                )}
-                {route.section === 'settings' && route.subTab === 'ai_preferences' && (
-                  <MasterAiPreferencesView
-                    restaurantId={workspace.restaurant.id}
-                    theme={theme}
-                    onChangeTheme={setTheme}
-                  />
-                )}
-                {route.section === 'settings' && route.subTab === 'backups' && (
-                  <MasterBackupRestoreModule restaurantId={workspace.restaurant.id} />
-                )}
-                {route.section === 'settings' && route.subTab === 'health' && (
-                  <MasterSystemHealthModule restaurantId={workspace.restaurant.id} />
-                )}
-                {route.section === 'settings' && route.subTab === 'security' && (
+                {route.section === 'settings' && route.subTab === 'external_integrations' && (
                   <div className="space-y-6">
+                    <MetaConnectionsView
+                      workspace={workspace}
+                      userRole={role}
+                      onRefresh={refreshWorkspace}
+                      onNavigate={handleLegacyOrPaletteNavigate}
+                    />
                     <ConnectionsHubView
                       workspace={workspace}
                       userRole={role}
@@ -1239,21 +1153,35 @@ function AuthenticatedApp() {
                       gmbConnectionStatus={gmbConnectionStatus}
                       onGmbConnectionStatusChange={setGmbConnectionStatus}
                     />
-                    <MetaConnectionsView
-                      workspace={workspace}
-                      userRole={role}
-                      onRefresh={refreshWorkspace}
-                      onNavigate={handleLegacyOrPaletteNavigate}
-                    />
                   </div>
                 )}
-                {route.section === 'settings' && route.subTab === 'audit' && (
+                {route.section === 'settings' && route.subTab === 'firebase_and_security' && (
+                  <EcosystemConnectionsModule
+                    restaurantId={workspace.restaurant.id}
+                    mode="connections_all"
+                    onNavigate={(sec, sub) => navigateTo(sec as MainSectionId, sub)}
+                  />
+                )}
+                {route.section === 'settings' && route.subTab === 'backup_and_restore' && (
+                  <MasterBackupRestoreModule restaurantId={workspace.restaurant.id} />
+                )}
+                {route.section === 'settings' && route.subTab === 'users_and_permissions' && (
                   <GovernanceAndAuditView
                     workspace={workspace}
                     members={me?.members || []}
                     userRole={role}
                     onRefresh={refreshWorkspace}
                   />
+                )}
+                {route.section === 'settings' && route.subTab === 'system_diagnostics' && (
+                  <div className="space-y-6">
+                    <MasterSystemHealthModule restaurantId={workspace.restaurant.id} />
+                    <MasterAiPreferencesView
+                      restaurantId={workspace.restaurant.id}
+                      theme={theme}
+                      onChangeTheme={setTheme}
+                    />
+                  </div>
                 )}
               </Suspense>
             ) : null}
@@ -1292,9 +1220,9 @@ function AuthenticatedApp() {
       >
         <div className="grid grid-cols-5">
           {[
-            { id: 'dashboard', label: 'Home', icon: LayoutDashboard },
-            { id: 'analytics', label: 'Analytics', icon: BarChart3 },
-            { id: 'marketing', label: 'Marketing', icon: Megaphone },
+            { id: 'overview', label: 'Overview', icon: LayoutDashboard },
+            { id: 'ecosystem', label: 'Ecosystem', icon: Network },
+            { id: 'communication', label: 'WhatsApp', icon: MessageSquare },
             { id: 'customers', label: 'Customers', icon: Users },
           ].map((item) => {
             const Icon = item.icon;
@@ -1319,7 +1247,7 @@ function AuthenticatedApp() {
             type="button"
             onClick={() => setMoreSheetOpen(true)}
             className={`flex flex-col items-center justify-center py-2 min-h-[52px] text-[10px] font-medium cursor-pointer ${
-              ['local_growth', 'reports', 'settings'].includes(route.section)
+              ['marketing', 'local_visibility', 'automations', 'settings'].includes(route.section)
                 ? 'text-[#C66A32] dark:text-[#D6A437]'
                 : 'text-[#6B5142] dark:text-[#D4C2AD]'
             }`}
@@ -1330,7 +1258,7 @@ function AuthenticatedApp() {
         </div>
       </nav>
 
-      {/* Mobile "More" Bottom Sheet for Local Growth, Reports, Settings */}
+      {/* Mobile "More" Bottom Sheet for Marketing, Local Visibility, Automations, Settings */}
       {moreSheetOpen && (
         <div
           className="lg:hidden fixed inset-0 z-50 bg-black/50 flex items-end"
@@ -1355,7 +1283,7 @@ function AuthenticatedApp() {
             </div>
             <div className="grid grid-cols-1 gap-2">
               {NAV_SECTIONS.filter((s) =>
-                ['local_growth', 'reports', 'settings'].includes(s.id)
+                ['marketing', 'local_visibility', 'automations', 'settings'].includes(s.id)
               ).map((sec) => {
                 const Icon = sec.icon;
                 return (

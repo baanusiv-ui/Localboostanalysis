@@ -223,19 +223,17 @@ export function DailyRandomCampaignSection({
         <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs pt-2 border-t border-slate-100">
           <div>
             <label className="block text-[11px] font-medium text-slate-700 mb-1">
-              Caption Intelligence Provider (OpenRouter / Gemini / GPT)
+              Caption Intelligence Provider (Built-in Gemini)
             </label>
             <select
-              value={captionProvider}
+              value={captionProvider === 'openrouter' || captionProvider === 'openai' ? 'gemini' : captionProvider}
               onChange={(e) =>
-                setCaptionProvider(e.target.value as 'auto' | 'openrouter' | 'gemini' | 'openai')
+                setCaptionProvider(e.target.value as 'auto' | 'gemini')
               }
               className="w-full px-2.5 py-1.5 border border-slate-300 rounded-md bg-white"
             >
-              <option value="auto">Automatic (Central Gateway · OpenRouter Primary)</option>
-              <option value="openrouter">OpenRouter (Free / Configured Model)</option>
+              <option value="auto">Automatic (Built-in Gemini Primary)</option>
               <option value="gemini">Google Gemini Direct</option>
-              <option value="openai">OpenAI GPT Direct</option>
             </select>
           </div>
 
@@ -665,7 +663,7 @@ export function AiCaptionStudioSection({
           <div>
             <h2 className="text-sm font-semibold text-slate-900 flex items-center gap-2">
               <PenTool className="w-4 h-4 text-blue-700" />
-              <span>Central AI Gateway: OpenRouter → Gemini</span>
+              <span>Built-in AI Engine: Google Gemini</span>
             </h2>
             <p className="text-xs text-slate-600 mt-0.5">
               Generates ONE punchy primary caption per campaign by default (1 headline, 1 Tamil-first caption, 1 CTA, local hashtags, 1 English translation) and auto-synthesizes the corresponding image prompt.
@@ -1755,7 +1753,7 @@ export function CampaignPreviewSection({
       const dataUrl = canvas.toDataURL('image/png');
       const link = document.createElement('a');
       link.href = dataUrl;
-      link.download = `localboost-campaign-${activeCampaign.id}-tamil-composite.png`;
+      link.download = `paanagam-campaign-${activeCampaign.id}-tamil-composite.png`;
       document.body.appendChild(link);
       link.click();
       document.body.removeChild(link);

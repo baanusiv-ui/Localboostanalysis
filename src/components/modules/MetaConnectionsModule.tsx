@@ -1446,7 +1446,7 @@ export function MetaConnectionsView({
             </p>
             <p className="text-xs text-slate-500 mt-1 max-w-lg mx-auto">
               {pagesNotice ||
-                'Connect via Meta OAuth2 so LocalBoost can securely discover your Facebook Pages and paired Instagram Business accounts for publishing and sentiment sync.'}
+                'Connect via Meta OAuth2 so Paanagam Intelligence can securely discover your Facebook Pages and paired Instagram Business accounts for publishing and sentiment sync.'}
             </p>
             <button
               type="button"

@@ -1561,7 +1561,7 @@ export function WhatsAppInboxView({
                         <span className="text-[10px] text-slate-500 flex items-center gap-1">
                           <Bot className="w-3 h-3" />
                           Default mode: Human approval required before sending ·{' '}
-                          {latestInboundWithSuggestion.aiSuggestion.model || 'openrouter/free'}
+                          {latestInboundWithSuggestion.aiSuggestion.model || 'gemini-4-hydrogen'}
                         </span>
                         <div className="flex items-center gap-2">
                           <button

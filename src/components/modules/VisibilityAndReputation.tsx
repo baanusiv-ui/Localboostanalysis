@@ -43,7 +43,7 @@ import {
 } from 'lucide-react';
 
 const GBP_QUOTA_NOTICE_COPY =
-  'Google API request limit reached. Your existing performance data is safe. LocalBoost will automatically retry at the next permitted sync window.';
+  'Google API request limit reached. Your existing performance data is safe. Paanagam Intelligence will automatically retry at the next permitted sync window.';
 
 function getVerifiedTrendSeries(
   perfMetrics: WorkspaceData['googleProfile'] extends infer P
@@ -461,7 +461,7 @@ export function GoogleBusinessView({
             Daily Menu-Based Google Business Profile SEO (RTCF Engine)
           </p>
           <p className="text-xs text-slate-600 mt-0.5">
-            14-day menu repeat prevention · 30-day anti-repetition check (&lt;70%) · Tamil-first + English copy · 4:5 PNG OpenRouter GPT Image · Explicit owner approval required
+            14-day menu repeat prevention · 30-day anti-repetition check (&lt;70%) · Tamil-first + English copy · 4:5 PNG Built-in Gemini Image · Explicit owner approval required
           </p>
         </div>
         {onNavigate && (
@@ -915,10 +915,10 @@ export function GoogleBusinessView({
                     ? GBP_QUOTA_NOTICE_COPY
                     : performanceApiError
                       ? parseDisabledGcpApiInfo(performanceApiError).isDisabledApi
-                        ? `${parseDisabledGcpApiInfo(performanceApiError).shortLabel}. Enable the 3 Google Business Profile APIs in Google Cloud Console using the links above. LocalBoost's 1-hour scheduler will automatically pull metrics at the next window.`
+                        ? `${parseDisabledGcpApiInfo(performanceApiError).shortLabel}. Enable the 3 Google Business Profile APIs in Google Cloud Console using the links above. Paanagam Intelligence's 1-hour scheduler will automatically pull metrics at the next window.`
                         : performanceApiError
                       : isGmbVerifiedConnected
-                        ? `Your Google Business listing is connected. LocalBoost's 1-hour server scheduler will automatically fetch live 30-day Performance API metrics at the next scheduled window (${nextSyncIstLabel}).`
+                        ? `Your Google Business listing is connected. Paanagam Intelligence's 1-hour server scheduler will automatically fetch live 30-day Performance API metrics at the next scheduled window (${nextSyncIstLabel}).`
                         : `Connect Google Business Profile below to pull real 30-day Search Views, Maps Views, Direction Requests, Website Clicks, and Call Clicks via the 1-hour server scheduler.`}
                 </p>
               </div>

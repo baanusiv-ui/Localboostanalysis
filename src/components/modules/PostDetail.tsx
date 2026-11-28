@@ -905,7 +905,7 @@ export function PostDetail({
                 </div>
               ) : (
                 <p className="text-xs text-slate-500">
-                  Not Supported / Unavailable for this post type or API scope. LocalBoost never fabricates organic/paid splits.
+                  Not Supported / Unavailable for this post type or API scope. Paanagam Intelligence never fabricates organic/paid splits.
                 </p>
               )}
 

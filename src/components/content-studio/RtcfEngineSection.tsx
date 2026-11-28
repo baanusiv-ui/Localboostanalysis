@@ -200,7 +200,7 @@ export function RtcfEngineSection({
     } catch (err: any) {
       setFeedback({
         type: 'err',
-        text: err?.message || 'Unable to load LocalBoost RTCF workspace.',
+        text: err?.message || 'Unable to load Paanagam Intelligence RTCF workspace.',
       });
     } finally {
       setLoading(false);
@@ -286,13 +286,13 @@ export function RtcfEngineSection({
       setFeedback({
         type: res.availability.allRequestedAvailable ? 'ok' : 'err',
         text: res.availability.allRequestedAvailable
-          ? `OpenRouter verified all 3 RTCF models (${res.availability.catalogueSource}, ${res.availability.totalCatalogModels} models indexed).`
-          : 'One or more RTCF models were not found in the live OpenRouter catalogue. Strict non-substitution prevents silent replacement with Gemini, FLUX, or Nano Banana.',
+          ? `Built-in Gemini verified all 3 RTCF models (${res.availability.catalogueSource}, ${res.availability.totalCatalogModels} models indexed).`
+          : 'One or more RTCF models are unavailable in the active Gemini configuration.',
       });
     } catch (err: any) {
       setFeedback({
         type: 'err',
-        text: err?.message || 'OpenRouter model availability verification failed.',
+        text: err?.message || 'Model availability verification failed.',
       });
     } finally {
       setBusy(null);
@@ -324,7 +324,7 @@ export function RtcfEngineSection({
       await loadWorkspace();
       setFeedback({
         type: 'ok',
-        text: 'Saved RTCF OpenRouter model & anti-repetition configuration.',
+        text: 'Saved RTCF Gemini model & anti-repetition configuration.',
       });
       setShowSettings(false);
     } catch (err: any) {
@@ -605,7 +605,7 @@ export function RtcfEngineSection({
   if (loading && !workspace) {
     return (
       <div className="bg-white border border-slate-200 rounded-lg p-10 text-center text-xs text-slate-500">
-        Loading LocalBoost RTCF – Unified Google SEO + Meta Content Engine...
+        Loading Paanagam Intelligence RTCF – Unified Google SEO + Meta Content Engine...
       </div>
     );
   }
@@ -640,20 +640,20 @@ export function RtcfEngineSection({
 
   return (
     <div className="space-y-6">
-      {/* Header & OpenRouter Model Governance Bar */}
+      {/* Header & Gemini Model Governance Bar */}
       <div className="bg-white border border-slate-200 rounded-lg p-5 space-y-4">
         <div className="flex flex-col lg:flex-row lg:items-start lg:justify-between gap-4">
           <div className="space-y-1">
             <div className="flex flex-wrap items-center gap-2">
               <h2 className="font-display text-lg font-semibold text-slate-900">
-                LocalBoost RTCF — Unified Google SEO + Meta Content Engine
+                Paanagam Intelligence RTCF — Unified Google SEO + Meta Content Engine
               </h2>
               <span className="text-[11px] font-mono text-slate-500">
                 ROLE · TASK · CONTEXT · FORMAT
               </span>
             </div>
             <p className="text-xs text-slate-600">
-              Central OpenRouter engine for <span className="font-medium text-slate-800">{restaurantName}</span> · Text{' '}
+              Built-in Gemini engine for <span className="font-medium text-slate-800">{restaurantName}</span> · Text{' '}
               <span className="font-mono text-slate-800">{workspace.settings.textModel}</span> · Image{' '}
               <span className="font-mono text-slate-800">{workspace.settings.imageModel}</span> · Premium{' '}
               <span className="font-mono text-slate-800">{workspace.settings.premiumImageModel}</span> ·{' '}
@@ -662,7 +662,7 @@ export function RtcfEngineSection({
               </span>
             </p>
             <p className="text-[11px] text-slate-500">
-              Strict non-substitution active: failed OpenRouter models are never silently replaced with Gemini, FLUX, or Nano Banana. Every external post requires explicit owner approval.
+              Built-in Google Gemini models only. Every external post requires explicit owner approval.
             </p>
           </div>
 
@@ -674,7 +674,7 @@ export function RtcfEngineSection({
               className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-md cursor-pointer disabled:opacity-60"
             >
               <ShieldCheck className="w-3.5 h-3.5 text-emerald-700" />
-              <span>{busy === 'verify' ? 'Verifying...' : 'Verify OpenRouter Models'}</span>
+              <span>{busy === 'verify' ? 'Verifying...' : 'Verify Gemini Models'}</span>
             </button>
             {canApproveOrConfigure && (
               <button
@@ -736,7 +736,7 @@ export function RtcfEngineSection({
             <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
               <div>
                 <label className="block text-[11px] font-medium text-slate-600 mb-1">
-                  OpenRouter Caption Model
+                  Gemini Caption Model
                 </label>
                 <input
                   type="text"
@@ -747,7 +747,7 @@ export function RtcfEngineSection({
               </div>
               <div>
                 <label className="block text-[11px] font-medium text-slate-600 mb-1">
-                  OpenRouter Default Image Model
+                  Gemini Default Image Model
                 </label>
                 <input
                   type="text"
@@ -758,7 +758,7 @@ export function RtcfEngineSection({
               </div>
               <div>
                 <label className="block text-[11px] font-medium text-slate-600 mb-1">
-                  OpenRouter Premium Creative Model
+                  Gemini Creative Image Model
                 </label>
                 <input
                   type="text"
@@ -872,7 +872,7 @@ export function RtcfEngineSection({
                     onChange={(e) => setRequireLiveCheck(e.target.checked)}
                     className="rounded border-slate-300"
                   />
-                  <span>Require live OpenRouter catalogue check before every generation</span>
+                  <span>Require live Gemini model readiness check before every generation</span>
                 </label>
               </div>
               <button
@@ -1001,7 +1001,7 @@ export function RtcfEngineSection({
             <p className="text-xs text-slate-500 mt-0.5">
               {channelGroup === 'google'
                 ? 'Auto-rotates verified available menu items outside the 14-day Google history window, writes Tamil-first + English copy, and creates a matching 4:5 PNG food image.'
-                : 'Builds a Shared Campaign Brief, runs independent OpenRouter GPT calls for caption and image art direction, and generates authentic Paanagam imagery.'}
+                : 'Builds a Shared Campaign Brief, runs independent built-in Gemini calls for caption and image art direction, and generates authentic Paanagam imagery.'}
             </p>
           </div>
           <button
@@ -1013,7 +1013,7 @@ export function RtcfEngineSection({
             <Sparkles className="w-3.5 h-3.5" />
             <span>
               {busy === 'generate'
-                ? 'Generating via OpenRouter...'
+                ? 'Generating via Gemini...'
                 : channelGroup === 'google'
                   ? 'Generate GBP SEO Draft'
                   : `Generate ${metaPlatform} Draft`}
@@ -1323,7 +1323,7 @@ export function RtcfEngineSection({
             <div className="px-5 py-4 bg-slate-50 border-b border-slate-200 space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <p className="text-xs font-semibold text-slate-900">
-                  Regenerate or Reference-Edit Image via OpenRouter POST /api/v1/images
+                  Regenerate or Reference-Edit Image via Built-in Gemini Image API
                 </p>
                 <div className="flex flex-wrap items-center gap-4 text-xs text-slate-700">
                   <label className="inline-flex items-center gap-1.5 cursor-pointer">
@@ -1814,7 +1814,7 @@ export function RtcfEngineSection({
             No {channelGroup === 'google' ? 'Google Business Profile SEO' : 'Meta'} RTCF drafts yet
           </p>
           <p className="text-xs text-slate-500">
-            Use the generator above to create an approval-gated draft using verified menu items and OpenRouter GPT models.
+            Use the generator above to create an approval-gated draft using verified menu items and built-in Gemini models.
           </p>
         </div>
       )}
@@ -1907,10 +1907,10 @@ export function RtcfEngineSection({
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
           <div>
             <h3 className="text-sm font-semibold text-slate-900">
-              OpenRouter RTCF Cost &amp; Usage Tracking
+              Gemini RTCF Cost &amp; Usage Tracking
             </h3>
             <p className="text-[11px] text-slate-500">
-              Tracks OpenRouter text/image models, token counts, image generations, reused-image savings, API costs, campaign IDs, and failure reasons.
+              Tracks built-in Gemini text/image models, token counts, image generations, reused-image savings, campaign IDs, and failure reasons.
             </p>
           </div>
           <span className="inline-flex items-center gap-1.5 text-[11px] text-slate-500">

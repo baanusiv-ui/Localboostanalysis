@@ -1892,7 +1892,7 @@ export function ConnectionsHubView({
     mode: 'template' as 'template' | 'text',
     templateName: 'hello_world',
     languageCode: 'en_US',
-    messageText: `Hello from ${workspace.restaurant.name} via LocalBoost WhatsApp Cloud API.`,
+    messageText: `Hello from ${workspace.restaurant.name} via Paanagam Intelligence WhatsApp Cloud API.`,
     confirmOwnerSend: false,
   });
   const [sendingWaTest, setSendingWaTest] = useState(false);

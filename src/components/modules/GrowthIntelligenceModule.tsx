@@ -62,7 +62,7 @@ type SectionTabId =
 
 const UI_LABELS = {
   en: {
-    title: 'LocalBoost AI – Intelligence & Analysis Engine',
+    title: 'Paanagam Intelligence – Analytics & Decision Engine',
     subtitle:
       'Decision-support system for verified financial, FIFO food cost, menu engineering, inventory, expense, and 10-agent growth intelligence.',
     runReport: 'Run 10-Agent AI Report',
@@ -71,7 +71,7 @@ const UI_LABELS = {
     exportTxt: 'Export Report (.txt)',
   },
   ta: {
-    title: 'LocalBoost AI – நுண்ணறிவு மற்றும் பகுப்பாய்வு இயந்திரம்',
+    title: 'Paanagam Intelligence – நுண்ணறிவு மற்றும் பகுப்பாய்வு இயந்திரம்',
     subtitle:
       'சரிபார்க்கப்பட்ட நிதி, FIFO உணவு செலவு, மெனு பொறியியல், சரக்கு, செலவுகள் மற்றும் 10-ஏஜென்ட் வளர்ச்சி முடிவு உதவி தளம்.',
     runReport: '10-ஏஜென்ட் AI அறிக்கை உருவாக்குக',
@@ -80,7 +80,7 @@ const UI_LABELS = {
     exportTxt: 'அறிக்கை (.txt)',
   },
   bilingual: {
-    title: 'LocalBoost AI – Intelligence & Analysis Engine (நுண்ணறிவு இயந்திரம்)',
+    title: 'Paanagam Intelligence – Analytics & Decision Engine (நுண்ணறிவு இயந்திரம்)',
     subtitle:
       'Data-driven restaurant decision-support system · FIFO costing, verified Net P&L, inventory/wastage tracking & 10 specialist agents.',
     runReport: 'Run 10-Agent AI Report (AI அறிக்கை)',

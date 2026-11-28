@@ -117,7 +117,7 @@ export function MasterAiPreferencesView({
               Image Generation: <span className="font-mono">{aiEngine?.imageModel || 'gemini-3.1-flash-lite-image'}</span>
             </p>
             <p className="text-[#6B5142] dark:text-[#D4C2AD]">
-              Keys stay strictly server-side; third-party OpenRouter settings are hidden.
+              Built-in Gemini API only; credentials stay strictly server-side with no third-party AI gateways.
             </p>
           </div>
 
