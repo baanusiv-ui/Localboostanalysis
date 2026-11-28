@@ -1,0 +1,52 @@
+{
+  "parentCommit": "c25bd2d3bda616ee3489c620e97813365f364829",
+  "checkpoint": "Original POS production adapters and durable receipt prerequisites",
+  "batchAdapterTests": {
+    "tests": 12,
+    "pass": 12,
+    "fail": 0
+  },
+  "pbosRegression": {
+    "tests": 31,
+    "pass": 31,
+    "fail": 0
+  },
+  "offline": {
+    "tests": 6,
+    "pass": 6,
+    "fail": 0
+  },
+  "originalPos": {
+    "passed": 37
+  },
+  "emulator": {
+    "tests": 4,
+    "pass": 4,
+    "fail": 0
+  },
+  "uiApiFirestore": {
+    "passed": 1
+  },
+  "navigation": {
+    "tests": 4,
+    "pass": 4,
+    "fail": 0
+  },
+  "broadRegressionDuringCheckpoint": {
+    "tests": 274,
+    "pass": 265,
+    "fail": 9
+  },
+  "broadRegressionNotes": "Socket-enabled test mode removed several sandbox-only failures. This earlier broad run found 8 baseline failures and one imported-table regression; the table regression is fixed and its focused tests pass. Broad suite must be rerun after remaining baseline fixes; it is not certified green.",
+  "typecheckPassed": true,
+  "buildPassed": true,
+  "featureCount": 59,
+  "completeFeatures": 1,
+  "incompleteFeatures": 58,
+  "productionReady": false,
+  "acceptanceLimitations": [
+    "UI acceptance uses the actual React component, controlled verified identity/membership, real HTTP permission middleware and demo Firestore; it does not claim a physical browser/printer run.",
+    "No production data, live provider calls, deployment or migration was used.",
+    "Batches B–K remain incomplete; checkpoint progress is not full Batch A–K acceptance."
+  ]
+}

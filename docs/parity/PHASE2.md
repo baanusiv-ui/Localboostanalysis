@@ -1,0 +1,76 @@
+# Phase 2 implementation checkpoints
+
+This continues `c25bd2d` on `pbos-full-module-parity` and Draft PR #1. No production deployment,
+data migration, real provider message or paid service activation was performed.
+
+## First checkpoint: original POS production adapter and receipt prerequisites
+
+Original source pinned at `baanusiv-ui/paanagam-ai-pos@c29e923a4c6134b9fddd0bfacb7490b06ecf0606`:
+`src/engines/*`, `src/types/domain.ts`, `src/utils/*`, `src/components/PosBillingModule.tsx`, and the
+bank reconciliation component from `src/components/FinanceModules.tsx`.
+
+Production copies are under `src/domain/pos`; test fixtures and seed records are not imported.
+The original billing component is adapted under `src/components/pos`, with a typed API hook instead
+of the original global context. This is component-local remote data loading, not a second global store.
+
+The canonical adapter preserves original integer paise GST-inclusive/exclusive calculations,
+rounding, discounts, sizes, modifier prices, split tender details, receipt text and PDF generation.
+Server catalog values own pricing; overpayments must be reduced to applied tenders before posting.
+Receipt numbering keeps legacy `PG/…` behavior and uses original-style `PNG-…` numbers for commercial
+checkouts, backed by durable outlet/year counters. The original hardcoded November date is corrected.
+Long PDF invoices now paginate. Physical printer and Tamil PDF font acceptance are not claimed.
+
+Held carts, full-bill commercial refunds and credit notes, printer configuration, statement credits and
+exact UPI/card settlements have typed services/repositories and protected APIs. Refund posting requires
+financial permission. Costs, cost history and aggregate workflow totals are redacted from cashier APIs.
+Inventory allocations preserve consumed lots and costs; FIFO uses receipt date, FEFO expiry date, and
+expired stock is quarantined. Missing BOM inventory fails. Draft recipes cannot drive checkout.
+Unconfigured costing is explicitly marked incomplete, not certified as a zero-cost product.
+
+Sale journals, GST entries, stock movements, bill/idempotency records and counter/KOT records commit in
+the billing transaction. Refund journals, GST credit, stock disposition and analytics commit together.
+Bank matching posts clearing-to-bank entries once and checks actual electronic tenders. Fees, partial
+settlements and historical non-commercial records still need further adapters. No bank balance is inferred.
+
+Receipt intents now commit with confirmed payment. Dispatch follows commit immediately; a recurring
+worker recovers known-safe pending/retry work under transactional claims. Expired sending leases and
+ambiguous timeouts become acceptance-uncertain and are never blindly resent. Provider acceptance,
+delivery and read evidence are distinct. Signed webhook delivery evidence is stored before HTTP 200;
+early evidence is replayed after acceptance persistence. Existing retry records are retained and safely
+backfilled, with unknown historical acceptance requiring reconciliation. Exactly-once external delivery
+is not claimed. Closed WhatsApp service windows still require an approved template configuration;
+the previous unconditional service-window bypass was removed.
+
+Wiring:
+
+```text
+Original POS UI -> encrypted outbox -> authenticated PBOS API -> authoritative paise pricing
+ -> single Firestore transaction: pbosBills + orders/KOT + tenders + journals/GST + stock allocations
+    + held-cart disposition + receipt counter + receipt dispatch intent + analytics
+ -> individual durable acknowledgment -> remove only acknowledged device record
+ -> claimed receipt dispatch -> accepted / uncertain / retry / permanent failure
+ -> signed provider evidence -> delivered / read
+
+Original bank matching UI -> statement import -> exact tender reconciliation
+ -> atomic settlement journal + unique bill/statement match
+```
+
+## Coverage and unfinished work
+
+The 59-feature matrix is updated through `phase2-updates.json`. A feature is not marked complete merely
+because its backend or component exists. Original held-bill behavior has unit/concurrency and actual
+UI-to-API-to-Firestore evidence. Commercial checkout, refunds, accounting, bank reconciliation, receipt
+hardware, offline migration and durable receipts remain partial at the broader feature level.
+
+Batch B still needs all channel-ledger consolidation, full finance views, petty cash, expenses, capital,
+assets, shift accounting and historical source compatibility. Batches C–K are not complete. Workforce,
+facilities, governance, full SOP/Website restoration, migration archives/UI and Intelligence projections
+remain implementation work rather than external blockers.
+
+Actual hardware, approved WhatsApp template mappings and controlled live provider acceptance are genuine
+external prerequisites. No fictitious readings, employees, camera events or bank balances are introduced.
+
+The full suite with local sockets was rerun in test mode: 265 passed and 9 failed in that run. Eight
+failures correspond to existing AI/federation/integration defects; one imported-table regression was found
+and fixed without weakening its test. Focused navigation/responsiveness now passes. Full final regression
+and each remaining baseline defect remain tracked; this checkpoint is not production-ready acceptance.

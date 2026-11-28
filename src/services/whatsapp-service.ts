@@ -1458,6 +1458,7 @@ export async function applyDeliveryStatusUpdate(params: {
 // =============================================================================
 
 export interface DispatchOutboundParams {
+  requireReceiptSafety?: boolean;
   restaurantId: number;
   ownerUid: string;
   idToken?: string;
@@ -1536,7 +1537,7 @@ export async function dispatchWhatsappOutboundMessage(
   if (params.idempotencyKey && store.outboundIdempotency[params.idempotencyKey]) {
     const existingId = store.outboundIdempotency[params.idempotencyKey];
     const existingMsg = store.messages.find((m) => m.id === existingId);
-    if (existingMsg) {
+    if (existingMsg && (!params.requireReceiptSafety || existingMsg.deliveryMode === 'meta_cloud_api')) {
       return {
         sent: true,
         deduplicated: true,
@@ -1611,7 +1612,7 @@ export async function dispatchWhatsappOutboundMessage(
     const rawApiVersion = String(process.env.WHATSAPP_API_VERSION || DEFAULT_WHATSAPP_API_VERSION).trim();
     const apiVersion = /^v\d+\.\d+$/.test(rawApiVersion) ? rawApiVersion : DEFAULT_WHATSAPP_API_VERSION;
     const url = `https://graph.facebook.com/${apiVersion}/${encodeURIComponent(effectivePhoneId)}/messages`;
-    const maxAttempts = 3;
+    const maxAttempts = params.requireReceiptSafety ? 1 : 3;
     let lastHttpStatus: number | null = null;
     let lastErrorText = '';
     let lastMetaCode: number | null = null;
@@ -1626,6 +1627,7 @@ export async function dispatchWhatsappOutboundMessage(
             'Content-Type': 'application/json',
           },
           body: JSON.stringify(graphPayload),
+          signal: params.requireReceiptSafety ? AbortSignal.timeout(12_000) : undefined,
         });
         lastHttpStatus = res.status;
         const json: any = await res.json().catch(() => ({}));
@@ -1674,6 +1676,7 @@ export async function dispatchWhatsappOutboundMessage(
       );
       err.statusCode = isAuthErr ? 502 : lastHttpStatus && lastHttpStatus >= 400 ? lastHttpStatus : 502;
       err.code = isAuthErr ? 'META_CLOUD_API_AUTH_ERROR' : 'META_CLOUD_API_ERROR';
+      err.providerStatus = lastHttpStatus;
       throw err;
     }
   } else {

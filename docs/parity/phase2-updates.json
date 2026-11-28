@@ -1,0 +1,61 @@
+{
+  "Commercial counter billing": {
+    "existingMasterImplementation": "src/domain/pos/engines/posEngine.ts; src/services/pbos-commercial-pricing.ts; src/services/pbos-pos-repository.ts; src/components/pos/OriginalPosBilling.tsx; src/services/pbos-internal-workflows.ts",
+    "testCoverage": "Phase 2 original-vs-canonical paise parity cases; API/Firestore lifecycle tests; original POS UI -> authenticated API -> demo Firestore -> receipt acceptance test",
+    "missingFunctionality": "Core original commercial checkout restored with authoritative prices, discounts, modifiers, sizes, tenders, numbering and KOT. Specialty/Website/WhatsApp ledger consolidation and complete source BOM/schema migration remain in later batches.",
+    "canonicalFirestoreCollection": "pbosBills; pbosOrders; pbosJournalEntries; pbosGstRegisters; pbosReceiptCounters; pbosStockMovements; pbosIdempotency"
+  },
+  "Held bills": {
+    "existingMasterImplementation": "src/components/pos/OriginalPosBilling.tsx; src/services/pbos-pos-service.ts; src/services/pbos-pos-repository.ts",
+    "backendApi": "POST /api/v1/pbos/pos/held; DELETE /api/v1/pbos/pos/held/:id; GET /api/v1/pbos/pos/workspace; POST /api/v1/pbos/bills",
+    "canonicalFirestoreCollection": "pbosHeldBills; pbosBills",
+    "wiringStatus": "COMPLETE", "classification": "COMPLETE",
+    "testCoverage": "Concurrent held checkout service test; actual original UI hold/resume/checkout through authenticated API and demo Firestore",
+    "missingFunctionality": "None for original hold/resume/discard and single canonical checkout behavior. Broader device-loss migration remains tracked under offline/migration."
+  },
+  "Returns and refunds": {
+    "existingMasterImplementation": "src/services/pbos-pos-service.ts; src/domain/pos/engines/accountingEngine.ts; src/components/pos/OriginalPosBilling.tsx",
+    "frontendRoute": "billing / pos_counter", "backendApi": "POST /api/v1/pbos/pos/refunds",
+    "canonicalFirestoreCollection": "pbosCreditNotes; pbosBills; pbosJournalEntries; pbosGstRegisters; pbosStockMovements; pbosInventory",
+    "wiringStatus": "PARTIAL", "classification": "PARTIAL",
+    "testCoverage": "Concurrent refund idempotency, balanced reversal, exact historical lot restoration and expiry tests",
+    "missingFunctionality": "Original full commercial-bill refund/credit note is implemented with manager authorization. Historical non-commercial/Falooda records and downstream personalized loyalty reversal require later ledger/schema consolidation."
+  },
+  "Receipt printing": {
+    "existingMasterImplementation": "src/components/pos/OriginalPosBilling.tsx; src/domain/pos/engines/posEngine.ts",
+    "backendApi": "PUT /api/v1/pbos/pos/printer; POST /api/v1/pbos/bills",
+    "canonicalFirestoreCollection": "pbosBills; pbosPosSettings",
+    "testCoverage": "Original receipt/PDF engine regression; long-invoice PDF pagination; receipt actions rendered after UI/API/Firestore checkout",
+    "missingFunctionality": "Browser thermal layout and PDF download restored. Physical USB/network printers require authorized gateway and device acceptance; no hardware-connected claim is made. Tamil font/PDF visual acceptance remains."
+  },
+  "Bank reconciliation": {
+    "existingMasterImplementation": "src/services/pbos-bank-reconciliation.ts; src/components/pos/OriginalBankReconciliation.tsx; src/components/pos/CanonicalBankReconciliationModule.tsx",
+    "frontendRoute": "finance / bank_reconciliation",
+    "backendApi": "GET /api/v1/pbos/pos/bank-reconciliation; POST /api/v1/pbos/pos/bank-statement; POST /api/v1/pbos/pos/bank-match",
+    "canonicalFirestoreCollection": "pbosBankTransactions; pbosBankMatches; pbosBankAccounts; pbosJournalEntries; pbosBills",
+    "wiringStatus": "PARTIAL", "classification": "PARTIAL",
+    "testCoverage": "Exact split-tender settlement, concurrent duplicate prevention, UTR import idempotency, invoice-number lookup and cross-outlet denial",
+    "missingFunctionality": "Original matching UI and exact settlement posting restored. Bulk statement formats, fee/partial settlements and full bank-account administration remain."
+  },
+  "Double-entry accounting": {
+    "existingMasterImplementation": "src/domain/pos/engines/accountingEngine.ts; src/services/pbos-internal-workflows.ts; src/services/pbos-pos-service.ts; src/services/pbos-bank-reconciliation.ts",
+    "canonicalFirestoreCollection": "pbosJournalEntries; pbosGstRegisters; pbosBills; pbosCreditNotes",
+    "wiringStatus": "PARTIAL", "classification": "PARTIAL",
+    "testCoverage": "Sale/refund/settlement debit-credit balance; pending-to-confirmed idempotency; actual Firestore UI checkout journal commit",
+    "missingFunctionality": "Commercial sale/COGS, refund and clearing journals are atomic. Expense, petty-cash, capital, fixed assets, payroll and complete original finance views remain Batch B work."
+  },
+  "FIFO / FEFO": {
+    "testCoverage": "Different receipt-date FIFO versus expiry-date FEFO allocations; expired lots quarantined; historical quantity/cost retained and exact pre-preparation restoration",
+    "missingFunctionality": "Core billing lot rotation/expiry and immutable bill allocations corrected. Complete original SupplyMenuModules inventory/production and historical valuation views remain Batch C/F work."
+  },
+  "Automatic durable payment receipts": {
+    "existingMasterImplementation": "src/services/pbos-receipt-outbox.ts; src/services/pbos-internal-workflows.ts; src/services/whatsapp-cloud-webhook.ts; server.ts",
+    "canonicalFirestoreCollection": "pbosReceiptIntents; pbosReceiptProviderEvents; pbosReceiptDeliveries; pbosFailedEventRetries; pbosBills",
+    "testCoverage": "Intent-before-send, concurrent worker claims, restart recovery, expired lease uncertainty, timeout no-resend, provider acceptance versus read evidence, permanent 403 failure",
+    "missingFunctionality": "Durable intents, automatic known-safe recovery, worker claims and webhook evidence are implemented. Ambiguous acceptance without a provider ID remains uncertain pending trustworthy correlation evidence; approved utility-template mapping and live provider acceptance tests remain. Exactly-once external delivery is not claimed."
+  },
+  "Role permissions and outlet isolation": {
+    "testCoverage": "Actual cashier UI/API flow plus cross-outlet/finance 403; existing middleware tests; canonical direct-client deny emulator tests; scoped catalog and order-status service checks",
+    "missingFunctionality": "Restored POS/bank routes enforce verified outlet/role scope and redact costs. Complete legacy route certification and organisation ownership migration remain."
+  }
+}

@@ -77,6 +77,11 @@ add(master,'src/services/pbos-migration-service.ts','Full migration preflight, b
 add(master,'src/middleware/auth.ts; firestore.rules; src/routes/*','Role permissions and outlet isolation','PBOS permission middleware; canonical rules deny direct clients','Role-filtered PBOS routes','/api/v1/pbos/*','Canonical operational collections',staff,'PARTIAL','PBOS API checks and client-deny rules tested; legacy routes, global catalog isolation and multitenant ownership model need complete audit.','P0','Middleware tests; 4 emulator rules/transaction tests');
 
 const columns = Object.keys(rows[0]);
+const updatesPath = 'docs/parity/phase2-updates.json';
+if (fs.existsSync(updatesPath)) {
+  const updates = JSON.parse(fs.readFileSync(updatesPath, 'utf8'));
+  for (const row of rows) Object.assign(row, updates[row.module] || {});
+}
 const csv = [columns, ...rows.map((row) => columns.map((key) => row[key]))]
   .map((row) => row.map((v) => '"' + String(v).replaceAll('"', '""') + '"').join(',')).join('\n') + '\n';
 fs.mkdirSync('docs/parity', { recursive: true });

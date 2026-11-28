@@ -24,7 +24,9 @@ import {
   verifyOutletAccess,
   type PbosPermission,
 } from '../lib/pbos-rbac.ts';
-import { PbosPersistenceError } from '../services/pbos-firestore-store.ts';
+import { PbosPersistenceError, resolvePbosPersistenceAdapter } from '../services/pbos-firestore-store.ts';
+import { posWorkspace, holdCart, cancelHeldCart, refundCommercialBill, savePrinter, redactBillCosts } from '../services/pbos-pos-service.ts';
+import { importBankStatement, matchBankSettlement } from '../services/pbos-bank-reconciliation.ts';
 import {
   adjustInventoryAndSyncWebsite,
   confirmBillPayment,
@@ -36,6 +38,7 @@ import {
   ingestReviewAndAnalyzeSentiment,
   publishRecipeAndRecalculateBom,
   recordBillAndRunWorkflows,
+  requestBillReceipt,
   recordPurchaseAndAddFifoLot,
   recordShiftClosing,
   retryFailedReceiptDispatches,
@@ -124,6 +127,47 @@ export function requirePbosPermission(permission: PbosPermission) {
 
 export const pbosProtectedRouter = Router();
 pbosProtectedRouter.use(requireAuth);
+pbosProtectedRouter.get('/pos/bank-reconciliation', requirePbosPermission('finance:reconcile'), async (req: AuthRequest, res) => {
+  try { const adapter = resolvePbosPersistenceAdapter(req.idToken); res.json({
+    transactions: (await adapter.queryDocs('pbosBankTransactions', { field: 'outletId', value: req.outletId! })).map((row) => row.data),
+    accounts: (await adapter.queryDocs('pbosBankAccounts', { field: 'outletId', value: req.outletId! })).map((row) => row.data),
+  }); } catch (err: any) { res.status(resolveRouteErrorStatus(err, 503)).json({ error: err.message }); }
+});
+pbosProtectedRouter.post('/pos/bank-statement', requirePbosPermission('finance:reconcile'), async (req: AuthRequest, res) => {
+  try { res.json(await importBankStatement(resolvePbosPersistenceAdapter(req.idToken), req.outletId!, req.user!.uid, req.body?.rows)); }
+  catch (err: any) { res.status(resolveRouteErrorStatus(err, 400)).json({ error: err.message, code: err.code }); }
+});
+pbosProtectedRouter.post('/pos/bank-match', requirePbosPermission('finance:reconcile'), async (req: AuthRequest, res) => {
+  try { res.json(await matchBankSettlement(resolvePbosPersistenceAdapter(req.idToken), req.outletId!, req.user!.uid, req.body?.statementId, req.body?.billIds)); }
+  catch (err: any) { res.status(resolveRouteErrorStatus(err, 400)).json({ error: err.message, code: err.code }); }
+});
+
+pbosProtectedRouter.get('/pos/workspace', requirePbosPermission('billing:read'), async (req: AuthRequest, res) => {
+  try { res.json(await posWorkspace(resolvePbosPersistenceAdapter(req.idToken), req.outletId!)); }
+  catch (err: any) { res.status(resolveRouteErrorStatus(err, 503)).json({ error: err.message, code: err.code }); }
+});
+pbosProtectedRouter.post('/pos/held', requirePbosPermission('billing:create'), async (req: AuthRequest, res) => {
+  try { res.status(201).json({ held: await holdCart(resolvePbosPersistenceAdapter(req.idToken), req.outletId!, req.user!.uid, req.body) }); }
+  catch (err: any) { res.status(resolveRouteErrorStatus(err, 400)).json({ error: err.message, code: err.code }); }
+});
+pbosProtectedRouter.delete('/pos/held/:id', requirePbosPermission('billing:create'), async (req: AuthRequest, res) => {
+  try { await cancelHeldCart(resolvePbosPersistenceAdapter(req.idToken), req.outletId!, req.params.id, req.user!.uid); res.json({ ok: true }); }
+  catch (err: any) { res.status(resolveRouteErrorStatus(err, 400)).json({ error: err.message, code: err.code }); }
+});
+pbosProtectedRouter.post('/pos/refunds', requirePbosPermission('finance:reconcile'), async (req: AuthRequest, res) => {
+  try { res.json({ record: await refundCommercialBill(resolvePbosPersistenceAdapter(req.idToken), req.outletId!, req.user!.uid, req.body) }); }
+  catch (err: any) { res.status(resolveRouteErrorStatus(err, 400)).json({ error: err.message, code: err.code }); }
+});
+pbosProtectedRouter.put('/pos/printer', requirePbosPermission('billing:print_receipt'), async (req: AuthRequest, res) => {
+  try { res.json({ config: await savePrinter(resolvePbosPersistenceAdapter(req.idToken), req.outletId!, req.body) }); }
+  catch (err: any) { res.status(resolveRouteErrorStatus(err, 400)).json({ error: err.message, code: err.code }); }
+});
+pbosProtectedRouter.post('/pos/receipt-request', requirePbosPermission('billing:print_receipt'), async (req: AuthRequest, res) => {
+  try { const result = await requestBillReceipt({ adapter: resolvePbosPersistenceAdapter(req.idToken), outletId: req.outletId!,
+    billId: req.body?.billId, customerPhone: req.body?.customerPhone, consent: req.body?.consent === true, recordedByUid: req.user!.uid });
+    res.json({ delivery: result.receiptDelivery }); }
+  catch (err: any) { res.status(resolveRouteErrorStatus(err, 400)).json({ error: err.message, code: err.code }); }
+});
 
 // 1. Unified PBOS Operational Overview (role-filtered: strips financial balances for non-finance roles!)
 pbosProtectedRouter.get('/overview', async (req: AuthRequest, res: Response) => {
@@ -191,7 +235,7 @@ pbosProtectedRouter.get('/bills', requirePbosPermission('billing:read'), async (
   try {
     const outletId = req.outletId!;
     const state = await getPbosOperationalState(outletId, { idToken: req.idToken });
-    res.json({ ok: true, outletId, bills: state.bills.slice(0, 100) });
+    res.json({ ok: true, outletId, bills: state.bills.slice(0, 100).map((b) => canViewRestrictedFinancials(req.memberRole) ? b : redactBillCosts(b)) });
   } catch (err: any) {
     res.status(resolveRouteErrorStatus(err, 500)).json({ error: err?.message || 'Unable to load bills.' });
   }
@@ -199,6 +243,7 @@ pbosProtectedRouter.get('/bills', requirePbosPermission('billing:read'), async (
 
 pbosProtectedRouter.post('/bills', requirePbosPermission('billing:create'), async (req: AuthRequest, res: Response) => {
   try {
+    if (req.body?.actorUid && req.body.actorUid !== req.user!.uid) return res.status(403).json({ error: 'Billing session changed. Recover this capture under its original user.' });
     const outletId = req.outletId!;
     const rawStatus = req.body?.paymentStatus;
     if (rawStatus !== undefined && rawStatus !== 'confirmed' && rawStatus !== 'pending') {
@@ -221,6 +266,8 @@ pbosProtectedRouter.post('/bills', requirePbosPermission('billing:create'), asyn
       idempotencyKey: req.body?.idempotencyKey,
       clientReference: req.body?.clientReference,
       createdByRole: req.memberRole!,
+      createdByUid: req.user!.uid,
+      commercial: req.body?.commercial,
       offlineCreatedAt: req.body?.offlineCreatedAt || null,
       idToken: req.idToken,
     });
@@ -229,11 +276,11 @@ pbosProtectedRouter.post('/bills', requirePbosPermission('billing:create'), asyn
     res.status(result.duplicate ? 200 : 201).json({
       ok: true,
       duplicate: result.duplicate,
-      bill: result.bill,
+      bill: canSeeFinance ? result.bill : redactBillCosts(result.bill),
       receiptDelivery: result.receiptDelivery,
       loyaltyProfile: result.loyaltyProfile,
       rewardIssued: result.rewardIssued,
-      workflowsTriggered: result.workflowsTriggered,
+      workflowsTriggered: canSeeFinance ? result.workflowsTriggered : result.workflowsTriggered.map(({ executionId, workflow, status, executedAt }) => ({ executionId, workflow, status, executedAt })),
       analytics: canSeeFinance ? result.analytics : null,
     });
   } catch (err: any) {
@@ -251,6 +298,7 @@ pbosProtectedRouter.post(
     try {
       const outletId = req.outletId!;
       const result = await confirmBillPayment({
+        tenders: req.body?.tenders,
         billId: req.params.billId,
         outletId,
         paymentMode: req.body?.paymentMode,
@@ -262,10 +310,10 @@ pbosProtectedRouter.post(
       const canSeeFinance = canViewRestrictedFinancials(req.memberRole);
       res.json({
         ok: true,
-        bill: result.bill,
+        bill: canSeeFinance ? result.bill : redactBillCosts(result.bill),
         receiptDelivery: result.receiptDelivery,
         loyaltyProfile: result.loyaltyProfile,
-        workflowsTriggered: result.workflowsTriggered,
+        workflowsTriggered: canSeeFinance ? result.workflowsTriggered : result.workflowsTriggered.map(({ executionId, workflow, status, executedAt }) => ({ executionId, workflow, status, executedAt })),
         analytics: canSeeFinance ? result.analytics : null,
       });
     } catch (err: any) {
@@ -288,12 +336,13 @@ pbosProtectedRouter.post(
         items: Array.isArray(bill?.items) ? bill.items.map((item: any) => ({ sku: item?.sku, qty: item?.qty })) : [],
       })) : [];
       const result = await syncOfflineBillsBatch({
+        createdByUid: req.user!.uid,
         outletId,
         createdByRole: req.memberRole!,
         offlineBills,
         idToken: req.idToken,
       });
-      res.json({ ok: true, outletId, ...result });
+      res.json({ ok: true, outletId, ...result, bills: result.bills.map((b) => canViewRestrictedFinancials(req.memberRole) ? b : redactBillCosts(b)) });
     } catch (err: any) {
       res.status(resolveRouteErrorStatus(err, 400)).json({
         error: err?.message || 'Offline POS sync failed.',
@@ -343,6 +392,7 @@ pbosProtectedRouter.post(
         return res.status(400).json({ error: 'Invalid order status.' });
       }
       const result = await updatePosOrderStatus({
+        outletId: req.outletId!,
         orderId: req.params.orderId,
         nextStatus: nextStatus as any,
         note: req.body?.note,

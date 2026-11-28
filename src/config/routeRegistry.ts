@@ -51,7 +51,7 @@ export const ROUTE_REGISTRY: Record<string, RouteRegistryEntry> = {
     section: 'billing',
     subTab: 'pos_counter',
     label: 'POS Billing & Bill QR',
-    mappedComponents: ['PbosOperationsHubModule'],
+    mappedComponents: ['CanonicalPosBillingModule', 'OriginalPosBilling'],
   },
   'billing:falooda_pos': {
     routeId: 'billing:falooda_pos',
@@ -87,6 +87,7 @@ export const ROUTE_REGISTRY: Record<string, RouteRegistryEntry> = {
   },
 
   // 5. Finance (2)
+  'finance:bank_reconciliation': { routeId: 'finance:bank_reconciliation', section: 'finance', subTab: 'bank_reconciliation', label: 'Bank Reconciliation', mappedComponents: ['CanonicalBankReconciliationModule'] },
   'finance:gst_reconciliation': {
     routeId: 'finance:gst_reconciliation',
     section: 'finance',

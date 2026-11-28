@@ -1,0 +1,119 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { calculatePosTotals as original } from './original-pos/src/engines/posEngine.ts';
+import { buildReceiptPdfDocument } from '../src/domain/pos/engines/posEngine.ts';
+import { priceCommercialCheckout } from '../src/services/pbos-commercial-pricing.ts';
+import { getPbosOperationalState, recordBillAndRunWorkflows, syncOfflineBillsBatch, confirmBillPayment } from '../src/services/pbos-internal-workflows.ts';
+import { holdCart, refundCommercialBill, posWorkspace } from '../src/services/pbos-pos-service.ts';
+import { createInMemoryPbosAdapter, PBOS_FIRESTORE_COLLECTIONS as C } from '../src/services/pbos-firestore-store.ts';
+import type { Product } from '../src/domain/pos/types/domain.ts';
+import { importBankStatement, matchBankSettlement } from '../src/services/pbos-bank-reconciliation.ts';
+
+const product: Product = { id: 'product-1', sku: 'PG-001', barcode: '1', name: 'Test coffee', tamilName: 'காபி', category: 'coffee',
+  pricePaise: 6000, taxRatePercent: 5, taxInclusive: true, packagingCostPaise: 0, description: '', allergens: [], isVeg: true,
+  available: true, department: 'BEVERAGE', modifiers: [{ id: 'extra', name: 'Extra', tamilName: 'கூடுதல்', pricePaise: 725 }],
+  sizeOptions: [{ variant: 'LARGE', label: 'Large', pricePaise: 9000 }] };
+const row = (p: Product) => ({ sku: p.sku, name: p.name, tamilName: p.tamilName, category: p.category, priceInr: p.pricePaise / 100,
+  commercialProduct: p, unitCostInr: 0, grossMarginPct: 0, availability: 'in_stock' as const, availableOnWebsite: true,
+  descriptionEn: '', descriptionTa: '', isSignature: false, imageUrl: '', recipeId: null, recipeVersion: 1, outletId: 'valayapatty-main', updatedAt: '' });
+
+test('canonical pricing matches original integer paise engine across inclusive/exclusive taxes, modifiers, sizes and rounding', () => {
+  for (const taxInclusive of [true, false]) for (const discount of [0, 7.5, 33, 100]) for (const qty of [1, 3, 17]) {
+    const p = { ...product, taxInclusive };
+    const expected = original([{ product: p, qty, selectedModifiers: p.modifiers, sizeVariant: 'LARGE' }], discount, 0);
+    const actual = priceCommercialCheckout([row(p)], { lines: [{ sku: p.sku, qty, modifierIds: ['extra'], sizeVariant: 'LARGE' }],
+      orderType: 'TAKEAWAY', discountPercent: discount, tenders: [] }, false);
+    assert.deepEqual(actual.totals, expected);
+  }
+});
+
+test('browser prices and unknown modifiers cannot alter authoritative catalog totals; split tenders must reconcile exactly', () => {
+  const checkout = { lines: [{ sku: product.sku, qty: 1 }], orderType: 'DINE_IN' as const, discountPercent: 0,
+    tenders: [{ method: 'CASH' as const, amountPaise: 2000 }, { method: 'UPI' as const, amountPaise: 4000 }] };
+  assert.equal(priceCommercialCheckout([row(product)], checkout, true).totals.totalPaise, 6000);
+  assert.throws(() => priceCommercialCheckout([row(product)], { ...checkout, tenders: [{ method: 'CASH', amountPaise: 5999 }] }, true));
+  assert.throws(() => priceCommercialCheckout([row(product)], { ...checkout, lines: [{ sku: product.sku, qty: 1, modifierIds: ['forged'] }] }, true));
+});
+
+async function fixture() {
+  const adapter = createInMemoryPbosAdapter(); await getPbosOperationalState('valayapatty-main', { adapter });
+  await adapter.setDoc(C.menuCatalog, 'valayapatty-main__PG-001', row(product)); return adapter;
+}
+function bill(key: string, heldBillId?: string) {
+  return { outletId: 'valayapatty-main', items: [{ sku: 'PG-001', qty: 1 }], paymentMode: 'split' as const,
+    paymentStatus: 'confirmed' as const, idempotencyKey: key, createdByUid: 'cashier-a', createdByRole: 'cashier',
+    commercial: { lines: [{ sku: 'PG-001', qty: 1 }], orderType: 'DINE_IN' as const, discountPercent: 0,
+      tenders: [{ method: 'CASH' as const, amountPaise: 2000 }, { method: 'UPI' as const, amountPaise: 4000 }], heldBillId } };
+}
+test('held bill checkout, invoice/GST/journals and refund commit once in the existing canonical ledger', async () => {
+  const adapter = await fixture();
+  const held = await holdCart(adapter, 'valayapatty-main', 'cashier-a', { id: 'held-one', label: 'Table 1', orderType: 'DINE_IN',
+    discountPercent: 0, lines: [{ productId: product.id, qty: 1, modifierIds: [] }] });
+  const args = { ...bill('held-checkout', held.id), adapter };
+  const [one, two] = await Promise.all([recordBillAndRunWorkflows(args), recordBillAndRunWorkflows(args)]);
+  assert.equal(one.bill.billId, two.bill.billId); assert.equal(one.bill.grandTotalInr, 60);
+  assert.equal((await adapter.queryDocs(C.bills)).length, 1);
+  const journals = await adapter.queryDocs<any>(C.journalEntries);
+  assert.ok(journals.length >= 1); for (const { data } of journals) assert.equal(data.totalDebitPaise, data.totalCreditPaise);
+  assert.equal((await adapter.getDoc<any>(C.heldBills, held.id))?.status, 'billed');
+  await assert.rejects(recordBillAndRunWorkflows({ ...bill('another-key', held.id), adapter }), (e: any) => e.code === 'HELD_BILL_CONFLICT');
+  const credits = await Promise.all([1,2].map(() => refundCommercialBill(adapter, 'valayapatty-main', 'manager-a', {
+    billId: one.bill.billId, reason: 'Test return', refundMethod: 'CASH' })));
+  assert.equal(credits[0].id, credits[1].id); assert.equal((await adapter.queryDocs(C.creditNotes)).length, 1);
+  assert.equal((await adapter.getDoc<any>(C.bills, one.bill.billId))?.paymentStatus, 'refunded');
+  const workspace = await posWorkspace(adapter, 'valayapatty-main');
+  assert.equal('cogsPaise' in workspace.sales[0], false);
+  assert.equal('fifoCostPaise' in workspace.sales[0].items[0], false);
+});
+test('offline canonical checkout preserves advanced price selections and pending confirmation posts journal once', async () => {
+  const adapter = await fixture(); const request = bill('offline-commercial');
+  const result = await syncOfflineBillsBatch({ adapter, offlineBills: [{ ...request, offlineCreatedAt: new Date().toISOString(), paymentStatus: 'pending' }] });
+  assert.equal(result.bills[0].commercialSale?.totalPaise, 6000); assert.equal((await adapter.queryDocs(C.journalEntries)).length, 0);
+  const billId = result.bills[0].billId;
+  await Promise.all([confirmBillPayment({ adapter, billId }), confirmBillPayment({ adapter, billId })]);
+  assert.equal((await adapter.queryDocs(C.gstRegisters)).length, 1);
+});
+
+test('bank settlement matches actual split tenders once, enforces outlet isolation and rejects amount conflicts', async () => {
+  const adapter = await fixture(); const sale = await recordBillAndRunWorkflows({ ...bill('bank-sale'), adapter });
+  const rows = [{ bankAccountId: 'fixture-bank', date: '2026-11-28', utr: 'UTR-fixture', description: 'Test settlement', amountPaise: 4000, direction: 'CREDIT' as const }];
+  assert.equal((await importBankStatement(adapter, 'valayapatty-main', 'manager', rows)).inserted, 1);
+  assert.equal((await importBankStatement(adapter, 'valayapatty-main', 'manager', rows)).duplicates, 1);
+  const statement = (await adapter.queryDocs<any>(C.bankTransactions))[0];
+  await assert.rejects(matchBankSettlement(adapter, 'other-outlet', 'manager', statement.id, [sale.bill.billId]));
+  const results = await Promise.all([1,2].map(() => matchBankSettlement(adapter, 'valayapatty-main', 'manager', statement.id, [sale.bill.billNumber])));
+  assert.equal(results[0].status, 'MATCHED');
+  assert.equal((await adapter.queryDocs(C.bankMatches)).length, 1);
+  const entries = await adapter.queryDocs<any>(C.journalEntries);
+  assert.equal(entries.filter((entry) => entry.id.startsWith('settle_')).length, 1);
+});
+
+test('FIFO and FEFO select different historical lots, block expiry, and preserve allocations for refund reversal', async () => {
+  for (const rotationPolicy of ['FIFO','FEFO'] as const) {
+    const adapter = await fixture();
+    const recipes = await adapter.queryDocs<any>(C.recipes); const recipe = recipes.find((r) => r.data.sku === 'PG-001')!;
+    const ingredient = recipe.data.bomIngredients[0];
+    await adapter.setDoc(C.recipes, recipe.id, { ...recipe.data, bomIngredients: [{ ...ingredient, qtyPerUnit: 1 }] });
+    const inventoryId = `valayapatty-main__${ingredient.ingredientCode}`;
+    const inventory = (await adapter.getDoc<any>(C.inventory, inventoryId))!;
+    await adapter.setDoc(C.inventory, inventoryId, { ...inventory, rotationPolicy, totalQuantity: 106, lots: [
+      { lotId: 'expired', quantity: 100, unitCostInr: 1, purchasedAt: '2019-01-01', expiryDate: '2020-01-01' },
+      { lotId: 'old', quantity: 3, unitCostInr: 10, purchasedAt: '2020-01-01', expiryDate: '2099-01-01' },
+      { lotId: 'new', quantity: 3, unitCostInr: 20, purchasedAt: '2025-01-01', expiryDate: '2090-01-01' },
+    ] });
+    const result = await recordBillAndRunWorkflows({ ...bill(`rotation-${rotationPolicy}`), adapter });
+    expectAllocation(result.bill.inventoryAllocations!, rotationPolicy === 'FIFO' ? 'old' : 'new');
+    assert.equal((await adapter.getDoc<any>(C.inventory, inventoryId))?.quarantinedQuantity, 100);
+    await refundCommercialBill(adapter, 'valayapatty-main', 'manager', { billId: result.bill.billId, reason: 'Before preparation', refundMethod: 'CASH' });
+    assert.equal((await adapter.getDoc<any>(C.inventory, inventoryId))?.totalQuantity, 6);
+  }
+  function expectAllocation(allocations: Array<{ lotId: string }>, expected: string) { assert.deepEqual(allocations.map((a) => a.lotId), [expected]); }
+});
+
+test('original receipt PDF adapter paginates long committed invoices rather than clipping items', async () => {
+  const adapter = await fixture(); const result = await recordBillAndRunWorkflows({ ...bill('pdf-layout'), adapter });
+  const sale = result.bill.commercialSale!;
+  const pdf = buildReceiptPdfDocument({ ...sale, items: Array.from({ length: 80 }, () => sale.items[0]) });
+  assert.ok(pdf.getNumberOfPages() >= 3);
+  assert.ok(pdf.output('arraybuffer').byteLength > 1000);
+});

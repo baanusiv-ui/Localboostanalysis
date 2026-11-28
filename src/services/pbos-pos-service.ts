@@ -1,0 +1,133 @@
+import crypto from 'node:crypto';
+import { PbosPosRepository } from './pbos-pos-repository.ts';
+import type { HeldBill, ReceiptPrinterConfig, ReturnRefundRecord, Sale, Recipe } from '../domain/pos/types/domain.ts';
+import { buildJournalEntriesForSaleCancellation } from '../domain/pos/engines/accountingEngine.ts';
+import { PBOS_FIRESTORE_COLLECTIONS as C, PbosPersistenceError, type PbosPersistenceAdapter } from './pbos-firestore-store.ts';
+import { catalogProduct, scopedCatalog, type CommercialCheckout } from './pbos-commercial-pricing.ts';
+import { getPbosOperationalState, computeAnalyticsSnapshot, type PbosOrderRecord, type PbosBillRecord, type PbosInventoryBatch } from './pbos-internal-workflows.ts';
+
+export const DEFAULT_PRINTER: ReceiptPrinterConfig = {
+  printerName: 'Browser receipt printer', paperWidthMm: 80, connectionType: 'BROWSER_PRINT', networkIp: '',
+  headerEnglish: 'Paanagam Café', headerTamil: 'பானகம் கஃபே', gstin: '', footerNote: 'Thank you · நன்றி',
+  autoPrintOnSale: false, kickCashDrawer: false, gatewayConnected: false,
+};
+export function redactBillCosts(bill: PbosBillRecord): PbosBillRecord {
+  if (!bill.commercialSale) { const { inventoryAllocations, ...safe } = bill; return safe; }
+  const { cogsPaise, historicalProfitSnapshot, ...sale } = bill.commercialSale;
+  const items = sale.items.map(({ fifoCostPaise, historicalIngredientCostPaise, historicalPackagingCostPaise,
+    historicalOverheadPaise, historicalGrossProfitPaise, ...item }) => item);
+  const { inventoryAllocations, ...safe } = bill;
+  return { ...safe, commercialSale: { ...sale, items } as Sale };
+}
+export async function posWorkspace(adapter: PbosPersistenceAdapter, outletId: string) {
+  const state = await getPbosOperationalState(outletId, { adapter });
+  const repository = new PbosPosRepository(adapter, outletId);
+  const [held, credits, settings] = await Promise.all([
+    repository.heldBills(), repository.creditNotes(), repository.printer(),
+  ]);
+  return { products: scopedCatalog(state.catalog, outletId).map(catalogProduct),
+    receiptConfigured: Boolean(process.env.WHATSAPP_ACCESS_TOKEN || process.env.META_WHATSAPP_ACCESS_TOKEN),
+    sales: state.bills.filter((b) => b.commercialSale).map((b) => redactBillCosts(b).commercialSale!),
+    heldBills: held, returnRefunds: credits, receiptPrinterConfig: settings || DEFAULT_PRINTER,
+    // Only operational quantity/recipe projections; no cost snapshots are exposed here.
+    recipes: state.recipes.filter((r) => r.status === 'published').map((r) => ({ id: r.recipeId, productId: r.sku,
+      version: r.version, approved: true, yieldPortions: r.yieldServings, packagingCostPaise: 0, energyAllocationPaise: 0,
+      ingredients: r.bomIngredients.map((i) => ({ ingredientId: i.ingredientCode, qty: i.qtyPerUnit, qtyPerBatch: i.qtyPerUnit,
+        prepLossPercent: 0, cookLossPercent: 0, unit: i.unit === 'ltr' ? 'l' : i.unit })) as Recipe['ingredients'] })),
+    ingredients: state.inventory.map((i) => ({ id: i.ingredientCode, name: i.ingredientName, unit: i.unit })),
+    batches: state.inventory.map((i) => ({ id: i.ingredientCode, ingredientId: i.ingredientCode, branchId: outletId,
+      remainingQty: i.lots.filter((lot) => !lot.expiryDate || lot.expiryDate.slice(0,10) >= new Date().toISOString().slice(0,10)).reduce((sum,lot) => sum + lot.quantity, 0) })),
+  };
+}
+export async function holdCart(adapter: PbosPersistenceAdapter, outletId: string, uid: string, input: {
+  id: string; label: string; orderType: HeldBill['orderType']; tableNumber?: string; discountPercent: number; lines: HeldBill['lines'];
+}) {
+  if (!/^[\w-]{1,100}$/.test(input.id) || !Array.isArray(input.lines) || !input.lines.length || input.lines.length > 100 ||
+    !Number.isFinite(input.discountPercent) || input.discountPercent < 0 || input.discountPercent > 100 ||
+    !['DINE_IN','TAKEAWAY','DELIVERY','QR_TABLE','ONLINE'].includes(input.orderType)) throw new PbosPersistenceError('INVALID_HELD_CART', 'Invalid held cart.', 422);
+  if (input.lines.some((l) => !l.productId || !Number.isInteger(l.qty) || l.qty < 1 || l.qty > 500 || !Array.isArray(l.modifierIds))) throw new PbosPersistenceError('INVALID_HELD_CART', 'Invalid held cart line.', 422);
+  const id = `${outletId}__${input.id}`;
+  return adapter.runTransaction(async (tx) => {
+    const existing = await tx.get<any>(C.heldBills, id);
+    if (existing) {
+      if (existing.createdByUid !== uid || existing.status !== 'held') throw new PbosPersistenceError('HELD_BILL_CONFLICT', 'Held bill key already used.', 409);
+      return existing;
+    }
+    const held = { ...input, id, tableNumber: input.tableNumber || '', outletId, createdByUid: uid,
+      createdAt: new Date().toISOString(), status: 'held' };
+    tx.create(C.heldBills, id, held); return held;
+  });
+}
+export async function cancelHeldCart(adapter: PbosPersistenceAdapter, outletId: string, id: string, uid: string) {
+  return adapter.runTransaction(async (tx) => {
+    const held = await tx.get<any>(C.heldBills, id);
+    if (!held || held.outletId !== outletId) throw new PbosPersistenceError('HELD_BILL_NOT_FOUND', 'Held bill not found.', 404);
+    if (held.status !== 'held') throw new PbosPersistenceError('HELD_BILL_CONFLICT', 'Held bill already checked out.', 409);
+    tx.set(C.heldBills, id, { ...held, status: 'cancelled', cancelledByUid: uid, updatedAt: new Date().toISOString() });
+  });
+}
+export async function refundCommercialBill(adapter: PbosPersistenceAdapter, outletId: string, uid: string, input: {
+  billId: string; reason: string; refundMethod: ReturnRefundRecord['refundMethod'];
+}) {
+  if (!input.reason?.trim() || !['CASH','UPI','CARD','ONLINE'].includes(input.refundMethod)) throw new PbosPersistenceError('INVALID_REFUND', 'Provide refund method and reason.', 422);
+  return adapter.runTransaction(async (tx) => {
+    const bill = await tx.get<PbosBillRecord>(C.bills, input.billId);
+    if (!bill || bill.outletId !== outletId) throw new PbosPersistenceError('BILL_NOT_FOUND', 'Bill not found.', 404);
+    const prior = await tx.get<ReturnRefundRecord>(C.creditNotes, bill.billId);
+    if (prior) return prior;
+    const sale = bill.commercialSale;
+    if (!sale || bill.paymentStatus !== 'confirmed') throw new PbosPersistenceError('REFUND_STATE_CONFLICT', 'Only a paid canonical commercial bill can be refunded.', 409);
+    const restored = sale.kdsStatus === 'NEW' || sale.preparationStateAtCancel === 'NEW';
+    const allBills = await tx.list<PbosBillRecord>(C.bills, { field: 'outletId', value: outletId });
+    const allOrders = await tx.list<PbosOrderRecord>(C.orders, { field: 'outletId', value: outletId });
+    const now = new Date().toISOString();
+    const inventory = new Map<string, PbosInventoryBatch>();
+    if (restored) for (const allocation of bill.inventoryAllocations || []) {
+      const id = `${outletId}__${allocation.ingredientCode}`;
+      let batch = inventory.get(id) || await tx.get<PbosInventoryBatch>(C.inventory, id);
+      if (!batch) throw new PbosPersistenceError('RETURN_INVENTORY_MISSING', 'Original inventory record is missing; refund requires reconciliation.', 409);
+      batch = structuredClone(batch);
+      const lot = batch.lots.find((l) => l.lotId === allocation.lotId);
+      if (lot) lot.quantity += allocation.quantity;
+      else { const { ingredientCode, ...originalLot } = allocation; batch.lots.push(originalLot); }
+      batch.totalQuantity = batch.lots.filter((l) => !l.expiryDate || l.expiryDate.slice(0,10) >= now.slice(0,10)).reduce((sum, l) => sum + l.quantity, 0); batch.updatedAt = now; inventory.set(id, batch);
+    }
+    for (const [id, batch] of inventory) tx.set(C.inventory, id, batch);
+    const entries = sale.totalPaise ? buildJournalEntriesForSaleCancellation({ sale, stockRestored: restored, postedBy: uid }) : [];
+    for (const [index, entry] of entries.entries()) {
+      const id = `credit_${bill.billId}_${index}`;
+      // Original cancellation assumes one tender. Match the actual authorized refund method.
+      if (index === 0) for (const line of entry.lines) if (line.creditPaise === sale.totalPaise) {
+        line.accountCode = input.refundMethod === 'CASH' ? '1010' : '1040';
+        line.accountName = input.refundMethod === 'CASH' ? 'Cash in Hand (Sales Drawer)' : 'UPI & Card Clearing Receivable';
+      }
+      tx.create(C.journalEntries, id, { ...entry, id, outletId });
+    }
+    const record: ReturnRefundRecord = { id: bill.billId, saleId: bill.billId, billNumber: bill.billNumber, branchId: outletId,
+      reason: input.reason.trim().slice(0,500), refundMethod: input.refundMethod, amountPaise: sale.totalPaise,
+      stockAction: restored ? 'STOCK_RESTORED' : 'WASTAGE_LOGGED', processedByUid: uid, processedByName: uid, createdAt: now };
+    tx.create(C.creditNotes, bill.billId, { ...record, outletId, creditNoteNumber: `CN-${bill.billNumber}` });
+    tx.create(C.gstRegisters, `credit_${bill.billId}`, { outletId, billId: bill.billId, kind: 'credit_note',
+      taxPaise: -sale.taxPaise, netPaise: -(sale.totalPaise - sale.taxPaise), totalPaise: -sale.totalPaise, createdAt: now });
+    const refundedBill: PbosBillRecord = { ...bill, paymentStatus: 'refunded', commercialSale: { ...sale,
+      paymentStatus: 'REFUNDED', kdsStatus: 'CANCELLED', refundedAt: now, cancellationReason: record.reason, stockReversalApplied: record.stockAction } };
+    tx.set(C.bills, bill.billId, refundedBill);
+    tx.set(C.analytics, outletId, computeAnalyticsSnapshot(outletId, allBills.map((row) => row.id === bill.billId ? refundedBill : row.data), allOrders.map((row) => row.data)));
+    tx.create(C.stockMovements, `return_${bill.billId}`, { outletId, billId: bill.billId, kind: record.stockAction,
+      allocations: bill.inventoryAllocations || [], createdAt: now, recordedByUid: uid });
+    tx.create(C.internalEvents, `refund_${bill.billId}`, { outletId, entityId: bill.billId, eventType: 'bill_refunded', createdAt: now,
+      executionId: `refund_${bill.billId}`, workflow: 'bill_to_analytics', idempotencyKey: `refund_${bill.billId}`,
+      status: 'completed', attempts: 1, summary: 'Credit note, accounting reversal and stock disposition committed.', relatedEntityId: bill.billId, executedAt: now });
+    return record;
+  });
+}
+export async function savePrinter(adapter: PbosPersistenceAdapter, outletId: string, input: ReceiptPrinterConfig) {
+  if (![58,80].includes(input.paperWidthMm) || input.connectionType !== 'BROWSER_PRINT' || input.gatewayConnected || input.kickCashDrawer) {
+    throw new PbosPersistenceError('PRINTER_GATEWAY_REQUIRED', 'Only browser printing is available until authorized hardware is connected.', 422);
+  }
+  const setting = { ...DEFAULT_PRINTER, paperWidthMm: input.paperWidthMm,
+    headerEnglish: String(input.headerEnglish || '').slice(0,200), headerTamil: String(input.headerTamil || '').slice(0,200),
+    gstin: String(input.gstin || '').slice(0,20), footerNote: String(input.footerNote || '').slice(0,300),
+    autoPrintOnSale: Boolean(input.autoPrintOnSale), outletId };
+  await adapter.setDoc(C.posSettings, `${outletId}__printer`, setting); return setting;
+}

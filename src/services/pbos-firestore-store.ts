@@ -32,6 +32,18 @@ import {
 } from '../db/firestore-rest.ts';
 
 export const PBOS_FIRESTORE_COLLECTIONS = {
+  receiptIntents: 'pbosReceiptIntents',
+  receiptProviderEvents: 'pbosReceiptProviderEvents',
+  heldBills: 'pbosHeldBills',
+  creditNotes: 'pbosCreditNotes',
+  journalEntries: 'pbosJournalEntries',
+  gstRegisters: 'pbosGstRegisters',
+  receiptCounters: 'pbosReceiptCounters',
+  posSettings: 'pbosPosSettings',
+  stockMovements: 'pbosStockMovements',
+  bankTransactions: 'pbosBankTransactions',
+  bankMatches: 'pbosBankMatches',
+  bankAccounts: 'pbosBankAccounts',
   bills: 'pbosBills',
   orders: 'pbosOrders',
   inventory: 'pbosInventory',

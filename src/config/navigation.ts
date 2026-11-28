@@ -162,6 +162,7 @@ export const NAV_SECTIONS: NavSectionConfig[] = [
     defaultSubTab: 'gst_reconciliation',
     allowedRoles: ['owner', 'administrator', 'manager'],
     subTabs: [
+      { id: 'bank_reconciliation', label: 'Bank Reconciliation', description: 'Original UTR matching backed by canonical paise tenders and settlement journals' },
       {
         id: 'gst_reconciliation',
         label: 'GST & Cash Reconciliation',

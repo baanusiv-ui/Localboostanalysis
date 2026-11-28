@@ -215,6 +215,8 @@ const PbosOperationsHubModule = lazy(() =>
     default: m.PbosOperationsHubModule,
   }))
 );
+const CanonicalPosBillingModule = lazy(() => import('./components/pos/CanonicalPosBillingModule').then((module) => ({ default: module.CanonicalPosBillingModule })));
+const CanonicalBankReconciliationModule = lazy(() => import('./components/pos/CanonicalBankReconciliationModule').then((module) => ({ default: module.CanonicalBankReconciliationModule })));
 const PublicWebsitePage = lazy(() =>
   import('./components/PublicWebsitePage').then((m) => ({
     default: m.PublicWebsitePage,
@@ -802,7 +804,7 @@ function AuthenticatedApp() {
 
       // 2. BILLING (3 sub-tabs)
       case 'billing:pos_counter':
-        return <PbosOperationsHubModule mode="billing_pos" userRole={role} />;
+        return <CanonicalPosBillingModule userRole={role} />;
       case 'billing:falooda_pos':
         return (
           <FaloodaPosModule
@@ -831,6 +833,8 @@ function AuthenticatedApp() {
       // 5. FINANCE (2 sub-tabs — strictly blocked on backend & UI for cashiers/customers)
       case 'finance:gst_reconciliation':
         return <PbosOperationsHubModule mode="finance_gst" userRole={role} />;
+      case 'finance:bank_reconciliation':
+        return <CanonicalBankReconciliationModule />;
       case 'finance:financial_economics':
         return (
           <FinancialPerformanceUnitEconomics

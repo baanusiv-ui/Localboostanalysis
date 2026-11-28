@@ -1,0 +1,75 @@
+/** Production adapter for the original POS engine at c29e923a4c6134b9fddd0bfacb7490b06ecf0606.
+ * No seed data, browser context or client-supplied prices enter this boundary.
+ */
+import { calculatePosTotals, validateSplitPayments } from '../domain/pos/engines/posEngine.ts';
+import type { Product, PaymentSplit, ProductSizeVariant, OrderType } from '../domain/pos/types/domain.ts';
+import type { PbosMenuProductCatalogEntry } from './pbos-internal-workflows.ts';
+import { PbosPersistenceError } from './pbos-firestore-store.ts';
+
+export interface CommercialLineRequest {
+  sku: string;
+  qty: number;
+  sizeVariant?: ProductSizeVariant;
+  modifierIds?: string[];
+  substitutionOverrides?: Record<string, string>;
+}
+export interface CommercialCheckout {
+  lines: CommercialLineRequest[];
+  orderType: OrderType;
+  discountPercent: number;
+  tenders: PaymentSplit[];
+  tableNumber?: string;
+  heldBillId?: string;
+}
+export function scopedCatalog<T extends PbosMenuProductCatalogEntry>(rows: T[], outletId: string): T[] {
+  const bySku = new Map<string, T>();
+  // Unscoped legacy catalog belongs only to the original outlet, not every branch.
+  for (const item of rows) if (!item.outletId && outletId === 'valayapatty-main') bySku.set(item.sku, item);
+  for (const item of rows) if (item.outletId === outletId) bySku.set(item.sku, item);
+  return [...bySku.values()];
+}
+export function catalogProduct(item: PbosMenuProductCatalogEntry): Product {
+  if (item.commercialProduct) return { ...item.commercialProduct,
+    available: item.commercialProduct.available && item.availability !== 'sold_out' };
+  return { id: item.sku, sku: item.sku, barcode: '', name: item.name, tamilName: item.tamilName,
+    category: item.category, pricePaise: Math.round(item.priceInr * 100), taxRatePercent: 5,
+    taxInclusive: false, packagingCostPaise: 0, description: item.descriptionEn, allergens: [],
+    isVeg: true, available: item.availability !== 'sold_out', department: 'BEVERAGE', modifiers: [],
+    imageUrl: item.imageUrl, recipeId: item.recipeId || undefined };
+}
+function invalid(message: string): never { throw new PbosPersistenceError('INVALID_COMMERCIAL_CHECKOUT', message, 422); }
+export function priceCommercialCheckout(catalog: PbosMenuProductCatalogEntry[], request: CommercialCheckout, confirmed: boolean) {
+  if (!request || !Array.isArray(request.lines) || !request.lines.length || request.lines.length > 100) invalid('Choose 1–100 bill lines.');
+  if (!['DINE_IN','TAKEAWAY','DELIVERY','QR_TABLE','ONLINE'].includes(request.orderType)) invalid('Invalid order type.');
+  if (!Number.isFinite(request.discountPercent) || request.discountPercent < 0 || request.discountPercent > 100) invalid('Discount must be between 0 and 100 percent.');
+  const bySku = new Map(catalog.map((item) => [item.sku, item]));
+  const lines = request.lines.map((line) => {
+    if (!line || typeof line.sku !== 'string') invalid('Each line requires an outlet catalog SKU.');
+    const row = bySku.get(line.sku);
+    if (!row) invalid(`SKU '${line.sku}' is not configured for this outlet.`);
+    const product = catalogProduct(row);
+    if (!product.available || product.sku !== row.sku) invalid(`SKU '${line.sku}' is unavailable.`);
+    if (!Number.isSafeInteger(line.qty) || line.qty < 1 || line.qty > 500) invalid('Quantity must be an integer from 1 to 500.');
+    for (const value of [product.pricePaise, ...product.modifiers.map((m) => m.pricePaise), ...(product.sizeOptions || []).map((s) => s.pricePaise)]) {
+      if (!Number.isSafeInteger(value) || value < 0 || value > 1_000_000_000) invalid('Catalog prices must be non-negative integer paise.');
+    }
+    if (!Number.isFinite(product.taxRatePercent) || product.taxRatePercent < 0 || product.taxRatePercent > 28 || typeof product.taxInclusive !== 'boolean') invalid('Invalid catalog GST configuration.');
+    const ids = line.modifierIds || [];
+    if (!Array.isArray(ids) || new Set(ids).size !== ids.length || ids.some((id) => !product.modifiers.some((m) => m.id === id))) invalid('Unknown or duplicate modifier.');
+    const sizeVariant = line.sizeVariant || 'REGULAR';
+    if (!['SMALL','REGULAR','LARGE'].includes(sizeVariant) ||
+      (sizeVariant !== 'REGULAR' && !product.sizeOptions?.some((size) => size.variant === sizeVariant))) invalid('Size is not configured.');
+    if (Object.keys(line.substitutionOverrides || {}).length) invalid('Substitutions require an approved BOM adapter before checkout.');
+    return { product, qty: line.qty, selectedModifiers: product.modifiers.filter((m) => ids.includes(m.id)), sizeVariant };
+  });
+  const totals = calculatePosTotals(lines, request.discountPercent, 0);
+  if (![totals.subtotalPaise, totals.discountPaise, totals.taxPaise, totals.totalPaise].every(Number.isSafeInteger)) invalid('Monetary overflow.');
+  const tenders = request.tenders || [];
+  if (!Array.isArray(tenders) || tenders.length > 10 || tenders.some((t) =>
+    !t || !['CASH','UPI','CARD','ONLINE'].includes(t.method) || !Number.isSafeInteger(t.amountPaise) || t.amountPaise <= 0)) invalid('Invalid payment tenders.');
+  const payment = validateSplitPayments(totals.totalPaise, tenders);
+  // Original engine permits overpayment; canonical ledger records applied tender only.
+  // Change is handled by the cashier before capture, never silently assigned to a tender.
+  if (confirmed && ((totals.totalPaise > 0 && !payment.valid) || payment.paidPaise !== totals.totalPaise)) invalid('Applied tenders must equal the exact bill total.');
+  return { totals, lines, payment, tenders };
+}

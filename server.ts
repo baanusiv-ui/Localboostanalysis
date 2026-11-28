@@ -1,4 +1,5 @@
 import 'dotenv/config';
+import { startPbosReceiptRecoveryWorker } from './src/services/pbos-internal-workflows.ts';
 import express from 'express';
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -11420,9 +11421,13 @@ async function startServer() {
       `Paanagam Intelligence API & Owner Dashboard listening on port ${PORT} (NODE_ENV=${process.env.NODE_ENV || 'development'})`
     );
   });
+  const workerEnabled = process.env.PBOS_RECEIPT_WORKER_ENABLED === '1' ||
+    (process.env.NODE_ENV === 'production' && process.env.PBOS_RECEIPT_WORKER_ENABLED !== '0');
+  const stopReceiptWorker = workerEnabled ? startPbosReceiptRecoveryWorker() : () => {};
 
   // Graceful shutdown for Cloud Run scale-to-zero (SIGTERM) without dropping in-flight requests
   const shutdown = (signal: string) => {
+    stopReceiptWorker();
     console.log(`Received ${signal}; draining in-flight HTTP requests...`);
     server.close(() => {
       process.exit(0);

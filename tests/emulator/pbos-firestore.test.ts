@@ -37,6 +37,8 @@ test('rules reject anonymous, unverified, staff, and owner direct canonical acce
     await assertFails(getDocs(collection(client, C.inventory)));
     await assertFails(setDoc(doc(client, C.bills, 'BILL-forged'), { outletId: 'other', paymentStatus: 'confirmed' }));
     await assertFails(setDoc(doc(client, C.idempotency, 'forged'), { outletId: 'other', idempotencyKey: 'forged' }));
+    await assertFails(getDoc(doc(client, C.journalEntries, 'private-ledger')));
+    await assertFails(getDoc(doc(client, C.receiptIntents, 'private-recipient')));
   }
 });
 
