@@ -28,7 +28,7 @@ export async function getOrCreateSqlUser(params: {
 }) {
   const cleanEmail = params.email.trim();
   const cleanName = (params.name || cleanEmail.split('@')[0] || 'Restaurant Owner').trim();
-  const role = params.role || 'owner';
+  const role = params.role || 'viewer';
 
   try {
     const result = await db

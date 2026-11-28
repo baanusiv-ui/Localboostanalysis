@@ -369,7 +369,9 @@ export async function ensureUserWorkspace(
 
       return {
         organisationId: org.id,
-        role: selfMember?.role || 'owner',
+        role:
+          selfMember?.role ||
+          (org.ownerUid === uid && isPresetGmbOwner ? 'owner' : 'customer'),
       };
     }
 

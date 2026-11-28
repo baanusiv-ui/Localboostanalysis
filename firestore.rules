@@ -116,7 +116,7 @@ service cloud.firestore {
 
     function isValidMember(data) {
       return data.keys().hasAll(['id', 'organisationId', 'ownerUid', 'userUid', 'email', 'displayName', 'role', 'status', 'createdAt'])
-        && data.keys().hasOnly(['id', 'organisationId', 'ownerUid', 'userUid', 'email', 'displayName', 'role', 'outletId', 'status', 'createdAt'])
+        && data.keys().hasOnly(['id', 'organisationId', 'ownerUid', 'userUid', 'email', 'displayName', 'role', 'outletId', 'assignedOutletIds', 'status', 'createdAt', 'activatedAt'])
         && data.id is int && data.id > 0
         && data.organisationId is int && data.organisationId > 0
         && isValidId(data.ownerUid)
@@ -126,8 +126,10 @@ service cloud.firestore {
         && data.displayName is string && data.displayName.size() > 0 && data.displayName.size() <= 160
         && data.role in ['owner', 'administrator', 'manager', 'cashier', 'kitchen_staff', 'marketing_staff', 'customer', 'operator', 'viewer']
         && (!('outletId' in data) || (data.outletId is string && data.outletId.size() <= 64))
+        && (!('assignedOutletIds' in data) || (data.assignedOutletIds is list && data.assignedOutletIds.size() <= 20))
         && data.status in ['active', 'invited', 'suspended']
-        && data.createdAt is string && data.createdAt.size() <= 64;
+        && data.createdAt is string && data.createdAt.size() <= 64
+        && (!('activatedAt' in data) || (data.activatedAt is string && data.activatedAt.size() <= 64));
     }
 
     function isValidAuditLog(data) {
@@ -1487,18 +1489,42 @@ service cloud.firestore {
         && d.useTemplatesForAutoReply is bool;
     }
 
+    function isPbosId(id) {
+      return id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_.+:\\-]+$');
+    }
+
     function isPbosCol(c) {
-      return c.matches('^pbos(Bills|Orders|Inventory|Recipes|ShiftClosings|MigrationRuns|InternalEvents)$');
+      return c.matches('^pbos(Bills|Orders|Inventory|Purchases|Recipes|Sops|ShiftClosings|LoyaltyCustomers|WinBackRecommendations|Reviews|ReceiptDeliveries|InternalEvents|Idempotency|FailedEventRetries|Reconciliations|MenuCatalog|Analytics|Outlets|MigrationBackups|MigrationRuns|MigrationCheckpoints|MigrationConflicts|TrainingChecklists|RecipeMedia|Offers)$');
+    }
+
+    function isPbosImmutableCol(c) {
+      return c in ['pbosInternalEvents', 'pbosIdempotency', 'pbosReconciliations', 'pbosMigrationBackups', 'pbosMigrationCheckpoints', 'pbosAnalytics'];
+    }
+
+    function isValidPbosDoc(col, d) {
+      return isNotDashboardChatAgentWrite(d)
+        && d is map && d.size() <= 80
+        && optStr(d, 'outletId', 64)
+        && optStr(d, 'idempotencyKey', 200)
+        && optStr(d, 'createdAt', 64)
+        && optStr(d, 'updatedAt', 64)
+        && (col != 'pbosIdempotency' || ('idempotencyKey' in d && 'outletId' in d))
+        && (!('paymentStatus' in d) || d.paymentStatus in ['confirmed', 'pending', 'refunded'])
+        && (!('acceptanceStatus' in d) || d.acceptanceStatus in ['pending', 'accepted_by_provider', 'queued_retry', 'failed_max_attempts']);
+    }
+
+    function isStudioEntityCol(c) {
+      return c in ['aiConfigs', 'customerFeedbackAnalyses', 'customerPainPoints', 'painPointSummary', 'menuIntelligenceMeta', 'menuAvailabilityOverrides', 'contentStudioSettings', 'dailyCampaignRecommendations', 'campaignPerformance', 'campaignLearningSummary', 'registeredDevices', 'rtcfConfigs'];
     }
 
     function isMasterCol(c) {
-      return c in ['backupManifests', 'appPreferences', 'systemHealthSnapshots', 'publishingJobs', 'ecosystemRecords', 'customer_feedback_unified', 'rtcfGoogleHistory', 'rtcfMetaHistory'] || isPbosCol(c);
+      return c in ['backupManifests', 'appPreferences', 'systemHealthSnapshots', 'publishingJobs', 'ecosystemRecords', 'customer_feedback_unified', 'rtcfGoogleHistory', 'rtcfMetaHistory'] || isStudioEntityCol(c) || isPbosCol(c);
     }
 
     function isValidMasterSubdoc(col, d) {
       return isNotDashboardChatAgentWrite(d)
         && (
-          (col in ['rtcfGoogleHistory', 'rtcfMetaHistory'] && isValidStudioEntity(d))
+          ((col in ['rtcfGoogleHistory', 'rtcfMetaHistory'] || isStudioEntityCol(col)) && isValidStudioEntity(d))
           || (
             d.restaurantId is int && d.restaurantId > 0
             && isValidId(d.ownerUid) && d.ownerUid == request.auth.uid
@@ -1510,7 +1536,7 @@ service cloud.firestore {
               || (col == 'publishingJobs' && d.channel is string)
               || (col == 'ecosystemRecords' && d.recordType is string)
               || (col == 'customer_feedback_unified' && d.requiresOwnerApproval is bool)
-              || (isPbosCol(col) && d.outletId is string && d.outletId.size() <= 64)
+              || (isPbosCol(col) && isValidPbosDoc(col, d))
             )
           )
         );
@@ -1543,14 +1569,16 @@ service cloud.firestore {
         allow get: if isValidId(orgId) && isValidId(memberId) && isVerifiedUser()
           && (existing().ownerUid == request.auth.uid || existing().userUid == request.auth.uid);
         allow list: if isVerifiedUser() && resource.data.ownerUid == request.auth.uid;
-        allow create: if isValidId(orgId) && isValidId(memberId) && isOrgOwner(orgId) && isValidMember(incoming());
+        allow create: if isValidId(orgId) && isValidId(memberId) && isOrgOwner(orgId) && isValidMember(incoming())
+          && (incoming().role != 'owner' || incoming().userUid == request.auth.uid);
         allow update: if isValidId(orgId) && isValidId(memberId) && isOrgOwner(orgId) && isValidMember(incoming())
           && incoming().id == existing().id
           && incoming().organisationId == existing().organisationId
           && incoming().ownerUid == existing().ownerUid
           && incoming().createdAt == existing().createdAt
-          && incoming().diff(existing()).affectedKeys().hasOnly(['role', 'outletId', 'status', 'displayName', 'email']);
-        allow delete: if isValidId(orgId) && isValidId(memberId) && isOrgOwner(orgId);
+          && (incoming().role == existing().role || (existing().role != 'owner' && incoming().role != 'owner'))
+          && incoming().diff(existing()).affectedKeys().hasOnly(['role', 'outletId', 'assignedOutletIds', 'status', 'displayName', 'email', 'activatedAt']);
+        allow delete: if isValidId(orgId) && isValidId(memberId) && isOrgOwner(orgId) && existing().role != 'owner';
       }
 
       match /auditLogs/{logId} {
@@ -1560,6 +1588,16 @@ service cloud.firestore {
         allow update: if false;
         allow delete: if false;
       }
+    }
+
+    match /{pbosCol}/{docId} {
+      allow get: if isPbosCol(pbosCol) && isPbosId(docId) && isVerifiedUser();
+      allow list: if isPbosCol(pbosCol) && isVerifiedUser() && resource.data is map;
+      allow create: if isPbosCol(pbosCol) && isPbosId(docId) && isVerifiedUser() && isValidPbosDoc(pbosCol, incoming());
+      allow update: if isPbosCol(pbosCol) && !isPbosImmutableCol(pbosCol) && isPbosId(docId) && isVerifiedUser()
+        && isValidPbosDoc(pbosCol, incoming())
+        && (!('outletId' in existing()) || incoming().outletId == existing().outletId);
+      allow delete: if isPbosCol(pbosCol) && !isPbosImmutableCol(pbosCol) && pbosCol != 'pbosBills' && isPbosId(docId) && isVerifiedUser();
     }
 
     match /restaurants/{restaurantId} {
@@ -1942,7 +1980,7 @@ service cloud.firestore {
         allow list: if isVerifiedUser() && resource.data.ownerUid == request.auth.uid;
         allow create: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidPosStockMovement(incoming());
         allow update: if false;
-        allow delete: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
+        allow delete: if false;
       }
 
       match /posOperatingExpenses/{docId} {
@@ -2317,78 +2355,12 @@ service cloud.firestore {
         allow delete: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
       }
 
-      match /aiConfigs/{docId} {
-        allow get, delete: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
-        allow list: if isVerifiedUser() && resource.data.ownerUid == request.auth.uid;
-        allow create, update: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidStudioEntity(incoming());
-      }
-
-      match /customerFeedbackAnalyses/{docId} {
-        allow get, delete: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
-        allow list: if isVerifiedUser() && resource.data.ownerUid == request.auth.uid;
-        allow create, update: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidStudioEntity(incoming());
-      }
-
-      match /customerPainPoints/{docId} {
-        allow get, delete: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
-        allow list: if isVerifiedUser() && resource.data.ownerUid == request.auth.uid;
-        allow create, update: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidStudioEntity(incoming());
-      }
-
-      match /painPointSummary/{docId} {
-        allow get, delete: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
-        allow list: if isVerifiedUser() && resource.data.ownerUid == request.auth.uid;
-        allow create, update: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidStudioEntity(incoming());
-      }
-
-      match /menuIntelligenceMeta/{docId} {
-        allow get, delete: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
-        allow list: if isVerifiedUser() && resource.data.ownerUid == request.auth.uid;
-        allow create, update: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidStudioEntity(incoming());
-      }
-
-      match /menuAvailabilityOverrides/{docId} {
-        allow get, delete: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
-        allow list: if isVerifiedUser() && resource.data.ownerUid == request.auth.uid;
-        allow create, update: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidStudioEntity(incoming());
-      }
-
-      match /contentStudioSettings/{docId} {
-        allow get, delete: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
-        allow list: if isVerifiedUser() && resource.data.ownerUid == request.auth.uid;
-        allow create, update: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidStudioEntity(incoming());
-      }
-
-      match /dailyCampaignRecommendations/{docId} {
-        allow get, delete: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
-        allow list: if isVerifiedUser() && resource.data.ownerUid == request.auth.uid;
-        allow create, update: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidStudioEntity(incoming());
-      }
-
-      match /campaignPerformance/{docId} {
-        allow get, delete: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
-        allow list: if isVerifiedUser() && resource.data.ownerUid == request.auth.uid;
-        allow create, update: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidStudioEntity(incoming());
-      }
-
-      match /campaignLearningSummary/{docId} {
-        allow get, delete: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
-        allow list: if isVerifiedUser() && resource.data.ownerUid == request.auth.uid;
-        allow create, update: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidStudioEntity(incoming());
-      }
-
       match /aiAnalysisHistory/{docId} {
         allow get: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
         allow list: if isVerifiedUser() && resource.data.ownerUid == request.auth.uid;
         allow create: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidStudioEntity(incoming());
         allow update: if false;
         allow delete: if false;
-      }
-
-      match /registeredDevices/{docId} {
-        allow get, delete: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
-        allow list: if isVerifiedUser() && resource.data.ownerUid == request.auth.uid;
-        allow create, update: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidStudioEntity(incoming());
       }
 
       match /syncConflicts/{docId} {
@@ -2412,12 +2384,6 @@ service cloud.firestore {
         allow create: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidStudioEntity(incoming());
         allow update: if false;
         allow delete: if false;
-      }
-
-      match /rtcfConfigs/{docId} {
-        allow get, delete: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
-        allow list: if isVerifiedUser() && resource.data.ownerUid == request.auth.uid;
-        allow create, update: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidStudioEntity(incoming());
       }
 
       match /rtcfCampaignBriefs/{docId} {
@@ -2507,7 +2473,7 @@ service cloud.firestore {
         allow get: if isMasterCol(masterCol) && isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
         allow list: if isMasterCol(masterCol) && isVerifiedUser() && resource.data.ownerUid == request.auth.uid;
         allow create, update: if isMasterCol(masterCol) && isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidMasterSubdoc(masterCol, incoming());
-        allow delete: if masterCol in ['backupManifests', 'publishingJobs', 'ecosystemRecords', 'customer_feedback_unified'] && isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
+        allow delete: if (masterCol in ['backupManifests', 'publishingJobs', 'ecosystemRecords', 'customer_feedback_unified'] || isStudioEntityCol(masterCol)) && isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
       }
     }
   }

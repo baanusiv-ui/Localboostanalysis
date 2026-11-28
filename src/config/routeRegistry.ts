@@ -1,4 +1,4 @@
-import { NAV_SECTIONS, type NavSectionId } from './navigation';
+import { NAV_SECTIONS, type NavSectionId } from './navigation.ts';
 
 export type PrimarySectionId = NavSectionId;
 

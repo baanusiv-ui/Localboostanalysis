@@ -21,6 +21,7 @@ import {
 } from 'lucide-react';
 import { apiRequest, type WorkspaceRole } from '../../lib/api';
 import { canViewRestrictedFinancials } from '../../lib/pbos-rbac';
+import { ResponsiveTableContainer } from '../ResponsiveTableContainer';
 
 export type PbosHubMode =
   | 'billing_pos'
@@ -506,7 +507,7 @@ export function PbosOperationsHubModule({
               <h3 className="text-sm font-semibold text-[#3E2723] dark:text-[#FFF8E7]">
                 Recent PBOS Bills ({bills.length})
               </h3>
-              <div className="overflow-x-auto">
+              <ResponsiveTableContainer>
                 <table className="w-full text-xs">
                   <thead>
                     <tr className="border-b border-[#E8DEC8] dark:border-[#3E2B21] text-left text-[#6B5142] dark:text-[#D4C2AD]">
@@ -535,7 +536,7 @@ export function PbosOperationsHubModule({
                     ))}
                   </tbody>
                 </table>
-              </div>
+              </ResponsiveTableContainer>
             </div>
           )}
         </div>

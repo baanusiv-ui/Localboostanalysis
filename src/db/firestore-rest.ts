@@ -584,6 +584,94 @@ export function loadGeneratedMedia(mediaId: string): { buffer: Buffer; mimeType:
   return null;
 }
 
+export async function beginTransactionRest(
+  idToken: string,
+  readOnly = false
+): Promise<string> {
+  const dbRoot = `https://firestore.googleapis.com/v1/projects/${PROJECT_ID}/databases/${DATABASE_ID}/documents`;
+  const res = await fetch(`${dbRoot}:beginTransaction`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${idToken}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify(
+      readOnly ? { options: { readOnly: {} } } : { options: { readWrite: {} } }
+    ),
+  });
+  if (!res.ok) throw await parseFirestoreError(res, 'BEGIN_TRANSACTION');
+  const json: any = await res.json();
+  if (!json?.transaction) {
+    throw new Error('Firestore beginTransaction returned no transaction token.');
+  }
+  return String(json.transaction);
+}
+
+export interface RestCommitWrite {
+  type: 'set' | 'delete';
+  docPath: string;
+  data?: Record<string, unknown>;
+  currentExists?: boolean;
+}
+
+export async function commitTransactionRest(
+  transactionId: string,
+  writes: RestCommitWrite[],
+  idToken: string
+): Promise<void> {
+  const docNamePrefix = `projects/${PROJECT_ID}/databases/${DATABASE_ID}/documents`;
+  const formattedWrites = writes.map((w) => {
+    const name = `${docNamePrefix}/${w.docPath}`;
+    if (w.type === 'delete') {
+      return { delete: name };
+    }
+    const writeObj: Record<string, any> = {
+      update: {
+        name,
+        fields: toFirestoreFields(w.data || {}),
+      },
+    };
+    if (typeof w.currentExists === 'boolean') {
+      writeObj.currentDocument = { exists: w.currentExists };
+    }
+    return writeObj;
+  });
+
+  const res = await fetch(`${DOCS_BASE_URL}:commit`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${idToken}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      transaction: transactionId,
+      writes: formattedWrites,
+    }),
+  });
+  if (!res.ok) throw await parseFirestoreError(res, 'COMMIT_TRANSACTION');
+  for (const w of writes) {
+    invalidateCacheForDocPath(w.docPath);
+  }
+}
+
+export async function rollbackTransactionRest(
+  transactionId: string,
+  idToken: string
+): Promise<void> {
+  try {
+    await fetch(`${DOCS_BASE_URL}:rollback`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${idToken}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ transaction: transactionId }),
+    });
+  } catch {
+    // Best-effort rollback cleanup
+  }
+}
+
 export function getFirestoreTargetInfo() {
   return {
     projectId: PROJECT_ID,

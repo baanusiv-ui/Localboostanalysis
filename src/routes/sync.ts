@@ -64,10 +64,13 @@ syncRouter.post(
       const token = req.idToken!;
       const uid = req.user!.uid;
       const email = req.user!.email || `${uid}@localboost.app`;
-      const role = req.memberRole || 'owner';
-      if (role === 'viewer') {
+      if (!req.memberRole) {
+        return res.status(403).json({ error: 'Forbidden: Verified workspace role is required.' });
+      }
+      const role = req.memberRole;
+      if (role === 'viewer' || role === 'customer') {
         return res.status(403).json({
-          error: 'Forbidden: Read-only viewer role cannot register standalone sync devices.',
+          error: `Forbidden: Role '${role}' cannot register standalone sync devices.`,
         });
       }
 

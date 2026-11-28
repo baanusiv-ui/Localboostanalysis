@@ -623,7 +623,7 @@ function AuthenticatedApp() {
     return <AuthGate errorMessage={authError} />;
   }
 
-  const role: WorkspaceRole = me?.user?.role || 'owner';
+  const role: WorkspaceRole = me?.user?.role || 'customer';
   const visibleSections = NAV_SECTIONS.filter((sec) => canAccessPbosSection(role, sec.id));
   const activeSectionDef =
     visibleSections.find((s) => s.id === route.section) ||

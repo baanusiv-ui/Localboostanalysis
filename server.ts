@@ -314,27 +314,30 @@ app.get('/api/media/:mediaId', (req, res) => {
 // Auth & Session Context
 app.get('/api/v1/auth/me', requireAuth, async (req: AuthRequest, res) => {
   try {
-    const orgId = req.organisationId!;
+    if (!req.memberRole || !req.organisationId) {
+      return res.status(403).json({ error: 'Forbidden: Verified workspace membership required.' });
+    }
+    const orgId = req.organisationId;
     const uid = req.user!.uid;
     const token = req.idToken!;
 
-    const [org, allOwnerRestaurants, members] = await Promise.all([
+    const [org, allOrgRestaurants, members] = await Promise.all([
       getDoc<Record<string, any>>(`organisations/${orgId}`, token),
       queryCollection<Record<string, any>>(
         null,
         'restaurants',
-        [{ field: 'ownerUid', op: 'EQUAL', value: uid }],
+        [{ field: 'organisationId', op: 'EQUAL', value: orgId }],
         token
       ),
       queryCollection<Record<string, any>>(
         `organisations/${orgId}`,
         'members',
-        [{ field: 'ownerUid', op: 'EQUAL', value: uid }],
+        [{ field: 'organisationId', op: 'EQUAL', value: orgId }],
         token
       ),
     ]);
 
-    const orgRestaurants = allOwnerRestaurants
+    const orgRestaurants = allOrgRestaurants
       .filter((r) => r.organisationId === orgId)
       .sort((a, b) => Number(a.id) - Number(b.id));
 
@@ -344,8 +347,9 @@ app.get('/api/v1/auth/me', requireAuth, async (req: AuthRequest, res) => {
       user: {
         uid,
         email: req.user!.email || `${uid}@localboost.app`,
-        name: req.user!.name || req.user!.email || 'Restaurant Owner',
-        role: req.memberRole || 'owner',
+        name: req.user!.name || req.user!.email || 'Team Member',
+        role: req.memberRole,
+        assignedOutletIds: req.assignedOutletIds || [],
       },
       organisation: org || { id: orgId, name: 'Organisation', plan: 'growth_pro' },
       restaurants: orgRestaurants,
@@ -7618,7 +7622,7 @@ app.post('/api/v1/notifications/:notifId/read', requireAuth, async (req: AuthReq
   }
 });
 
-// Team RBAC Role Management (Owner only)
+// Team RBAC Role Management (Owner only — never permits self-escalation or granting 'owner')
 app.post('/api/v1/organisation/members/:memberId/role', requireAuth, requireRole(['owner']), async (req: AuthRequest, res) => {
   try {
     const memberId = Number(req.params.memberId);
@@ -7627,13 +7631,50 @@ app.post('/api/v1/organisation/members/:memberId/role', requireAuth, requireRole
     }
     const token = req.idToken!;
     const role = String(req.body?.role || '').trim().toLowerCase();
-    if (!['owner', 'manager', 'operator', 'viewer'].includes(role)) {
-      return res.status(400).json({ error: 'Invalid role. Allowed roles: owner, manager, operator, viewer.' });
+    const allowedAssignableRoles = [
+      'administrator',
+      'manager',
+      'cashier',
+      'kitchen_staff',
+      'marketing_staff',
+      'customer',
+      'operator',
+      'viewer',
+    ];
+    if (!allowedAssignableRoles.includes(role)) {
+      return res.status(400).json({
+        error: `Invalid role. Allowed assignable roles: ${allowedAssignableRoles.join(', ')}.`,
+      });
     }
     const orgId = req.organisationId!;
+    const existingMember = await getDoc<Record<string, any>>(
+      `organisations/${orgId}/members/${memberId}`,
+      token
+    );
+    if (!existingMember || existingMember.organisationId !== orgId) {
+      return res.status(404).json({ error: 'Workspace member not found.' });
+    }
+    if (existingMember.role === 'owner' || existingMember.userUid === req.user!.uid) {
+      return res.status(403).json({
+        error: 'Forbidden: Primary owner role cannot be reassigned via this endpoint.',
+      });
+    }
+
+    const rawOutlets = Array.isArray(req.body?.assignedOutletIds)
+      ? req.body.assignedOutletIds
+          .map((o: unknown) => String(o || '').trim().toLowerCase())
+          .filter((o: string) => /^[a-z0-9_-]{2,64}$/.test(o))
+      : undefined;
+
+    const patchPayload: Record<string, any> = { role };
+    if (rawOutlets !== undefined) {
+      patchPayload.assignedOutletIds = rawOutlets;
+      if (rawOutlets[0]) patchPayload.outletId = rawOutlets[0];
+    }
+
     const updated = await patchDoc(
       `organisations/${orgId}/members/${memberId}`,
-      { role },
+      patchPayload,
       token
     );
     await logAudit({
@@ -7643,7 +7684,7 @@ app.post('/api/v1/organisation/members/:memberId/role', requireAuth, requireRole
       action: 'update_member_role',
       entityType: 'organisation_member',
       entityId: memberId,
-      metadata: { role },
+      metadata: patchPayload,
       idToken: token,
     });
     res.json(updated);
@@ -7652,7 +7693,7 @@ app.post('/api/v1/organisation/members/:memberId/role', requireAuth, requireRole
   }
 });
 
-// Invite / Add Team Member (Owner only — supports manager, operator, or viewer)
+// Invite / Add Team Member (Owner only — supports all 7 PBOS non-owner roles + outlet assignment)
 app.post('/api/v1/organisation/members', requireAuth, requireRole(['owner']), async (req: AuthRequest, res) => {
   try {
     const token = req.idToken!;
@@ -7661,6 +7702,16 @@ app.post('/api/v1/organisation/members', requireAuth, requireRole(['owner']), as
     const normalizedEmail = String(req.body?.email || '').trim().toLowerCase();
     const rawDisplayName = String(req.body?.displayName || '').trim();
     const normalizedRole = String(req.body?.role || '').trim().toLowerCase();
+    const invitableRoles = [
+      'administrator',
+      'manager',
+      'cashier',
+      'kitchen_staff',
+      'marketing_staff',
+      'customer',
+      'operator',
+      'viewer',
+    ];
 
     if (
       !normalizedEmail ||
@@ -7669,11 +7720,23 @@ app.post('/api/v1/organisation/members', requireAuth, requireRole(['owner']), as
     ) {
       return res.status(400).json({ error: 'A valid email address is required.' });
     }
-    if (!['manager', 'operator', 'viewer'].includes(normalizedRole)) {
+    if (!invitableRoles.includes(normalizedRole)) {
       return res.status(400).json({
-        error: 'Invalid role. Invited members must be assigned manager, operator, or viewer.',
+        error: `Invalid role. Invited members must be assigned one of: ${invitableRoles.join(', ')}.`,
       });
     }
+
+    const assignedOutletIds = Array.isArray(req.body?.assignedOutletIds)
+      ? Array.from(
+          new Set(
+            req.body.assignedOutletIds
+              .map((o: unknown) => String(o || '').trim().toLowerCase())
+              .filter((o: string) => /^[a-z0-9_-]{2,64}$/.test(o))
+          )
+        )
+      : req.body?.outletId && /^[a-z0-9_-]{2,64}$/.test(String(req.body.outletId).trim().toLowerCase())
+        ? [String(req.body.outletId).trim().toLowerCase()]
+        : ['valayapatty-main'];
 
     const existingMembers = await queryCollection<{ id: number; email?: string }>(
       `organisations/${orgId}`,
@@ -7700,7 +7763,9 @@ app.post('/api/v1/organisation/members', requireAuth, requireRole(['owner']), as
       userUid: `invited_${memberId}`,
       email: normalizedEmail,
       displayName,
-      role: normalizedRole as 'manager' | 'operator' | 'viewer',
+      role: normalizedRole,
+      outletId: assignedOutletIds[0] || 'valayapatty-main',
+      assignedOutletIds,
       status: 'invited',
       createdAt: new Date().toISOString(),
     };
@@ -7713,7 +7778,13 @@ app.post('/api/v1/organisation/members', requireAuth, requireRole(['owner']), as
       action: 'invite_member',
       entityType: 'organisation_member',
       entityId: memberId,
-      metadata: { email: newMember.email, role: newMember.role, status: newMember.status },
+      metadata: {
+        email: newMember.email,
+        role: newMember.role,
+        outletId: newMember.outletId,
+        assignedOutletIds: newMember.assignedOutletIds,
+        status: newMember.status,
+      },
       idToken: token,
     });
     res.status(201).json({ ok: true, member: newMember });

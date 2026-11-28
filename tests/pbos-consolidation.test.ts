@@ -30,6 +30,10 @@ import {
   updatePosOrderStatus,
 } from '../src/services/pbos-internal-workflows.ts';
 import {
+  createInMemoryPbosAdapter,
+  setPbosPersistenceAdapterForTests,
+} from '../src/services/pbos-firestore-store.ts';
+import {
   approveMigrationCutover,
   createSourceBackupSnapshot,
   executeMigrationRun,
@@ -136,7 +140,9 @@ test('1. PBOS 7-role RBAC & outlet isolation block cashiers from finance and cus
 });
 
 test('2. PBOS Internal Workflows #1, #2, #7 & Offline POS Sync with strict duplicate prevention', async () => {
-  resetPbosStoreForTests();
+  setPbosPersistenceAdapterForTests(createInMemoryPbosAdapter());
+  await resetPbosStoreForTests();
+  try {
 
   const first = await recordBillAndRunWorkflows({
     outletId: 'valayapatty-main',
@@ -164,7 +170,7 @@ test('2. PBOS Internal Workflows #1, #2, #7 & Offline POS Sync with strict dupli
   assert.ok(first.loyaltyProfile && first.loyaltyProfile.totalOrders === 1);
 
   // Privacy-protected QR receipt accessible by token, masks phone, strips internal costs
-  const receipt = getPrivacyProtectedReceipt(first.bill.receiptToken);
+  const receipt = await getPrivacyProtectedReceipt(first.bill.receiptToken);
   assert.ok(receipt);
   assert.equal(receipt.billNumber, first.bill.billNumber);
   assert.ok(receipt.customerPhoneMasked.endsWith('3210'));
@@ -207,23 +213,28 @@ test('2. PBOS Internal Workflows #1, #2, #7 & Offline POS Sync with strict dupli
   });
   assert.equal(offlineSync.syncedCount, 1);
   assert.equal(offlineSync.duplicateSkippedCount, 1);
-  assert.equal(getPbosOperationalState('valayapatty-main').analytics.totalBills, 2);
+  assert.equal((await getPbosOperationalState('valayapatty-main')).analytics.totalBills, 2);
 
   // Shift closing records blind cashier submission + variance
-  const shift = recordShiftClosing({
+  const shift = await recordShiftClosing({
     outletId: 'valayapatty-main',
     closedByRole: 'cashier',
     closedByName: 'Counter Staff',
     declaredCashInr: 100,
   });
   assert.ok(shift.shiftId.startsWith('SHIFT-'));
+  } finally {
+    setPbosPersistenceAdapterForTests(null);
+  }
 });
 
 test('3. PBOS Internal Workflows #3, #4, #5, #6, #8, #9 execute end-to-end and strip internal data from Website', async () => {
-  resetPbosStoreForTests();
+  setPbosPersistenceAdapterForTests(createInMemoryPbosAdapter());
+  await resetPbosStoreForTests();
+  try {
 
   // Workflow #3: Publish recipe -> auto BOM update & affected product cost recalculation
-  const rcpRes = publishRecipeAndRecalculateBom({
+  const rcpRes = await publishRecipeAndRecalculateBom({
     outletId: 'valayapatty-main',
     sku: 'PG-001',
     bomIngredients: [
@@ -249,14 +260,14 @@ test('3. PBOS Internal Workflows #3, #4, #5, #6, #8, #9 execute end-to-end and s
   assert.equal(rcpRes.workflowLog.workflow, 'recipe_to_bom_costing');
 
   // Workflow #4: Inventory depletion -> immediate Website sold_out availability sync
-  const invDeplete = adjustInventoryAndSyncWebsite({
+  const invDeplete = await adjustInventoryAndSyncWebsite({
     outletId: 'valayapatty-main',
     ingredientCode: 'ING-COFFEE-DECOCTION',
     quantityDelta: -999,
   });
   assert.equal(invDeplete.inventoryBatch.totalQuantity, 0);
   assert.equal(invDeplete.workflowLog.workflow, 'inventory_to_website_availability');
-  const soldOutItem = getPublicStorefrontPayload('valayapatty-main').menu.find(
+  const soldOutItem = (await getPublicStorefrontPayload('valayapatty-main')).menu.find(
     (m) => m.sku === 'PG-001'
   );
   assert.equal(soldOutItem?.availability, 'sold_out');
@@ -266,7 +277,7 @@ test('3. PBOS Internal Workflows #3, #4, #5, #6, #8, #9 execute end-to-end and s
   assert.equal('grossMarginPct' in (soldOutItem as any), false);
 
   // Ordering sold-out item from Website is blocked
-  assert.throws(
+  await assert.rejects(
     () =>
       submitPublicWebsiteOrder({
         outletId: 'valayapatty-main',
@@ -278,19 +289,19 @@ test('3. PBOS Internal Workflows #3, #4, #5, #6, #8, #9 execute end-to-end and s
   );
 
   // Restock restores live Website availability immediately
-  adjustInventoryAndSyncWebsite({
+  await adjustInventoryAndSyncWebsite({
     outletId: 'valayapatty-main',
     ingredientCode: 'ING-COFFEE-DECOCTION',
     quantityDelta: 10,
   });
   assert.equal(
-    getPublicStorefrontPayload('valayapatty-main').menu.find((m) => m.sku === 'PG-001')
+    (await getPublicStorefrontPayload('valayapatty-main')).menu.find((m) => m.sku === 'PG-001')
       ?.availableOnWebsite,
     true
   );
 
   // Workflow #5: Website order -> automatic POS order creation
-  const webOrder = submitPublicWebsiteOrder({
+  const webOrder = await submitPublicWebsiteOrder({
     outletId: 'valayapatty-main',
     customerName: 'Meena Sundaram',
     customerPhone: '9876501234',
@@ -303,7 +314,7 @@ test('3. PBOS Internal Workflows #3, #4, #5, #6, #8, #9 execute end-to-end and s
   assert.equal(webOrder.workflowLog.workflow, 'website_order_to_pos');
 
   // Workflow #6: POS order confirmation -> immediate customer order status update
-  const confirmed = updatePosOrderStatus({
+  const confirmed = await updatePosOrderStatus({
     orderId: webOrder.order.orderId,
     nextStatus: 'confirmed',
   });
@@ -311,22 +322,22 @@ test('3. PBOS Internal Workflows #3, #4, #5, #6, #8, #9 execute end-to-end and s
   assert.equal(confirmed.workflowLog.workflow, 'pos_confirmation_to_customer_status');
 
   // Customer privacy-protected order status reflects confirmed immediately & rejects wrong token
-  assert.equal(getPrivacyProtectedOrderStatus(webOrder.order.orderId, 'wrong-token'), null);
-  const customerView = getPrivacyProtectedOrderStatus(
+  assert.equal(await getPrivacyProtectedOrderStatus(webOrder.order.orderId, 'wrong-token'), null);
+  const customerView = await getPrivacyProtectedOrderStatus(
     webOrder.order.orderId,
     webOrder.order.trackingToken
   );
   assert.equal(customerView?.status, 'confirmed');
 
   // Workflow #8: Customer inactivity -> eligible win-back recommendations
-  seedInactiveCustomerForTest({
+  await seedInactiveCustomerForTest({
     outletId: 'valayapatty-main',
     customerName: 'Lakshmi',
     customerPhone: '9123456789',
     whatsappOptIn: true,
     daysAgo: 35,
   });
-  const winBack = evaluateInactiveCustomersForWinBack({
+  const winBack = await evaluateInactiveCustomersForWinBack({
     outletId: 'valayapatty-main',
     inactivityThresholdDays: 21,
   });
@@ -346,10 +357,15 @@ test('3. PBOS Internal Workflows #3, #4, #5, #6, #8, #9 execute end-to-end and s
   assert.equal(rev.review.sentiment, 'negative');
   assert.equal(rev.review.requiresEscalation, true);
   assert.equal(rev.workflowLog.workflow, 'review_to_sentiment_analysis');
+  } finally {
+    setPbosPersistenceAdapterForTests(null);
+  }
 });
 
 test('4. Firebase consolidation migration engine backs up, migrates idempotently, reconciles, gates cutover, and rolls back without touching sources', async () => {
+  setPbosPersistenceAdapterForTests(createInMemoryPbosAdapter());
   resetMigrationStoreForTests();
+  try {
 
   assert.equal(PBOS_MASTER_FIREBASE_TARGET.projectId, 'gen-lang-client-0958063085');
   assert.equal(
@@ -416,15 +432,17 @@ test('4. Firebase consolidation migration engine backs up, migrates idempotently
   const dryRun = await executeMigrationRun({ sourceApp: 'pos', mode: 'dry_run', adapter: mockAdapter });
   assert.equal(dryRun.migratedCount, 3);
   assert.equal(dryRun.writtenDocRefs.length, 0);
-  assert.throws(() => approveMigrationCutover({ runId: dryRun.runId, approvedByUid: 'owner-1' }));
+  await assert.rejects(() =>
+    approveMigrationCutover({ runId: dryRun.runId, approvedByUid: 'owner-1' })
+  );
 
-  // Live run preserves original doc IDs & timestamps
+  // Live run preserves original doc IDs & timestamps into canonical PBOS collections
   const liveRun = await executeMigrationRun({ sourceApp: 'pos', mode: 'live', adapter: mockAdapter });
   assert.equal(liveRun.status, 'completed');
   assert.equal(liveRun.migratedCount, 3);
   assert.equal(liveRun.writtenDocRefs.length, 3);
-  assert.equal(masterDb['pbos_migrated_pos_bills'][0].id, 'bill-orig-01');
-  assert.equal(masterDb['pbos_migrated_pos_bills'][0].data.createdAt, '2026-11-01T10:00:00Z');
+  assert.equal(masterDb['pbosBills'][0].id, 'bill-orig-01');
+  assert.equal(masterDb['pbosBills'][0].data.createdAt, '2026-11-01T10:00:00Z');
 
   // Re-running live migration is idempotent (skips existing IDs)
   const repeatRun = await executeMigrationRun({ sourceApp: 'pos', mode: 'live', adapter: mockAdapter });
@@ -442,13 +460,16 @@ test('4. Firebase consolidation migration engine backs up, migrates idempotently
   assert.equal(rec.masterInventoryUnitsTotal, 25);
 
   // Cutover succeeds ONLY after reconciliation passes
-  const cutover = approveMigrationCutover({ runId: liveRun.runId, approvedByUid: 'owner-1' });
+  const cutover = await approveMigrationCutover({ runId: liveRun.runId, approvedByUid: 'owner-1' });
   assert.equal(cutover.status, 'cutover_approved');
 
   // Rollback removes migrated master docs while keeping source DB intact
   const rb = await rollbackMigrationRun(liveRun.runId, mockAdapter);
   assert.equal(rb.deletedMasterDocsCount, 3);
   assert.equal(sourceDb.bills.length, 2, 'Source database must NEVER be modified or deleted');
+  } finally {
+    setPbosPersistenceAdapterForTests(null);
+  }
 });
 
 test('5. PBOS 14-section navigation, Warm Ivory / Dark Walnut palette, and public storefront route are wired', () => {

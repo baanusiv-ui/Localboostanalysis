@@ -10,6 +10,12 @@
  *   - kitchen_staff    (orders/KDS, recipes & SOP, inventory read only)
  *   - marketing_staff  (marketing, website content, SEO/GEO, WhatsApp, CRM/loyalty non-financial)
  *   - customer         (strictly public storefront, self orders, loyalty offers, QR receipts ONLY)
+ *
+ * Security Invariants:
+ *   - Fail closed: unknown or missing roles map to 'customer' (never 'owner' or 'operator').
+ *   - Fail closed outlet isolation: outlet-scoped roles MUST have a non-empty assignedOutletIds list
+ *     and the requested outletId MUST be explicitly included in assignedOutletIds.
+ *   - Owner & administrator cross-outlet access is strictly scoped to authorizedOutletIds when provided.
  */
 
 export const PBOS_ROLES = [
@@ -26,6 +32,17 @@ export const PBOS_ROLES = [
 ] as const;
 
 export type PbosRole = (typeof PBOS_ROLES)[number];
+
+export const INVITABLE_PBOS_ROLES: readonly Exclude<PbosRole, 'owner'>[] = [
+  'administrator',
+  'manager',
+  'cashier',
+  'kitchen_staff',
+  'marketing_staff',
+  'customer',
+  'operator',
+  'viewer',
+] as const;
 
 export type PbosPermission =
   | 'executive_dashboard:read'
@@ -255,6 +272,11 @@ export function normalizePbosRole(role: string | null | undefined): PbosRole {
   return 'customer';
 }
 
+export function isPrivilegedAdminRole(role: string | null | undefined): boolean {
+  const normalized = normalizePbosRole(role);
+  return normalized === 'owner' || normalized === 'administrator';
+}
+
 export function hasPbosPermission(
   role: string | null | undefined,
   permission: PbosPermission
@@ -289,20 +311,50 @@ export interface OutletAccessDecision {
   reason?: string;
 }
 
+export function verifyOrganisationScope(params: {
+  requestedOrganisationId?: number | string | null;
+  verifiedOrganisationId?: number | null;
+}): { allowed: boolean; reason?: string } {
+  if (!params.verifiedOrganisationId || params.verifiedOrganisationId <= 0) {
+    return { allowed: false, reason: 'Missing verified organisation membership.' };
+  }
+  if (
+    params.requestedOrganisationId !== undefined &&
+    params.requestedOrganisationId !== null &&
+    String(params.requestedOrganisationId).trim() !== ''
+  ) {
+    const parsed = Number(params.requestedOrganisationId);
+    if (!Number.isInteger(parsed) || parsed !== params.verifiedOrganisationId) {
+      return {
+        allowed: false,
+        reason: 'Cross-organisation access rejected.',
+      };
+    }
+  }
+  return { allowed: true };
+}
+
 /**
- * Outlet-level isolation check supporting multi-outlet expansion.
- * Owners and administrators can operate across all outlets; outlet-scoped roles
- * are strictly bound to their assigned outletIds when configured.
+ * Strict fail-closed outlet isolation check.
+ * - Rejects invalid outletId format.
+ * - Rejects 'customer' from internal outlet operational access.
+ * - For 'owner' and 'administrator': allowed across verified organisation outlets
+ *   (and strictly rejected if authorizedOutletIds is provided and does NOT include requestedOutletId).
+ * - For all outlet-scoped staff roles ('manager', 'cashier', 'kitchen_staff', 'marketing_staff',
+ *   'operator', 'viewer'): FAILS CLOSED whenever assignedOutletIds is missing/empty OR does not
+ *   explicitly include the requested outletId.
  */
 export function verifyOutletAccess(params: {
   role: string | null | undefined;
   requestedOutletId?: string | null;
   assignedOutletIds?: string[] | null;
+  authorizedOutletIds?: string[] | null;
 }): OutletAccessDecision {
   const normalizedRole = normalizePbosRole(params.role);
   const requested = String(params.requestedOutletId || DEFAULT_PBOS_OUTLET_ID)
     .trim()
     .toLowerCase();
+
   if (!/^[a-z0-9_-]{2,64}$/.test(requested)) {
     return {
       allowed: false,
@@ -311,7 +363,29 @@ export function verifyOutletAccess(params: {
     };
   }
 
+  if (normalizedRole === 'customer') {
+    return {
+      allowed: false,
+      outletId: requested,
+      reason: 'Customers cannot access internal outlet records.',
+    };
+  }
+
+  const normalizedAuthorizedOrgOutlets = (params.authorizedOutletIds || [])
+    .map((id) => String(id || '').trim().toLowerCase())
+    .filter(Boolean);
+
   if (normalizedRole === 'owner' || normalizedRole === 'administrator') {
+    if (
+      normalizedAuthorizedOrgOutlets.length > 0 &&
+      !normalizedAuthorizedOrgOutlets.includes(requested)
+    ) {
+      return {
+        allowed: false,
+        outletId: requested,
+        reason: `Outlet '${requested}' does not belong to your verified organisation.`,
+      };
+    }
     return { allowed: true, outletId: requested };
   }
 
@@ -319,11 +393,30 @@ export function verifyOutletAccess(params: {
     .map((id) => String(id || '').trim().toLowerCase())
     .filter(Boolean);
 
-  if (assigned.length > 0 && !assigned.includes(requested)) {
+  if (assigned.length === 0) {
+    return {
+      allowed: false,
+      outletId: requested,
+      reason: `Outlet isolation violation: role '${normalizedRole}' has no assigned outlets configured.`,
+    };
+  }
+
+  if (!assigned.includes(requested)) {
     return {
       allowed: false,
       outletId: requested,
       reason: `Outlet isolation violation: role '${normalizedRole}' is not authorized for outlet '${requested}'.`,
+    };
+  }
+
+  if (
+    normalizedAuthorizedOrgOutlets.length > 0 &&
+    !normalizedAuthorizedOrgOutlets.includes(requested)
+  ) {
+    return {
+      allowed: false,
+      outletId: requested,
+      reason: `Outlet '${requested}' is outside verified organisation boundaries.`,
     };
   }
 

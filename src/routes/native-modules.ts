@@ -3804,7 +3804,7 @@ nativeModulesRouter.post(
         fiscalPeriodLabel: periodLabel,
         window: windowKey,
         closedAt,
-        closedByRole: req.memberRole || 'owner',
+        closedByRole: req.memberRole || 'unknown',
         snapshot: {
           grossSales: summary.kpis.totalGrossSales.value,
           netSales: summary.kpis.totalGrossSales.netSales,
