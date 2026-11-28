@@ -33,6 +33,13 @@ import {
   type WhatsappMessageType,
   type WhatsappOutboundMode,
 } from '../lib/whatsapp.ts';
+import {
+  deriveConversationMetadataTags,
+  isValidWhatsappTagKey,
+  type WhatsappConversationTagOverride,
+  type WhatsappMetadataTag,
+  type WhatsappTagKey,
+} from '../lib/whatsapp-tags.ts';
 import { generateStructuredOutput } from './ai-provider.ts';
 
 export type WhatsappAutomationTriggerKey =
@@ -135,6 +142,10 @@ export interface WhatsappConversationSummary {
   unreadCount: number;
   messageCount: number;
   latestIntent: WhatsappIntentType;
+  primaryTag: WhatsappMetadataTag;
+  metadataTags: WhatsappMetadataTag[];
+  intentPriority: number;
+  hasManualTagOverride: boolean;
   escalated: boolean;
   hasPendingAiSuggestion: boolean;
   latestAiSuggestion: WhatsappAiSuggestion | null;
@@ -153,6 +164,7 @@ interface RestaurantWhatsappStore {
   processedWamids: Record<string, number>; // wamid -> message id
   outboundIdempotency: Record<string, number>; // idempotencyKey -> message id
   crmContacts: Record<string, WhatsappCrmContactMirror>; // normalizedPhone -> mirror
+  conversationTags?: Record<string, WhatsappConversationTagOverride>; // normalizedPhone -> tag override
   automations: WhatsappAutomationTriggerConfig[];
   deadLetters: WhatsappDeadLetterItem[];
   health: WhatsappHealthTelemetry;
@@ -304,6 +316,7 @@ function createEmptyRestaurantStore(restaurantId: number): RestaurantWhatsappSto
     processedWamids: {},
     outboundIdempotency: {},
     crmContacts: {},
+    conversationTags: {},
     automations: buildDefaultWhatsappAutomations(),
     deadLetters: [],
     health: {
@@ -381,6 +394,9 @@ function getRestaurantStore(restaurantId: number): RestaurantWhatsappStore {
   const store = state.restaurants[key];
   if (!Array.isArray(store.automations) || store.automations.length === 0) {
     store.automations = buildDefaultWhatsappAutomations();
+  }
+  if (!store.conversationTags || typeof store.conversationTags !== 'object') {
+    store.conversationTags = {};
   }
   return store;
 }
@@ -508,17 +524,17 @@ export function classifyWhatsappMessageHeuristics(body: string): {
   const text = String(body || '').toLowerCase();
 
   const complaintPatterns =
-    /(complain|worst|bad|cold food|stale|rude|refund|spoiled|hair|dirty|wrong order|missing item|overcharg|disgust|horrible|unacceptable|terrible|late delivery|delayed|cheat|mosam|kevalam|sari illa|pugar|refund)/i;
+    /(complain|support|help|assist|issue|problem|worst|bad|cold food|stale|rude|refund|cancel|spoiled|hair|dirty|wrong order|missing item|overcharg|disgust|horrible|unacceptable|terrible|late delivery|delayed|cheat|mosam|kevalam|sari illa|pugar|உதவி|புகார்|பிரச்சனை|தாமதம்|மோசம்)/i;
   const reservationPatterns =
-    /(book|table|reserv|seat|guests|tonight|dinner|lunch|family of|party of|slot|timing)/i;
+    /(book|table|reserv|seat|guests|tonight|dinner|lunch|family of|party of|slot|timing|முன்பதிவு|மேசை|டேபிள்)/i;
   const menuPatterns =
-    /(menu|price|rate|special|biryani|dosa|mutton|chicken|veg|non-veg|payasam|paanagam|dish|available|cost|today'?s|vilai|saapadu)/i;
+    /(menu|price|rate|special|biryani|dosa|mutton|chicken|veg|non-veg|payasam|paanagam|dish|available|cost|today'?s|vilai|saapadu|மெனு|விலை|சிறப்பு)/i;
   const orderPatterns =
-    /(order|takeaway|parcel|delivery|pack|swiggy|zomato|pickup|ready|eta|status|bill|invoice)/i;
+    /(order|takeaway|parcel|delivery|pack|swiggy|zomato|pickup|ready|eta|status|bill|invoice|ஆர்டர்|பார்சல்)/i;
   const feedbackPatterns =
-    /(feedback|review|delicious|amazing|tasty|loved|superb|awesome|good food|thank you|thanks|nandri|super|arumai|nalla)/i;
+    /(feedback|review|delicious|amazing|tasty|loved|superb|awesome|good food|thank you|thanks|nandri|super|arumai|nalla|நன்றி|சுவை|அருமை)/i;
   const enquiryPatterns =
-    /(open|close|hours|timing|address|location|where|parking|catering|event|party|bulk|hall|contact|phone|enquir|inquir|info)/i;
+    /(open|close|hours|timing|address|location|where|parking|catering|event|party|bulk|hall|contact|phone|enquir|inquir|info|நேரம்|முகவரி)/i;
 
   if (complaintPatterns.test(text)) {
     return {
@@ -2013,6 +2029,24 @@ export function buildWhatsappInboxPayload(params: {
       last.customerName ||
       `Customer ${phone.slice(-4)}`;
 
+    const rawLatestIntent: WhatsappIntentType =
+      latestAiSuggestion?.intent || lastInbound?.intent || 'general';
+    const tagOverride = store.conversationTags?.[phone] || null;
+    const derivedTags = deriveConversationMetadataTags({
+      messages: list,
+      latestIntent: rawLatestIntent,
+      latestAiSuggestion,
+      escalated,
+      override: tagOverride,
+    });
+    const resolvedLatestIntent: WhatsappIntentType =
+      rawLatestIntent !== 'general'
+        ? rawLatestIntent
+        : ((derivedTags.primaryTag.intent as WhatsappIntentType) || 'general');
+    const hasManualTagOverride = Boolean(
+      tagOverride && (tagOverride.added.length > 0 || tagOverride.removed.length > 0)
+    );
+
     conversations.push({
       customerPhone: phone,
       customerName: bestName,
@@ -2023,7 +2057,11 @@ export function buildWhatsappInboxPayload(params: {
       lastMessageStatus: last.status,
       unreadCount,
       messageCount: list.length,
-      latestIntent: latestAiSuggestion?.intent || lastInbound?.intent || 'general',
+      latestIntent: resolvedLatestIntent,
+      primaryTag: derivedTags.primaryTag,
+      metadataTags: derivedTags.tags,
+      intentPriority: derivedTags.intentPriority,
+      hasManualTagOverride,
       escalated,
       hasPendingAiSuggestion: latestAiSuggestion?.approvalStatus === 'pending_approval',
       latestAiSuggestion,
@@ -2217,6 +2255,100 @@ export function setWhatsappCrmConsentForTest(
     if (typeof consent.doNotContact === 'boolean') existing.doNotContact = consent.doNotContact;
     schedulePersist();
   }
+}
+
+export function updateWhatsappConversationTags(params: {
+  restaurantId: number;
+  customerPhone: string;
+  addTag?: WhatsappTagKey;
+  removeTag?: WhatsappTagKey;
+  resetAuto?: boolean;
+}): {
+  customerPhone: string;
+  primaryTag: WhatsappMetadataTag;
+  metadataTags: WhatsappMetadataTag[];
+  intentPriority: number;
+  hasManualTagOverride: boolean;
+} {
+  const store = getRestaurantStore(params.restaurantId);
+  const normPhone = normalizePhoneDigits(params.customerPhone);
+  if (!store.conversationTags) {
+    store.conversationTags = {};
+  }
+
+  if (params.resetAuto) {
+    delete store.conversationTags[normPhone];
+  } else {
+    const existing = store.conversationTags[normPhone] || {
+      added: [],
+      removed: [],
+      updatedAt: new Date().toISOString(),
+    };
+    const addedSet = new Set<WhatsappTagKey>(existing.added.filter(isValidWhatsappTagKey));
+    const removedSet = new Set<WhatsappTagKey>(existing.removed.filter(isValidWhatsappTagKey));
+
+    if (params.addTag && isValidWhatsappTagKey(params.addTag)) {
+      removedSet.delete(params.addTag);
+      addedSet.add(params.addTag);
+    }
+    if (params.removeTag && isValidWhatsappTagKey(params.removeTag)) {
+      addedSet.delete(params.removeTag);
+      removedSet.add(params.removeTag);
+    }
+
+    if (addedSet.size === 0 && removedSet.size === 0) {
+      delete store.conversationTags[normPhone];
+    } else {
+      store.conversationTags[normPhone] = {
+        added: Array.from(addedSet),
+        removed: Array.from(removedSet),
+        updatedAt: new Date().toISOString(),
+      };
+    }
+  }
+
+  schedulePersist();
+
+  const threadMessages = store.messages
+    .filter((m) => normalizePhoneDigits(m.customerPhone) === normPhone)
+    .sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt));
+  const inbounds = threadMessages.filter((m) => m.direction === 'inbound');
+  const lastInbound = inbounds[inbounds.length - 1] || null;
+  const latestAiSuggestion =
+    [...inbounds].reverse().find((m) => m.aiSuggestion != null)?.aiSuggestion || null;
+  const escalated = Boolean(
+    inbounds.some((m) => m.escalated && m.readByOperator !== true) ||
+      latestAiSuggestion?.escalateToHuman
+  );
+
+  const override = store.conversationTags[normPhone] || null;
+  const derived = deriveConversationMetadataTags({
+    messages: threadMessages,
+    latestIntent: latestAiSuggestion?.intent || lastInbound?.intent || 'general',
+    latestAiSuggestion,
+    escalated,
+    override,
+  });
+
+  emitRealtime({
+    restaurantId: params.restaurantId,
+    type: 'whatsapp:crm',
+    payload: {
+      customerPhone: normPhone,
+      primaryTag: derived.primaryTag,
+      metadataTags: derived.tags,
+    },
+  });
+
+  return {
+    customerPhone: normPhone,
+    primaryTag: derived.primaryTag,
+    metadataTags: derived.tags,
+    intentPriority: derived.intentPriority,
+    hasManualTagOverride: Boolean(
+      override && (override.added.length > 0 || override.removed.length > 0)
+    ),
+  };
 }
 
 export function getStoredWhatsappMessages(restaurantId: number): WhatsappMessageRecord[] {

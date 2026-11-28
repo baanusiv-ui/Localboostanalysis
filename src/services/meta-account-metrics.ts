@@ -166,6 +166,17 @@ function sumSeries(points: Array<{ date: string | null; value: number }>): numbe
   return Math.round(points.reduce((acc, p) => acc + p.value, 0));
 }
 
+function isMetaSessionExpiredError(err: any): boolean {
+  const code = Number(err?.code);
+  const msg = String(err?.message || '');
+  return (
+    code === 190 ||
+    /error validating access token|session is invalid|user logged out|session has expired|invalid oauth access token/i.test(
+      msg
+    )
+  );
+}
+
 function emptyAccountSummary(
   accountId: string | null,
   accountName: string | null,
@@ -323,6 +334,7 @@ export async function fetchMetaAccountMetrics(params: {
 
   const missingPermissions = new Set<string>();
   const notices: string[] = [];
+  let sawSessionExpired = false;
 
   // 1. Facebook Page Metrics
   let facebookSummary = emptyAccountSummary(
@@ -409,12 +421,13 @@ export async function fetchMetaAccountMetrics(params: {
         error: null,
       };
     } catch (err: any) {
-      if (
+      if (isMetaSessionExpiredError(err)) {
+        sawSessionExpired = true;
+      } else if (
         err?.status === 400 ||
         err?.status === 401 ||
         err?.status === 403 ||
         err?.code === 10 ||
-        err?.code === 190 ||
         err?.code === 200
       ) {
         missingPermissions.add('read_insights');
@@ -548,12 +561,13 @@ export async function fetchMetaAccountMetrics(params: {
         error: null,
       };
     } catch (err: any) {
-      if (
+      if (isMetaSessionExpiredError(err)) {
+        sawSessionExpired = true;
+      } else if (
         err?.status === 400 ||
         err?.status === 401 ||
         err?.status === 403 ||
         err?.code === 10 ||
-        err?.code === 190 ||
         err?.code === 200
       ) {
         missingPermissions.add('instagram_manage_insights');
@@ -595,18 +609,27 @@ export async function fetchMetaAccountMetrics(params: {
   const anyConnected = facebookSummary.connected || instagramSummary.connected;
   const bothExpectedConnected =
     (!fbPageId || facebookSummary.connected) && (!igBusinessId || instagramSummary.connected);
-  const missingPermList = Array.from(missingPermissions);
+  const missingPermList = sawSessionExpired && !anyConnected ? [] : Array.from(missingPermissions);
 
   let status: MetaAccountMetricsReport['status'];
   if (anyConnected && bothExpectedConnected && missingPermList.length === 0) {
     status = 'connected';
   } else if (anyConnected) {
     status = 'partial';
+  } else if (sawSessionExpired) {
+    status = 'oauth_required';
   } else if (missingPermList.length > 0) {
     status = 'permission_required';
   } else {
     status = 'error';
   }
+
+  const noticeText =
+    sawSessionExpired && !anyConnected
+      ? 'Meta OAuth session expired because the Facebook user logged out. Click Re-authenticate OAuth to issue a long-lived token and persistent Page access token.'
+      : notices.length > 0
+        ? notices.join(' · ')
+        : null;
 
   return {
     status,
@@ -614,7 +637,7 @@ export async function fetchMetaAccountMetrics(params: {
     startDate,
     endDate,
     fetchedAt,
-    hasVaultToken: true,
+    hasVaultToken: !sawSessionExpired || anyConnected,
     totals: {
       reach: totalReach,
       priorReach: totalPriorReach,
@@ -631,6 +654,6 @@ export async function fetchMetaAccountMetrics(params: {
     instagram: instagramSummary,
     dailySeries,
     missingPermissions: missingPermList,
-    notice: notices.length > 0 ? notices.join(' · ') : null,
+    notice: noticeText,
   };
 }

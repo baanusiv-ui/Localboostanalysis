@@ -1,11 +1,10 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
-  Check,
-  Copy,
-  Globe,
+  CheckCircle2,
+  LogOut,
+  MapPin,
   RefreshCw,
-  Save,
 } from 'lucide-react';
 import {
   apiRequest,
@@ -13,10 +12,19 @@ import {
   type GmbConnectionStatusResponse,
 } from '../lib/api';
 import {
-  clearLegacyGoogleOAuthClientCache,
-  DEFAULT_GMB_ACCOUNT_EMAIL,
-  parseGoogleOAuthError,
-} from '../lib/firebase';
+  GOOGLE_CLIENT_ID,
+  GROWTH_SUITE_CREDS_UPDATED_EVENT,
+  GROWTH_SUITE_STORAGE_KEY,
+  bindGoogleLocationToCredentials,
+  disconnectGoogleFromCredentials,
+  fetchGoogleBusinessLocationsDirect,
+  loadGoogleIdentityServices,
+  loadGrowthSuiteCredentials,
+  requestGoogleBusinessAccessToken,
+  saveGrowthSuiteCredentials,
+  type GoogleBusinessLocationOption,
+  type GrowthSuiteCredentials,
+} from '../lib/growthSuiteClient';
 
 interface SmartGmbConnectionPanelProps {
   restaurantId: number;
@@ -28,7 +36,7 @@ interface SmartGmbConnectionPanelProps {
   onWorkspaceRefresh?: () => Promise<void>;
 }
 
-const GMB_KEEPALIVE_INTERVAL_MS = 15 * 60 * 1000; // 15 minutes silent background keep-alive
+const GMB_KEEPALIVE_INTERVAL_MS = 15 * 60 * 1000;
 
 export function SmartGmbConnectionPanel({
   restaurantId,
@@ -41,29 +49,50 @@ export function SmartGmbConnectionPanel({
 }: SmartGmbConnectionPanelProps) {
   const [status, setStatus] = useState<GmbConnectionStatusResponse | null>(initialStatus);
   const [checking, setChecking] = useState<boolean>(!initialStatus);
-  const [clientIdInput, setClientIdInput] = useState<string>(
-    initialStatus?.oauthConfig?.clientId || ''
-  );
-  const [clientSecretInput, setClientSecretInput] = useState<string>('');
-  const [savingConfig, setSavingConfig] = useState<boolean>(false);
   const [connecting, setConnecting] = useState<boolean>(false);
   const [actionMessage, setActionMessage] = useState<{ type: 'ok' | 'err'; text: string } | null>(
     null
   );
-  const [copiedKey, setCopiedKey] = useState<string | null>(null);
-  const [showConfigOnApiError, setShowConfigOnApiError] = useState<boolean>(false);
 
-  const connectingRef = useRef<boolean>(false);
-  const lastHandledCallbackTsRef = useRef<number>(0);
+  const [growthCreds, setGrowthCreds] = useState<GrowthSuiteCredentials>(() =>
+    loadGrowthSuiteCredentials()
+  );
+  const [pendingToken, setPendingToken] = useState<string>('');
+  const [pendingLocations, setPendingLocations] = useState<GoogleBusinessLocationOption[]>([]);
+  const [selectedLocationName, setSelectedLocationName] = useState<string>('');
+
   const statusStateRef = useRef<string | null>(initialStatus?.state || null);
-
-  useEffect(() => {
-    connectingRef.current = connecting;
-  }, [connecting]);
 
   useEffect(() => {
     statusStateRef.current = status?.state || null;
   }, [status?.state]);
+
+  useEffect(() => {
+    loadGoogleIdentityServices().catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    const syncCreds = () => setGrowthCreds(loadGrowthSuiteCredentials());
+    const handleCustom = (ev: Event) => {
+      const detail = (ev as CustomEvent<GrowthSuiteCredentials>).detail;
+      if (detail) {
+        setGrowthCreds(detail);
+      } else {
+        syncCreds();
+      }
+    };
+    const handleStorage = (ev: StorageEvent) => {
+      if (ev.key === GROWTH_SUITE_STORAGE_KEY) {
+        syncCreds();
+      }
+    };
+    window.addEventListener(GROWTH_SUITE_CREDS_UPDATED_EVENT, handleCustom);
+    window.addEventListener('storage', handleStorage);
+    return () => {
+      window.removeEventListener(GROWTH_SUITE_CREDS_UPDATED_EVENT, handleCustom);
+      window.removeEventListener('storage', handleStorage);
+    };
+  }, []);
 
   const checkConnectionStatus = useCallback(
     async (force: boolean = false, silent: boolean = false) => {
@@ -71,22 +100,24 @@ export function SmartGmbConnectionPanel({
         setChecking(true);
       }
       try {
-        const query = force ? '?force=true' : '';
+        const params = new URLSearchParams();
+        if (force) {
+          params.set('force', 'true');
+        }
+        if (typeof window !== 'undefined' && window.location?.origin) {
+          params.set('origin', window.location.origin);
+        }
+        const qs = params.toString();
+        const query = qs ? `?${qs}` : '';
         const res = await apiRequest<GmbConnectionStatusResponse>(
           `/api/v1/restaurants/${restaurantId}/google/connection-status${query}`
         );
         setStatus(res);
         onStatusChange?.(res);
-        if (res.oauthConfig?.clientId) {
-          setClientIdInput((prev) => prev || res.oauthConfig?.clientId || '');
-        }
         if (res.state === 'CONNECTED') {
-          setShowConfigOnApiError(false);
-          setClientSecretInput('');
           setActionMessage(null);
         }
       } catch (err: any) {
-        // On silent background keep-alive network blip while already connected, avoid disrupting the UI
         if (silent && statusStateRef.current === 'CONNECTED') {
           return;
         }
@@ -115,20 +146,15 @@ export function SmartGmbConnectionPanel({
   );
 
   useEffect(() => {
-    clearLegacyGoogleOAuthClientCache();
     void checkConnectionStatus(false, Boolean(initialStatus?.state === 'CONNECTED'));
   }, [checkConnectionStatus, initialStatus?.state]);
 
   useEffect(() => {
     if (initialStatus && (!status || (initialStatus.state === 'CONNECTED' && status.state !== 'CONNECTED'))) {
       setStatus(initialStatus);
-      if (initialStatus.oauthConfig?.clientId) {
-        setClientIdInput((prev) => prev || initialStatus.oauthConfig?.clientId || '');
-      }
     }
   }, [initialStatus, status]);
 
-  // Silent periodic keep-alive while mounted so access token is proactively refreshed before expiry
   useEffect(() => {
     if (status?.state !== 'CONNECTED') return;
     const timer = window.setInterval(() => {
@@ -137,194 +163,120 @@ export function SmartGmbConnectionPanel({
     return () => window.clearInterval(timer);
   }, [status?.state, checkConnectionStatus]);
 
-  const handleOAuthCallbackPayload = useCallback(
-    async (data: any) => {
-      if (!data || data.type !== 'GOOGLE_OAUTH_CALLBACK') return;
-      const now = Date.now();
-      // Deduplicate simultaneous delivery across postMessage + BroadcastChannel + localStorage
-      if (now - lastHandledCallbackTsRef.current < 1200) {
-        return;
-      }
-      lastHandledCallbackTsRef.current = now;
-      setConnecting(false);
-      if (!data.ok) {
-        setActionMessage({
-          type: 'err',
-          text: String(data.message || 'Google OAuth authorization failed.'),
-        });
-      } else {
-        setActionMessage(null);
-      }
-      await Promise.all([
-        checkConnectionStatus(true, false),
-        onWorkspaceRefresh ? onWorkspaceRefresh() : Promise.resolve(),
-      ]);
-    },
-    [checkConnectionStatus, onWorkspaceRefresh]
-  );
+  const bindAndPersistLocation = async (
+    accessToken: string,
+    location: GoogleBusinessLocationOption
+  ) => {
+    const latest = loadGrowthSuiteCredentials();
+    const updated = bindGoogleLocationToCredentials(latest, accessToken, location);
+    saveGrowthSuiteCredentials(updated);
+    setGrowthCreds(updated);
+    setPendingLocations([]);
+    setPendingToken('');
+    setSelectedLocationName('');
+    setActionMessage({
+      type: 'ok',
+      text: `Connected: ${location.title}.`,
+    });
 
-  useEffect(() => {
-    const handleOAuthMessage = (event: MessageEvent) => {
-      const origin = event.origin || '';
-      if (
-        origin &&
-        origin !== window.location.origin &&
-        !origin.endsWith('.run.app') &&
-        !origin.includes('localhost')
-      ) {
-        return;
-      }
-      void handleOAuthCallbackPayload(event.data);
-    };
-
-    const handleStorageEvent = (event: StorageEvent) => {
-      if (event.key !== 'localboost_google_oauth_event' || !event.newValue) return;
-      try {
-        const parsed = JSON.parse(event.newValue);
-        void handleOAuthCallbackPayload(parsed);
-      } catch {
-        // Ignore malformed storage payload
-      }
-    };
-
-    // On mobile Chrome / COOP-restricted tabs, returning focus to this tab after OAuth completes
-    // immediately verifies the live backend status without requiring a manual refresh.
-    const handleFocusOrVisible = () => {
-      if (document.visibilityState === 'hidden') return;
-      if (connectingRef.current) {
-        setConnecting(false);
-        void Promise.all([
-          checkConnectionStatus(true, false),
-          onWorkspaceRefresh ? onWorkspaceRefresh() : Promise.resolve(),
-        ]);
-      }
-    };
-
-    let bc: BroadcastChannel | null = null;
     try {
-      if (typeof BroadcastChannel !== 'undefined') {
-        bc = new BroadcastChannel('localboost_google_oauth');
-        bc.onmessage = (event) => {
-          void handleOAuthCallbackPayload(event.data);
-        };
-      }
-    } catch {
-      bc = null;
-    }
-
-    window.addEventListener('message', handleOAuthMessage);
-    window.addEventListener('storage', handleStorageEvent);
-    window.addEventListener('focus', handleFocusOrVisible);
-    document.addEventListener('visibilitychange', handleFocusOrVisible);
-
-    return () => {
-      window.removeEventListener('message', handleOAuthMessage);
-      window.removeEventListener('storage', handleStorageEvent);
-      window.removeEventListener('focus', handleFocusOrVisible);
-      document.removeEventListener('visibilitychange', handleFocusOrVisible);
-      if (bc) {
-        try {
-          bc.close();
-        } catch {
-          // Ignore close errors
-        }
-      }
-    };
-  }, [handleOAuthCallbackPayload, checkConnectionStatus, onWorkspaceRefresh]);
-
-  const handleCopy = async (key: string, value: string) => {
-    try {
-      await navigator.clipboard.writeText(value);
-      setCopiedKey(key);
-      window.setTimeout(() => setCopiedKey(null), 1800);
-    } catch {
-      // Ignore clipboard permission errors
-    }
-  };
-
-  const handleSaveConfiguration = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!canManage) return;
-    setSavingConfig(true);
-    setActionMessage(null);
-    try {
-      await apiRequest(`/api/v1/restaurants/${restaurantId}/google/oauth/config`, {
+      await apiRequest(`/api/v1/restaurants/${restaurantId}/google/oauth/exchange`, {
         method: 'POST',
+        headers: {
+          'X-Google-Access-Token': accessToken,
+        },
         body: JSON.stringify({
-          clientId: clientIdInput.trim(),
-          ...(clientSecretInput.trim() ? { clientSecret: clientSecretInput.trim() } : {}),
+          accessToken,
+          locationIndex: selectedLocationIndex,
+          accountName: location.accountName,
+          locationName: location.locationName,
+          locationTitle: location.title,
         }),
       });
-      setClientSecretInput('');
-      setActionMessage({
-        type: 'ok',
-        text: 'Google OAuth configuration saved securely on the backend.',
-      });
-      await checkConnectionStatus(true);
-    } catch (err: any) {
-      setActionMessage({
-        type: 'err',
-        text: err?.message || 'Failed to save Google OAuth configuration.',
-      });
-    } finally {
-      setSavingConfig(false);
+      await Promise.all([
+        checkConnectionStatus(true, true),
+        onWorkspaceRefresh ? onWorkspaceRefresh() : Promise.resolve(),
+      ]);
+    } catch {
+      // Non-fatal: client-side 1-click Google Business connection remains active
     }
   };
 
-  const handleConnectGoogle = async () => {
+  const handleOneClickConnectGoogle = async () => {
     if (!canManage) return;
     setConnecting(true);
     setActionMessage(null);
     try {
-      const res = await apiRequest<{
-        url: string;
-        redirectUri: string;
-        scopes: string[];
-        loginHint: string | null;
-      }>(`/api/v1/restaurants/${restaurantId}/google/oauth/authorize-url`, {
-        method: 'POST',
-        body: JSON.stringify({
-          loginHint: status?.accountEmail || DEFAULT_GMB_ACCOUNT_EMAIL,
-          locationIndex: selectedLocationIndex,
-        }),
-      });
-
-      const popup = window.open(
-        res.url,
-        'localboost_google_oauth',
-        'width=600,height=720,scrollbars=yes,resizable=yes'
-      );
-      if (!popup) {
-        setConnecting(false);
+      const authOutcome = await requestGoogleBusinessAccessToken(GOOGLE_CLIENT_ID);
+      if (!authOutcome.ok) {
         setActionMessage({
           type: 'err',
-          text: 'Your browser blocked the Google OAuth popup window. Allow popups for this site and try again.',
+          text: authOutcome.errorAlert || 'Google Business Profile sign-in failed.',
         });
         return;
       }
 
-      const pollTimer = window.setInterval(() => {
-        if (popup.closed) {
-          window.clearInterval(pollTimer);
-          if (connectingRef.current) {
-            setConnecting(false);
-            // Auto-verify connection status as soon as the OAuth window closes (handles COOP/mobile Chrome seamlessly)
-            void Promise.all([
-              checkConnectionStatus(true, false),
-              onWorkspaceRefresh ? onWorkspaceRefresh() : Promise.resolve(),
-            ]);
-          }
-        }
-      }, 600);
+      const locOutcome = await fetchGoogleBusinessLocationsDirect(authOutcome.accessToken);
+      if (!locOutcome.ok) {
+        setActionMessage({
+          type: 'err',
+          text:
+            locOutcome.errorAlert ||
+            'Could not detect Google Business Profile locations on this Google account.',
+        });
+        return;
+      }
+
+      if (locOutcome.locations.length === 1) {
+        await bindAndPersistLocation(authOutcome.accessToken, locOutcome.locations[0]);
+        return;
+      }
+
+      setPendingToken(authOutcome.accessToken);
+      setPendingLocations(locOutcome.locations);
+      setSelectedLocationName(locOutcome.locations[0]?.locationName || '');
+      setActionMessage({
+        type: 'ok',
+        text: `Detected ${locOutcome.locations.length} Google Business locations. Choose your location below.`,
+      });
     } catch (err: any) {
+      setActionMessage({
+        type: 'err',
+        text: err?.message || 'Unexpected error connecting Google Business Profile.',
+      });
+    } finally {
       setConnecting(false);
-      const parsed = parseGoogleOAuthError(err);
-      setActionMessage({ type: 'err', text: parsed.message });
     }
   };
 
-  // Initial loading state (never falsely shows green)
-  if (checking && !status) {
+  const handleDisconnectGoogle = async () => {
+    const latest = loadGrowthSuiteCredentials();
+    const updated = disconnectGoogleFromCredentials(latest);
+    saveGrowthSuiteCredentials(updated);
+    setGrowthCreds(updated);
+    setPendingLocations([]);
+    setPendingToken('');
+    setSelectedLocationName('');
+    setActionMessage({
+      type: 'ok',
+      text: 'Disconnected Google Business Profile.',
+    });
+
+    try {
+      await apiRequest(`/api/v1/restaurants/${restaurantId}/integrations/google_business/disconnect`, {
+        method: 'POST',
+        body: JSON.stringify({}),
+      });
+      await Promise.all([
+        checkConnectionStatus(true, true),
+        onWorkspaceRefresh ? onWorkspaceRefresh() : Promise.resolve(),
+      ]);
+    } catch {
+      // Ignore non-fatal workspace disconnect sync errors
+    }
+  };
+
+  if (checking && !status && !growthCreds.googleConnected) {
     return (
       <div className="bg-white border border-slate-200 rounded-lg p-5 flex items-center gap-2.5 text-xs text-slate-600">
         <RefreshCw className="w-4 h-4 animate-spin text-slate-400 shrink-0" />
@@ -333,13 +285,97 @@ export function SmartGmbConnectionPanel({
     );
   }
 
-  // STATE: CONNECTED -> Hide OAuth config when healthy, EXCEPT when scheduled sync is actively failing (never falsely show green during a permission/API sync error)
-  if (status?.state === 'CONNECTED' && !showConfigOnApiError) {
-    if (syncState?.sync_status === 'failed') {
+  // Show location picker whenever user just signed in and multiple locations exist
+  if (pendingLocations.length > 0) {
+    return (
+      <div className="bg-white border border-slate-200 rounded-lg p-5 space-y-4">
+        <div className="flex items-center justify-between gap-2">
+          <div>
+            <h2 className="text-sm font-semibold text-slate-900">
+              Choose Your Google Business Location ({pendingLocations.length})
+            </h2>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Select the Business Profile location to link for reviews, replies, and local posts.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              setPendingLocations([]);
+              setPendingToken('');
+              setSelectedLocationName('');
+            }}
+            className="text-xs text-slate-500 hover:text-slate-800 cursor-pointer"
+          >
+            Cancel
+          </button>
+        </div>
+
+        <div className="flex flex-col sm:flex-row gap-2">
+          <select
+            value={selectedLocationName}
+            onChange={(e) => setSelectedLocationName(e.target.value)}
+            className="flex-1 px-3 py-2 rounded-lg border border-slate-200 bg-white text-xs text-slate-900"
+          >
+            {pendingLocations.map((loc) => (
+              <option key={loc.locationName} value={loc.locationName}>
+                {loc.title}
+                {loc.formattedAddress ? ` — ${loc.formattedAddress}` : ''}
+              </option>
+            ))}
+          </select>
+          <button
+            type="button"
+            onClick={() => {
+              const chosen = pendingLocations.find(
+                (loc) => loc.locationName === selectedLocationName
+              );
+              if (chosen) void bindAndPersistLocation(pendingToken, chosen);
+            }}
+            className="px-4 py-2 rounded-lg bg-slate-900 text-white text-xs font-medium hover:bg-slate-800 whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            Select Location
+          </button>
+        </div>
+
+        <div className="space-y-2 max-h-56 overflow-y-auto">
+          {pendingLocations.map((loc) => (
+            <div
+              key={loc.locationName}
+              className="bg-slate-50 border border-slate-200 rounded-lg p-2.5 flex items-center justify-between gap-3"
+            >
+              <div className="flex items-start gap-2.5 min-w-0">
+                <div className="w-8 h-8 rounded-full bg-white border border-slate-200 flex items-center justify-center shrink-0">
+                  <MapPin className="w-4 h-4 text-slate-600" />
+                </div>
+                <div className="min-w-0">
+                  <p className="text-xs font-semibold text-slate-900 truncate">{loc.title}</p>
+                  <p className="text-[11px] text-slate-500 truncate">
+                    {loc.formattedAddress || loc.accountDisplayName}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => void bindAndPersistLocation(pendingToken, loc)}
+                className="px-3 py-1.5 rounded-md bg-slate-900 text-white text-xs font-medium hover:bg-slate-800 whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                Select Location
+              </button>
+            </div>
+          ))}
+        </div>
+      </div>
+    );
+  }
+
+  // Healthy connected state (either 1-click client session or backend connected without sync failure)
+  const isBackendHealthy = status?.state === 'CONNECTED' && syncState?.sync_status !== 'failed';
+  if (growthCreds.googleConnected || isBackendHealthy) {
+    if (syncState?.sync_status === 'failed' && !growthCreds.googleConnected) {
       const syncErrMsg =
         syncState.last_error ||
         'Google rejected the latest Business Profile performance sync.';
-      const isPermissionError = /permission|403|forbidden/i.test(syncErrMsg);
 
       return (
         <div
@@ -351,9 +387,9 @@ export function SmartGmbConnectionPanel({
             <div className="min-w-0 flex-1 space-y-1.5">
               <div className="flex flex-wrap items-center gap-2">
                 <h2 className="text-sm font-semibold text-slate-900">
-                  Google OAuth Active — Performance Sync Permission Error
+                  Google Business Profile — Sync Attention Needed
                 </h2>
-                {status.accountEmail && (
+                {status?.accountEmail && (
                   <span className="text-xs font-mono text-slate-500 truncate">
                     {status.accountEmail}
                   </span>
@@ -361,11 +397,6 @@ export function SmartGmbConnectionPanel({
               </div>
               <p className="text-xs font-medium text-rose-800 leading-relaxed break-words [overflow-wrap:anywhere]">
                 {syncErrMsg}
-              </p>
-              <p className="text-xs text-slate-600 leading-relaxed">
-                {isPermissionError
-                  ? 'Google sign-in succeeded, but Google denied permission for Business Profile data. Confirm the signed-in Google account is an Owner or Manager of this listing and that Business Information & Performance APIs are enabled on your Google Cloud project, then reconnect below.'
-                  : 'Google sign-in is active, but the last hourly sync failed. Cached metrics from your last successful sync remain safe.'}
               </p>
             </div>
           </div>
@@ -387,11 +418,13 @@ export function SmartGmbConnectionPanel({
               <button
                 type="button"
                 disabled={connecting}
-                onClick={() => void handleConnectGoogle()}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-white bg-blue-700 hover:bg-blue-800 disabled:opacity-60 rounded-md cursor-pointer whitespace-nowrap"
+                onClick={() => void handleOneClickConnectGoogle()}
+                className="inline-flex items-center gap-2 px-4 py-2 text-xs font-medium text-slate-900 bg-white border border-slate-300 hover:bg-slate-50 disabled:opacity-60 rounded-md cursor-pointer whitespace-nowrap"
               >
-                <Globe className="w-3.5 h-3.5" />
-                <span>{connecting ? 'Reconnecting...' : 'Reconnect Google Account'}</span>
+                <RefreshCw className={`w-3.5 h-3.5 ${connecting ? 'animate-spin' : ''}`} />
+                <span>
+                  {connecting ? 'Connecting Google Business...' : 'Reconnect Google Business Profile'}
+                </span>
               </button>
             )}
             <button
@@ -403,141 +436,93 @@ export function SmartGmbConnectionPanel({
               <RefreshCw className={`w-3.5 h-3.5 ${checking ? 'animate-spin' : ''}`} />
               <span>{checking ? 'Checking...' : 'Recheck Status'}</span>
             </button>
-            {canManage && (
-              <button
-                type="button"
-                onClick={() => setShowConfigOnApiError(true)}
-                className="px-3 py-2 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-md cursor-pointer whitespace-nowrap"
-              >
-                OAuth Configuration
-              </button>
-            )}
           </div>
         </div>
       );
     }
 
+    const connectedLocationLabel =
+      growthCreds.googleLocationTitle || status?.locationTitle || 'Google Business Profile';
+
     return (
       <div
         data-testid="gmb-connected-minimal"
-        className="bg-emerald-50/70 border border-emerald-200 rounded-lg p-6 text-center space-y-2"
+        className="bg-emerald-50/70 border border-emerald-200 rounded-lg p-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4"
       >
-        <div
-          className="text-3xl leading-none select-none"
-          role="img"
-          aria-label="Google Business Profile connected"
-        >
-          💚
-        </div>
-        <p className="text-sm font-medium text-emerald-900">
-          Google Business Profile connected successfully.
-        </p>
-      </div>
-    );
-  }
-
-  // STATE: API_ERROR -> Error message + Retry Connection (NEVER falsely display 💚)
-  if (status?.state === 'API_ERROR' && !showConfigOnApiError) {
-    return (
-      <div
-        data-testid="gmb-api-error"
-        className="bg-white border border-rose-200 rounded-lg p-5 space-y-4"
-      >
-        <div className="flex items-start gap-3">
-          <AlertTriangle className="w-5 h-5 text-rose-600 shrink-0 mt-0.5" />
-          <div className="min-w-0 flex-1 space-y-1">
-            <h2 className="text-sm font-semibold text-slate-900">
-              Google Business Profile Connection Error
-            </h2>
-            <p className="text-xs text-rose-800 leading-relaxed break-words [overflow-wrap:anywhere]">
-              {status.error || status.message}
+        <div className="flex items-center gap-3 min-w-0">
+          <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" />
+          <div className="min-w-0">
+            <p className="text-sm font-semibold text-emerald-950 truncate">
+              Connected: {connectedLocationLabel}
+            </p>
+            <p className="text-xs text-emerald-800 mt-0.5 truncate">
+              {growthCreds.googleLocationAddress ||
+                'Google Business Profile connected successfully for reviews, replies, and local posts.'}
             </p>
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            disabled={checking}
-            onClick={() => void checkConnectionStatus(true)}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-white bg-slate-900 hover:bg-slate-800 disabled:opacity-60 rounded-md cursor-pointer"
-          >
-            <RefreshCw className={`w-3.5 h-3.5 ${checking ? 'animate-spin' : ''}`} />
-            <span>{checking ? 'Retrying...' : 'Retry Connection'}</span>
-          </button>
-          {canManage && (
+        {canManage && (
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
             <button
               type="button"
-              onClick={() => setShowConfigOnApiError(true)}
-              className="px-3 py-2 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-md cursor-pointer"
+              disabled={connecting}
+              onClick={() => void handleOneClickConnectGoogle()}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-emerald-200 bg-white text-xs font-medium text-slate-800 hover:bg-slate-50 disabled:opacity-50 whitespace-nowrap cursor-pointer"
             >
-              Open OAuth Configuration
+              <RefreshCw className={`w-3.5 h-3.5 ${connecting ? 'animate-spin' : ''}`} />
+              <span>{connecting ? 'Loading Locations...' : 'Switch'}</span>
             </button>
-          )}
-        </div>
+            {growthCreds.googleConnected && (
+              <button
+                type="button"
+                onClick={() => void handleDisconnectGoogle()}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-red-200 bg-white text-xs font-medium text-red-700 hover:bg-red-50 whitespace-nowrap cursor-pointer"
+              >
+                <LogOut className="w-3.5 h-3.5" />
+                <span>Disconnect</span>
+              </button>
+            )}
+          </div>
+        )}
       </div>
     );
   }
 
-  // STATES: NOT_CONNECTED | DISCONNECTED | TOKEN_EXPIRED (or API_ERROR with config expanded)
-  const oauthConfig = status?.oauthConfig;
+  // Disconnected / Expired / API Error -> clean 1-click Google Sign-In card (zero manual inputs)
   const stateLabel =
     status?.state === 'DISCONNECTED'
       ? 'Disconnected'
       : status?.state === 'TOKEN_EXPIRED'
         ? 'Session Expired'
         : status?.state === 'API_ERROR'
-          ? 'API Error'
+          ? 'Connection Attention'
           : 'Not Connected';
-
-  const isConfigured = Boolean(oauthConfig?.configured);
 
   return (
     <div
       data-testid="gmb-oauth-config-screen"
-      className="bg-white border border-slate-200 rounded-lg p-5 space-y-5"
+      className="bg-white border border-slate-200 rounded-lg p-5 space-y-4"
     >
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
-        <div className="flex items-center gap-2">
-          <Globe className="w-4 h-4 text-slate-600 shrink-0" />
+        <div>
           <h2 className="text-sm font-semibold text-slate-900">
-            Google Business Profile OAuth Configuration
+            Google Business Profile
           </h2>
+          <p className="text-xs text-slate-500 mt-0.5">
+            Sign in with Google to auto-detect your business location for reviews, AI replies, and posts.
+          </p>
         </div>
-        <div className="flex items-center gap-2">
-          <span
-            className={`text-xs font-medium px-2.5 py-0.5 rounded border ${
-              status?.state === 'API_ERROR' || status?.state === 'TOKEN_EXPIRED'
-                ? 'text-amber-800 bg-amber-50 border-amber-200'
-                : 'text-slate-700 bg-slate-50 border-slate-200'
-            }`}
-          >
-            {stateLabel}
-          </span>
-          <button
-            type="button"
-            disabled={checking}
-            onClick={() => void checkConnectionStatus(true)}
-            className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 rounded cursor-pointer"
-          >
-            <RefreshCw className={`w-3 h-3 ${checking ? 'animate-spin' : ''}`} />
-            <span>{status?.canRetry ? 'Retry Connection' : 'Check Status'}</span>
-          </button>
-        </div>
+        <span className="text-xs font-medium px-2.5 py-0.5 rounded border text-slate-700 bg-slate-50 border-slate-200 self-start sm:self-center whitespace-nowrap">
+          {stateLabel}
+        </span>
       </div>
 
-      {/* Show warning alert ONLY for real errors (revoked/expired/mismatch/API error), never for normal ready-to-connect states */}
-      {status?.error ? (
+      {status?.error && (
         <div className="p-3 rounded-md bg-amber-50 border border-amber-200 flex items-start gap-2 text-xs text-amber-950">
           <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
           <p className="break-words [overflow-wrap:anywhere]">{status.error}</p>
         </div>
-      ) : (
-        <p className="text-xs text-slate-600 leading-relaxed">
-          {isConfigured
-            ? 'Google OAuth credentials are saved on the backend. Click Connect Google Business Profile below to authorize your account.'
-            : 'Enter your Google OAuth Client ID and Client Secret below, save the configuration, then connect your Google Business Profile.'}
-        </p>
       )}
 
       {actionMessage && (
@@ -552,136 +537,48 @@ export function SmartGmbConnectionPanel({
         </div>
       )}
 
-      {/* OAuth Credentials Form (Stored Encrypted on Backend Only; Secret Never Returned) */}
-      <form onSubmit={handleSaveConfiguration} className="space-y-4">
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          <div className="space-y-1.5">
-            <label className="block text-xs font-medium text-slate-700">
-              Google OAuth Client ID
-            </label>
-            <input
-              type="text"
-              value={clientIdInput}
-              onChange={(e) => setClientIdInput(e.target.value)}
-              disabled={!canManage || savingConfig}
-              placeholder="xxxxxxxxxxxx-xxxxxxxxxxxxxxxx.apps.googleusercontent.com"
-              autoComplete="off"
-              className="w-full px-3 py-2 text-xs font-mono border border-slate-300 rounded-md bg-white text-slate-900 disabled:bg-slate-50"
-            />
-          </div>
+      {canManage && (
+        <div className="flex flex-wrap items-center gap-2.5">
+          <button
+            type="button"
+            disabled={connecting}
+            onClick={() => void handleOneClickConnectGoogle()}
+            className="inline-flex items-center justify-center gap-2 py-2.5 px-4 rounded-lg border border-slate-300 bg-white text-slate-900 text-xs sm:text-sm font-medium hover:bg-slate-50 disabled:opacity-50 whitespace-nowrap cursor-pointer"
+          >
+            <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+              <path
+                fill="#4285F4"
+                d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17Z"
+              />
+              <path
+                fill="#34A853"
+                d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.11-6.72-4.96H1.29v3.14C3.26 21.3 7.31 24 12 24Z"
+              />
+              <path
+                fill="#FBBC05"
+                d="M5.28 14.24c-.24-.72-.38-1.49-.38-2.24s.14-1.52.38-2.24V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.99-3.14Z"
+              />
+              <path
+                fill="#EA4335"
+                d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.99 3.14c.95-2.85 3.6-4.96 6.72-4.96Z"
+              />
+            </svg>
+            <span>
+              {connecting ? 'Connecting Google Business...' : 'Connect Google Business Profile'}
+            </span>
+          </button>
 
-          <div className="space-y-1.5">
-            <label className="block text-xs font-medium text-slate-700">
-              Google OAuth Client Secret
-            </label>
-            <input
-              type="password"
-              value={clientSecretInput}
-              onChange={(e) => setClientSecretInput(e.target.value)}
-              disabled={!canManage || savingConfig}
-              placeholder={
-                oauthConfig?.hasClientSecret
-                  ? 'Stored securely on backend (leave blank to keep)'
-                  : 'GOCSPX-...'
-              }
-              autoComplete="new-password"
-              className="w-full px-3 py-2 text-xs font-mono border border-slate-300 rounded-md bg-white text-slate-900 disabled:bg-slate-50"
-            />
-          </div>
+          <button
+            type="button"
+            disabled={checking}
+            onClick={() => void checkConnectionStatus(true)}
+            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 disabled:opacity-60 rounded-md cursor-pointer whitespace-nowrap"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${checking ? 'animate-spin' : ''}`} />
+            <span>{checking ? 'Checking...' : 'Check Status'}</span>
+          </button>
         </div>
-
-        {/* Detected Authorised JavaScript Origins & Authorised Redirect URIs */}
-        {oauthConfig && (
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 pt-2 border-t border-slate-100">
-            <div className="space-y-1.5">
-              <p className="text-xs font-medium text-slate-700">
-                Authorised JavaScript origins
-              </p>
-              <div className="space-y-1.5">
-                {oauthConfig.authorizedJavaScriptOrigins.map((origin) => {
-                  const copyId = `origin-${origin}`;
-                  return (
-                    <div
-                      key={origin}
-                      className="flex items-center justify-between gap-2 px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded text-[11px] font-mono text-slate-800"
-                    >
-                      <span className="break-all min-w-0">{origin}</span>
-                      <button
-                        type="button"
-                        onClick={() => void handleCopy(copyId, origin)}
-                        className="p-1 text-slate-500 hover:text-slate-900 cursor-pointer shrink-0"
-                        title="Copy origin"
-                      >
-                        {copiedKey === copyId ? (
-                          <Check className="w-3.5 h-3.5 text-emerald-600" />
-                        ) : (
-                          <Copy className="w-3.5 h-3.5" />
-                        )}
-                      </button>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-
-            <div className="space-y-1.5">
-              <p className="text-xs font-medium text-slate-700">
-                Authorised redirect URIs
-              </p>
-              <div className="space-y-1.5">
-                {oauthConfig.authorizedRedirectUris.map((uri) => {
-                  const copyId = `uri-${uri}`;
-                  return (
-                    <div
-                      key={uri}
-                      className="flex items-center justify-between gap-2 px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded text-[11px] font-mono text-slate-800"
-                    >
-                      <span className="break-all min-w-0">{uri}</span>
-                      <button
-                        type="button"
-                        onClick={() => void handleCopy(copyId, uri)}
-                        className="p-1 text-slate-500 hover:text-slate-900 cursor-pointer shrink-0"
-                        title="Copy redirect URI"
-                      >
-                        {copiedKey === copyId ? (
-                          <Check className="w-3.5 h-3.5 text-emerald-600" />
-                        ) : (
-                          <Copy className="w-3.5 h-3.5" />
-                        )}
-                      </button>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-          </div>
-        )}
-
-        {canManage && (
-          <div className="flex flex-wrap items-center gap-2.5 pt-2">
-            <button
-              type="submit"
-              disabled={savingConfig || !clientIdInput.trim()}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-slate-900 bg-slate-100 hover:bg-slate-200 disabled:opacity-50 border border-slate-300 rounded-md cursor-pointer"
-            >
-              <Save className="w-3.5 h-3.5" />
-              <span>{savingConfig ? 'Saving...' : 'Save Configuration'}</span>
-            </button>
-
-            <button
-              type="button"
-              disabled={connecting || !isConfigured}
-              onClick={() => void handleConnectGoogle()}
-              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-white bg-blue-700 hover:bg-blue-800 disabled:opacity-50 rounded-md cursor-pointer"
-            >
-              <Globe className="w-3.5 h-3.5" />
-              <span>
-                {connecting ? 'Connecting...' : 'Connect Google Business Profile'}
-              </span>
-            </button>
-          </div>
-        )}
-      </form>
+      )}
     </div>
   );
 }

@@ -160,6 +160,48 @@ function mapInstagramPostType(rawMedia: any): SocialPostType {
   return 'Image';
 }
 
+export function formatMetaTokenExpiredMessage(rawMessage?: string | null): string {
+  const text = String(rawMessage || '').trim();
+  if (/session is invalid|user logged out|error validating access token/i.test(text)) {
+    return 'Meta session expired because the Facebook user logged out. Open Meta Accounts and click Re-authenticate OAuth to issue a 60-day long-lived token.';
+  }
+  return text || 'Meta OAuth token expired. Re-authenticate in Meta Accounts.';
+}
+
+export function formatGbpV4ApiError(
+  rawError: string | undefined | null,
+  httpStatus: number,
+  apiLabel: string
+): { message: string; isV4ApiDisabled: boolean } {
+  const text = String(rawError || '').trim();
+  const isDisabled =
+    /mybusiness\.googleapis\.com/i.test(text) &&
+    /has not been used in project|is disabled|service_disabled/i.test(text);
+
+  if (isDisabled) {
+    const projectMatch = text.match(/project[=\s]+(\d+)/i);
+    const projectId = projectMatch?.[1] || null;
+    if (projectId === '135557955895') {
+      return {
+        isV4ApiDisabled: true,
+        message:
+          'Google My Business v4 API (Local Posts & Reviews) is not enabled on Firebase project 135557955895. Connect with your own approved Google Cloud OAuth Client (Server OAuth) in Google Business settings, or enable mybusiness.googleapis.com on project 135557955895.',
+      };
+    }
+    return {
+      isV4ApiDisabled: true,
+      message: projectId
+        ? `Google My Business v4 API (mybusiness.googleapis.com) is disabled on Google Cloud project ${projectId}. Enable it in Google Cloud Console and retry.`
+        : 'Google My Business v4 API (mybusiness.googleapis.com) is disabled on this Google Cloud project. Enable it in Google Cloud Console and retry.',
+    };
+  }
+
+  return {
+    isV4ApiDisabled: false,
+    message: text || `${apiLabel} HTTP ${httpStatus}`,
+  };
+}
+
 /**
  * Resolve Page ID, Page Access Token, and Instagram Business ID from existing Meta OAuth token
  * WITHOUT modifying or resetting existing OAuth credentials.
@@ -188,7 +230,7 @@ export async function discoverMetaIdentitiesFromToken(
       errorMessage: null,
     };
   }
-  if (isTokenExpiredIso(metaVault.expiresAt)) {
+  if (isTokenExpiredIso(metaVault.expiresAt) && !metaVault.pageAccessToken) {
     return {
       pageId: metaVault.pageId || null,
       pageName: metaVault.pageName || null,
@@ -196,7 +238,7 @@ export async function discoverMetaIdentitiesFromToken(
       instagramBusinessId: metaVault.instagramBusinessId || null,
       instagramHandle: metaVault.instagramHandle || null,
       tokenExpired: true,
-      errorMessage: 'Meta OAuth authorization expired. Reconnect Meta without losing historical data.',
+      errorMessage: 'Meta OAuth authorization expired. Reconnect in Meta Accounts without losing historical data.',
     };
   }
 
@@ -206,6 +248,36 @@ export async function discoverMetaIdentitiesFromToken(
     fetchImpl
   );
   if (res.tokenExpired) {
+    // Fallback: if a distinct non-expiring Page Access Token is vaulted, validate it before failing
+    const fallbackPageToken =
+      metaVault.pageAccessToken && metaVault.pageAccessToken !== effectiveToken
+        ? metaVault.pageAccessToken
+        : null;
+    if (fallbackPageToken) {
+      const targetNode = metaVault.pageId ? encodeURIComponent(metaVault.pageId) : 'me';
+      const pageProbe = await fetchJsonWithRetry(
+        `https://graph.facebook.com/v21.0/${targetNode}?fields=id,name,instagram_business_account{id,username}&access_token=${encodeURIComponent(fallbackPageToken)}`,
+        { method: 'GET' },
+        fetchImpl,
+        1
+      );
+      if (pageProbe.ok && pageProbe.json?.id) {
+        return {
+          pageId: String(pageProbe.json.id),
+          pageName: pageProbe.json.name ? String(pageProbe.json.name) : metaVault.pageName || null,
+          pageAccessToken: fallbackPageToken,
+          instagramBusinessId: pageProbe.json.instagram_business_account?.id
+            ? String(pageProbe.json.instagram_business_account.id)
+            : metaVault.instagramBusinessId || null,
+          instagramHandle: pageProbe.json.instagram_business_account?.username
+            ? `@${String(pageProbe.json.instagram_business_account.username).replace(/^@/, '')}`
+            : metaVault.instagramHandle || null,
+          tokenExpired: false,
+          errorMessage: null,
+        };
+      }
+    }
+
     return {
       pageId: metaVault.pageId || null,
       pageName: metaVault.pageName || null,
@@ -213,7 +285,7 @@ export async function discoverMetaIdentitiesFromToken(
       instagramBusinessId: metaVault.instagramBusinessId || null,
       instagramHandle: metaVault.instagramHandle || null,
       tokenExpired: true,
-      errorMessage: res.json?.error?.message || 'Meta OAuth token expired.',
+      errorMessage: formatMetaTokenExpiredMessage(res.json?.error?.message),
     };
   }
 
@@ -239,7 +311,7 @@ export async function discoverMetaIdentitiesFromToken(
         instagramBusinessId: metaVault.instagramBusinessId || null,
         instagramHandle: metaVault.instagramHandle || null,
         tokenExpired: true,
-        errorMessage: mePageRes.json?.error?.message || 'Meta OAuth token expired.',
+        errorMessage: formatMetaTokenExpiredMessage(mePageRes.json?.error?.message),
       };
     }
     if (mePageRes.ok && mePageRes.json?.id && (mePageRes.json?.instagram_business_account || !res.ok)) {
@@ -345,7 +417,7 @@ export async function syncFacebookPagePostsAndComments(params: {
         username: null,
         connectionStatus: 'expired',
         reconnectWarning:
-          'Facebook authorization expired. Reconnect Meta OAuth2 in Channel Connections — all historical posts and metrics remain preserved.',
+          'Facebook authorization expired. Re-authenticate in Meta Accounts — all historical posts and metrics remain preserved.',
         tokenExpiresAt: metaVault.expiresAt || null,
         permissions: [],
         lastSyncedAt: null,
@@ -638,7 +710,7 @@ export async function syncInstagramPostsAndComments(params: {
         username: identity.instagramHandle || null,
         connectionStatus: 'expired',
         reconnectWarning:
-          'Instagram authorization expired. Reconnect Meta OAuth2 in Channel Connections — historical posts and sentiment remain intact.',
+          'Instagram authorization expired. Re-authenticate in Meta Accounts — historical posts and sentiment remain intact.',
         tokenExpiresAt: metaVault.expiresAt || null,
         permissions: [],
         lastSyncedAt: null,
@@ -1169,7 +1241,45 @@ export async function syncGoogleBusinessPostsAndReviews(params: {
         });
       }
     } else if (!lpRes.ok) {
-      partialError = lpRes.json?.error?.message || `GBP Local Posts API HTTP ${lpRes.status}`;
+      const formattedLp = formatGbpV4ApiError(
+        lpRes.json?.error?.message,
+        lpRes.status,
+        'GBP Local Posts API'
+      );
+      partialError = formattedLp.message;
+      // Short-circuit: if legacy mybusiness.googleapis.com v4 is disabled on this GCP project,
+      // skip hitting the v4 reviews endpoint so we don't duplicate the exact same 403 error.
+      if (formattedLp.isV4ApiDisabled) {
+        return {
+          platform: 'google_business',
+          status: commentsOut.length > 0 ? 'partial' : 'error',
+          account: {
+            restaurantId,
+            ownerUid,
+            platform: 'google_business',
+            externalAccountId: v4LocationPath || 'gbp_connected',
+            accountName: discoveredTitle || gbpVault.placeName || 'Google Business Profile',
+            username: gbpVault.email || null,
+            connectionStatus: 'connected',
+            reconnectWarning: null,
+            tokenExpiresAt: gbpVault.expiresAt || null,
+            permissions: ['business.manage'],
+            lastSyncedAt: nowIso,
+            lastError: partialError,
+            metadata: {
+              locationResource: v4LocationPath,
+              profilePerformance: gbpVault.profilePerformance || null,
+              gbpV4ApiDisabled: true,
+            },
+          },
+          posts: postsOut,
+          comments: commentsOut,
+          rateLimited: false,
+          tokenExpired: false,
+          errorMessage: partialError,
+          durationMs: Date.now() - start,
+        };
+      }
     }
 
     // Live GBP Reviews API sync (merges cleanly without duplicates)
@@ -1216,8 +1326,14 @@ export async function syncGoogleBusinessPostsAndReviews(params: {
           });
         }
       } else if (!revRes.ok) {
-        const revErr = revRes.json?.error?.message || `GBP Reviews API HTTP ${revRes.status}`;
-        partialError = partialError ? `${partialError} | ${revErr}` : revErr;
+        const formattedRev = formatGbpV4ApiError(
+          revRes.json?.error?.message,
+          revRes.status,
+          'GBP Reviews API'
+        );
+        if (formattedRev.message && formattedRev.message !== partialError) {
+          partialError = partialError ? `${partialError} | ${formattedRev.message}` : formattedRev.message;
+        }
       }
     }
   }

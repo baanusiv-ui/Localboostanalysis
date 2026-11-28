@@ -45,6 +45,10 @@ import {
   geminiDataAnalyst,
   getGeminiAnalystModelConfig,
 } from '../services/gemini-data-analyst.ts';
+import {
+  syncAndLoadUnifiedCustomerFeedback,
+  syncPersistentMetaConnectionToFirestore,
+} from '../services/unified-feedback-service.ts';
 
 export const socialIntelligenceRouter = Router();
 
@@ -200,6 +204,9 @@ export function resolveMetaVaultBundle(params: {
   const envSource = params.env ?? process.env;
 
   const envMetaToken =
+    envSource.META_SYSTEM_USER_TOKEN ||
+    envSource.META_BUSINESS_SYSTEM_USER_TOKEN ||
+    envSource.META_PERMANENT_PAGE_TOKEN ||
     envSource.META_PAGE_ACCESS_TOKEN ||
     envSource.META_ACCESS_TOKEN ||
     envSource.FACEBOOK_ACCESS_TOKEN ||
@@ -599,9 +606,24 @@ socialIntelligenceRouter.get(
           ? Math.round(parsedThreshold)
           : 30;
 
-      const vaults = await loadExistingCredentialVaults({ restaurantId, ownerUid: uid, idToken: token });
+      await syncPersistentMetaConnectionToFirestore({
+        restaurantId,
+        ownerUid: uid,
+        idToken: token,
+      }).catch(() => {});
 
-      // Ensure existing Google reviews from workspace are always visible in unified comment/review inbox
+      const [vaults, unifiedFeedback] = await Promise.all([
+        loadExistingCredentialVaults({ restaurantId, ownerUid: uid, idToken: token }),
+        syncAndLoadUnifiedCustomerFeedback({
+          restaurantId,
+          ownerUid: uid,
+          idToken: token,
+          runGeminiOnNew: false,
+        }),
+      ]);
+
+      // Ensure existing Google reviews and unified multi-channel customer feedback (GBP, Facebook Page, Instagram)
+      // are always visible in the Social Growth Intelligence unified comment/review inbox
       for (const r of vaults.reviews) {
         const src = String(r.source || '').trim().toLowerCase();
         if (!src || src.includes('google') || src.includes('gbp')) {
@@ -626,6 +648,95 @@ socialIntelligenceRouter.get(
             rawMetadata: { locationName: r.locationName || null },
           });
         }
+      }
+
+      for (const uf of unifiedFeedback.unifiedRecords) {
+        const mappedPlat: SocialPlatform | null =
+          uf.sourceChannel === 'google_business'
+            ? 'google_business'
+            : uf.sourceChannel === 'facebook_page'
+              ? 'facebook'
+              : uf.sourceChannel === 'instagram'
+                ? 'instagram'
+                : null;
+        if (!mappedPlat) continue;
+
+        const { item: commentRec } = socialIntelligenceRepo.upsertCommentOrReview({
+          restaurantId,
+          ownerUid: uid,
+          socialPostId: null,
+          platform: mappedPlat,
+          externalCommentId: uf.externalId || uf.dedupeKey,
+          parentCommentId: null,
+          authorName: uf.authorName,
+          message: uf.comment,
+          detectedLanguage:
+            uf.detectedLanguage === 'ta'
+              ? 'ta'
+              : uf.detectedLanguage === 'bilingual'
+                ? 'mixed'
+                : 'en',
+          commentedAt: uf.feedbackDate
+            ? new Date(`${uf.feedbackDate}T10:00:00Z`).toISOString()
+            : uf.createdAt,
+          replyStatus: uf.unreplied ? 'unreplied' : 'published',
+          publishedReplyText: uf.unreplied ? null : uf.combinedBilingualReplyDraft,
+          publishedReplyExternalId: uf.unreplied ? null : `reply_${uf.externalId}`,
+          repliedAt: uf.postedAt,
+          rating: uf.rating,
+          targetType:
+            uf.feedbackKind === 'review' || uf.feedbackKind === 'recommendation'
+              ? 'review'
+              : 'comment',
+          sourceReviewId: uf.id,
+          rawMetadata: {
+            operationalTopicTags: uf.operationalTopicTags,
+            sentiment: uf.sentiment,
+            suggestedReplyTamil: uf.suggestedReplyTamil,
+            suggestedReplyEnglish: uf.suggestedReplyEnglish,
+          },
+        });
+
+        socialIntelligenceRepo.upsertSentimentAnalysis({
+          restaurantId,
+          ownerUid: uid,
+          targetType: commentRec.targetType,
+          targetId: commentRec.id,
+          platform: mappedPlat,
+          socialPostId: null,
+          contentHash: commentRec.contentHash,
+          sentiment:
+            uf.sentiment === 'POSITIVE'
+              ? 'Positive'
+              : uf.sentiment === 'NEUTRAL'
+                ? 'Neutral'
+                : 'Negative',
+          sentimentScore:
+            uf.sentiment === 'POSITIVE'
+              ? 85
+              : uf.sentiment === 'NEUTRAL'
+                ? 10
+                : uf.sentiment === 'URGENT_COMPLAINT'
+                  ? -90
+                  : -60,
+          detectedLanguage: commentRec.detectedLanguage,
+          sarcasmDetected: false,
+          intents: uf.complaintFlag ? ['Customer complaints'] : ['Food quality', 'Taste'],
+          mentionedProducts: uf.operationalTopicTags.includes(
+            'Filter Coffee / Paanagam'
+          )
+            ? ['Filter Coffee', 'Paanagam']
+            : [],
+          requestedMenuItems: [],
+          complaintCategory: uf.complaintFlag
+            ? uf.operationalTopicTags[0] || 'Service Speed'
+            : null,
+          escalationRequired: uf.sentiment === 'URGENT_COMPLAINT',
+          summary: `${uf.sentiment} (${uf.rating}★) — ${uf.operationalTopicTags.join(', ')}`,
+          provider: 'gemini',
+          model: uf.analyzedByModel,
+          analyzedAt: uf.updatedAt,
+        });
       }
 
       // Also surface already-published LocalBoost content items (strictly null/N/A metrics — NEVER fabricated)

@@ -473,6 +473,29 @@ export type ReviewTopicCategory =
   | 'Delivery'
   | 'Other';
 
+export type ReviewLanguageCode = 'en' | 'ta' | 'bilingual' | 'tanglish';
+
+export type FeedbackCategoryKey =
+  | 'taste'
+  | 'quality'
+  | 'pricing'
+  | 'hygiene'
+  | 'staff_behaviour'
+  | 'waiting_time'
+  | 'ambience'
+  | 'service';
+
+export type FeedbackIntentType =
+  | 'complaint'
+  | 'appreciation'
+  | 'suggestion'
+  | 'purchase_intent'
+  | 'general';
+
+export type SeriousAlertType = 'hygiene' | 'food_safety' | 'staff_misconduct';
+
+export type ReviewFeedbackKind = 'review' | 'recommendation' | 'comment' | 'mention';
+
 export interface ReviewItem {
   id: number;
   restaurantId: number;
@@ -491,7 +514,10 @@ export interface ReviewItem {
   sourceReviewId?: string | null;
   locationName?: string | null;
   workflowStatus?: ReviewWorkflowStatus;
-  language?: 'en' | 'ta' | 'bilingual';
+  language?: ReviewLanguageCode;
+  feedbackKind?: ReviewFeedbackKind;
+  externalPostId?: string | null;
+  permalink?: string | null;
   sourceDeleted?: boolean;
   originalCommentHash?: string | null;
   archivedAt?: string | null;
@@ -511,7 +537,7 @@ export interface ReviewSourceItem {
   lastError?: string | null;
   totalSynced: number;
   autoAnalyse: boolean;
-  defaultReplyLanguage: 'en' | 'ta' | 'bilingual' | 'match_customer';
+  defaultReplyLanguage: ReviewLanguageCode | 'match_customer';
   updatedAt: string;
 }
 
@@ -520,15 +546,28 @@ export interface ReviewAnalysisItem {
   restaurantId: number;
   reviewId: number;
   sentiment: 'Positive' | 'Neutral' | 'Negative';
+  sentimentScore?: number;
+  confidenceScore?: number;
   mainTopic: ReviewTopicCategory;
   secondaryTopics: string[];
+  categories?: FeedbackCategoryKey[];
+  intentType?: FeedbackIntentType;
+  isComplaint?: boolean;
+  isAppreciation?: boolean;
+  isSuggestion?: boolean;
+  hasPurchaseIntent?: boolean;
+  mentionedProducts?: string[];
+  seriousAlertFlag?: boolean;
+  seriousAlertType?: SeriousAlertType | null;
+  seriousAlertReason?: string | null;
+  requiresAdminApproval?: boolean;
   summary: string;
   customerComplaint: string | null;
   positiveFeedback: string | null;
   urgency: 'low' | 'medium' | 'high' | 'critical';
   operationalImprovement: string | null;
   suggestedOwnerAction: string | null;
-  detectedLanguage: 'en' | 'ta' | 'bilingual';
+  detectedLanguage: ReviewLanguageCode;
   recurringPatternKey: string | null;
   modelName: string;
   analysedAt: string;
@@ -539,7 +578,7 @@ export interface ReviewResponseItem {
   restaurantId: number;
   reviewId: number;
   version: number;
-  language: 'en' | 'ta' | 'bilingual';
+  language: ReviewLanguageCode;
   draftText: string;
   destinationPlatform: string;
   status: 'draft_ready' | 'awaiting_approval' | 'approved' | 'rejected' | 'published' | 'publish_failed';
@@ -562,7 +601,14 @@ export interface ReviewResponseApprovalItem {
   responseId: number;
   responseVersion: number;
   destinationPlatform: string;
-  action: 'approved' | 'rejected' | 'invalidated_by_edit' | 'published' | 'publish_failed' | 'manual_copy_marked';
+  action:
+    | 'approved'
+    | 'rejected'
+    | 'invalidated_by_edit'
+    | 'published'
+    | 'publish_failed'
+    | 'manual_copy_marked'
+    | 'auto_published';
   actorUid: string;
   actorEmail: string | null;
   notes: string | null;
@@ -651,8 +697,203 @@ export interface ReviewSentimentTrendsReport {
   granularity: 'day' | 'week' | 'month';
   totalAnalysedReviews: number;
   overallTimeline: SentimentTrendPeriodPoint[];
+  dailyTimeline?: SentimentTrendPeriodPoint[];
+  weeklyTimeline?: SentimentTrendPeriodPoint[];
+  monthlyTimeline?: SentimentTrendPeriodPoint[];
   topics: TopicSentimentTrendSummary[];
   negativeTrendAlerts: NegativeSentimentTrendAlert[];
+}
+
+export interface CategorySentimentStat {
+  category: FeedbackCategoryKey;
+  label: string;
+  total: number;
+  positive: number;
+  neutral: number;
+  negative: number;
+  satisfactionScore: number;
+}
+
+export interface ProductSentimentStat {
+  productName: string;
+  totalMentions: number;
+  positiveCount: number;
+  neutralCount: number;
+  negativeCount: number;
+  satisfactionScore: number;
+  avgRating: number | null;
+  topPraiseQuote: string | null;
+  topComplaintQuote: string | null;
+}
+
+export interface SeriousComplaintAlertItem {
+  reviewId: number;
+  authorName: string;
+  source: string;
+  rating: number;
+  reviewDate: string;
+  alertType: SeriousAlertType;
+  severity: 'critical' | 'high';
+  reason: string;
+  excerpt: string;
+  hasCorrectiveAction: boolean;
+}
+
+export interface RecurringComplaintCluster {
+  clusterKey: string;
+  category: FeedbackCategoryKey;
+  categoryLabel: string;
+  count: number;
+  platforms: string[];
+  latestDate: string;
+  reviewIds: number[];
+  sampleQuotes: string[];
+  recommendedOperationalFix: string;
+}
+
+export interface CampaignRecommendationFromFeedback {
+  id: string;
+  productName: string;
+  title: string;
+  tamilHeadline: string;
+  rationale: string;
+  positiveMentions: number;
+  sampleGuestQuote: string;
+  suggestedChannels: string[];
+}
+
+export interface OperationalImprovementSuggestion {
+  id: string;
+  category: FeedbackCategoryKey;
+  categoryLabel: string;
+  priority: 'critical' | 'high' | 'medium';
+  issueSummary: string;
+  complaintCount: number;
+  recommendedAction: string;
+  suggestedOwnerRole: string;
+}
+
+export interface CustomerExperienceIntelligence {
+  overallSentimentScore: number | null;
+  averageConfidenceScore: number | null;
+  googleRatingTrend: Array<{ date: string; avgRating: number; count: number }>;
+  platformSatisfaction: Array<{
+    source: string;
+    total: number;
+    avgRating: number | null;
+    sentimentScore: number | null;
+    positivePct: number;
+    negativePct: number;
+    pendingReplies: number;
+    completedReplies: number;
+  }>;
+  replyPipeline: {
+    pendingCount: number;
+    draftReadyCount: number;
+    awaitingApprovalCount: number;
+    approvedReadyCount: number;
+    completedCount: number;
+    failedCount: number;
+  };
+  intentBreakdown: {
+    complaints: number;
+    appreciation: number;
+    suggestions: number;
+    purchaseIntent: number;
+  };
+  languageBreakdown: {
+    en: number;
+    ta: number;
+    tanglish: number;
+    bilingual: number;
+  };
+  categoryBreakdown: CategorySentimentStat[];
+  productSatisfaction: ProductSentimentStat[];
+  seriousAlerts: SeriousComplaintAlertItem[];
+  recurringComplaints: RecurringComplaintCluster[];
+  campaignRecommendations: CampaignRecommendationFromFeedback[];
+  operationalSuggestions: OperationalImprovementSuggestion[];
+}
+
+export interface CorrectiveActionItem {
+  id: number;
+  restaurantId: number;
+  title: string;
+  description: string;
+  category: FeedbackCategoryKey | 'food_safety' | 'general';
+  alertType: SeriousAlertType | null;
+  severity: 'critical' | 'high' | 'medium' | 'low';
+  assignee: string;
+  dueDate: string;
+  status: 'open' | 'in_progress' | 'resolved';
+  linkedReviewIds: number[];
+  resolutionNotes: string | null;
+  resolvedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ReviewExperienceSettings {
+  id: number;
+  restaurantId: number;
+  autoReplyLowRiskPositive: boolean;
+  autoReplyMinRating: number;
+  autoAnalyseOnSync: boolean;
+  scheduledSyncEnabled: boolean;
+  syncIntervalMinutes: number;
+  defaultReplyLanguage: ReviewLanguageCode | 'match_customer';
+  alertOnHygieneFoodSafety: boolean;
+  alertOnStaffMisconduct: boolean;
+  recurringComplaintThreshold: number;
+  updatedAt: string;
+}
+
+export interface PlatformConnectionDiagnostic {
+  platform: 'google_business' | 'facebook' | 'instagram';
+  label: string;
+  status: 'connected' | 'expired' | 'error' | 'not_connected';
+  accountIdentity: string | null;
+  tokenType: string | null;
+  tokenExpiresAt: string | null;
+  canSyncReviews: boolean;
+  canPublishReplies: boolean;
+  replyCapabilityNote: string;
+  missingPermissions: string[];
+  lastSyncAt: string | null;
+  lastError: string | null;
+  webhookSupported: boolean;
+  webhookEndpoint: string | null;
+}
+
+export interface CustomerExperienceReport {
+  period: 'daily' | 'weekly';
+  generatedAt: string;
+  restaurantName: string;
+  windowStart: string;
+  windowEnd: string;
+  totalFeedback: number;
+  overallSentimentScore: number | null;
+  averageRating: number | null;
+  googleAverageRating: number | null;
+  positiveCount: number;
+  neutralCount: number;
+  negativeCount: number;
+  pendingRepliesCount: number;
+  completedRepliesCount: number;
+  seriousAlertsCount: number;
+  seriousAlerts: SeriousComplaintAlertItem[];
+  recurringComplaints: RecurringComplaintCluster[];
+  topProducts: ProductSentimentStat[];
+  correctiveActionsSummary: {
+    open: number;
+    inProgress: number;
+    resolvedInPeriod: number;
+    overdue: number;
+  };
+  campaignRecommendations: CampaignRecommendationFromFeedback[];
+  operationalSuggestions: OperationalImprovementSuggestion[];
+  digestEnglish: string;
+  digestTamil: string;
 }
 
 export interface ReviewsOverviewMetrics {
@@ -687,7 +928,9 @@ export interface ReviewsOverviewMetrics {
     sampleSummary: string;
   }>;
   sentimentTrends?: ReviewSentimentTrendsReport;
+  customerExperience?: CustomerExperienceIntelligence;
 }
+
 
 export interface CustomerRecord {
   id: number;
@@ -3528,8 +3771,96 @@ export interface ScheduleRunLedgerEntry {
   errorMessage: string | null;
 }
 
+export interface MetaPersistentConnectionSummary {
+  connected: boolean;
+  tokenValidityStatus: 'ACTIVE' | 'REFRESHED' | 'EXPIRING_SOON';
+  tokenType: 'SYSTEM_USER_NON_EXPIRING' | 'LONG_LIVED_60D_AUTO_REFRESH';
+  tokenSource:
+    | 'secret_manager_env'
+    | 'firestore_encrypted_vault'
+    | 'hub_system_user_vault';
+  nonExpiring: boolean;
+  expiresAt: string | null;
+  daysUntilExpiry: number | null;
+  lastRefreshedAt: string;
+  lastHealthCheckAt: string;
+  metaAppId: string;
+  metaBusinessId: string;
+  facebookPageId: string;
+  facebookPageName: string;
+  instagramBusinessId: string;
+  instagramHandle: string;
+  verifiedScopes: string[];
+  missingScopes: string[];
+  autoReconnectEnabled: boolean;
+  healthLogs: Array<{
+    timestamp: string;
+    status: 'ACTIVE' | 'REFRESHED' | 'EXPIRING_SOON';
+    event: string;
+  }>;
+}
+
+export interface UnifiedCustomerFeedbackItem {
+  id: number;
+  restaurantId: number;
+  ownerUid: string;
+  dedupeKey: string;
+  sourceChannel:
+    | 'google_business'
+    | 'facebook_page'
+    | 'instagram'
+    | 'website_inquiry'
+    | 'whatsapp_gateway';
+  sourceDisplayName: string;
+  feedbackKind:
+    | 'review'
+    | 'recommendation'
+    | 'comment'
+    | 'visitor_post'
+    | 'mention'
+    | 'post_order_rating'
+    | 'whatsapp_feedback';
+  externalId: string;
+  authorName: string;
+  comment: string;
+  detectedLanguage: 'en' | 'ta' | 'bilingual';
+  rating: number;
+  sentiment: 'POSITIVE' | 'NEUTRAL' | 'NEGATIVE' | 'URGENT_COMPLAINT';
+  operationalTopicTags: string[];
+  complaintFlag: boolean;
+  unreplied: boolean;
+  replyStatus:
+    | 'unreplied'
+    | 'draft_ready'
+    | 'pending_owner_approval'
+    | 'approved'
+    | 'posted';
+  requiresOwnerApproval: boolean;
+  suggestedReplyTamil: string;
+  suggestedReplyEnglish: string;
+  combinedBilingualReplyDraft: string;
+  approvedByEmail: string | null;
+  approvedAt: string | null;
+  postedAt: string | null;
+  feedbackDate: string;
+  analyzedByModel: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface DataIntelligenceOverviewResponse {
   deterministic: DeterministicDataIntelligencePayload;
+  metaPersistentConnection?: MetaPersistentConnectionSummary | null;
+  unifiedFeedback?: {
+    records: UnifiedCustomerFeedbackItem[];
+    channelBreakdown: Record<string, number>;
+    topicBreakdown: Array<{
+      tag: string;
+      totalCount: number;
+      positiveCount: number;
+      complaintCount: number;
+    }>;
+  } | null;
   latestReport: GeminiAnalysisEnvelope | null;
   recentReports: GeminiAnalysisEnvelope[];
   recentQuestions: GeminiAnalystAnswer[];
@@ -4225,5 +4556,225 @@ export interface SocialCampaignPlannerResponse {
     campaignId: number | null;
   }>;
 }
+
+export type FinancialWindowKey = '7d' | '30d' | '90d' | 'ytd';
+export type DaypartName = 'Breakfast' | 'Lunch' | 'Snacks' | 'Dinner';
+
+export interface FinancialWaterfallStep {
+  id: 'gross_revenue' | 'gst_statutory' | 'ingredients_cogs' | 'kitchen_floor_staff' | 'aggregator_fees';
+  label: string;
+  sublabel: string;
+  amount: number | null;
+  pctOfGross: number | null;
+  isDeduction: boolean;
+  verified: boolean;
+  missingReason?: string;
+}
+
+export interface DaypartHourlyBucket {
+  slot: string;
+  hour: number;
+  daypart: DaypartName;
+  orders: number;
+  revenue: number;
+  isPeak: boolean;
+}
+
+export interface BomIngredientCostDetail {
+  ingredientName: string;
+  quantityPerPortion: number;
+  unit: string;
+  prepLossPct: number;
+  fifoUnitCost: number | null;
+  lineCost: number | null;
+  stockStatus: 'verified' | 'missing_lot';
+}
+
+export interface FinancialMenuEngineeringRow {
+  itemId: string | number;
+  itemName: string;
+  tamilName?: string;
+  recipeCode: string;
+  category: string;
+  initials: string;
+  classification: 'Star' | 'Plowhorse' | 'Puzzle' | 'Dog' | 'Unknown';
+  unitsSold: number | null;
+  sellingPrice: number | null;
+  ingredientCost: number | null;
+  foodCostPct: number | null;
+  grossRevenue: number | null;
+  marginContribution: number | null;
+  costSource: 'FIFO_RECIPE_BOM' | 'EXPLICIT_ITEM_COST' | 'UNKNOWN';
+  bomSummary: string;
+  bomIngredients: BomIngredientCostDetail[];
+  strategicAdvice: string;
+}
+
+export interface FinancialLedgerRow {
+  periodDate: string;
+  grossSales: number;
+  netSales: number;
+  taxAmount: number;
+  discountAmount: number;
+  orderCount: number;
+  avgOrderValue: number;
+  dineInOrders: number | null;
+  deliveryOrders: number | null;
+  takeawayOrders: number | null;
+  sourceProvider: string;
+  syncedAt: string;
+}
+
+export interface PosFinancialSummaryResponse {
+  restaurantId: number;
+  restaurantName: string;
+  currency: 'INR';
+  window: FinancialWindowKey;
+  windowLabel: string;
+  dateRange: { startDate: string; endDate: string; days: number };
+  fiscalPeriodLabel: string;
+  generatedAt: string;
+  posStatus: {
+    connected: boolean;
+    statusLabel: 'Revenue Pulse' | 'POS Disconnected';
+    lastSyncAt: string | null;
+    provider: string | null;
+    reconciliationPct: number | null;
+    mode: 'read_only_get';
+  };
+  channelAttribution: {
+    dineInPct: number | null;
+    deliveryPct: number | null;
+    takeawayPct: number | null;
+    dineInOrders: number | null;
+    deliveryOrders: number | null;
+    takeawayOrders: number | null;
+    totalOrders: number;
+    verified: boolean;
+  };
+  kpis: {
+    totalGrossSales: {
+      value: number | null;
+      netSales: number | null;
+      taxAmount: number | null;
+      deltaPct: number | null;
+      priorGrossSales: number | null;
+      verified: boolean;
+    };
+    foodBeverageCost: {
+      pct: number | null;
+      totalCogs: number | null;
+      targetPct: number;
+      variancePct: number | null;
+      verified: boolean;
+      missingReason: string | null;
+    };
+    avgTicketSize: {
+      value: number | null;
+      deltaPct: number | null;
+      priorAov: number | null;
+      orderCount: number;
+      verified: boolean;
+    };
+    storeContributionMargin: {
+      pct: number | null;
+      netProfitAmount: number | null;
+      ebitdaPct: number | null;
+      verified: boolean;
+      missingReason: string | null;
+    };
+  };
+  daypartAnalytics: {
+    buckets: DaypartHourlyBucket[];
+    hasHourlyData: boolean;
+    busiestWindow: { label: string; revenue: number; orders: number } | null;
+    topCategoryRevenue: { category: string; revenue: number; sharePct: number } | null;
+    kotSla: { avgPrepMinutes: number | null; label: string | null; verified: boolean };
+  };
+  marginWaterfall: {
+    windowTag: string;
+    steps: FinancialWaterfallStep[];
+    ebitda: {
+      amount: number | null;
+      marginPct: number | null;
+      verified: boolean;
+      missingSources: string[];
+    };
+  };
+  menuEngineering: {
+    starCount: number;
+    categories: string[];
+    topVelocityShare: {
+      count: number;
+      sharePct: number | null;
+      verified: boolean;
+    };
+    rows: FinancialMenuEngineeringRow[];
+  };
+  ledgerRows: FinancialLedgerRow[];
+  lastFiscalClose: {
+    id: number;
+    periodLabel: string;
+    window: string;
+    closedAt: string;
+    closedByUid: string;
+    grossSales: number | null;
+  } | null;
+  dataSourcesStatus: {
+    posSalesCount: number;
+    productStatsCount: number;
+    recipesBomCount: number;
+    purchaseLotsCount: number;
+    operatingExpensesCount: number;
+  };
+}
+
+export interface CostOptimizationPlanResponse {
+  generatedAt: string;
+  window: FinancialWindowKey;
+  windowLabel: string;
+  provider: string;
+  model: string;
+  plan: {
+    executiveSummary: string;
+    dataCompletenessNote: string;
+    priorityActions: Array<{
+      title: string;
+      category: 'COGS & Recipes' | 'Pricing & Menu Mix' | 'Channel & Aggregator' | 'Labour & OpEx' | 'Data Hygiene';
+      priority: 'P1' | 'P2' | 'P3';
+      estimatedImpact: string;
+      groundedEvidence: string;
+      actionSteps: string[];
+    }>;
+  };
+}
+
+export interface FiscalPeriodCloseResponse {
+  closed: boolean;
+  closeRecordId: number;
+  fiscalPeriodLabel: string;
+  window: FinancialWindowKey;
+  closedAt: string;
+  closedByRole: string;
+  snapshot: {
+    grossSales: number | null;
+    netSales: number | null;
+    foodCostPct: number | null;
+    ebitdaAmount: number | null;
+    orderCount: number;
+  };
+}
+
+export interface PosRecipeBomAnalysisResponse {
+  restaurantId: number;
+  window: FinancialWindowKey;
+  windowLabel: string;
+  fetchedAt: string;
+  item: FinancialMenuEngineeringRow & {
+    unitMargin: number | null;
+    targetFoodCostPct: number;
+  };
+}
+
 
 

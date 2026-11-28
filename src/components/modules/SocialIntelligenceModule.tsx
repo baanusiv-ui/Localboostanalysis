@@ -277,7 +277,7 @@ export function SocialIntelligenceView({
         body: JSON.stringify({ platform }),
       });
 
-      const summaryParts = res.results.map((r) => {
+      const summaryLines = res.results.map((r) => {
         const base = `${PLATFORM_LABELS[r.platform]}: ${r.postsSynced} posts, ${r.commentsSynced + r.reviewsSynced} comments/reviews (${r.status})`;
         return r.errorMessage && r.status !== 'success' ? `${base} — ${r.errorMessage}` : base;
       });
@@ -285,7 +285,7 @@ export function SocialIntelligenceView({
       const anyPartial = res.results.some((r) => r.status === 'partial' || r.status === 'rate_limited');
       setNotice({
         type: anyError ? 'err' : anyPartial ? 'warn' : 'ok',
-        text: `Sync finished (${res.syncedAtIst}) · ${summaryParts.join(' | ')}`,
+        text: `Sync finished (${res.syncedAtIst})\n${summaryLines.join('\n')}`,
       });
       await Promise.all([loadOverview(), loadSentiment(), loadGrowth()]);
       if (selectedPostId) await loadPostDetail(selectedPostId);
@@ -646,19 +646,32 @@ export function SocialIntelligenceView({
               ))}
             </div>
           </div>
-          <button
-            type="button"
-            onClick={() => onNavigate('connections')}
-            className="px-3 py-1.5 text-xs font-medium text-white bg-amber-900 hover:bg-amber-950 rounded-md cursor-pointer whitespace-nowrap shrink-0"
-          >
-            Reconnect in Channel Connections
-          </button>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {expiredAccounts.some((a) => a.platform === 'facebook' || a.platform === 'instagram') && (
+              <button
+                type="button"
+                onClick={() => onNavigate('meta_connections')}
+                className="px-3 py-1.5 text-xs font-medium text-white bg-amber-900 hover:bg-amber-950 rounded-md cursor-pointer whitespace-nowrap"
+              >
+                Reconnect in Meta Accounts
+              </button>
+            )}
+            {expiredAccounts.some((a) => a.platform === 'google_business') && (
+              <button
+                type="button"
+                onClick={() => onNavigate('google')}
+                className="px-3 py-1.5 text-xs font-medium text-amber-950 bg-white border border-amber-300 hover:bg-amber-100 rounded-md cursor-pointer whitespace-nowrap"
+              >
+                Reconnect Google Business
+              </button>
+            )}
+          </div>
         </div>
       )}
 
       {notice && (
         <div
-          className={`p-3.5 rounded-lg border text-xs flex items-center justify-between gap-3 ${
+          className={`p-3.5 rounded-lg border text-xs flex items-start justify-between gap-3 ${
             notice.type === 'ok'
               ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
               : notice.type === 'warn'
@@ -666,7 +679,16 @@ export function SocialIntelligenceView({
                 : 'bg-red-50 border-red-200 text-red-900'
           }`}
         >
-          <span>{notice.text}</span>
+          <div className="space-y-1 min-w-0">
+            {notice.text.split('\n').map((line, idx) => (
+              <p
+                key={idx}
+                className={idx === 0 ? 'font-semibold leading-relaxed' : 'leading-relaxed break-words'}
+              >
+                {line}
+              </p>
+            ))}
+          </div>
           <button
             type="button"
             onClick={() => setNotice(null)}
@@ -757,29 +779,44 @@ export function SocialIntelligenceView({
               </div>
 
               {canManage && (isFullyConnected || needsOAuthToken || acc.connectionStatus === 'expired') && (
-                <div className="pt-2 border-t border-slate-100 flex items-center justify-between gap-2">
+                <div className="pt-2 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
                   {isFullyConnected ? (
-                    <button
-                      type="button"
-                      disabled={syncingPlatform !== null}
-                      onClick={() => void handleSyncPlatforms(acc.platform)}
-                      className="inline-flex items-center gap-1.5 text-xs font-medium text-blue-700 hover:text-blue-800 hover:underline cursor-pointer disabled:opacity-50"
-                    >
-                      <RefreshCw className={`w-3.5 h-3.5 ${syncingPlatform === acc.platform ? 'animate-spin' : ''}`} />
-                      <span>{syncingPlatform === acc.platform ? 'Syncing...' : 'Sync Now'}</span>
-                    </button>
+                    <>
+                      <button
+                        type="button"
+                        disabled={syncingPlatform !== null}
+                        onClick={() => void handleSyncPlatforms(acc.platform)}
+                        className="inline-flex items-center gap-1.5 text-xs font-medium text-blue-700 hover:text-blue-800 hover:underline cursor-pointer disabled:opacity-50"
+                      >
+                        <RefreshCw className={`w-3.5 h-3.5 ${syncingPlatform === acc.platform ? 'animate-spin' : ''}`} />
+                        <span>{syncingPlatform === acc.platform ? 'Syncing...' : 'Sync Now'}</span>
+                      </button>
+                      {acc.lastError && acc.platform === 'google_business' && (
+                        <button
+                          type="button"
+                          onClick={() => onNavigate('google')}
+                          className="text-[11px] font-medium text-amber-800 hover:text-amber-950 hover:underline cursor-pointer"
+                        >
+                          Google OAuth Settings
+                        </button>
+                      )}
+                    </>
                   ) : (
                     <button
                       type="button"
-                      onClick={() => onNavigate('connections')}
+                      onClick={() =>
+                        onNavigate(acc.platform === 'google_business' ? 'google' : 'meta_connections')
+                      }
                       className="inline-flex items-center gap-1.5 text-xs font-medium text-blue-700 hover:text-blue-800 hover:underline cursor-pointer"
                     >
                       <span>
                         {acc.connectionStatus === 'expired'
-                          ? 'Reconnect in Channel Connections'
+                          ? acc.platform === 'google_business'
+                            ? 'Reconnect in Google Business'
+                            : 'Reconnect in Meta Accounts'
                           : acc.platform === 'google_business'
                             ? 'Authorize Google OAuth'
-                            : 'Connect Meta in Channel Connections'}
+                            : 'Connect in Meta Accounts'}
                       </span>
                     </button>
                   )}

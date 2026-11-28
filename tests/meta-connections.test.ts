@@ -5,6 +5,10 @@ import {
   fetchMetaAccountMetrics,
   normalizeMetaMetricsWindowDays,
 } from '../src/services/meta-account-metrics.ts';
+import {
+  discoverMetaIdentitiesFromToken,
+  syncGoogleBusinessPostsAndReviews,
+} from '../src/services/social-platform-connectors.ts';
 import type { Integration } from '../src/lib/api.ts';
 
 function makeIntegration(overrides: Partial<Integration>): Integration {
@@ -260,11 +264,11 @@ test('fetchMetaAccountMetrics scrubs access tokens from Graph API permission err
     new Response(
       JSON.stringify({
         error: {
-          code: 190,
-          message: `Invalid OAuth access token ${secretToken} for access_token=${secretToken}`,
+          code: 200,
+          message: `(#200) Requires pages_read_engagement permission for access_token=${secretToken}`,
         },
       }),
-      { status: 401, headers: { 'Content-Type': 'application/json' } }
+      { status: 403, headers: { 'Content-Type': 'application/json' } }
     );
 
   const report = await fetchMetaAccountMetrics({
@@ -281,4 +285,130 @@ test('fetchMetaAccountMetrics scrubs access tokens from Graph API permission err
   assert.ok(!String(report.notice || '').includes(secretToken));
   assert.ok(!String(report.facebook.error || '').includes(secretToken));
   assert.ok(!String(report.instagram.error || '').includes(secretToken));
+});
+
+test('fetchMetaAccountMetrics treats Meta code 190 logged-out session as oauth_required without false missing scopes', async () => {
+  const secretToken = 'EAAB_EXPIRED_SESSION_TOKEN_99999';
+  const mockFetch: typeof fetch = async () =>
+    new Response(
+      JSON.stringify({
+        error: {
+          code: 190,
+          error_subcode: 467,
+          message: `Error validating access token: The session is invalid because the user logged out. access_token=${secretToken}`,
+        },
+      }),
+      { status: 400, headers: { 'Content-Type': 'application/json' } }
+    );
+
+  const report = await fetchMetaAccountMetrics({
+    userAccessToken: secretToken,
+    facebookPageId: '11111111',
+    instagramBusinessId: '22222222',
+    windowDays: 28,
+    fetchImpl: mockFetch,
+  });
+
+  assert.equal(report.status, 'oauth_required');
+  assert.equal(report.hasVaultToken, false);
+  assert.deepEqual(report.missingPermissions, []);
+  assert.match(report.notice || '', /logged out|re-authenticate/i);
+  assert.ok(!String(report.notice || '').includes(secretToken));
+  assert.ok(!String(report.facebook.error || '').includes(secretToken));
+  assert.ok(!String(report.instagram.error || '').includes(secretToken));
+});
+
+test('discoverMetaIdentitiesFromToken falls back to vaulted Page Access Token when User token logged out', async () => {
+  const mockFetch: typeof fetch = async (input) => {
+    const url = String(input);
+    if (url.includes('/me/accounts')) {
+      return new Response(
+        JSON.stringify({
+          error: {
+            code: 190,
+            message: 'Error validating access token: The session is invalid because the user logged out.',
+          },
+        }),
+        { status: 400, headers: { 'Content-Type': 'application/json' } }
+      );
+    }
+    if (url.includes('/1461618607026081?') && url.includes('PAGE_TOKEN_PERMANENT')) {
+      return new Response(
+        JSON.stringify({
+          id: '1461618607026081',
+          name: 'Paanagam',
+          instagram_business_account: {
+            id: '17841447844527005',
+            username: 'paanagam.cafe',
+          },
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      );
+    }
+    return new Response(JSON.stringify({ error: { message: 'unexpected' } }), { status: 400 });
+  };
+
+  const identity = await discoverMetaIdentitiesFromToken(
+    {
+      accessToken: 'EXPIRED_USER_TOKEN',
+      pageAccessToken: 'PAGE_TOKEN_PERMANENT',
+      pageId: '1461618607026081',
+      pageName: 'Paanagam',
+      instagramBusinessId: '17841447844527005',
+      instagramHandle: '@paanagam.cafe',
+      expiresAt: null,
+    },
+    mockFetch
+  );
+
+  assert.equal(identity.tokenExpired, false);
+  assert.equal(identity.pageAccessToken, 'PAGE_TOKEN_PERMANENT');
+  assert.equal(identity.pageId, '1461618607026081');
+  assert.equal(identity.instagramBusinessId, '17841447844527005');
+  assert.equal(identity.instagramHandle, '@paanagam.cafe');
+});
+
+test('syncGoogleBusinessPostsAndReviews formats and short-circuits mybusiness.googleapis.com disabled error on Firebase project 135557955895 without duplicating', async () => {
+  const calledUrls: string[] = [];
+  const mockFetch: typeof fetch = async (input) => {
+    const url = String(input);
+    calledUrls.push(url);
+    if (url.includes('mybusiness.googleapis.com/v4/')) {
+      return new Response(
+        JSON.stringify({
+          error: {
+            code: 403,
+            status: 'PERMISSION_DENIED',
+            message:
+              'Google My Business API has not been used in project 135557955895 before or it is disabled. Enable it by visiting https://console.developers.google.com/apis/api/mybusiness.googleapis.com/overview?project=135557955895 then retry.',
+          },
+        }),
+        { status: 403, headers: { 'Content-Type': 'application/json' } }
+      );
+    }
+    return new Response(JSON.stringify({}), { status: 200 });
+  };
+
+  const result = await syncGoogleBusinessPostsAndReviews({
+    restaurantId: 101,
+    ownerUid: 'owner-1',
+    gbpVault: {
+      accessToken: 'ya29.firebase-popup-token',
+      googleAccountName: 'accounts/111',
+      selectedLocationName: 'accounts/111/locations/222',
+      placeName: 'பானகம்',
+      expiresAt: null,
+    },
+    existingReviews: [],
+    menuNames: ['Paanagam'],
+    fetchImpl: mockFetch,
+  });
+
+  // Short-circuited after localPosts failed — must NOT hit v4 /reviews endpoint
+  assert.equal(calledUrls.filter((u) => u.includes('/reviews')).length, 0);
+  assert.equal(result.account?.connectionStatus, 'connected');
+  assert.match(result.errorMessage || '', /Firebase project 135557955895/i);
+  assert.match(result.errorMessage || '', /Server OAuth/i);
+  // Never duplicates the error string with " | "
+  assert.equal((result.errorMessage || '').includes(' | '), false);
 });

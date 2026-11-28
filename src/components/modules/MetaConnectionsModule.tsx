@@ -19,7 +19,6 @@ import {
   Copy,
   Facebook,
   Instagram,
-  KeyRound,
   Link2,
   Loader2,
   RefreshCw,
@@ -30,16 +29,25 @@ import {
   XCircle,
 } from 'lucide-react';
 import { apiRequest, type Integration, type WorkspaceData } from '../../lib/api';
+import {
+  META_APP_ID,
+  bindFacebookPageToCredentials,
+  disconnectMetaFromCredentials,
+  fetchFacebookManagedPages,
+  loadFacebookSdk,
+  loadGrowthSuiteCredentials,
+  loginWithFacebookSdk,
+  saveGrowthSuiteCredentials,
+  type FacebookManagedPageOption,
+} from '../../lib/growthSuiteClient';
 import type {
   MetaAccountMetricsReport,
   MetaMetricsWindowDays,
 } from '../../services/meta-account-metrics';
 
-const DEFAULT_META_ID = '29188659877407279';
+const DEFAULT_META_ID = META_APP_ID;
 const DEV_META_REDIRECT_URI =
   'https://ais-dev-gcrimvoqaxc2hy6q52kzfw-628429809448.asia-east1.run.app/auth/meta/callback';
-const SHARED_META_REDIRECT_URI =
-  'https://ais-pre-gcrimvoqaxc2hy6q52kzfw-628429809448.asia-east1.run.app/auth/meta/callback';
 
 export type MetaChannelHealthState =
   | 'oauth_connected'
@@ -234,21 +242,11 @@ export function MetaConnectionsView({
       ? `${window.location.origin}/auth/meta/callback`
       : DEV_META_REDIRECT_URI;
 
-  const [metaId, setMetaId] = useState<string>(
-    String(fbInt?.metadata?.metaId || igInt?.metadata?.metaId || DEFAULT_META_ID)
-  );
-  const [facebookPageName, setFacebookPageName] = useState<string>(
-    String(fbInt?.metadata?.facebookPageName || workspace.restaurant.name || '')
-  );
-  const [instagramHandle, setInstagramHandle] = useState<string>(
-    String(igInt?.metadata?.instagramHandle || '')
-  );
-  const [directToken, setDirectToken] = useState<string>('');
+  const metaId = DEFAULT_META_ID;
 
   const [authorizing, setAuthorizing] = useState(false);
-  const [savingConfig, setSavingConfig] = useState(false);
-  const [exchangingToken, setExchangingToken] = useState(false);
   const [disconnectingProvider, setDisconnectingProvider] = useState<'facebook' | 'instagram' | null>(null);
+  const [sdkDiscoveredPages, setSdkDiscoveredPages] = useState<FacebookManagedPageOption[]>([]);
 
   const [loadingPages, setLoadingPages] = useState(false);
   const [linkingPageId, setLinkingPageId] = useState<string | null>(null);
@@ -259,6 +257,7 @@ export function MetaConnectionsView({
   );
   const [pagesNotice, setPagesNotice] = useState<string | null>(null);
   const [pagesError, setPagesError] = useState<string | null>(null);
+  const [pagesSessionExpired, setPagesSessionExpired] = useState<boolean>(false);
 
   const [runningDiag, setRunningDiag] = useState(false);
   const [diagnostics, setDiagnostics] = useState<MetaDiagnosticsReport | null>(null);
@@ -269,44 +268,43 @@ export function MetaConnectionsView({
   const [metricsReport, setMetricsReport] = useState<MetaAccountMetricsReport | null>(null);
   const [metricsError, setMetricsError] = useState<string | null>(null);
 
-  const [showAdvancedConfig, setShowAdvancedConfig] = useState(false);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [notice, setNotice] = useState<{ type: 'ok' | 'warn' | 'err'; text: string } | null>(null);
 
   const processedCallbackTsRef = useRef<number | null>(null);
 
   useEffect(() => {
-    setMetaId(String(fbInt?.metadata?.metaId || igInt?.metadata?.metaId || DEFAULT_META_ID));
-    setFacebookPageName(String(fbInt?.metadata?.facebookPageName || workspace.restaurant.name || ''));
-    setInstagramHandle(String(igInt?.metadata?.instagramHandle || ''));
+    loadFacebookSdk(DEFAULT_META_ID).catch(() => {});
+  }, []);
+
+  useEffect(() => {
     setLinkedPageId(fbInt?.metadata?.facebookPageId ? String(fbInt.metadata.facebookPageId) : null);
-  }, [
-    fbInt?.metadata?.metaId,
-    fbInt?.metadata?.facebookPageName,
-    fbInt?.metadata?.facebookPageId,
-    igInt?.metadata?.metaId,
-    igInt?.metadata?.instagramHandle,
-    workspace.restaurant.name,
-  ]);
+  }, [fbInt?.metadata?.facebookPageId]);
 
   const loadDiscoveredPages = useCallback(async () => {
     setLoadingPages(true);
     setPagesError(null);
+    setPagesSessionExpired(false);
     try {
       const res = await apiRequest<{
         hasVaultToken: boolean;
+        sessionExpired?: boolean;
         pages: DiscoveredMetaPage[];
         linkedFacebookPageId: string | null;
         linkedInstagramBusinessId: string | null;
         notice: string | null;
       }>(`/api/v1/restaurants/${restaurantId}/meta/pages`);
       setHasVaultToken(Boolean(res.hasVaultToken));
+      setPagesSessionExpired(Boolean(res.sessionExpired));
       setPages(Array.isArray(res.pages) ? res.pages : []);
       setLinkedPageId(res.linkedFacebookPageId || null);
       setPagesNotice(res.notice || null);
     } catch (err: any) {
       setPages([]);
-      setPagesError(err?.message || 'Unable to fetch authorized Meta Pages.');
+      const errMsg = err?.message || 'Unable to fetch authorized Meta Pages.';
+      const expired = /session is invalid|user logged out|error validating access token|session has expired/i.test(errMsg);
+      setPagesSessionExpired(expired);
+      setPagesError(errMsg);
     } finally {
       setLoadingPages(false);
     }
@@ -421,7 +419,13 @@ export function MetaConnectionsView({
 
     const handleMessage = (event: MessageEvent) => {
       const origin = event.origin || '';
-      if (!origin.endsWith('.run.app') && !origin.includes('localhost')) return;
+      if (
+        origin !== window.location.origin &&
+        !origin.endsWith('.run.app') &&
+        !origin.includes('localhost')
+      ) {
+        return;
+      }
       void processCallbackPayload(event.data);
     };
 
@@ -458,36 +462,97 @@ export function MetaConnectionsView({
     };
   }, [loadAccountMetrics, loadDiscoveredPages, metaId, metricsWindow, onRefresh, redirectUri, restaurantId, runDiagnostics]);
 
-  const handleStartOAuth = async (forceRerequest: boolean) => {
+  const handleStartOAuth = async (_forceRerequest: boolean) => {
     if (!canManage) return;
     setAuthorizing(true);
     setNotice(null);
     try {
-      const query = new URLSearchParams({
-        metaId: metaId.trim() || DEFAULT_META_ID,
-        redirectUri,
-      });
-      if (forceRerequest) {
-        query.set('reauth', '1');
-      }
-      const { url } = await apiRequest<{ url: string }>(
-        `/api/v1/restaurants/${restaurantId}/meta/oauth/url?${query.toString()}`
-      );
-      const authPopup = window.open(url, 'meta_oauth_popup', 'width=640,height=720');
-      if (!authPopup) {
-        setAuthorizing(false);
-        setShowAdvancedConfig(true);
+      const loginOutcome = await loginWithFacebookSdk(DEFAULT_META_ID);
+      if (!loginOutcome.ok) {
         setNotice({
-          type: 'warn',
-          text: 'Your browser blocked the Meta OAuth popup. Allow popups for this site or paste a Meta Graph Access Token in the Advanced panel below.',
+          type: 'err',
+          text: loginOutcome.errorAlert || 'Facebook login did not complete.',
         });
+        return;
+      }
+
+      const pagesOutcome = await fetchFacebookManagedPages(loginOutcome.userAccessToken);
+      if (!pagesOutcome.ok) {
+        setNotice({
+          type: 'err',
+          text: pagesOutcome.errorAlert || 'Could not fetch your Facebook Pages.',
+        });
+        return;
+      }
+
+      setSdkDiscoveredPages(pagesOutcome.pages);
+
+      // Persist chosen or first page directly into localStorage Growth Suite credentials
+      const primaryPage = pagesOutcome.pages[0];
+      if (pagesOutcome.pages.length === 1 && primaryPage) {
+        const updated = bindFacebookPageToCredentials(loadGrowthSuiteCredentials(), primaryPage);
+        saveGrowthSuiteCredentials(updated);
+      }
+
+      // Exchange token with backend vault for analytics/insights & page table
+      try {
+        const exchangeRes = await apiRequest<{
+          connected: boolean;
+          metaId: string;
+          discoveredPagesCount?: number;
+          facebookIdentity: string;
+          instagramIdentity: string;
+        }>(`/api/v1/restaurants/${restaurantId}/meta/oauth/exchange`, {
+          method: 'POST',
+          body: JSON.stringify({
+            metaId: DEFAULT_META_ID,
+            accessToken: loginOutcome.userAccessToken,
+            redirectUri,
+          }),
+        });
+        if (pagesOutcome.pages.length === 1 && primaryPage) {
+          await apiRequest(`/api/v1/restaurants/${restaurantId}/meta/pages/select`, {
+            method: 'POST',
+            body: JSON.stringify({ pageId: primaryPage.id }),
+          }).catch(() => {});
+          setLinkedPageId(primaryPage.id);
+        }
+        await onRefresh();
+        await Promise.all([loadDiscoveredPages(), runDiagnostics(), loadAccountMetrics(metricsWindow)]);
+        setNotice({
+          type: 'ok',
+          text:
+            pagesOutcome.pages.length === 1
+              ? `Connected: ${primaryPage.name}${
+                  primaryPage.instagramBusinessAccount
+                    ? ` & Instagram ${primaryPage.instagramBusinessAccount.username}`
+                    : ''
+                }.`
+              : `Connected via Facebook (${exchangeRes.facebookIdentity}). Choose a Facebook Page below if needed.`,
+        });
+      } catch {
+        // Fallback when backend exchange isn't available: bind first page locally
+        if (primaryPage) {
+          const updated = bindFacebookPageToCredentials(loadGrowthSuiteCredentials(), primaryPage);
+          saveGrowthSuiteCredentials(updated);
+          setLinkedPageId(primaryPage.id);
+          setNotice({
+            type: 'ok',
+            text: `Connected: ${primaryPage.name}${
+              primaryPage.instagramBusinessAccount
+                ? ` & Instagram ${primaryPage.instagramBusinessAccount.username}`
+                : ''
+            }.`,
+          });
+        }
       }
     } catch (err: any) {
-      setAuthorizing(false);
       setNotice({
         type: 'err',
-        text: err?.message || 'Could not start Meta OAuth flow.',
+        text: err?.message || 'Could not start 1-click Facebook connection.',
       });
+    } finally {
+      setAuthorizing(false);
     }
   };
 
@@ -496,6 +561,11 @@ export function MetaConnectionsView({
     setLinkingPageId(page.id);
     setNotice(null);
     try {
+      const sdkMatch = sdkDiscoveredPages.find((p) => p.id === page.id);
+      if (sdkMatch) {
+        const updated = bindFacebookPageToCredentials(loadGrowthSuiteCredentials(), sdkMatch);
+        saveGrowthSuiteCredentials(updated);
+      }
       const res = await apiRequest<{
         linked: boolean;
         facebookPageId: string;
@@ -530,6 +600,7 @@ export function MetaConnectionsView({
     setDisconnectingProvider(provider);
     setNotice(null);
     try {
+      saveGrowthSuiteCredentials(disconnectMetaFromCredentials(loadGrowthSuiteCredentials()));
       await apiRequest(`/api/v1/restaurants/${restaurantId}/integrations/${provider}/disconnect`, {
         method: 'POST',
         body: JSON.stringify({}),
@@ -538,7 +609,7 @@ export function MetaConnectionsView({
       await Promise.all([loadDiscoveredPages(), runDiagnostics(), loadAccountMetrics(metricsWindow)]);
       setNotice({
         type: 'ok',
-        text: `Disconnected ${provider === 'facebook' ? 'Facebook Page' : 'Instagram Business'} and cleared vaulted Meta OAuth credentials.`,
+        text: `Disconnected ${provider === 'facebook' ? 'Facebook Page' : 'Instagram Business'} and cleared Meta session credentials.`,
       });
     } catch (err: any) {
       setNotice({
@@ -547,84 +618,6 @@ export function MetaConnectionsView({
       });
     } finally {
       setDisconnectingProvider(null);
-    }
-  };
-
-  const handleSaveManualIdentity = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!canManage) return;
-    setSavingConfig(true);
-    setNotice(null);
-    try {
-      const res = await apiRequest<{ configured: boolean; metaId: string }>(
-        `/api/v1/restaurants/${restaurantId}/meta/configure`,
-        {
-          method: 'POST',
-          body: JSON.stringify({
-            metaId: metaId.trim() || DEFAULT_META_ID,
-            facebookPageName: facebookPageName.trim(),
-            instagramHandle: instagramHandle.trim(),
-          }),
-        }
-      );
-      await onRefresh();
-      await runDiagnostics();
-      setNotice({
-        type: 'ok',
-        text: `Saved Meta App ID ${res.metaId} and channel display identities. Click "Re-authenticate with Meta" to issue a live Graph token.`,
-      });
-    } catch (err: any) {
-      setNotice({
-        type: 'err',
-        text: err?.message || 'Failed to save Meta configuration.',
-      });
-    } finally {
-      setSavingConfig(false);
-    }
-  };
-
-  const handleDirectTokenExchange = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!canManage) return;
-    const tokenValue = directToken.trim();
-    if (!tokenValue) {
-      setNotice({
-        type: 'warn',
-        text: 'Paste a Meta Graph User, Page, or System User Access Token first.',
-      });
-      return;
-    }
-    setExchangingToken(true);
-    setNotice(null);
-    try {
-      const res = await apiRequest<{
-        connected: boolean;
-        metaId: string;
-        discoveredPagesCount: number;
-        facebookIdentity: string;
-        instagramIdentity: string;
-      }>(`/api/v1/restaurants/${restaurantId}/meta/oauth/exchange`, {
-        method: 'POST',
-        body: JSON.stringify({
-          metaId: metaId.trim() || DEFAULT_META_ID,
-          redirectUri,
-          accessToken: tokenValue,
-        }),
-      });
-      setDirectToken('');
-      await onRefresh();
-      await Promise.all([loadDiscoveredPages(), runDiagnostics(), loadAccountMetrics(metricsWindow)]);
-      setNotice({
-        type: 'ok',
-        text: `Verified token and vaulted credentials (${res.discoveredPagesCount} Page(s) discovered · ${res.facebookIdentity}).`,
-      });
-    } catch (err: any) {
-      setNotice({
-        type: 'err',
-        text: err?.message || 'Meta Graph API rejected the access token.',
-      });
-    } finally {
-      setExchangingToken(false);
     }
   };
 
@@ -953,55 +946,120 @@ export function MetaConnectionsView({
             </button>
           </div>
         ) : !metricsReport || metricsReport.status === 'oauth_required' ? (
-          <div className="p-8 text-center">
-            <p className="text-sm font-medium text-slate-800">
-              Meta OAuth Required for Live Reach, Engagement &amp; Follower Growth
-            </p>
-            <p className="text-xs text-slate-500 mt-1 max-w-xl mx-auto">
-              {metricsReport?.notice ||
-                'Connect your Facebook Page and Instagram Business account via Meta OAuth2 to fetch verified account reach, engagement, and follower growth directly from Meta Graph API v21.0.'}
-            </p>
-            {metricsReport && metricsReport.missingPermissions.length > 0 && (
-              <p className="text-[11px] font-mono text-slate-500 mt-2">
-                Required scopes: {metricsReport.missingPermissions.join(' · ')}
-              </p>
-            )}
-            <button
-              type="button"
-              disabled={!canManage || authorizing}
-              onClick={() => void handleStartOAuth(true)}
-              className="mt-4 inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium rounded-md bg-blue-700 hover:bg-blue-800 text-white disabled:opacity-50 cursor-pointer whitespace-nowrap shrink-0"
-            >
-              <Link2 className="w-3.5 h-3.5" />
-              <span>Authorize Insights with Meta</span>
-            </button>
-          </div>
+          (() => {
+            const isSessionExpired = Boolean(
+              metricsReport?.notice &&
+                /logged out|session expired|session is invalid|re-authenticate/i.test(metricsReport.notice)
+            );
+            return (
+              <div className={`p-6 ${isSessionExpired ? 'bg-amber-50/40' : 'p-8 text-center'}`}>
+                {isSessionExpired ? (
+                  <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4">
+                    <div className="space-y-1.5 text-xs min-w-0">
+                      <p className="font-semibold text-amber-900">
+                        Meta Session Expired — Re-authenticate Required
+                      </p>
+                      <p className="text-amber-800 leading-relaxed">{metricsReport?.notice}</p>
+                      <div className="pt-1 flex flex-wrap items-center gap-2 text-[11px] text-amber-900/90">
+                        <span className="font-medium">Live OAuth Redirect URI:</span>
+                        <code className="px-1.5 py-0.5 rounded bg-white/80 border border-amber-200 font-mono break-all">
+                          {redirectUri}
+                        </code>
+                        <button
+                          type="button"
+                          onClick={() => void handleCopy('metrics-redirect-uri', redirectUri)}
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded border border-amber-300 bg-white text-amber-900 hover:bg-amber-50 cursor-pointer"
+                        >
+                          {copiedKey === 'metrics-redirect-uri' ? (
+                            <>
+                              <Check className="w-3 h-3 text-emerald-600" />
+                              <span>Copied</span>
+                            </>
+                          ) : (
+                            <>
+                              <Copy className="w-3 h-3" />
+                              <span>Copy</span>
+                            </>
+                          )}
+                        </button>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={!canManage || authorizing}
+                      onClick={() => void handleStartOAuth(true)}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium rounded-md bg-blue-700 hover:bg-blue-800 text-white disabled:opacity-50 cursor-pointer whitespace-nowrap shrink-0"
+                    >
+                      <Link2 className="w-3.5 h-3.5" />
+                      <span>Re-authenticate OAuth</span>
+                    </button>
+                  </div>
+                ) : (
+                  <>
+                    <p className="text-sm font-medium text-slate-800">
+                      Meta OAuth Required for Live Reach, Engagement &amp; Follower Growth
+                    </p>
+                    <p className="text-xs text-slate-500 mt-1 max-w-xl mx-auto">
+                      {metricsReport?.notice ||
+                        'Connect your Facebook Page and Instagram Business account via Meta OAuth2 to fetch verified account reach, engagement, and follower growth directly from Meta Graph API v21.0.'}
+                    </p>
+                    {metricsReport && metricsReport.missingPermissions.length > 0 && (
+                      <p className="text-[11px] font-mono text-slate-500 mt-2">
+                        Required scopes: {metricsReport.missingPermissions.join(' · ')}
+                      </p>
+                    )}
+                    <button
+                      type="button"
+                      disabled={!canManage || authorizing}
+                      onClick={() => void handleStartOAuth(true)}
+                      className="mt-4 inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium rounded-md bg-blue-700 hover:bg-blue-800 text-white disabled:opacity-50 cursor-pointer whitespace-nowrap shrink-0"
+                    >
+                      <Link2 className="w-3.5 h-3.5" />
+                      <span>Authorize Insights with Meta</span>
+                    </button>
+                  </>
+                )}
+              </div>
+            );
+          })()
         ) : metricsReport.status === 'permission_required' || metricsReport.status === 'error' ? (
-          <div className="p-6 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 bg-amber-50/40">
-            <div className="space-y-1 text-xs">
-              <p className="font-semibold text-amber-900">
-                Meta Graph Insights Permission or Linked Account Required
-              </p>
-              <p className="text-amber-800">
-                {metricsReport.notice ||
-                  'Meta Graph API did not return insights for the currently linked Page or Instagram Business account.'}
-              </p>
-              {metricsReport.missingPermissions.length > 0 && (
-                <p className="text-[11px] font-mono text-amber-900/80">
-                  Missing scopes: {metricsReport.missingPermissions.join(' · ')}
-                </p>
-              )}
-            </div>
-            <button
-              type="button"
-              disabled={!canManage || authorizing}
-              onClick={() => void handleStartOAuth(true)}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium rounded-md bg-blue-700 hover:bg-blue-800 text-white disabled:opacity-50 cursor-pointer whitespace-nowrap shrink-0"
-            >
-              <Link2 className="w-3.5 h-3.5" />
-              <span>Re-authenticate Scopes</span>
-            </button>
-          </div>
+          (() => {
+            const isSessionExpired = Boolean(
+              metricsReport.notice &&
+                /logged out|session is invalid|error validating access token|session has expired/i.test(
+                  metricsReport.notice
+                )
+            );
+            return (
+              <div className="p-6 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 bg-amber-50/40">
+                <div className="space-y-1 text-xs">
+                  <p className="font-semibold text-amber-900">
+                    {isSessionExpired
+                      ? 'Meta Session Expired — Re-authenticate Required'
+                      : 'Meta Graph Insights Permission or Linked Account Required'}
+                  </p>
+                  <p className="text-amber-800">
+                    {metricsReport.notice ||
+                      'Meta Graph API did not return insights for the currently linked Page or Instagram Business account.'}
+                  </p>
+                  {!isSessionExpired && metricsReport.missingPermissions.length > 0 && (
+                    <p className="text-[11px] font-mono text-amber-900/80">
+                      Missing scopes: {metricsReport.missingPermissions.join(' · ')}
+                    </p>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  disabled={!canManage || authorizing}
+                  onClick={() => void handleStartOAuth(true)}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium rounded-md bg-blue-700 hover:bg-blue-800 text-white disabled:opacity-50 cursor-pointer whitespace-nowrap shrink-0"
+                >
+                  <Link2 className="w-3.5 h-3.5" />
+                  <span>{isSessionExpired ? 'Re-authenticate OAuth' : 'Re-authenticate Scopes'}</span>
+                </button>
+              </div>
+            );
+          })()
         ) : (
           <>
             {/* Combined KPI Strip (Hairline-divided flat columns) */}
@@ -1327,11 +1385,49 @@ export function MetaConnectionsView({
             <Loader2 className="w-4 h-4 animate-spin" />
             <span>Querying Meta Graph v21.0 for authorized Pages...</span>
           </div>
-        ) : pagesError ? (
-          <div className="p-6 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 bg-red-50/40">
-            <div className="text-xs text-red-800">
-              <p className="font-medium">Could not list Meta Pages</p>
-              <p className="mt-0.5 text-red-700">{pagesError}</p>
+        ) : pagesError || pagesSessionExpired ? (
+          <div
+            className={`p-6 flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3 ${
+              pagesSessionExpired ? 'bg-amber-50/40' : 'bg-red-50/40'
+            }`}
+          >
+            <div className={`text-xs space-y-1 min-w-0 ${pagesSessionExpired ? 'text-amber-900' : 'text-red-800'}`}>
+              <p className="font-medium">
+                {pagesSessionExpired
+                  ? 'Meta Session Expired — Re-authenticate Required'
+                  : 'Could not list Meta Pages'}
+              </p>
+              <p className={pagesSessionExpired ? 'text-amber-800' : 'text-red-700'}>
+                {pagesSessionExpired
+                  ? pagesNotice ||
+                    'Your Meta access token expired because the Facebook user logged out. Click Re-authenticate OAuth to issue a fresh 60-day long-lived session and persistent Page token.'
+                  : pagesError}
+              </p>
+              {pagesSessionExpired && (
+                <div className="pt-1 flex flex-wrap items-center gap-2 text-[11px] text-amber-900/90">
+                  <span className="font-medium">Live OAuth Redirect URI:</span>
+                  <code className="px-1.5 py-0.5 rounded bg-white/80 border border-amber-200 font-mono break-all">
+                    {redirectUri}
+                  </code>
+                  <button
+                    type="button"
+                    onClick={() => void handleCopy('pages-redirect-uri', redirectUri)}
+                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded border border-amber-300 bg-white text-amber-900 hover:bg-amber-50 cursor-pointer"
+                  >
+                    {copiedKey === 'pages-redirect-uri' ? (
+                      <>
+                        <Check className="w-3 h-3 text-emerald-600" />
+                        <span>Copied</span>
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="w-3 h-3" />
+                        <span>Copy</span>
+                      </>
+                    )}
+                  </button>
+                </div>
+              )}
             </div>
             <button
               type="button"
@@ -1495,161 +1591,6 @@ export function MetaConnectionsView({
         ) : (
           <div className="p-5 text-xs text-slate-500">
             {runningDiag ? 'Running Meta Graph probes...' : 'Run diagnostics to inspect live token and endpoint status.'}
-          </div>
-        )}
-      </div>
-
-      {/* Advanced Configuration: Redirect URIs, Manual Meta ID & Direct Graph Token */}
-      <div className="bg-white border border-slate-200 rounded-lg divide-y divide-slate-200">
-        <div className="p-5 flex items-center justify-between gap-3">
-          <div>
-            <h3 className="text-sm font-semibold text-slate-900">
-              OAuth Callback URIs, Meta App ID &amp; Direct Token Setup
-            </h3>
-            <p className="text-xs text-slate-500 mt-0.5">
-              Copy exact Meta OAuth Redirect URIs for your Facebook Developer App, update Meta ID, or paste a Graph token if popups are blocked.
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={() => setShowAdvancedConfig((prev) => !prev)}
-            className="px-3 py-1.5 text-xs font-medium rounded border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 cursor-pointer whitespace-nowrap shrink-0"
-          >
-            {showAdvancedConfig ? 'Hide Setup' : 'Configure Setup'}
-          </button>
-        </div>
-
-        {showAdvancedConfig && (
-          <div className="p-5 space-y-6">
-            {/* OAuth Redirect URIs */}
-            <div className="space-y-2">
-              <p className="text-xs font-medium text-slate-800">
-                Valid OAuth Redirect URIs (add to Meta App Dashboard → Facebook Login → Settings)
-              </p>
-              <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
-                {[
-                  { key: 'dev', label: 'Development Callback URL', url: DEV_META_REDIRECT_URI },
-                  { key: 'shared', label: 'Shared / Deployed Callback URL', url: SHARED_META_REDIRECT_URI },
-                ].map((item) => (
-                  <div
-                    key={item.key}
-                    className="border border-slate-200 rounded-md p-3 flex items-center justify-between gap-2 bg-slate-50/50"
-                  >
-                    <div className="min-w-0">
-                      <p className="text-[11px] font-medium text-slate-600">{item.label}</p>
-                      <p className="text-[11px] font-mono text-slate-900 truncate mt-0.5">{item.url}</p>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => void handleCopy(item.key, item.url)}
-                      className="inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-medium rounded border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 cursor-pointer whitespace-nowrap shrink-0"
-                    >
-                      {copiedKey === item.key ? (
-                        <>
-                          <Check className="w-3 h-3 text-emerald-600" />
-                          <span>Copied</span>
-                        </>
-                      ) : (
-                        <>
-                          <Copy className="w-3 h-3" />
-                          <span>Copy</span>
-                        </>
-                      )}
-                    </button>
-                  </div>
-                ))}
-              </div>
-            </div>
-
-            {/* Meta ID & Display Identities Form */}
-            <form
-              onSubmit={handleSaveManualIdentity}
-              className="grid grid-cols-1 md:grid-cols-12 gap-3 items-end pt-4 border-t border-slate-100"
-            >
-              <div className="md:col-span-3">
-                <label className="block text-xs font-medium text-slate-700 mb-1">
-                  Meta App / Business ID
-                </label>
-                <input
-                  type="text"
-                  value={metaId}
-                  onChange={(e) => setMetaId(e.target.value)}
-                  disabled={!canManage}
-                  placeholder={DEFAULT_META_ID}
-                  className="w-full px-3 py-2 text-xs font-mono border border-slate-300 rounded-md text-slate-900 disabled:bg-slate-50"
-                />
-              </div>
-              <div className="md:col-span-3">
-                <label className="block text-xs font-medium text-slate-700 mb-1">
-                  Facebook Page Name
-                </label>
-                <input
-                  type="text"
-                  value={facebookPageName}
-                  onChange={(e) => setFacebookPageName(e.target.value)}
-                  disabled={!canManage}
-                  placeholder={workspace.restaurant.name}
-                  className="w-full px-3 py-2 text-xs border border-slate-300 rounded-md text-slate-900 disabled:bg-slate-50"
-                />
-              </div>
-              <div className="md:col-span-3">
-                <label className="block text-xs font-medium text-slate-700 mb-1">
-                  Instagram Handle
-                </label>
-                <input
-                  type="text"
-                  value={instagramHandle}
-                  onChange={(e) => setInstagramHandle(e.target.value)}
-                  disabled={!canManage}
-                  placeholder="@paanagam.cafe"
-                  className="w-full px-3 py-2 text-xs border border-slate-300 rounded-md text-slate-900 disabled:bg-slate-50"
-                />
-              </div>
-              <div className="md:col-span-3">
-                <button
-                  type="submit"
-                  disabled={!canManage || savingConfig}
-                  className="w-full inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-medium rounded-md border border-slate-900 bg-slate-900 text-white hover:bg-slate-800 disabled:opacity-45 cursor-pointer whitespace-nowrap"
-                >
-                  {savingConfig ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : null}
-                  <span>Save Meta Identity</span>
-                </button>
-              </div>
-            </form>
-
-            {/* Direct Graph Access Token Vault Form */}
-            <form
-              onSubmit={handleDirectTokenExchange}
-              className="grid grid-cols-1 md:grid-cols-12 gap-3 items-end pt-4 border-t border-slate-100"
-            >
-              <div className="md:col-span-9">
-                <label className="block text-xs font-medium text-slate-700 mb-1">
-                  Direct Meta Graph Access Token (optional fallback if OAuth popup is blocked)
-                </label>
-                <input
-                  type="password"
-                  value={directToken}
-                  onChange={(e) => setDirectToken(e.target.value)}
-                  disabled={!canManage}
-                  placeholder="Paste User, Page, or System User Access Token (encrypted in AES-256-GCM on server)"
-                  className="w-full px-3 py-2 text-xs font-mono border border-slate-300 rounded-md text-slate-900 disabled:bg-slate-50"
-                />
-              </div>
-              <div className="md:col-span-3">
-                <button
-                  type="submit"
-                  disabled={!canManage || exchangingToken}
-                  className="w-full inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-medium rounded-md bg-blue-700 hover:bg-blue-800 text-white disabled:opacity-45 cursor-pointer whitespace-nowrap"
-                >
-                  {exchangingToken ? (
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                  ) : (
-                    <KeyRound className="w-3.5 h-3.5" />
-                  )}
-                  <span>Verify &amp; Vault Token</span>
-                </button>
-              </div>
-            </form>
           </div>
         )}
       </div>

@@ -345,6 +345,7 @@ export function GoogleBusinessView({
         body: JSON.stringify({
           loginHint: activeGmbStatus?.accountEmail || DEFAULT_GMB_ACCOUNT_EMAIL,
           locationIndex: selectedLocIdx,
+          origin: typeof window !== 'undefined' ? window.location.origin : undefined,
         }),
       });
 

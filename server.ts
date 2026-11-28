@@ -20,6 +20,7 @@ import {
   createGoogleOAuthState,
   evaluateGmbConnectionStatus,
   exchangeGoogleAuthorizationCode,
+  FIREBASE_APPLET_OAUTH_CLIENT_ID,
   getGoogleOAuthBackendConfig,
   getPublicGoogleOAuthConfigStatus,
   isCredentialMismatchedWithActiveClient,
@@ -66,13 +67,25 @@ import {
 } from './src/db/sql-repository.ts';
 import { isSqlConfigured } from './src/db/users.ts';
 import { localboostIntegrationRouter } from './src/routes/localboost-integration.ts';
-import { reviewsIntelligenceRouter } from './src/routes/reviews-intelligence.ts';
+import {
+  metaFeedbackWebhookRouter,
+  reviewsIntelligenceRouter,
+} from './src/routes/reviews-intelligence.ts';
 import { crmRouter, publicQrRouter } from './src/routes/crm.ts';
 import { contentStudioRouter } from './src/routes/content-studio.ts';
 import { syncRouter } from './src/routes/sync.ts';
 import { dataIntelligenceRouter } from './src/routes/data-intelligence.ts';
 import { competitorInsightsRouter } from './src/routes/competitor-insights.ts';
 import { socialIntelligenceRouter } from './src/routes/social-intelligence.ts';
+import { faloodaPosRouter } from './src/routes/falooda-pos.ts';
+import { ownerDashboardChatRouter } from './src/routes/owner-dashboard-chat.ts';
+import { reviewResponderRouter } from './src/routes/review-responder.ts';
+import { startReviewResponderScheduler } from './src/services/review-responder-service.ts';
+import { masterUpgradeRouter } from './src/routes/master-upgrade.ts';
+import { ecosystemFederationRouter } from './src/routes/ecosystem-federation.ts';
+import { geoSeoAutomationRouter } from './src/routes/geo-seo-automation.ts';
+import { publicCrawlerRouter, publicWebsiteApiRouter } from './src/routes/public-website.ts';
+import { startMasterUpgradeScheduler } from './src/services/self-healing-service.ts';
 import { normalizeCompetitorVerifiedFields } from './src/services/competitor-insights-agent.ts';
 import { geminiDataAnalyst } from './src/services/gemini-data-analyst.ts';
 import { LOCAL_EXPRESS_PORT, getPaanagamHandshakeSecret } from './src/lib/pos-handshake.ts';
@@ -134,9 +147,11 @@ import {
   recordWebhookSignatureTelemetry,
   recordWebhookVerificationTelemetry,
   updateWhatsappAutomations,
+  updateWhatsappConversationTags,
   whatsappRealtimeBus,
   type WhatsappRealtimeEvent,
 } from './src/services/whatsapp-service.ts';
+import { isValidWhatsappTagKey, type WhatsappTagKey } from './src/lib/whatsapp-tags.ts';
 import {
   GBP_QUOTA_USER_MESSAGE,
   gbpSyncManager,
@@ -167,12 +182,27 @@ app.use(
 app.use('/api/v1', publicQrRouter);
 app.use('/api/v1', nativeModulesRouter);
 app.use('/api/v1', reviewsIntelligenceRouter);
+app.use('/api', metaFeedbackWebhookRouter);
 app.use('/api/v1', crmRouter);
 app.use('/api/v1', contentStudioRouter);
 app.use('/api/v1', syncRouter);
 app.use('/api/v1', dataIntelligenceRouter);
 app.use('/api/v1', competitorInsightsRouter);
 app.use('/api/v1', socialIntelligenceRouter);
+app.use('/api/v1', faloodaPosRouter);
+app.use('/api/v1', ownerDashboardChatRouter);
+app.use('/api/v1', reviewResponderRouter);
+app.use('/api/v1', masterUpgradeRouter);
+app.use('/api/v1', ecosystemFederationRouter);
+app.use('/api/v1', geoSeoAutomationRouter);
+app.use('/api/v1', publicWebsiteApiRouter);
+app.use('/', publicCrawlerRouter);
+app.use(
+  '/assets/falooda',
+  express.static(path.resolve(__dirname, 'public', 'assets', 'falooda'), {
+    maxAge: '30d',
+  })
+);
 app.use('/integration/localboost/v1', localboostIntegrationRouter);
 
 const PORT = 3000;
@@ -2743,6 +2773,14 @@ function renderGoogleOAuthCallbackHtml(payload: {
 }
 
 function resolveRequestOriginCandidate(req: express.Request): string | null {
+  const bodyOrigin = typeof (req.body as any)?.origin === 'string' ? (req.body as any).origin.trim() : '';
+  if (bodyOrigin.startsWith('https://')) {
+    return bodyOrigin;
+  }
+  const queryOrigin = typeof req.query?.origin === 'string' ? req.query.origin.trim() : '';
+  if (queryOrigin.startsWith('https://')) {
+    return queryOrigin;
+  }
   const originHeader = req.headers.origin;
   if (typeof originHeader === 'string' && originHeader.trim()) {
     return originHeader.trim();
@@ -3785,11 +3823,17 @@ app.post('/api/v1/restaurants/:restaurantId/google/oauth/exchange', requireAuth,
       tokenInfo.azp ||
         tokenInfo.aud ||
         backendCfg.clientId ||
-        ''
+        FIREBASE_APPLET_OAUTH_CLIENT_ID
     );
-    if (backendCfg.hasClientId && oauthClientId && oauthClientId !== backendCfg.clientId) {
+    const isFirebaseAppletClient = oauthClientId === FIREBASE_APPLET_OAUTH_CLIENT_ID;
+    if (
+      backendCfg.hasClientId &&
+      oauthClientId &&
+      oauthClientId !== backendCfg.clientId &&
+      !isFirebaseAppletClient
+    ) {
       return res.status(409).json({
-        error: 'Access token belongs to a different Google OAuth Client ID than the configured backend GOOGLE_CLIENT_ID. Use the server OAuth authorization flow instead.',
+        error: 'Access token belongs to a different Google OAuth Client ID than the configured backend GOOGLE_CLIENT_ID. Use the server OAuth authorization flow or Firebase Quick Connect instead.',
       });
     }
 
@@ -7947,6 +7991,32 @@ app.post(
         return res.status(400).json({ error: 'Meta OAuth authorization code or access token is required.' });
       }
 
+      // Upgrade short-lived user token to a 60-day long-lived user token so /me/accounts issues
+      // persistent Page Access Tokens that stay valid even if the user logs out of Facebook.
+      const exchangeSecret = (process.env.META_APP_SECRET || '').trim();
+      if (exchangeSecret && metaId) {
+        try {
+          const longLivedParams = new URLSearchParams({
+            grant_type: 'fb_exchange_token',
+            client_id: metaId,
+            client_secret: exchangeSecret,
+            fb_exchange_token: accessToken,
+          });
+          const llRes = await fetch(
+            `https://graph.facebook.com/v21.0/oauth/access_token?${longLivedParams.toString()}`
+          );
+          const llJson: any = await llRes.json().catch(() => ({}));
+          if (llRes.ok && typeof llJson?.access_token === 'string' && llJson.access_token.trim()) {
+            accessToken = llJson.access_token.trim();
+            if (Number(llJson.expires_in) > 0) {
+              expiresInSec = Number(llJson.expires_in);
+            }
+          }
+        } catch {
+          // Non-fatal: continue with the valid short-lived/direct token if long-lived exchange is unavailable
+        }
+      }
+
       const meRes = await fetch(
         `https://graph.facebook.com/v21.0/me?fields=id,name,instagram_business_account{id,username}&access_token=${encodeURIComponent(accessToken)}`
       );
@@ -8240,15 +8310,23 @@ app.get('/api/v1/restaurants/:restaurantId/meta/diagnostics', requireAuth, async
         `https://graph.facebook.com/v21.0/me?fields=id,name&access_token=${encodeURIComponent(decryptedToken)}`
       );
       const graphMeJson: any = await graphMeRes.json().catch(() => ({}));
+      const isSessionInvalid =
+        !graphMeRes.ok &&
+        (Number(graphMeJson?.error?.code) === 190 ||
+          /error validating access token|session is invalid|user logged out|session has expired/i.test(
+            String(graphMeJson?.error?.message || '')
+          ));
       liveProbes.push({
         id: 'graph_me',
         label: 'Meta Graph v21.0 Identity Probe',
         endpoint: 'https://graph.facebook.com/v21.0/me',
-        status: graphMeRes.ok ? 'pass' : 'fail',
+        status: graphMeRes.ok ? 'pass' : isSessionInvalid ? 'warning' : 'fail',
         httpStatus: graphMeRes.status,
         detail: graphMeRes.ok
           ? `Verified Graph user ${graphMeJson.name || graphMeJson.id}`
-          : graphMeJson?.error?.message || `HTTP ${graphMeRes.status}`,
+          : isSessionInvalid
+            ? 'Meta OAuth session expired because the Facebook user logged out. Click "Re-authenticate OAuth" above to issue a fresh long-lived token.'
+            : graphMeJson?.error?.message || `HTTP ${graphMeRes.status}`,
       });
     } else {
       liveProbes.push({
@@ -8355,10 +8433,18 @@ app.get('/api/v1/restaurants/:restaurantId/meta/pages', requireAuth, async (req:
     );
     const pagesJson: any = await pagesRes.json().catch(() => ({}));
     if (!pagesRes.ok || pagesJson?.error) {
-      return res.status(pagesRes.status === 401 ? 401 : 400).json({
-        error:
-          pagesJson?.error?.message ||
-          'Meta Graph API could not list Facebook Pages. Your OAuth session may have expired — re-authenticate via Meta OAuth.',
+      const errCode = Number(pagesJson?.error?.code);
+      const rawMsg = String(pagesJson?.error?.message || '');
+      const isSessionExpired =
+        errCode === 190 ||
+        /error validating access token|session is invalid|user logged out|session has expired/i.test(rawMsg);
+      return res.status(isSessionExpired ? 401 : pagesRes.status === 401 ? 401 : 400).json({
+        code: isSessionExpired ? 'META_SESSION_EXPIRED' : 'META_PAGES_ERROR',
+        sessionExpired: isSessionExpired,
+        error: isSessionExpired
+          ? 'Your Meta OAuth session expired because the Facebook user logged out. Click Re-authenticate OAuth to sign in again and issue a persistent Page token.'
+          : rawMsg ||
+            'Meta Graph API could not list Facebook Pages. Your OAuth session may have expired — re-authenticate via Meta OAuth.',
       });
     }
 
@@ -10609,6 +10695,47 @@ app.post(
   }
 );
 
+// Update or Reset Conversation Intent Metadata Tags
+app.put(
+  '/api/v1/restaurants/:restaurantId/whatsapp/conversations/:phone/tags',
+  requireAuth,
+  async (req: AuthRequest, res) => {
+    try {
+      const restaurantId = Number(req.params.restaurantId);
+      const restaurant = await verifyRestaurantTenant(restaurantId, req.organisationId!, req.idToken!);
+      if (!restaurant) return res.status(404).json({ error: 'Restaurant not found.' });
+
+      const addTagRaw = req.body?.addTag;
+      const removeTagRaw = req.body?.removeTag;
+      const resetAuto = req.body?.resetAuto === true;
+
+      const addTag: WhatsappTagKey | undefined = isValidWhatsappTagKey(addTagRaw)
+        ? addTagRaw
+        : undefined;
+      const removeTag: WhatsappTagKey | undefined = isValidWhatsappTagKey(removeTagRaw)
+        ? removeTagRaw
+        : undefined;
+
+      if (!resetAuto && !addTag && !removeTag) {
+        return res.status(400).json({
+          error: 'Provide a valid addTag, removeTag, or resetAuto flag.',
+        });
+      }
+
+      const result = updateWhatsappConversationTags({
+        restaurantId,
+        customerPhone: String(req.params.phone || ''),
+        addTag,
+        removeTag,
+        resetAuto,
+      });
+      res.json({ ok: true, ...result });
+    } catch (error: any) {
+      res.status(500).json({ error: error.message || 'Failed to update conversation tags' });
+    }
+  }
+);
+
 // Generate / Regenerate Bilingual Tamil + English AI Suggested Reply
 app.post(
   '/api/v1/restaurants/:restaurantId/whatsapp/ai-suggest',
@@ -11078,11 +11205,13 @@ async function startServer() {
   // Start centralized server-side 1-hour Google Business Profile sync scheduler (survives restarts)
   gbpSyncManager.start();
   geminiDataAnalyst.startSchedulerHeartbeat();
+  startReviewResponderScheduler();
+  startMasterUpgradeScheduler();
 
   if (process.env.NODE_ENV !== 'production') {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
-      server: { middlewareMode: true, hmr: false, allowedHosts: true },
+      server: { middlewareMode: true, hmr: false, ws: false, allowedHosts: true },
       appType: 'spa',
     });
     app.use(vite.middlewares);
@@ -11095,7 +11224,7 @@ async function startServer() {
   }
 
   app.listen(PORT, '0.0.0.0', () => {
-    console.log(`LocalBoost API & Owner Dashboard listening on port ${PORT}`);
+    console.log(`Paanagam Intelligence API & Owner Dashboard listening on port ${PORT}`);
   });
 }
 

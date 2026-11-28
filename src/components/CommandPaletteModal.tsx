@@ -121,20 +121,20 @@ export function CommandPaletteModal({
       onKeyDown={handleKeyDown}
     >
       <div
-        className="w-full max-w-xl bg-white border border-slate-200 rounded-xl shadow-2xl overflow-hidden"
+        className="w-full max-w-xl bg-white dark:bg-[#221712] border border-[#E8DEC8] dark:border-[#3E2B21] rounded-xl shadow-2xl overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Search Bar */}
-        <div className="flex items-center gap-3 px-4 py-3 border-b border-slate-200">
-          <Search className="w-4 h-4 text-slate-400 shrink-0" />
+        <div className="flex items-center gap-3 px-4 py-3 border-b border-[#E8DEC8] dark:border-[#3E2B21]">
+          <Search className="w-4 h-4 text-[#6B5142] dark:text-[#D4C2AD] shrink-0" />
           <input
             ref={inputRef}
             type="text"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Jump to module (overview, studio, intelligence, pos, consultant...)"
+            placeholder="Jump to Paanagam Intelligence section (dashboard, analytics, marketing, reviews, backups...)"
             aria-label="Search application modules"
-            className="flex-1 text-sm text-slate-900 placeholder:text-slate-400 bg-transparent focus:outline-none"
+            className="flex-1 text-sm text-[#3B261C] dark:text-[#FFF8E7] placeholder:text-[#8E7463] bg-transparent focus:outline-none"
           />
           {query && (
             <button
@@ -143,13 +143,13 @@ export function CommandPaletteModal({
                 setQuery('');
                 inputRef.current?.focus();
               }}
-              className="p-1 text-slate-400 hover:text-slate-700 rounded cursor-pointer"
+              className="p-1 text-[#6B5142] hover:text-[#3B261C] dark:text-[#D4C2AD] dark:hover:text-[#FFF8E7] rounded cursor-pointer"
               aria-label="Clear search"
             >
               <X className="w-3.5 h-3.5" />
             </button>
           )}
-          <kbd className="px-1.5 py-0.5 text-[10px] font-mono text-slate-500 bg-slate-100 border border-slate-200 rounded">
+          <kbd className="px-1.5 py-0.5 text-[10px] font-mono text-[#6B5142] dark:text-[#D4C2AD] bg-[#FFF8E7] dark:bg-[#2C1E17] border border-[#E8DEC8] dark:border-[#3E2B21] rounded">
             ESC
           </kbd>
         </div>
@@ -162,8 +162,8 @@ export function CommandPaletteModal({
           className="max-h-[54vh] overflow-y-auto py-2 px-2 space-y-0.5"
         >
           {filteredModules.length === 0 ? (
-            <div className="py-10 px-4 text-center text-xs text-slate-500">
-              No matching module found for &ldquo;{query}&rdquo;.
+            <div className="py-10 px-4 text-center text-xs text-[#6B5142] dark:text-[#D4C2AD]">
+              No matching section found for &ldquo;{query}&rdquo;.
             </div>
           ) : (
             filteredModules.map((item, idx) => {
@@ -184,32 +184,27 @@ export function CommandPaletteModal({
                   }}
                   className={`w-full flex items-center justify-between gap-3 px-3 py-2.5 rounded-lg text-left transition-colors cursor-pointer ${
                     isHighlighted
-                      ? 'bg-slate-900 text-white'
-                      : 'text-slate-700 hover:bg-slate-100'
+                      ? 'bg-[#3B261C] text-[#FFF8E7] dark:bg-[#D6A437] dark:text-[#17100C]'
+                      : 'text-[#3B261C] dark:text-[#FFF8E7] hover:bg-[#FFF8E7] dark:hover:bg-[#2C1E17]'
                   }`}
                 >
                   <div className="flex items-center gap-3 min-w-0">
                     <Icon
                       className={`w-4 h-4 shrink-0 ${
-                        isHighlighted ? 'text-white' : 'text-slate-500'
+                        isHighlighted
+                          ? 'text-[#D6A437] dark:text-[#17100C]'
+                          : 'text-[#C66A32] dark:text-[#D6A437]'
                       }`}
                     />
                     <div className="min-w-0">
                       <div className="flex items-center gap-2">
                         <span className="text-xs font-semibold truncate">{item.label}</span>
-                        <span
-                          className={`text-[10px] font-mono uppercase px-1.5 py-0.5 border rounded ${
-                            isHighlighted
-                              ? 'border-slate-600 text-slate-200 bg-slate-800'
-                              : 'border-slate-200 text-slate-500 bg-slate-50'
-                          }`}
-                        >
-                          {item.id}
-                        </span>
                       </div>
                       <p
                         className={`text-[11px] truncate ${
-                          isHighlighted ? 'text-slate-300' : 'text-slate-500'
+                          isHighlighted
+                            ? 'text-[#FFF8E7]/80 dark:text-[#17100C]/80'
+                            : 'text-[#6B5142] dark:text-[#D4C2AD]'
                         }`}
                       >
                         {item.section} · {item.subtitle}
@@ -219,30 +214,16 @@ export function CommandPaletteModal({
 
                   <div className="flex items-center gap-2 shrink-0">
                     {item.badge && (
-                      <span
-                        className={`text-[10px] font-mono font-semibold px-1.5 py-0.5 border rounded ${
-                          isHighlighted
-                            ? 'border-slate-600 text-slate-100 bg-slate-800'
-                            : 'border-slate-200 text-slate-700 bg-slate-50'
-                        }`}
-                      >
+                      <span className="text-[10px] font-mono font-semibold opacity-80">
                         {item.badge}
                       </span>
                     )}
                     {isCurrent && (
-                      <span
-                        className={`text-[10px] font-mono px-1.5 py-0.5 border rounded ${
-                          isHighlighted
-                            ? 'border-emerald-400 text-emerald-200 bg-emerald-950/60'
-                            : 'border-emerald-300 text-emerald-800 bg-emerald-50'
-                        }`}
-                      >
-                        CURRENT
+                      <span className="text-[10px] font-mono uppercase opacity-75">
+                        Current
                       </span>
                     )}
-                    {isHighlighted && (
-                      <CornerDownLeft className="w-3.5 h-3.5 text-slate-300" />
-                    )}
+                    {isHighlighted && <CornerDownLeft className="w-3.5 h-3.5 opacity-80" />}
                   </div>
                 </button>
               );
@@ -251,13 +232,13 @@ export function CommandPaletteModal({
         </div>
 
         {/* Footer Hints */}
-        <div className="px-4 py-2.5 bg-slate-50 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500">
+        <div className="px-4 py-2.5 bg-[#FFF8E7] dark:bg-[#1C130E] border-t border-[#E8DEC8] dark:border-[#3E2B21] flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#6B5142] dark:text-[#D4C2AD]">
           <div className="flex items-center gap-3 font-mono">
             <span>↑↓ Navigate</span>
             <span>↵ Jump</span>
             <span>ESC Close</span>
           </div>
-          <span className="font-mono">{filteredModules.length} module(s)</span>
+          <span className="font-mono tabular-nums">{filteredModules.length} destination(s)</span>
         </div>
       </div>
     </div>

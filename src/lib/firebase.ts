@@ -100,12 +100,16 @@ async function testConnection() {
 }
 testConnection();
 
-// Ephemeral handoff-only reference cleared immediately after backend exchange
+// Ephemeral handoff-only references cleared immediately on sign-out or after use
 let ephemeralGoogleAccessToken: string | null = null;
+let ephemeralGoogleDriveAccessToken: string | null = null;
+let ephemeralGoogleDriveEmail: string | null = null;
 
 onAuthStateChanged(auth, (user) => {
   if (!user) {
     ephemeralGoogleAccessToken = null;
+    ephemeralGoogleDriveAccessToken = null;
+    ephemeralGoogleDriveEmail = null;
   }
 });
 
@@ -115,6 +119,19 @@ export function getGoogleBusinessAccessToken(): string | null {
 
 export function clearGoogleBusinessAccessToken(): void {
   ephemeralGoogleAccessToken = null;
+}
+
+export function getGoogleDriveAccessToken(): string | null {
+  return ephemeralGoogleDriveAccessToken;
+}
+
+export function getGoogleDriveConnectedEmail(): string | null {
+  return ephemeralGoogleDriveEmail;
+}
+
+export function clearGoogleDriveAccessToken(): void {
+  ephemeralGoogleDriveAccessToken = null;
+  ephemeralGoogleDriveEmail = null;
 }
 
 export function parseGoogleOAuthError(err: any): {
@@ -157,7 +174,7 @@ export function parseGoogleOAuthError(err: any): {
       code: 'auth/user-mismatch',
       isPopupError: true,
       message:
-        'You selected a different Google account than your signed-in LocalBoost user. Use Direct Google OAuth2 below to authorize a different Google Business account.',
+        'You selected a different Google account than your signed-in Paanagam Intelligence user. Use Direct Google OAuth2 below to authorize a different Google Business account.',
     };
   }
 
@@ -248,6 +265,46 @@ export async function connectGoogleBusinessOAuth(loginHintEmail?: string): Promi
     throw new Error('Google OAuth2 authorization did not return an access token.');
   }
   ephemeralGoogleAccessToken = credential.accessToken;
+  return {
+    accessToken: credential.accessToken,
+    email: result.user.email,
+  };
+}
+
+export const GOOGLE_DRIVE_BACKUP_SCOPE = 'https://www.googleapis.com/auth/drive.file';
+
+export async function connectGoogleDriveOAuth(loginHintEmail?: string): Promise<{
+  accessToken: string;
+  email: string | null;
+}> {
+  const provider = new GoogleAuthProvider();
+  provider.addScope(GOOGLE_DRIVE_BACKUP_SCOPE);
+
+  const resolvedHint = (
+    loginHintEmail ||
+    auth.currentUser?.email ||
+    DEFAULT_GMB_ACCOUNT_EMAIL
+  ).trim();
+
+  const customParams: Record<string, string> = {
+    prompt: 'consent',
+    include_granted_scopes: 'true',
+  };
+  if (resolvedHint) {
+    customParams.login_hint = resolvedHint;
+  }
+  provider.setCustomParameters(customParams);
+
+  const result = auth.currentUser
+    ? await reauthenticateWithPopup(auth.currentUser, provider)
+    : await signInWithPopup(auth, provider);
+
+  const credential = GoogleAuthProvider.credentialFromResult(result);
+  if (!credential?.accessToken) {
+    throw new Error('Google Drive authorization did not return an access token.');
+  }
+  ephemeralGoogleDriveAccessToken = credential.accessToken;
+  ephemeralGoogleDriveEmail = result.user.email;
   return {
     accessToken: credential.accessToken,
     email: result.user.email,

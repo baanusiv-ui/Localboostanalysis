@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
+  ArrowUpDown,
   BarChart3,
   Bot,
   Check,
@@ -14,13 +15,16 @@ import {
   MessageSquare,
   Mic,
   Paperclip,
+  Plus,
   QrCode,
   RefreshCw,
+  RotateCcw,
   Search,
   Send,
   ShieldAlert,
   ShieldCheck,
   Sparkles,
+  Tag,
   TrendingUp,
   User,
   Users,
@@ -30,6 +34,15 @@ import {
 } from 'lucide-react';
 import { apiRequest, getFreshAuthToken, type WorkspaceData } from '../../lib/api';
 import { resolveRestaurantWhatsAppNumber } from '../../lib/whatsapp-qr';
+import {
+  deriveConversationMetadataTags,
+  getWhatsappTagStyles,
+  sortWhatsappConversations,
+  WHATSAPP_TAG_CATALOG,
+  type WhatsappConversationSortKey,
+  type WhatsappMetadataTag,
+  type WhatsappTagKey,
+} from '../../lib/whatsapp-tags';
 import { WhatsAppAnalyticsView } from '../WhatsAppAnalyticsView';
 import { WhatsAppQrGenerator } from '../WhatsAppQrGenerator';
 import { WhatsAppVisualInsightsTab } from '../WhatsAppVisualInsightsTab';
@@ -120,6 +133,10 @@ interface ConversationSummary {
   unreadCount: number;
   messageCount: number;
   latestIntent: string;
+  primaryTag?: WhatsappMetadataTag;
+  metadataTags?: WhatsappMetadataTag[];
+  intentPriority?: number;
+  hasManualTagOverride?: boolean;
   escalated: boolean;
   hasPendingAiSuggestion: boolean;
   latestAiSuggestion: AiSuggestion | null;
@@ -130,6 +147,13 @@ interface ConversationSummary {
     remainingMinutes: number;
   };
   crm: CrmContactMirror | null;
+}
+
+interface EnrichedConversationSummary extends ConversationSummary {
+  primaryTag: WhatsappMetadataTag;
+  metadataTags: WhatsappMetadataTag[];
+  intentPriority: number;
+  hasManualTagOverride: boolean;
 }
 
 interface AutomationConfig {
@@ -260,6 +284,9 @@ export function WhatsAppInboxView({
 
   const [searchQuery, setSearchQuery] = useState('');
   const [activeFilter, setActiveFilter] = useState<FilterKey>('all');
+  const [selectedTagFilter, setSelectedTagFilter] = useState<'all' | WhatsappTagKey>('all');
+  const [sortBy, setSortBy] = useState<WhatsappConversationSortKey>('recent');
+  const [updatingTags, setUpdatingTags] = useState(false);
   const [selectedPhone, setSelectedPhone] = useState<string>('');
   const [showCrmPane, setShowCrmPane] = useState(true);
 
@@ -426,31 +453,95 @@ export function WhatsAppInboxView({
     };
   }, [restaurantId, loadInbox]);
 
+  const enrichedConversations = useMemo<EnrichedConversationSummary[]>(() => {
+    const messagesByPhone = new Map<string, InboxMessage[]>();
+    for (const msg of messages) {
+      const arr = messagesByPhone.get(msg.customerPhone) || [];
+      arr.push(msg);
+      messagesByPhone.set(msg.customerPhone, arr);
+    }
+
+    return conversations.map((c) => {
+      if (c.primaryTag && Array.isArray(c.metadataTags) && c.metadataTags.length > 0) {
+        return {
+          ...c,
+          primaryTag: c.primaryTag,
+          metadataTags: c.metadataTags,
+          intentPriority:
+            typeof c.intentPriority === 'number' ? c.intentPriority : c.primaryTag.priority,
+          hasManualTagOverride: Boolean(c.hasManualTagOverride),
+        };
+      }
+      const derived = deriveConversationMetadataTags({
+        messages: messagesByPhone.get(c.customerPhone) || [],
+        latestIntent: c.latestIntent,
+        latestAiSuggestion: c.latestAiSuggestion,
+        escalated: c.escalated,
+      });
+      return {
+        ...c,
+        primaryTag: derived.primaryTag,
+        metadataTags: derived.tags,
+        intentPriority: derived.intentPriority,
+        hasManualTagOverride: Boolean(c.hasManualTagOverride),
+      };
+    });
+  }, [conversations, messages]);
+
+  const tagCounts = useMemo(() => {
+    const counts = new Map<WhatsappTagKey, number>();
+    for (const def of WHATSAPP_TAG_CATALOG) {
+      counts.set(def.key, 0);
+    }
+    for (const conv of enrichedConversations) {
+      const seen = new Set<WhatsappTagKey>();
+      for (const tag of conv.metadataTags) {
+        if (!seen.has(tag.key)) {
+          seen.add(tag.key);
+          counts.set(tag.key, (counts.get(tag.key) || 0) + 1);
+        }
+      }
+    }
+    return counts;
+  }, [enrichedConversations]);
+
   const filteredConversations = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return conversations.filter((c) => {
+    const filtered = enrichedConversations.filter((c) => {
       if (activeFilter === 'unread' && c.unreadCount === 0) return false;
       if (activeFilter === 'escalated' && !c.escalated) return false;
       if (
         activeFilter === 'enquiries' &&
-        !['enquiry', 'menu_enquiry', 'reservation', 'order'].includes(c.latestIntent)
+        !c.metadataTags.some((t) =>
+          ['enquiry', 'menu', 'reservation', 'order'].includes(t.key)
+        )
       ) {
         return false;
       }
       if (activeFilter === 'outside_24h' && c.serviceWindow.isOpen) return false;
+      if (selectedTagFilter !== 'all' && !c.metadataTags.some((t) => t.key === selectedTagFilter)) {
+        return false;
+      }
       if (!q) return true;
       return (
         c.customerName.toLowerCase().includes(q) ||
         c.customerPhone.includes(q) ||
         c.lastMessagePreview.toLowerCase().includes(q) ||
-        c.latestIntent.toLowerCase().includes(q)
+        c.latestIntent.toLowerCase().includes(q) ||
+        c.metadataTags.some(
+          (t) => t.label.toLowerCase().includes(q) || t.key.toLowerCase().includes(q)
+        )
       );
     });
-  }, [conversations, searchQuery, activeFilter]);
+    return sortWhatsappConversations(filtered, sortBy);
+  }, [enrichedConversations, searchQuery, activeFilter, selectedTagFilter, sortBy]);
 
-  const activeConversation = useMemo(
-    () => conversations.find((c) => c.customerPhone === selectedPhone) || filteredConversations[0] || null,
-    [conversations, filteredConversations, selectedPhone]
+  const activeConversation = useMemo<EnrichedConversationSummary | null>(
+    () =>
+      enrichedConversations.find((c) => c.customerPhone === selectedPhone) ||
+      filteredConversations[0] ||
+      null,
+    [enrichedConversations, filteredConversations, selectedPhone]
   );
 
   const activeMessages = useMemo(() => {
@@ -497,6 +588,48 @@ export function WhatsAppInboxView({
       } catch {
         // non-blocking
       }
+    }
+  };
+
+  const handleUpdateConversationTag = async (
+    phone: string,
+    payload: { addTag?: WhatsappTagKey; removeTag?: WhatsappTagKey; resetAuto?: boolean }
+  ) => {
+    if (!canManage) return;
+    setUpdatingTags(true);
+    setNotice(null);
+    try {
+      const res = await apiRequest<{
+        ok: boolean;
+        customerPhone: string;
+        primaryTag: WhatsappMetadataTag;
+        metadataTags: WhatsappMetadataTag[];
+        intentPriority: number;
+        hasManualTagOverride: boolean;
+      }>(`/api/v1/restaurants/${restaurantId}/whatsapp/conversations/${encodeURIComponent(phone)}/tags`, {
+        method: 'PUT',
+        body: JSON.stringify(payload),
+      });
+      setConversations((prev) =>
+        prev.map((c) =>
+          c.customerPhone === phone
+            ? {
+                ...c,
+                primaryTag: res.primaryTag,
+                metadataTags: res.metadataTags,
+                intentPriority: res.intentPriority,
+                hasManualTagOverride: res.hasManualTagOverride,
+              }
+            : c
+        )
+      );
+    } catch (err: any) {
+      setNotice({
+        type: 'err',
+        text: err?.message || 'Failed to update conversation metadata tags.',
+      });
+    } finally {
+      setUpdatingTags(false);
     }
   };
 
@@ -1005,9 +1138,26 @@ export function WhatsAppInboxView({
                   type="text"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Search customer, phone, text..."
+                  placeholder="Search customer, phone, tag, text..."
                   className="w-full pl-8 pr-3 py-1.5 text-xs border border-slate-300 rounded-md focus:outline-hidden focus:ring-2 focus:ring-emerald-500"
                 />
+              </div>
+              <div className="flex items-center gap-1.5">
+                <ArrowUpDown className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                <label htmlFor="wa-inbox-sort" className="text-[11px] font-medium text-slate-500 whitespace-nowrap shrink-0">
+                  Sort:
+                </label>
+                <select
+                  id="wa-inbox-sort"
+                  value={sortBy}
+                  onChange={(e) => setSortBy(e.target.value as WhatsappConversationSortKey)}
+                  className="flex-1 min-w-0 px-2 py-1 text-[11px] font-medium text-slate-700 bg-slate-50 border border-slate-200 rounded focus:outline-hidden focus:ring-2 focus:ring-emerald-500 cursor-pointer"
+                >
+                  <option value="recent">Most Recent</option>
+                  <option value="intent_priority">Intent Priority (Support &amp; Reservation)</option>
+                  <option value="tag_alpha">Metadata Tag (A–Z)</option>
+                  <option value="unread_first">Unread First</option>
+                </select>
               </div>
               <div className="flex flex-wrap gap-1 text-[11px]">
                 {(
@@ -1023,7 +1173,7 @@ export function WhatsAppInboxView({
                     key={f.id}
                     type="button"
                     onClick={() => setActiveFilter(f.id)}
-                    className={`px-2 py-1 rounded font-medium cursor-pointer transition-colors ${
+                    className={`px-2 py-1 rounded font-medium cursor-pointer transition-colors whitespace-nowrap shrink-0 ${
                       activeFilter === f.id
                         ? 'bg-emerald-600 text-white'
                         : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
@@ -1032,6 +1182,67 @@ export function WhatsAppInboxView({
                     {f.label}
                   </button>
                 ))}
+              </div>
+              {/* Auto-Applied Intent Metadata Tag Filter Bar */}
+              <div className="pt-2 border-t border-slate-100 space-y-1.5">
+                <div className="flex items-center justify-between gap-1">
+                  <span className="inline-flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wide text-slate-500">
+                    <Tag className="w-3 h-3 text-slate-400" />
+                    <span>Intent Tags</span>
+                  </span>
+                  {selectedTagFilter !== 'all' && (
+                    <button
+                      type="button"
+                      onClick={() => setSelectedTagFilter('all')}
+                      className="text-[10px] font-medium text-emerald-700 hover:underline cursor-pointer"
+                    >
+                      Clear tag
+                    </button>
+                  )}
+                </div>
+                <div className="flex flex-wrap gap-1">
+                  <button
+                    type="button"
+                    onClick={() => setSelectedTagFilter('all')}
+                    className={`px-2 py-0.5 rounded border text-[10px] font-medium cursor-pointer transition-colors whitespace-nowrap shrink-0 ${
+                      selectedTagFilter === 'all'
+                        ? 'bg-slate-900 text-white border-slate-900'
+                        : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+                    }`}
+                  >
+                    All <span className="font-mono tabular-nums opacity-80">({enrichedConversations.length})</span>
+                  </button>
+                  {WHATSAPP_TAG_CATALOG.filter(
+                    (def) =>
+                      def.key === 'support' ||
+                      def.key === 'reservation' ||
+                      def.key === 'order' ||
+                      (tagCounts.get(def.key) || 0) > 0
+                  ).map((def) => {
+                    const count = tagCounts.get(def.key) || 0;
+                    const styles = getWhatsappTagStyles(def.key);
+                    const isSelected = selectedTagFilter === def.key;
+                    return (
+                      <button
+                        key={def.key}
+                        type="button"
+                        onClick={() =>
+                          setSelectedTagFilter((prev) => (prev === def.key ? 'all' : def.key))
+                        }
+                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded border text-[10px] font-medium cursor-pointer transition-colors whitespace-nowrap shrink-0 ${
+                          isSelected ? styles.activeFilter : styles.badge
+                        }`}
+                        title={def.description}
+                      >
+                        <span
+                          className={`w-1.5 h-1.5 rounded-full ${isSelected ? 'bg-white' : styles.dot}`}
+                        />
+                        <span>{def.label}</span>
+                        <span className="font-mono tabular-nums opacity-80">{count}</span>
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
             </div>
 
@@ -1105,9 +1316,28 @@ export function WhatsAppInboxView({
                         </p>
                         <div className="flex items-center justify-between gap-1 pt-0.5">
                           <div className="flex items-center gap-1 flex-wrap">
-                            <span className="text-[10px] px-1.5 py-0.2 bg-slate-200/80 text-slate-700 rounded capitalize">
-                              {conv.latestIntent.replace('_', ' ')}
-                            </span>
+                            {conv.metadataTags.slice(0, 2).map((tag) => {
+                              const styles = getWhatsappTagStyles(tag.key);
+                              return (
+                                <span
+                                  key={tag.key}
+                                  title={
+                                    tag.source === 'manual'
+                                      ? `${tag.label} (Manual tag)`
+                                      : `${tag.label} — ${tag.reason || 'Auto-tagged from detected intent'}`
+                                  }
+                                  className={`inline-flex items-center gap-1 text-[10px] px-1.5 py-0.2 border rounded font-medium ${styles.badge}`}
+                                >
+                                  <span className={`w-1.5 h-1.5 rounded-full ${styles.dot}`} />
+                                  <span>{tag.label}</span>
+                                </span>
+                              );
+                            })}
+                            {conv.metadataTags.length > 2 && (
+                              <span className="text-[10px] px-1 py-0.2 bg-slate-100 text-slate-600 border border-slate-200 rounded font-mono tabular-nums">
+                                +{conv.metadataTags.length - 2}
+                              </span>
+                            )}
                             {conv.escalated && (
                               <span className="text-[10px] px-1.5 py-0.2 bg-red-100 text-red-700 font-semibold rounded">
                                 Escalated
@@ -1148,10 +1378,27 @@ export function WhatsAppInboxView({
                       {activeConversation.customerName.charAt(0).toUpperCase()}
                     </div>
                     <div>
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-1.5">
                         <h2 className="text-sm font-semibold text-slate-950">
                           {activeConversation.customerName}
                         </h2>
+                        {activeConversation.metadataTags.map((tag) => {
+                          const styles = getWhatsappTagStyles(tag.key);
+                          return (
+                            <button
+                              key={tag.key}
+                              type="button"
+                              onClick={() =>
+                                setSelectedTagFilter((prev) => (prev === tag.key ? 'all' : tag.key))
+                              }
+                              title={`Filter inbox by ${tag.label} (${tag.source === 'manual' ? 'Manual' : 'Auto-detected'})`}
+                              className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded border text-[10px] font-medium cursor-pointer transition-opacity hover:opacity-85 ${styles.badge}`}
+                            >
+                              <span className={`w-1.5 h-1.5 rounded-full ${styles.dot}`} />
+                              <span>{tag.label}</span>
+                            </button>
+                          );
+                        })}
                         {activeConversation.escalated && (
                           <span className="inline-flex items-center gap-1 px-2 py-0.5 bg-red-100 text-red-800 rounded text-[10px] font-semibold">
                             <ShieldAlert className="w-3 h-3" />
@@ -1532,9 +1779,109 @@ export function WhatsAppInboxView({
             )}
           </div>
 
-          {/* Right Pane: CRM Customer Details */}
+          {/* Right Pane: Intent Tags & CRM Customer Details */}
           {showCrmPane && (
             <div className="lg:col-span-3 bg-slate-50/70 p-4 space-y-4 overflow-y-auto max-h-[680px]">
+              {/* Intent Metadata Tags Panel */}
+              {activeConversation && (
+                <div className="bg-white border border-slate-200 rounded-md p-3 space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-900">
+                      <Tag className="w-3.5 h-3.5 text-emerald-600" />
+                      <span>Intent Metadata Tags</span>
+                    </div>
+                    {canManage && activeConversation.hasManualTagOverride && (
+                      <button
+                        type="button"
+                        disabled={updatingTags}
+                        onClick={() =>
+                          void handleUpdateConversationTag(activeConversation.customerPhone, {
+                            resetAuto: true,
+                          })
+                        }
+                        className="inline-flex items-center gap-1 text-[10px] font-medium text-slate-600 hover:text-slate-900 cursor-pointer disabled:opacity-50"
+                        title="Restore automatically detected intent tags"
+                      >
+                        <RotateCcw className="w-3 h-3" />
+                        <span>Reset Auto</span>
+                      </button>
+                    )}
+                  </div>
+
+                  <p className="text-[11px] text-slate-500 leading-relaxed">
+                    Automatically applied from detected customer intent to speed up inbox sorting and triage.
+                  </p>
+
+                  <div className="flex flex-wrap gap-1.5">
+                    {activeConversation.metadataTags.map((tag) => {
+                      const styles = getWhatsappTagStyles(tag.key);
+                      const canRemove =
+                        canManage &&
+                        !(activeConversation.metadataTags.length === 1 && tag.key === 'general');
+                      return (
+                        <span
+                          key={tag.key}
+                          title={tag.reason || 'Detected from conversation intent'}
+                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded border text-[11px] font-medium ${styles.badge}`}
+                        >
+                          <span className={`w-1.5 h-1.5 rounded-full ${styles.dot}`} />
+                          <span>{tag.label}</span>
+                          <span className="text-[9px] uppercase tracking-wide opacity-70">
+                            {tag.source === 'manual' ? 'Manual' : 'Auto'}
+                          </span>
+                          {canRemove && (
+                            <button
+                              type="button"
+                              disabled={updatingTags}
+                              onClick={() =>
+                                void handleUpdateConversationTag(
+                                  activeConversation.customerPhone,
+                                  { removeTag: tag.key }
+                                )
+                              }
+                              className="ml-0.5 hover:opacity-70 cursor-pointer disabled:opacity-40"
+                              aria-label={`Remove ${tag.label} tag`}
+                            >
+                              <X className="w-3 h-3" />
+                            </button>
+                          )}
+                        </span>
+                      );
+                    })}
+                  </div>
+
+                  {canManage && (
+                    <div className="pt-2 border-t border-slate-100 space-y-1.5">
+                      <span className="block text-[10px] font-medium text-slate-500">
+                        Add Tag Override
+                      </span>
+                      <div className="flex flex-wrap gap-1">
+                        {WHATSAPP_TAG_CATALOG.filter(
+                          (def) =>
+                            def.key !== 'general' &&
+                            !activeConversation.metadataTags.some((t) => t.key === def.key)
+                        ).map((def) => (
+                          <button
+                            key={def.key}
+                            type="button"
+                            disabled={updatingTags}
+                            onClick={() =>
+                              void handleUpdateConversationTag(activeConversation.customerPhone, {
+                                addTag: def.key,
+                              })
+                            }
+                            className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-slate-200 bg-slate-50 hover:bg-slate-100 text-[10px] font-medium text-slate-700 cursor-pointer disabled:opacity-50"
+                          >
+                            <Plus className="w-2.5 h-2.5 text-slate-500" />
+                            <span>{def.label}</span>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-900">
                   <Users className="w-4 h-4 text-emerald-600" />

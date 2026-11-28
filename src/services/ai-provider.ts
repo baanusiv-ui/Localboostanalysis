@@ -690,8 +690,8 @@ export function getEnvDefaultAiConfig(): Omit<
   const rawPrimary = (process.env.AI_PRIMARY_PROVIDER || '').trim().toLowerCase();
   const normalizedPrimaryInput = rawPrimary === 'google' ? 'gemini' : rawPrimary;
 
-  // Default strictly to OpenRouter free models; keep Gemini and OpenAI disabled unless explicitly configured as primary.
-  let primaryProvider: AiProviderName = 'openrouter';
+  // Default to built-in server-side Gemini (gemini-4-hydrogen / gemini-3.1-flash-lite-image) for Paanagam Intelligence.
+  let primaryProvider: AiProviderName = 'gemini';
   if (
     normalizedPrimaryInput === 'openrouter' ||
     normalizedPrimaryInput === 'gemini' ||
@@ -727,14 +727,14 @@ export function getEnvDefaultAiConfig(): Omit<
   const approvePaidFallback =
     (process.env.AI_APPROVE_PAID_FALLBACK ?? 'false').trim().toLowerCase() === 'true';
 
-  const rawImgProv = (process.env.AI_IMAGE_PROVIDER || 'openrouter').trim().toLowerCase();
+  const rawImgProv = (process.env.AI_IMAGE_PROVIDER || 'gemini').trim().toLowerCase();
   const defaultImageProvider: ImageProviderName =
     rawImgProv === 'poyo' || rawImgProv === 'gemini' || rawImgProv === 'openrouter'
       ? rawImgProv
-      : 'openrouter';
+      : 'gemini';
   const defaultImageModel =
-    (process.env.OPENROUTER_IMAGE_MODEL || OPENROUTER_SUNBURST_MODEL_ID).trim() ||
-    OPENROUTER_SUNBURST_MODEL_ID;
+    (process.env.GEMINI_IMAGE_MODEL || 'gemini-3.1-flash-lite-image').trim() ||
+    'gemini-3.1-flash-lite-image';
   const rawImgFallbackProv = (process.env.AI_IMAGE_FALLBACK_PROVIDER || 'none').trim().toLowerCase();
   const normalizedImgFallback = rawImgFallbackProv === 'google' ? 'gemini' : rawImgFallbackProv;
   const imageFallbackProvider: ImageFallbackProviderName =

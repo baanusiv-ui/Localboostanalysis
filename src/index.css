@@ -1,18 +1,57 @@
 @import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
 
 @theme {
   --font-display: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
   --font-sans: "DM Sans", ui-sans-serif, system-ui, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  --color-paanagam-ivory: #FFF8E7;
+  --color-paanagam-mustard: #D6A437;
+  --color-paanagam-walnut: #3B261C;
+  --color-paanagam-terracotta: #C66A32;
+}
+
+:root {
+  --paanagam-ivory: #FFF8E7;
+  --paanagam-mustard: #D6A437;
+  --paanagam-walnut: #3B261C;
+  --paanagam-terracotta: #C66A32;
+  --surface-canvas: #FFFBF2;
+  --surface-card: #FFFFFF;
+  --surface-subtle: #FFF8E7;
+  --surface-border: #E8DEC8;
+  --text-primary: #3B261C;
+  --text-secondary: #6B5142;
+}
+
+.dark {
+  --surface-canvas: #17100C;
+  --surface-card: #221712;
+  --surface-subtle: #2C1E17;
+  --surface-border: #3E2B21;
+  --text-primary: #FFF8E7;
+  --text-secondary: #D4C2AD;
 }
 
 @layer base {
   html {
     font-family: var(--font-sans);
-    color: #0F172A;
-    background-color: #F8FAFC;
+    color: var(--text-primary);
+    background-color: var(--surface-canvas);
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
+    color-scheme: light;
+  }
+
+  html.dark {
+    color-scheme: dark;
+  }
+
+  body {
+    background-color: var(--surface-canvas);
+    color: var(--text-primary);
+    min-height: 100dvh;
   }
 
   h1, h2, h3, h4 {
@@ -24,3 +63,9 @@
 .tabular-nums {
   font-variant-numeric: tabular-nums;
 }
+
+/* Safe-area spacing utility for mobile bottom navigation */
+.pb-safe {
+  padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
+}
+

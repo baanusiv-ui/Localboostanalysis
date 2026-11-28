@@ -54,12 +54,40 @@ service cloud.firestore {
         && get(/databases/$(database)/documents/restaurants/$(restaurantId)).data.ownerUid == request.auth.uid;
     }
 
+    function isNotDashboardChatAgentWrite(data) {
+      return !('sourceFeature' in data)
+        && !('createdByDashboardChatAgent' in data);
+    }
+
     function hasValidTenantHeader(data) {
       return data.keys().hasAll(['id', 'restaurantId', 'ownerUid'])
+        && isNotDashboardChatAgentWrite(data)
         && data.id is int && data.id > 0
         && data.restaurantId is int && data.restaurantId > 0
         && isValidId(data.ownerUid)
         && data.ownerUid == request.auth.uid;
+    }
+
+    function hasTenantImm() {
+      return incoming().id == existing().id
+        && incoming().restaurantId == existing().restaurantId
+        && incoming().ownerUid == existing().ownerUid;
+    }
+
+    function optStr(d, k, m) {
+      return !(k in d) || d[k] == null || (d[k] is string && d[k].size() <= m);
+    }
+
+    function optInt(d, k) {
+      return !(k in d) || d[k] == null || d[k] is int;
+    }
+
+    function optBool(d, k) {
+      return !(k in d) || d[k] is bool;
+    }
+
+    function optList(d, k, m) {
+      return !(k in d) || (d[k] is list && d[k].size() <= m);
     }
 
     function isValidUser(data) {
@@ -253,6 +281,7 @@ service cloud.firestore {
           'reviewDate', 'sentiment', 'topics', 'complaintFlag', 'replyDraft', 'replyStatus',
           'approvedByUid', 'approvedAt', 'publishedAt', 'createdAt',
           'sourceReviewId', 'locationName', 'workflowStatus', 'language',
+          'feedbackKind', 'externalPostId', 'permalink',
           'originalCommentHash', 'archivedAt', 'updatedAt', 'sourceDeleted'
         ])
         && data.authorName is string && data.authorName.size() > 0 && data.authorName.size() <= 160
@@ -271,7 +300,10 @@ service cloud.firestore {
         && (!('sourceReviewId' in data) || data.sourceReviewId == null || (data.sourceReviewId is string && data.sourceReviewId.size() <= 200))
         && (!('locationName' in data) || data.locationName == null || (data.locationName is string && data.locationName.size() <= 160))
         && (!('workflowStatus' in data) || data.workflowStatus in ['new', 'analysed', 'needs_attention', 'draft_ready', 'awaiting_approval', 'approved', 'replied', 'reply_failed', 'archived'])
-        && (!('language' in data) || data.language in ['en', 'ta', 'bilingual'])
+        && (!('language' in data) || data.language in ['en', 'ta', 'bilingual', 'tanglish'])
+        && (!('feedbackKind' in data) || data.feedbackKind == null || data.feedbackKind in ['review', 'recommendation', 'comment', 'mention'])
+        && (!('externalPostId' in data) || data.externalPostId == null || (data.externalPostId is string && data.externalPostId.size() <= 200))
+        && (!('permalink' in data) || data.permalink == null || (data.permalink is string && data.permalink.size() <= 500))
         && (!('originalCommentHash' in data) || data.originalCommentHash == null || (data.originalCommentHash is string && data.originalCommentHash.size() <= 128))
         && (!('archivedAt' in data) || data.archivedAt == null || (data.archivedAt is string && data.archivedAt.size() <= 64))
         && (!('updatedAt' in data) || data.updatedAt == null || (data.updatedAt is string && data.updatedAt.size() <= 64))
@@ -815,13 +847,13 @@ service cloud.firestore {
         && data.platform in ['google_business', 'facebook', 'instagram', 'localboost_qr']
         && data.displayName is string && data.displayName.size() > 0 && data.displayName.size() <= 160
         && data.connectionStatus in ['Connected', 'Expired', 'Error', 'Not Connected']
-        && (!('accountIdentity' in data) || data.accountIdentity == null || (data.accountIdentity is string && data.accountIdentity.size() <= 240))
-        && (!('syncCursor' in data) || data.syncCursor == null || (data.syncCursor is string && data.syncCursor.size() <= 400))
-        && (!('lastSyncAt' in data) || data.lastSyncAt == null || (data.lastSyncAt is string && data.lastSyncAt.size() <= 64))
-        && (!('lastError' in data) || data.lastError == null || (data.lastError is string && data.lastError.size() <= 500))
-        && (!('totalSynced' in data) || data.totalSynced is int)
-        && (!('autoAnalyse' in data) || data.autoAnalyse is bool)
-        && (!('defaultReplyLanguage' in data) || data.defaultReplyLanguage in ['en', 'ta', 'bilingual', 'match_customer'])
+        && optStr(data, 'accountIdentity', 240)
+        && optStr(data, 'syncCursor', 400)
+        && optStr(data, 'lastSyncAt', 64)
+        && optStr(data, 'lastError', 500)
+        && optInt(data, 'totalSynced')
+        && optBool(data, 'autoAnalyse')
+        && (!('defaultReplyLanguage' in data) || data.defaultReplyLanguage in ['en', 'ta', 'bilingual', 'tanglish', 'match_customer'])
         && data.updatedAt is string && data.updatedAt.size() <= 64;
     }
 
@@ -829,23 +861,39 @@ service cloud.firestore {
       return hasValidTenantHeader(data)
         && data.keys().hasAll(['id', 'restaurantId', 'ownerUid', 'reviewId', 'sentiment', 'mainTopic', 'summary', 'urgency', 'analysedAt'])
         && data.keys().hasOnly([
-          'id', 'restaurantId', 'ownerUid', 'reviewId', 'sentiment', 'mainTopic', 'secondaryTopics',
-          'summary', 'customerComplaint', 'positiveFeedback', 'urgency', 'operationalImprovement',
-          'suggestedOwnerAction', 'detectedLanguage', 'recurringPatternKey', 'modelName', 'analysedAt'
+          'id', 'restaurantId', 'ownerUid', 'reviewId', 'sentiment', 'sentimentScore', 'confidenceScore',
+          'mainTopic', 'secondaryTopics', 'categories', 'intentType', 'isComplaint', 'isAppreciation',
+          'isSuggestion', 'hasPurchaseIntent', 'mentionedProducts', 'seriousAlertFlag', 'seriousAlertType',
+          'seriousAlertReason', 'requiresAdminApproval', 'summary', 'customerComplaint', 'positiveFeedback',
+          'urgency', 'operationalImprovement', 'suggestedOwnerAction', 'detectedLanguage',
+          'recurringPatternKey', 'modelName', 'analysedAt'
         ])
         && data.reviewId is int && data.reviewId > 0
         && data.sentiment in ['Positive', 'Neutral', 'Negative']
+        && optInt(data, 'sentimentScore')
+        && optInt(data, 'confidenceScore')
         && data.mainTopic in ['Food', 'Taste', 'Price', 'Service', 'Staff', 'Hygiene', 'Ambience', 'Waiting Time', 'Delivery', 'Other']
-        && (!('secondaryTopics' in data) || (data.secondaryTopics is list && data.secondaryTopics.size() <= 15))
+        && optList(data, 'secondaryTopics', 15)
+        && optList(data, 'categories', 10)
+        && (!('intentType' in data) || data.intentType in ['complaint', 'appreciation', 'suggestion', 'purchase_intent', 'general'])
+        && optBool(data, 'isComplaint')
+        && optBool(data, 'isAppreciation')
+        && optBool(data, 'isSuggestion')
+        && optBool(data, 'hasPurchaseIntent')
+        && optList(data, 'mentionedProducts', 15)
+        && optBool(data, 'seriousAlertFlag')
+        && (!('seriousAlertType' in data) || data.seriousAlertType == null || data.seriousAlertType in ['hygiene', 'food_safety', 'staff_misconduct'])
+        && optStr(data, 'seriousAlertReason', 500)
+        && optBool(data, 'requiresAdminApproval')
         && data.summary is string && data.summary.size() <= 800
-        && (!('customerComplaint' in data) || data.customerComplaint == null || (data.customerComplaint is string && data.customerComplaint.size() <= 1000))
-        && (!('positiveFeedback' in data) || data.positiveFeedback == null || (data.positiveFeedback is string && data.positiveFeedback.size() <= 1000))
+        && optStr(data, 'customerComplaint', 1000)
+        && optStr(data, 'positiveFeedback', 1000)
         && data.urgency in ['low', 'medium', 'high', 'critical']
-        && (!('operationalImprovement' in data) || data.operationalImprovement == null || (data.operationalImprovement is string && data.operationalImprovement.size() <= 1000))
-        && (!('suggestedOwnerAction' in data) || data.suggestedOwnerAction == null || (data.suggestedOwnerAction is string && data.suggestedOwnerAction.size() <= 1000))
-        && (!('detectedLanguage' in data) || data.detectedLanguage in ['en', 'ta', 'bilingual'])
-        && (!('recurringPatternKey' in data) || data.recurringPatternKey == null || (data.recurringPatternKey is string && data.recurringPatternKey.size() <= 160))
-        && (!('modelName' in data) || (data.modelName is string && data.modelName.size() <= 120))
+        && optStr(data, 'operationalImprovement', 1000)
+        && optStr(data, 'suggestedOwnerAction', 1000)
+        && (!('detectedLanguage' in data) || data.detectedLanguage in ['en', 'ta', 'bilingual', 'tanglish'])
+        && optStr(data, 'recurringPatternKey', 160)
+        && optStr(data, 'modelName', 120)
         && data.analysedAt is string && data.analysedAt.size() <= 64;
     }
 
@@ -860,19 +908,19 @@ service cloud.firestore {
         ])
         && data.reviewId is int && data.reviewId > 0
         && data.version is int && data.version >= 1
-        && data.language in ['en', 'ta', 'bilingual']
+        && data.language in ['en', 'ta', 'bilingual', 'tanglish']
         && data.draftText is string && data.draftText.size() <= 4000
         && data.destinationPlatform is string && data.destinationPlatform.size() > 0 && data.destinationPlatform.size() <= 80
         && data.status in ['draft_ready', 'awaiting_approval', 'approved', 'rejected', 'published', 'publish_failed']
-        && (!('approvedVersion' in data) || data.approvedVersion == null || data.approvedVersion is int)
-        && (!('approvedDestination' in data) || data.approvedDestination == null || (data.approvedDestination is string && data.approvedDestination.size() <= 80))
-        && (!('approvedByUid' in data) || data.approvedByUid == null || (data.approvedByUid is string && data.approvedByUid.size() <= 128))
-        && (!('approvedByEmail' in data) || data.approvedByEmail == null || (data.approvedByEmail is string && data.approvedByEmail.size() <= 254))
-        && (!('approvedAt' in data) || data.approvedAt == null || (data.approvedAt is string && data.approvedAt.size() <= 64))
-        && (!('rejectionReason' in data) || data.rejectionReason == null || (data.rejectionReason is string && data.rejectionReason.size() <= 500))
-        && (!('providerPublishId' in data) || data.providerPublishId == null || (data.providerPublishId is string && data.providerPublishId.size() <= 240))
-        && (!('providerResponse' in data) || data.providerResponse == null || (data.providerResponse is string && data.providerResponse.size() <= 1000))
-        && (!('publishedAt' in data) || data.publishedAt == null || (data.publishedAt is string && data.publishedAt.size() <= 64))
+        && optInt(data, 'approvedVersion')
+        && optStr(data, 'approvedDestination', 80)
+        && optStr(data, 'approvedByUid', 128)
+        && optStr(data, 'approvedByEmail', 254)
+        && optStr(data, 'approvedAt', 64)
+        && optStr(data, 'rejectionReason', 500)
+        && optStr(data, 'providerPublishId', 240)
+        && optStr(data, 'providerResponse', 1000)
+        && optStr(data, 'publishedAt', 64)
         && data.updatedAt is string && data.updatedAt.size() <= 64;
     }
 
@@ -887,11 +935,58 @@ service cloud.firestore {
         && data.responseId is int && data.responseId > 0
         && data.responseVersion is int && data.responseVersion >= 1
         && data.destinationPlatform is string && data.destinationPlatform.size() <= 80
-        && data.action in ['approved', 'rejected', 'invalidated_by_edit', 'published', 'publish_failed', 'manual_copy_marked']
+        && data.action in ['approved', 'rejected', 'invalidated_by_edit', 'published', 'publish_failed', 'manual_copy_marked', 'auto_published']
         && isValidId(data.actorUid)
-        && (!('actorEmail' in data) || data.actorEmail == null || (data.actorEmail is string && data.actorEmail.size() <= 254))
-        && (!('notes' in data) || data.notes == null || (data.notes is string && data.notes.size() <= 1000))
+        && optStr(data, 'actorEmail', 254)
+        && optStr(data, 'notes', 1000)
         && data.createdAt is string && data.createdAt.size() <= 64;
+    }
+
+    function isValidReviewCorrectiveAction(data) {
+      return hasValidTenantHeader(data)
+        && data.keys().hasAll(['id', 'restaurantId', 'ownerUid', 'title', 'category', 'severity', 'assignee', 'dueDate', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'id', 'restaurantId', 'ownerUid', 'title', 'description', 'category', 'alertType',
+          'severity', 'assignee', 'dueDate', 'status', 'linkedReviewIds', 'resolutionNotes',
+          'resolvedAt', 'createdAt', 'updatedAt'
+        ])
+        && data.title is string && data.title.size() > 0 && data.title.size() <= 200
+        && optStr(data, 'description', 2000)
+        && data.category is string && data.category.size() > 0 && data.category.size() <= 60
+        && (!('alertType' in data) || data.alertType == null || data.alertType in ['hygiene', 'food_safety', 'staff_misconduct'])
+        && data.severity in ['critical', 'high', 'medium', 'low']
+        && data.assignee is string && data.assignee.size() > 0 && data.assignee.size() <= 160
+        && data.dueDate is string && data.dueDate.size() > 0 && data.dueDate.size() <= 40
+        && data.status in ['open', 'in_progress', 'resolved']
+        && optList(data, 'linkedReviewIds', 25)
+        && optStr(data, 'resolutionNotes', 2000)
+        && optStr(data, 'resolvedAt', 64)
+        && data.createdAt is string && data.createdAt.size() <= 64
+        && data.updatedAt is string && data.updatedAt.size() <= 64;
+    }
+
+    function isValidReviewExperienceSetting(data) {
+      return hasValidTenantHeader(data)
+        && data.keys().hasAll([
+          'id', 'restaurantId', 'ownerUid', 'autoReplyLowRiskPositive', 'autoReplyMinRating',
+          'autoAnalyseOnSync', 'scheduledSyncEnabled', 'syncIntervalMinutes', 'defaultReplyLanguage',
+          'alertOnHygieneFoodSafety', 'alertOnStaffMisconduct', 'recurringComplaintThreshold', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'restaurantId', 'ownerUid', 'autoReplyLowRiskPositive', 'autoReplyMinRating',
+          'autoAnalyseOnSync', 'scheduledSyncEnabled', 'syncIntervalMinutes', 'defaultReplyLanguage',
+          'alertOnHygieneFoodSafety', 'alertOnStaffMisconduct', 'recurringComplaintThreshold', 'updatedAt'
+        ])
+        && data.autoReplyLowRiskPositive is bool
+        && data.autoReplyMinRating is int && data.autoReplyMinRating >= 4 && data.autoReplyMinRating <= 5
+        && data.autoAnalyseOnSync is bool
+        && data.scheduledSyncEnabled is bool
+        && data.syncIntervalMinutes is int && data.syncIntervalMinutes >= 15 && data.syncIntervalMinutes <= 1440
+        && data.defaultReplyLanguage in ['en', 'ta', 'bilingual', 'tanglish', 'match_customer']
+        && data.alertOnHygieneFoodSafety is bool
+        && data.alertOnStaffMisconduct is bool
+        && data.recurringComplaintThreshold is int && data.recurringComplaintThreshold >= 2 && data.recurringComplaintThreshold <= 20
+        && data.updatedAt is string && data.updatedAt.size() <= 64;
     }
 
     function isValidReviewResponseTemplate(data) {
@@ -938,26 +1033,26 @@ service cloud.firestore {
           'firstVisitAt', 'status', 'erasedAt', 'createdAt', 'updatedAt'
         ])
         && data.fullName is string && data.fullName.size() > 0 && data.fullName.size() <= 160
-        && (!('phone' in data) || data.phone == null || (data.phone is string && data.phone.size() <= 40))
-        && (!('normalizedPhone' in data) || data.normalizedPhone == null || (data.normalizedPhone is string && data.normalizedPhone.size() <= 40))
-        && (!('email' in data) || data.email == null || (data.email is string && data.email.size() <= 254))
-        && (!('normalizedEmail' in data) || data.normalizedEmail == null || (data.normalizedEmail is string && data.normalizedEmail.size() <= 254))
+        && optStr(data, 'phone', 40)
+        && optStr(data, 'normalizedPhone', 40)
+        && optStr(data, 'email', 254)
+        && optStr(data, 'normalizedEmail', 254)
         && data.preferredLanguage in ['en', 'ta', 'bilingual']
         && data.source in ['qr_signup', 'manual', 'authorized_import', 'pos_linked', 'referral', 'feedback_form', 'whatsapp']
-        && (!('posCustomerRef' in data) || data.posCustomerRef == null || (data.posCustomerRef is string && data.posCustomerRef.size() <= 120))
-        && (!('birthday' in data) || data.birthday == null || (data.birthday is string && data.birthday.size() <= 20))
-        && (!('anniversary' in data) || data.anniversary == null || (data.anniversary is string && data.anniversary.size() <= 20))
-        && (!('dietaryPreferences' in data) || (data.dietaryPreferences is list && data.dietaryPreferences.size() <= 20))
-        && (!('favouriteItems' in data) || (data.favouriteItems is list && data.favouriteItems.size() <= 20))
-        && (!('tags' in data) || (data.tags is list && data.tags.size() <= 30))
-        && (!('notes' in data) || data.notes == null || (data.notes is string && data.notes.size() <= 2000))
-        && (!('visitsCount' in data) || data.visitsCount is int)
+        && optStr(data, 'posCustomerRef', 120)
+        && optStr(data, 'birthday', 20)
+        && optStr(data, 'anniversary', 20)
+        && optList(data, 'dietaryPreferences', 20)
+        && optList(data, 'favouriteItems', 20)
+        && optList(data, 'tags', 30)
+        && optStr(data, 'notes', 2000)
+        && optInt(data, 'visitsCount')
         && (!('totalSpend' in data) || data.totalSpend is number)
         && (!('avgOrderValue' in data) || data.avgOrderValue is number)
-        && (!('lastVisitAt' in data) || data.lastVisitAt == null || (data.lastVisitAt is string && data.lastVisitAt.size() <= 64))
-        && (!('firstVisitAt' in data) || data.firstVisitAt == null || (data.firstVisitAt is string && data.firstVisitAt.size() <= 64))
+        && optStr(data, 'lastVisitAt', 64)
+        && optStr(data, 'firstVisitAt', 64)
         && data.status in ['active', 'inactive', 'erased']
-        && (!('erasedAt' in data) || data.erasedAt == null || (data.erasedAt is string && data.erasedAt.size() <= 64))
+        && optStr(data, 'erasedAt', 64)
         && data.createdAt is string && data.createdAt.size() <= 64
         && data.updatedAt is string && data.updatedAt.size() <= 64;
     }
@@ -1148,20 +1243,20 @@ service cloud.firestore {
         ])
         && data.name is string && data.name.size() > 0 && data.name.size() <= 160
         && data.channel in ['whatsapp', 'sms', 'email']
-        && (!('segmentId' in data) || data.segmentId == null || data.segmentId is int)
+        && optInt(data, 'segmentId')
         && data.language in ['en', 'ta', 'bilingual']
         && data.messageBody is string && data.messageBody.size() <= 4000
-        && (!('scheduledAt' in data) || data.scheduledAt == null || (data.scheduledAt is string && data.scheduledAt.size() <= 64))
+        && optStr(data, 'scheduledAt', 64)
         && data.version is int && data.version >= 1
         && data.status in ['draft', 'awaiting_approval', 'approved', 'rejected', 'sent', 'send_failed']
-        && (!('approvedVersion' in data) || data.approvedVersion == null || data.approvedVersion is int)
-        && (!('approvedByUid' in data) || data.approvedByUid == null || (data.approvedByUid is string && data.approvedByUid.size() <= 128))
-        && (!('approvedByEmail' in data) || data.approvedByEmail == null || (data.approvedByEmail is string && data.approvedByEmail.size() <= 254))
-        && (!('approvedAt' in data) || data.approvedAt == null || (data.approvedAt is string && data.approvedAt.size() <= 64))
-        && (!('eligibleCount' in data) || data.eligibleCount is int)
-        && (!('sentCount' in data) || data.sentCount is int)
-        && (!('failedCount' in data) || data.failedCount is int)
-        && (!('lastSendError' in data) || data.lastSendError == null || (data.lastSendError is string && data.lastSendError.size() <= 500))
+        && optInt(data, 'approvedVersion')
+        && optStr(data, 'approvedByUid', 128)
+        && optStr(data, 'approvedByEmail', 254)
+        && optStr(data, 'approvedAt', 64)
+        && optInt(data, 'eligibleCount')
+        && optInt(data, 'sentCount')
+        && optInt(data, 'failedCount')
+        && optStr(data, 'lastSendError', 500)
         && data.updatedAt is string && data.updatedAt.size() <= 64;
     }
 
@@ -1206,12 +1301,12 @@ service cloud.firestore {
         && data.keys().hasAll(['id', 'restaurantId', 'ownerUid', 'customerId', 'channel', 'body', 'status', 'createdAt'])
         && data.keys().hasOnly(['id', 'restaurantId', 'ownerUid', 'customerId', 'campaignId', 'channel', 'body', 'status', 'providerMessageId', 'errorMessage', 'createdAt'])
         && data.customerId is int && data.customerId > 0
-        && (!('campaignId' in data) || data.campaignId == null || data.campaignId is int)
+        && optInt(data, 'campaignId')
         && data.channel in ['whatsapp', 'sms', 'email']
         && data.body is string && data.body.size() <= 4000
         && data.status in ['sent', 'failed', 'blocked_no_consent', 'blocked_provider_unconfigured']
-        && (!('providerMessageId' in data) || data.providerMessageId == null || (data.providerMessageId is string && data.providerMessageId.size() <= 240))
-        && (!('errorMessage' in data) || data.errorMessage == null || (data.errorMessage is string && data.errorMessage.size() <= 500))
+        && optStr(data, 'providerMessageId', 240)
+        && optStr(data, 'errorMessage', 500)
         && data.createdAt is string && data.createdAt.size() <= 64;
     }
 
@@ -1227,23 +1322,23 @@ service cloud.firestore {
         ])
         && data.customerPhone is string && data.customerPhone.size() > 0 && data.customerPhone.size() <= 32
         && data.customerName is string && data.customerName.size() > 0 && data.customerName.size() <= 160
-        && (!('waId' in data) || data.waId == null || (data.waId is string && data.waId.size() <= 64))
+        && optStr(data, 'waId', 64)
         && data.direction in ['inbound', 'outbound']
         && data.messageType in ['text', 'image', 'video', 'audio', 'document', 'location', 'interactive', 'template']
         && data.body is string && data.body.size() <= 4000
-        && (!('wamid' in data) || data.wamid == null || (data.wamid is string && data.wamid.size() <= 240))
+        && optStr(data, 'wamid', 240)
         && (!('deliveryMode' in data) || data.deliveryMode == null || data.deliveryMode in ['meta_cloud_api', 'inbox_sandbox', 'meta_webhook', 'simulated_inbound'])
         && data.status in ['received', 'sent', 'sandbox_queued', 'delivered', 'read', 'failed']
-        && (!('statusError' in data) || data.statusError == null || (data.statusError is string && data.statusError.size() <= 500))
-        && (!('statusUpdatedAt' in data) || data.statusUpdatedAt == null || (data.statusUpdatedAt is string && data.statusUpdatedAt.size() <= 64))
+        && optStr(data, 'statusError', 500)
+        && optStr(data, 'statusUpdatedAt', 64)
         && (!('mediaMetadata' in data) || data.mediaMetadata == null || data.mediaMetadata is map)
-        && (!('readByOperator' in data) || data.readByOperator is bool)
-        && (!('customerId' in data) || data.customerId == null || data.customerId is int)
+        && optBool(data, 'readByOperator')
+        && optInt(data, 'customerId')
         && (!('aiSuggestion' in data) || data.aiSuggestion == null || data.aiSuggestion is map)
-        && (!('intent' in data) || data.intent == null || (data.intent is string && data.intent.size() <= 60))
-        && (!('escalated' in data) || data.escalated is bool)
-        && (!('repliedAt' in data) || data.repliedAt == null || (data.repliedAt is string && data.repliedAt.size() <= 64))
-        && (!('idempotencyKey' in data) || data.idempotencyKey == null || (data.idempotencyKey is string && data.idempotencyKey.size() <= 160))
+        && optStr(data, 'intent', 60)
+        && optBool(data, 'escalated')
+        && optStr(data, 'repliedAt', 64)
+        && optStr(data, 'idempotencyKey', 160)
         && data.createdAt is string && data.createdAt.size() <= 64;
     }
 
@@ -1325,6 +1420,89 @@ service cloud.firestore {
     function isValidStudioEntity(data) {
       return hasValidTenantHeader(data)
         && data.size() <= 60;
+    }
+
+    function isValidReviewResponderReview(d) {
+      return hasValidTenantHeader(d)
+        && d.keys().hasOnly([
+          'id', 'restaurantId', 'ownerUid', 'source', 'externalReviewId', 'dedupeKey',
+          'authorName', 'rating', 'sentiment', 'comment', 'reviewDate', 'mode',
+          'replyStatus', 'apiPostingSupported', 'whatsappAlertStatus',
+          'whatsappAlertSentAt', 'whatsappAlertPreview', 'createdAt', 'updatedAt'
+        ])
+        && d.source in ['google_business', 'facebook']
+        && d.externalReviewId is string && d.dedupeKey is string
+        && d.rating is int && d.rating >= 1 && d.rating <= 5
+        && d.sentiment in ['positive', 'neutral', 'negative']
+        && d.mode in ['test', 'live']
+        && d.replyStatus in ['posted', 'pending_approval', 'manual_copy_needed', 'rejected']
+        && d.whatsappAlertStatus in ['not_needed', 'sent_live', 'simulated_test_mode', 'failed']
+        && optStr(d, 'whatsappAlertPreview', 4000);
+    }
+
+    function isValidReviewResponderReply(d) {
+      return hasValidTenantHeader(d)
+        && d.keys().hasOnly([
+          'id', 'restaurantId', 'ownerUid', 'reviewId', 'dedupeKey', 'source', 'rating',
+          'sentiment', 'replyTextTamil', 'replyTextEnglish', 'combinedReplyText', 'whatsappLink',
+          'status', 'deliveryChannel', 'manualCopyRequired', 'autoReplied', 'whatsappAlertSent',
+          'approvedByEmail', 'approvedAt', 'postedAt', 'rejectedAt', 'rejectionReason',
+          'createdAt', 'updatedAt'
+        ])
+        && d.reviewId is int && d.dedupeKey is string
+        && d.source in ['google_business', 'facebook']
+        && d.rating is int && d.rating >= 1 && d.rating <= 5
+        && d.sentiment in ['positive', 'neutral', 'negative']
+        && d.replyTextTamil is string && d.replyTextEnglish is string && d.combinedReplyText is string
+        && d.status in ['posted', 'pending_approval', 'manual_copy_needed', 'rejected']
+        && d.deliveryChannel in ['google_api', 'google_test_simulated', 'facebook_manual_paste', 'not_sent'];
+    }
+
+    function isValidReviewResponderSyncLog(d) {
+      return hasValidTenantHeader(d)
+        && d.keys().hasOnly([
+          'id', 'restaurantId', 'ownerUid', 'trigger', 'mode', 'checkedAt',
+          'newReviewsFound', 'autoRepliedCount', 'pendingApprovalCount', 'manualCopyCount',
+          'skippedDuplicatesCount', 'whatsappAlertsSent', 'status', 'note', 'createdAt'
+        ])
+        && d.trigger in ['scheduled_15m', 'manual_check', 'test_seed', 'simulate_review']
+        && d.mode in ['test', 'live']
+        && d.status in ['success', 'error'];
+    }
+
+    function isValidReviewResponderTemplate(d) {
+      return hasValidTenantHeader(d)
+        && d.keys().hasOnly([
+          'id', 'restaurantId', 'ownerUid',
+          'positiveTemplateTamil', 'positiveTemplateEnglish',
+          'neutralTemplateTamil', 'neutralTemplateEnglish',
+          'whatsappLink', 'useTemplatesForAutoReply', 'createdAt', 'updatedAt'
+        ])
+        && d.positiveTemplateTamil is string && d.positiveTemplateTamil.size() > 0 && d.positiveTemplateTamil.size() <= 1500
+        && d.positiveTemplateEnglish is string && d.positiveTemplateEnglish.size() > 0 && d.positiveTemplateEnglish.size() <= 1500
+        && d.neutralTemplateTamil is string && d.neutralTemplateTamil.size() > 0 && d.neutralTemplateTamil.size() <= 1500
+        && d.neutralTemplateEnglish is string && d.neutralTemplateEnglish.size() > 0 && d.neutralTemplateEnglish.size() <= 1500
+        && d.whatsappLink is string && d.whatsappLink.size() > 0 && d.whatsappLink.size() <= 120
+        && d.useTemplatesForAutoReply is bool;
+    }
+
+    function isMasterCol(c) {
+      return c in ['backupManifests', 'appPreferences', 'systemHealthSnapshots', 'publishingJobs', 'ecosystemRecords', 'customer_feedback_unified'];
+    }
+
+    function isValidMasterSubdoc(col, d) {
+      return isNotDashboardChatAgentWrite(d)
+        && d.restaurantId is int && d.restaurantId > 0
+        && isValidId(d.ownerUid) && d.ownerUid == request.auth.uid
+        && d.size() <= 60
+        && (
+          (col == 'backupManifests' && d.verified is bool)
+          || (col == 'appPreferences' && d.theme in ['light', 'dark'])
+          || (col == 'systemHealthSnapshots' && d.overallStatus is string)
+          || (col == 'publishingJobs' && d.channel is string)
+          || (col == 'ecosystemRecords' && d.recordType is string)
+          || (col == 'customer_feedback_unified' && d.requiresOwnerApproval is bool)
+        );
     }
 
     match /users/{uid} {
@@ -1412,7 +1590,7 @@ service cloud.firestore {
         allow list: if isVerifiedUser() && resource.data.ownerUid == request.auth.uid;
         allow create: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidLocation(incoming());
         allow update: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidLocation(incoming())
-          && incoming().id == existing().id && incoming().restaurantId == existing().restaurantId && incoming().ownerUid == existing().ownerUid
+          && hasTenantImm()
           && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'address', 'city', 'phone', 'email', 'openingHours', 'isPrimary']);
         allow delete: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
       }
@@ -1422,7 +1600,7 @@ service cloud.firestore {
         allow list: if isVerifiedUser() && resource.data.ownerUid == request.auth.uid;
         allow create: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidMenuItem(incoming());
         allow update: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidMenuItem(incoming())
-          && incoming().id == existing().id && incoming().restaurantId == existing().restaurantId && incoming().ownerUid == existing().ownerUid
+          && hasTenantImm()
           && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'tamilName', 'category', 'price', 'description', 'isSignature']);
         allow delete: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
       }
@@ -1432,7 +1610,7 @@ service cloud.firestore {
         allow list: if isSignedIn() && resource.data.ownerUid == request.auth.uid;
         allow create: if isValidId(restaurantId) && isValidId(integrationId) && isAuthenticatedRestaurantOwner(restaurantId) && isValidIntegration(incoming());
         allow update: if isValidId(restaurantId) && isValidId(integrationId) && isAuthenticatedRestaurantOwner(restaurantId) && isValidIntegration(incoming())
-          && incoming().id == existing().id && incoming().restaurantId == existing().restaurantId && incoming().ownerUid == existing().ownerUid && incoming().provider == existing().provider
+          && hasTenantImm() && incoming().provider == existing().provider
           && incoming().diff(existing()).affectedKeys().hasOnly(['accountIdentity', 'status', 'permissions', 'lastSyncAt', 'tokenExpiresAt', 'metadata', 'updatedAt']);
         allow delete: if isValidId(restaurantId) && isValidId(integrationId) && isAuthenticatedRestaurantOwner(restaurantId);
       }
@@ -1442,7 +1620,7 @@ service cloud.firestore {
         allow list: if isVerifiedUser() && resource.data.ownerUid == request.auth.uid;
         allow create: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidGoogleProfile(incoming());
         allow update: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidGoogleProfile(incoming())
-          && incoming().id == existing().id && incoming().restaurantId == existing().restaurantId && incoming().ownerUid == existing().ownerUid
+          && hasTenantImm()
           && incoming().diff(existing()).affectedKeys().hasOnly(['isVerifiedSource', 'placeName', 'completenessScore', 'auditChecks', 'performanceMetrics', 'lastAuditAt']);
         allow delete: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
       }
@@ -1468,7 +1646,7 @@ service cloud.firestore {
         allow list: if isVerifiedUser() && resource.data.ownerUid == request.auth.uid;
         allow create: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidKeyword(incoming());
         allow update: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidKeyword(incoming())
-          && incoming().id == existing().id && incoming().restaurantId == existing().restaurantId && incoming().ownerUid == existing().ownerUid
+          && hasTenantImm()
           && incoming().diff(existing()).affectedKeys().hasOnly(['term', 'tamilTerm', 'groupName', 'intent', 'language', 'opportunityScore', 'competitorRank', 'recommendation']);
         allow delete: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
       }
@@ -1478,7 +1656,7 @@ service cloud.firestore {
         allow list: if isVerifiedUser() && resource.data.ownerUid == request.auth.uid;
         allow create: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidReview(incoming());
         allow update: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidReview(incoming())
-          && incoming().id == existing().id && incoming().restaurantId == existing().restaurantId && incoming().ownerUid == existing().ownerUid
+          && hasTenantImm()
           && incoming().diff(existing()).affectedKeys().hasOnly([
             'sentiment', 'topics', 'complaintFlag', 'replyDraft', 'replyStatus',
             'approvedByUid', 'approvedAt', 'publishedAt', 'workflowStatus', 'language',
@@ -1492,7 +1670,7 @@ service cloud.firestore {
         allow list: if isVerifiedUser() && resource.data.ownerUid == request.auth.uid;
         allow create: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidCompetitor(incoming());
         allow update: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidCompetitor(incoming())
-          && incoming().id == existing().id && incoming().restaurantId == existing().restaurantId && incoming().ownerUid == existing().ownerUid
+          && hasTenantImm()
           && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'location', 'category', 'rating', 'reviewCount', 'sentimentSummary', 'verifiedFields', 'aiInferredNotes', 'lastSnapshotAt']);
         allow delete: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
       }
@@ -1502,7 +1680,7 @@ service cloud.firestore {
         allow list: if isVerifiedUser() && resource.data.ownerUid == request.auth.uid;
         allow create: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidCampaign(incoming());
         allow update: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidCampaign(incoming())
-          && incoming().id == existing().id && incoming().restaurantId == existing().restaurantId && incoming().ownerUid == existing().ownerUid
+          && hasTenantImm()
           && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'objective', 'menuItem', 'offerDetails', 'targetAudience', 'language', 'tone', 'platform', 'campaignDate', 'status']);
         allow delete: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
       }
@@ -1512,7 +1690,7 @@ service cloud.firestore {
         allow list: if isVerifiedUser() && resource.data.ownerUid == request.auth.uid;
         allow create: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidContentItem(incoming());
         allow update: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidContentItem(incoming())
-          && incoming().id == existing().id && incoming().restaurantId == existing().restaurantId && incoming().ownerUid == existing().ownerUid
+          && hasTenantImm()
           && incoming().diff(existing()).affectedKeys().hasOnly([
             'campaignId', 'title', 'platform', 'language', 'caption', 'hashtags', 'cta', 'imageConcept', 'imagePrompt',
             'videoBrief', 'selectedAssetId', 'version', 'approvalStatus', 'approvedVersion', 'approvedByUid',
@@ -1527,7 +1705,7 @@ service cloud.firestore {
         allow list: if isVerifiedUser() && resource.data.ownerUid == request.auth.uid;
         allow create: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidAsset(incoming());
         allow update: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidAsset(incoming())
-          && incoming().id == existing().id && incoming().restaurantId == existing().restaurantId && incoming().ownerUid == existing().ownerUid
+          && hasTenantImm()
           && incoming().diff(existing()).affectedKeys().hasOnly(['acceptanceStatus', 'campaignId']);
         allow delete: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
       }
@@ -1553,7 +1731,7 @@ service cloud.firestore {
         allow list: if isVerifiedUser() && resource.data.ownerUid == request.auth.uid;
         allow create: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidRecommendation(incoming());
         allow update: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidRecommendation(incoming())
-          && incoming().id == existing().id && incoming().restaurantId == existing().restaurantId && incoming().ownerUid == existing().ownerUid
+          && hasTenantImm()
           && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'priority', 'weaknessFlag']);
         allow delete: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
       }
@@ -1563,7 +1741,7 @@ service cloud.firestore {
         allow list: if isVerifiedUser() && resource.data.ownerUid == request.auth.uid;
         allow create: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidNotification(incoming());
         allow update: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidNotification(incoming())
-          && incoming().id == existing().id && incoming().restaurantId == existing().restaurantId && incoming().ownerUid == existing().ownerUid
+          && hasTenantImm()
           && incoming().diff(existing()).affectedKeys().hasOnly(['isRead']);
         allow delete: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
       }
@@ -1573,7 +1751,7 @@ service cloud.firestore {
         allow list: if isVerifiedUser() && resource.data.ownerUid == request.auth.uid;
         allow create: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidLaunchPlan(incoming());
         allow update: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidLaunchPlan(incoming())
-          && incoming().id == existing().id && incoming().restaurantId == existing().restaurantId && incoming().ownerUid == existing().ownerUid
+          && hasTenantImm()
           && incoming().diff(existing()).affectedKeys().hasOnly([
             'openingDate', 'softLaunchDate', 'grandOpeningDate', 'totalBudget',
             'targetDailyCovers', 'targetLaunchRevenue', 'postLaunchActualRevenue',
@@ -1587,7 +1765,7 @@ service cloud.firestore {
         allow list: if isVerifiedUser() && resource.data.ownerUid == request.auth.uid;
         allow create: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidLaunchTask(incoming());
         allow update: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidLaunchTask(incoming())
-          && incoming().id == existing().id && incoming().restaurantId == existing().restaurantId && incoming().ownerUid == existing().ownerUid
+          && hasTenantImm()
           && incoming().createdAt == existing().createdAt
           && incoming().diff(existing()).affectedKeys().hasOnly([
             'title', 'phase', 'category', 'ownerName', 'priority', 'status',
@@ -1601,7 +1779,7 @@ service cloud.firestore {
         allow list: if isVerifiedUser() && resource.data.ownerUid == request.auth.uid;
         allow create: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidLaunchActivity(incoming());
         allow update: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidLaunchActivity(incoming())
-          && incoming().id == existing().id && incoming().restaurantId == existing().restaurantId && incoming().ownerUid == existing().ownerUid
+          && hasTenantImm()
           && incoming().createdAt == existing().createdAt
           && incoming().diff(existing()).affectedKeys().hasOnly([
             'title', 'channel', 'activityDate', 'phase', 'status', 'estimatedCost',
@@ -1615,7 +1793,7 @@ service cloud.firestore {
         allow list: if isVerifiedUser() && resource.data.ownerUid == request.auth.uid;
         allow create: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidLaunchBudgetItem(incoming());
         allow update: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidLaunchBudgetItem(incoming())
-          && incoming().id == existing().id && incoming().restaurantId == existing().restaurantId && incoming().ownerUid == existing().ownerUid
+          && hasTenantImm()
           && incoming().createdAt == existing().createdAt
           && incoming().diff(existing()).affectedKeys().hasOnly([
             'category', 'itemName', 'plannedAmount', 'actualAmount', 'vendor', 'paymentStatus', 'dueDate', 'updatedAt'
@@ -1628,7 +1806,7 @@ service cloud.firestore {
         allow list: if isVerifiedUser() && resource.data.ownerUid == request.auth.uid;
         allow create: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidGrowthGoal(incoming());
         allow update: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidGrowthGoal(incoming())
-          && incoming().id == existing().id && incoming().restaurantId == existing().restaurantId && incoming().ownerUid == existing().ownerUid
+          && hasTenantImm()
           && incoming().createdAt == existing().createdAt
           && incoming().diff(existing()).affectedKeys().hasOnly([
             'metricType', 'title', 'horizon', 'periodLabel', 'baselineValue', 'targetValue',
@@ -1642,7 +1820,7 @@ service cloud.firestore {
         allow list: if isVerifiedUser() && resource.data.ownerUid == request.auth.uid;
         allow create: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidPosSalesSummary(incoming());
         allow update: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidPosSalesSummary(incoming())
-          && incoming().id == existing().id && incoming().restaurantId == existing().restaurantId && incoming().ownerUid == existing().ownerUid
+          && hasTenantImm()
           && incoming().dedupeKey == existing().dedupeKey
           && incoming().diff(existing()).affectedKeys().hasOnly([
             'grossSales', 'netSales', 'taxAmount', 'discountAmount', 'orderCount',
@@ -1657,7 +1835,7 @@ service cloud.firestore {
         allow list: if isVerifiedUser() && resource.data.ownerUid == request.auth.uid;
         allow create: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidPosProductStat(incoming());
         allow update: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidPosProductStat(incoming())
-          && incoming().id == existing().id && incoming().restaurantId == existing().restaurantId && incoming().ownerUid == existing().ownerUid
+          && hasTenantImm()
           && incoming().dedupeKey == existing().dedupeKey
           && incoming().diff(existing()).affectedKeys().hasOnly([
             'itemName', 'category', 'unitsSold', 'revenue', 'avgUnitPrice', 'syncedAt'
@@ -1678,7 +1856,7 @@ service cloud.firestore {
         allow list: if isVerifiedUser() && resource.data.ownerUid == request.auth.uid;
         allow create: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidConsultantThread(incoming());
         allow update: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidConsultantThread(incoming())
-          && incoming().id == existing().id && incoming().restaurantId == existing().restaurantId && incoming().ownerUid == existing().ownerUid
+          && hasTenantImm()
           && incoming().createdAt == existing().createdAt
           && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'language', 'focusArea', 'messageCount', 'updatedAt']);
         allow delete: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
@@ -1697,7 +1875,7 @@ service cloud.firestore {
         allow list: if isVerifiedUser() && resource.data.ownerUid == request.auth.uid;
         allow create: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidExternalActionApproval(incoming());
         allow update: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidExternalActionApproval(incoming())
-          && incoming().id == existing().id && incoming().restaurantId == existing().restaurantId && incoming().ownerUid == existing().ownerUid
+          && hasTenantImm()
           && incoming().createdAt == existing().createdAt
           && existing().status == 'pending_owner_approval'
           && incoming().diff(existing()).affectedKeys().hasOnly([
@@ -1711,7 +1889,7 @@ service cloud.firestore {
         allow list: if isVerifiedUser() && resource.data.ownerUid == request.auth.uid;
         allow create: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidPosPaymentSummary(incoming());
         allow update: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidPosPaymentSummary(incoming())
-          && incoming().id == existing().id && incoming().restaurantId == existing().restaurantId && incoming().ownerUid == existing().ownerUid
+          && hasTenantImm()
           && incoming().dedupeKey == existing().dedupeKey
           && incoming().diff(existing()).affectedKeys().hasOnly([
             'cashCollected', 'upiCollected', 'cardCollected', 'otherCollected',
@@ -1727,7 +1905,7 @@ service cloud.firestore {
         allow list: if isVerifiedUser() && resource.data.ownerUid == request.auth.uid;
         allow create: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidPosRecipeBom(incoming());
         allow update: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidPosRecipeBom(incoming())
-          && incoming().id == existing().id && incoming().restaurantId == existing().restaurantId && incoming().ownerUid == existing().ownerUid
+          && hasTenantImm()
           && incoming().dedupeKey == existing().dedupeKey
           && incoming().diff(existing()).affectedKeys().hasOnly([
             'itemName', 'isSubRecipe', 'yieldPct', 'portionYieldCount', 'ingredients', 'syncedAt'
@@ -1740,7 +1918,7 @@ service cloud.firestore {
         allow list: if isVerifiedUser() && resource.data.ownerUid == request.auth.uid;
         allow create: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidPosPurchaseLot(incoming());
         allow update: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidPosPurchaseLot(incoming())
-          && incoming().id == existing().id && incoming().restaurantId == existing().restaurantId && incoming().ownerUid == existing().ownerUid
+          && hasTenantImm()
           && incoming().dedupeKey == existing().dedupeKey
           && incoming().diff(existing()).affectedKeys().hasOnly([
             'remainingQty', 'expiryDate', 'syncedAt'
@@ -1761,7 +1939,7 @@ service cloud.firestore {
         allow list: if isVerifiedUser() && resource.data.ownerUid == request.auth.uid;
         allow create: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidPosOperatingExpense(incoming());
         allow update: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidPosOperatingExpense(incoming())
-          && incoming().id == existing().id && incoming().restaurantId == existing().restaurantId && incoming().ownerUid == existing().ownerUid
+          && hasTenantImm()
           && incoming().dedupeKey == existing().dedupeKey
           && incoming().diff(existing()).affectedKeys().hasOnly([
             'amount', 'description', 'vendor', 'syncedAt'
@@ -1782,7 +1960,7 @@ service cloud.firestore {
         allow list: if isVerifiedUser() && resource.data.ownerUid == request.auth.uid;
         allow create: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidReviewSource(incoming());
         allow update: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidReviewSource(incoming())
-          && incoming().id == existing().id && incoming().restaurantId == existing().restaurantId && incoming().ownerUid == existing().ownerUid
+          && hasTenantImm()
           && incoming().diff(existing()).affectedKeys().hasOnly([
             'displayName', 'connectionStatus', 'accountIdentity', 'syncCursor', 'lastSyncAt',
             'lastError', 'totalSynced', 'autoAnalyse', 'defaultReplyLanguage', 'updatedAt'
@@ -1795,9 +1973,12 @@ service cloud.firestore {
         allow list: if isVerifiedUser() && resource.data.ownerUid == request.auth.uid;
         allow create: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidReviewAnalysis(incoming());
         allow update: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidReviewAnalysis(incoming())
-          && incoming().id == existing().id && incoming().restaurantId == existing().restaurantId && incoming().ownerUid == existing().ownerUid
+          && hasTenantImm()
           && incoming().diff(existing()).affectedKeys().hasOnly([
-            'sentiment', 'mainTopic', 'secondaryTopics', 'summary', 'customerComplaint',
+            'sentiment', 'sentimentScore', 'confidenceScore', 'mainTopic', 'secondaryTopics',
+            'categories', 'intentType', 'isComplaint', 'isAppreciation', 'isSuggestion',
+            'hasPurchaseIntent', 'mentionedProducts', 'seriousAlertFlag', 'seriousAlertType',
+            'seriousAlertReason', 'requiresAdminApproval', 'summary', 'customerComplaint',
             'positiveFeedback', 'urgency', 'operationalImprovement', 'suggestedOwnerAction',
             'detectedLanguage', 'recurringPatternKey', 'modelName', 'analysedAt'
           ]);
@@ -1809,7 +1990,7 @@ service cloud.firestore {
         allow list: if isVerifiedUser() && resource.data.ownerUid == request.auth.uid;
         allow create: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidReviewResponse(incoming());
         allow update: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidReviewResponse(incoming())
-          && incoming().id == existing().id && incoming().restaurantId == existing().restaurantId && incoming().ownerUid == existing().ownerUid
+          && hasTenantImm()
           && incoming().diff(existing()).affectedKeys().hasOnly([
             'version', 'language', 'draftText', 'destinationPlatform', 'status', 'approvedVersion',
             'approvedDestination', 'approvedByUid', 'approvedByEmail', 'approvedAt', 'rejectionReason',
@@ -1831,7 +2012,7 @@ service cloud.firestore {
         allow list: if isVerifiedUser() && resource.data.ownerUid == request.auth.uid;
         allow create: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidReviewResponseTemplate(incoming());
         allow update: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidReviewResponseTemplate(incoming())
-          && incoming().id == existing().id && incoming().restaurantId == existing().restaurantId && incoming().ownerUid == existing().ownerUid
+          && hasTenantImm()
           && incoming().createdAt == existing().createdAt
           && incoming().diff(existing()).affectedKeys().hasOnly([
             'title', 'category', 'language', 'body', 'usageCount', 'updatedAt'
@@ -1847,12 +2028,40 @@ service cloud.firestore {
         allow delete: if false;
       }
 
+      match /reviewCorrectiveActions/{docId} {
+        allow get: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
+        allow list: if isVerifiedUser() && resource.data.ownerUid == request.auth.uid;
+        allow create: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidReviewCorrectiveAction(incoming());
+        allow update: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidReviewCorrectiveAction(incoming())
+          && hasTenantImm()
+          && incoming().createdAt == existing().createdAt
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'title', 'description', 'category', 'alertType', 'severity', 'assignee',
+            'dueDate', 'status', 'linkedReviewIds', 'resolutionNotes', 'resolvedAt', 'updatedAt'
+          ]);
+        allow delete: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
+      }
+
+      match /reviewExperienceSettings/{docId} {
+        allow get: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
+        allow list: if isVerifiedUser() && resource.data.ownerUid == request.auth.uid;
+        allow create: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidReviewExperienceSetting(incoming());
+        allow update: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidReviewExperienceSetting(incoming())
+          && hasTenantImm()
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'autoReplyLowRiskPositive', 'autoReplyMinRating', 'autoAnalyseOnSync',
+            'scheduledSyncEnabled', 'syncIntervalMinutes', 'defaultReplyLanguage',
+            'alertOnHygieneFoodSafety', 'alertOnStaffMisconduct', 'recurringComplaintThreshold', 'updatedAt'
+          ]);
+        allow delete: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
+      }
+
       match /customers/{docId} {
         allow get: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
         allow list: if isVerifiedUser() && resource.data.ownerUid == request.auth.uid;
         allow create: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidCustomer(incoming());
         allow update: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidCustomer(incoming())
-          && incoming().id == existing().id && incoming().restaurantId == existing().restaurantId && incoming().ownerUid == existing().ownerUid
+          && hasTenantImm()
           && incoming().createdAt == existing().createdAt
           && incoming().diff(existing()).affectedKeys().hasOnly([
             'fullName', 'phone', 'normalizedPhone', 'email', 'normalizedEmail', 'preferredLanguage',
@@ -1884,7 +2093,7 @@ service cloud.firestore {
         allow list: if isVerifiedUser() && resource.data.ownerUid == request.auth.uid;
         allow create: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidCommunicationPreference(incoming());
         allow update: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidCommunicationPreference(incoming())
-          && incoming().id == existing().id && incoming().restaurantId == existing().restaurantId && incoming().ownerUid == existing().ownerUid
+          && hasTenantImm()
           && incoming().customerId == existing().customerId
           && incoming().diff(existing()).affectedKeys().hasOnly([
             'whatsappOptIn', 'smsOptIn', 'emailOptIn', 'doNotContact', 'preferredLanguage', 'updatedAt'
@@ -1905,7 +2114,7 @@ service cloud.firestore {
         allow list: if isVerifiedUser() && resource.data.ownerUid == request.auth.uid;
         allow create: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidCustomerSegment(incoming());
         allow update: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidCustomerSegment(incoming())
-          && incoming().id == existing().id && incoming().restaurantId == existing().restaurantId && incoming().ownerUid == existing().ownerUid
+          && hasTenantImm()
           && incoming().diff(existing()).affectedKeys().hasOnly([
             'name', 'description', 'rules', 'memberCount', 'updatedAt'
           ]);
@@ -1925,7 +2134,7 @@ service cloud.firestore {
         allow list: if isVerifiedUser() && resource.data.ownerUid == request.auth.uid;
         allow create: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidLoyaltyAccount(incoming());
         allow update: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidLoyaltyAccount(incoming())
-          && incoming().id == existing().id && incoming().restaurantId == existing().restaurantId && incoming().ownerUid == existing().ownerUid
+          && hasTenantImm()
           && incoming().customerId == existing().customerId
           && incoming().diff(existing()).affectedKeys().hasOnly([
             'pointsBalance', 'lifetimeEarned', 'lifetimeRedeemed', 'lifetimeExpired', 'tier', 'updatedAt'
@@ -1946,7 +2155,7 @@ service cloud.firestore {
         allow list: if isVerifiedUser() && resource.data.ownerUid == request.auth.uid;
         allow create: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidLoyaltyReward(incoming());
         allow update: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidLoyaltyReward(incoming())
-          && incoming().id == existing().id && incoming().restaurantId == existing().restaurantId && incoming().ownerUid == existing().ownerUid
+          && hasTenantImm()
           && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'tamilTitle', 'pointsCost', 'description', 'active']);
         allow delete: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
       }
@@ -1956,7 +2165,7 @@ service cloud.firestore {
         allow list: if isVerifiedUser() && resource.data.ownerUid == request.auth.uid;
         allow create: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidMembershipPlan(incoming());
         allow update: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidMembershipPlan(incoming())
-          && incoming().id == existing().id && incoming().restaurantId == existing().restaurantId && incoming().ownerUid == existing().ownerUid
+          && hasTenantImm()
           && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'price', 'durationDays', 'benefits', 'active']);
         allow delete: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
       }
@@ -1966,7 +2175,7 @@ service cloud.firestore {
         allow list: if isVerifiedUser() && resource.data.ownerUid == request.auth.uid;
         allow create: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidCustomerMembership(incoming());
         allow update: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidCustomerMembership(incoming())
-          && incoming().id == existing().id && incoming().restaurantId == existing().restaurantId && incoming().ownerUid == existing().ownerUid
+          && hasTenantImm()
           && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'endsAt']);
         allow delete: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
       }
@@ -1976,7 +2185,7 @@ service cloud.firestore {
         allow list: if isVerifiedUser() && resource.data.ownerUid == request.auth.uid;
         allow create: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidReferral(incoming());
         allow update: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidReferral(incoming())
-          && incoming().id == existing().id && incoming().restaurantId == existing().restaurantId && incoming().ownerUid == existing().ownerUid
+          && hasTenantImm()
           && incoming().referrerCustomerId == existing().referrerCustomerId && incoming().referredCustomerId == existing().referredCustomerId
           && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'referrerPoints', 'referredPoints', 'rewardedAt']);
         allow delete: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
@@ -1987,7 +2196,7 @@ service cloud.firestore {
         allow list: if isVerifiedUser() && resource.data.ownerUid == request.auth.uid;
         allow create: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidCrmCampaign(incoming());
         allow update: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidCrmCampaign(incoming())
-          && incoming().id == existing().id && incoming().restaurantId == existing().restaurantId && incoming().ownerUid == existing().ownerUid
+          && hasTenantImm()
           && incoming().diff(existing()).affectedKeys().hasOnly([
             'name', 'channel', 'segmentId', 'language', 'messageBody', 'scheduledAt',
             'version', 'status', 'approvedVersion', 'approvedByUid', 'approvedByEmail',
@@ -2001,7 +2210,7 @@ service cloud.firestore {
         allow list: if isVerifiedUser() && resource.data.ownerUid == request.auth.uid;
         allow create: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidCampaignAudience(incoming());
         allow update: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidCampaignAudience(incoming())
-          && incoming().id == existing().id && incoming().restaurantId == existing().restaurantId && incoming().ownerUid == existing().ownerUid
+          && hasTenantImm()
           && incoming().diff(existing()).affectedKeys().hasOnly(['consentVerified', 'deliveryStatus']);
         allow delete: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
       }
@@ -2011,7 +2220,7 @@ service cloud.firestore {
         allow list: if isVerifiedUser() && resource.data.ownerUid == request.auth.uid;
         allow create: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidCustomerJourney(incoming());
         allow update: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidCustomerJourney(incoming())
-          && incoming().id == existing().id && incoming().restaurantId == existing().restaurantId && incoming().ownerUid == existing().ownerUid
+          && hasTenantImm()
           && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'channel', 'templateCopy', 'active', 'requireOwnerApproval', 'updatedAt']);
         allow delete: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
       }
@@ -2021,7 +2230,7 @@ service cloud.firestore {
         allow list: if isVerifiedUser() && resource.data.ownerUid == request.auth.uid;
         allow create: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidJourneyExecution(incoming());
         allow update: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidJourneyExecution(incoming())
-          && incoming().id == existing().id && incoming().restaurantId == existing().restaurantId && incoming().ownerUid == existing().ownerUid
+          && hasTenantImm()
           && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'recommendedMessage']);
         allow delete: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
       }
@@ -2039,7 +2248,7 @@ service cloud.firestore {
         allow list: if isVerifiedUser() && resource.data.ownerUid == request.auth.uid;
         allow create: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidWhatsappMessage(incoming());
         allow update: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidWhatsappMessage(incoming())
-          && incoming().id == existing().id && incoming().restaurantId == existing().restaurantId && incoming().ownerUid == existing().ownerUid
+          && hasTenantImm()
           && incoming().direction == existing().direction && incoming().customerPhone == existing().customerPhone && incoming().createdAt == existing().createdAt
           && incoming().diff(existing()).affectedKeys().hasOnly([
             'status', 'statusError', 'statusUpdatedAt', 'readByOperator',
@@ -2053,7 +2262,7 @@ service cloud.firestore {
         allow list: if isVerifiedUser() && resource.data.ownerUid == request.auth.uid;
         allow create: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidWhatsappAutoReply(incoming());
         allow update: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidWhatsappAutoReply(incoming())
-          && incoming().id == existing().id && incoming().restaurantId == existing().restaurantId && incoming().ownerUid == existing().ownerUid
+          && hasTenantImm()
           && incoming().diff(existing()).affectedKeys().hasOnly([
             'title', 'category', 'matchType', 'keywords', 'replyBody', 'language',
             'priority', 'active', 'requireManualReview', 'triggerCount', 'lastTriggeredAt', 'updatedAt'
@@ -2066,7 +2275,7 @@ service cloud.firestore {
         allow list: if isVerifiedUser() && resource.data.ownerUid == request.auth.uid;
         allow create: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidCustomerFeedback(incoming());
         allow update: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidCustomerFeedback(incoming())
-          && incoming().id == existing().id && incoming().restaurantId == existing().restaurantId && incoming().ownerUid == existing().ownerUid
+          && hasTenantImm()
           && incoming().diff(existing()).affectedKeys().hasOnly(['resolutionStatus', 'linkedReviewId']);
         allow delete: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
       }
@@ -2092,79 +2301,69 @@ service cloud.firestore {
         allow list: if isVerifiedUser() && resource.data.ownerUid == request.auth.uid;
         allow create: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidQrAcquisitionForm(incoming());
         allow update: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidQrAcquisitionForm(incoming())
-          && incoming().id == existing().id && incoming().restaurantId == existing().restaurantId && incoming().ownerUid == existing().ownerUid
+          && hasTenantImm()
           && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'locationName', 'policyVersion', 'active', 'submissionsCount']);
         allow delete: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
       }
 
       match /aiConfigs/{docId} {
-        allow get: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
+        allow get, delete: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
         allow list: if isVerifiedUser() && resource.data.ownerUid == request.auth.uid;
         allow create, update: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidStudioEntity(incoming());
-        allow delete: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
       }
 
       match /customerFeedbackAnalyses/{docId} {
-        allow get: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
+        allow get, delete: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
         allow list: if isVerifiedUser() && resource.data.ownerUid == request.auth.uid;
         allow create, update: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidStudioEntity(incoming());
-        allow delete: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
       }
 
       match /customerPainPoints/{docId} {
-        allow get: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
+        allow get, delete: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
         allow list: if isVerifiedUser() && resource.data.ownerUid == request.auth.uid;
         allow create, update: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidStudioEntity(incoming());
-        allow delete: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
       }
 
       match /painPointSummary/{docId} {
-        allow get: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
+        allow get, delete: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
         allow list: if isVerifiedUser() && resource.data.ownerUid == request.auth.uid;
         allow create, update: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidStudioEntity(incoming());
-        allow delete: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
       }
 
       match /menuIntelligenceMeta/{docId} {
-        allow get: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
+        allow get, delete: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
         allow list: if isVerifiedUser() && resource.data.ownerUid == request.auth.uid;
         allow create, update: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidStudioEntity(incoming());
-        allow delete: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
       }
 
       match /menuAvailabilityOverrides/{docId} {
-        allow get: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
+        allow get, delete: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
         allow list: if isVerifiedUser() && resource.data.ownerUid == request.auth.uid;
         allow create, update: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidStudioEntity(incoming());
-        allow delete: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
       }
 
       match /contentStudioSettings/{docId} {
-        allow get: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
+        allow get, delete: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
         allow list: if isVerifiedUser() && resource.data.ownerUid == request.auth.uid;
         allow create, update: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidStudioEntity(incoming());
-        allow delete: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
       }
 
       match /dailyCampaignRecommendations/{docId} {
-        allow get: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
+        allow get, delete: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
         allow list: if isVerifiedUser() && resource.data.ownerUid == request.auth.uid;
         allow create, update: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidStudioEntity(incoming());
-        allow delete: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
       }
 
       match /campaignPerformance/{docId} {
-        allow get: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
+        allow get, delete: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
         allow list: if isVerifiedUser() && resource.data.ownerUid == request.auth.uid;
         allow create, update: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidStudioEntity(incoming());
-        allow delete: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
       }
 
       match /campaignLearningSummary/{docId} {
-        allow get: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
+        allow get, delete: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
         allow list: if isVerifiedUser() && resource.data.ownerUid == request.auth.uid;
         allow create, update: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidStudioEntity(incoming());
-        allow delete: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
       }
 
       match /aiAnalysisHistory/{docId} {
@@ -2176,10 +2375,9 @@ service cloud.firestore {
       }
 
       match /registeredDevices/{docId} {
-        allow get: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
+        allow get, delete: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
         allow list: if isVerifiedUser() && resource.data.ownerUid == request.auth.uid;
         allow create, update: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidStudioEntity(incoming());
-        allow delete: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
       }
 
       match /syncConflicts/{docId} {
@@ -2206,10 +2404,9 @@ service cloud.firestore {
       }
 
       match /rtcfConfigs/{docId} {
-        allow get: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
+        allow get, delete: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
         allow list: if isVerifiedUser() && resource.data.ownerUid == request.auth.uid;
         allow create, update: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidStudioEntity(incoming());
-        allow delete: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
       }
 
       match /rtcfCampaignBriefs/{docId} {
@@ -2232,6 +2429,86 @@ service cloud.firestore {
         allow list: if isVerifiedUser() && resource.data.ownerUid == request.auth.uid;
         allow create, update: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidStudioEntity(incoming());
         allow delete: if false;
+      }
+
+      // Owner Dashboard AI Chat Agent namespace — strictly read-only, all writes/edits/deletes blocked
+      match /dashboardChatAgent/{docId} {
+        allow get: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
+        allow list: if isVerifiedUser() && resource.data.ownerUid == request.auth.uid;
+        allow create: if false;
+        allow update: if false;
+        allow delete: if false;
+      }
+
+      // Isolated Review Responder collections (never touches existing dashboard data)
+      match /reviewResponderReviews/{docId} {
+        allow get: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
+        allow list: if isVerifiedUser() && resource.data.ownerUid == request.auth.uid;
+        allow create: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId)
+          && isValidReviewResponderReview(incoming());
+        allow update: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId)
+          && isValidReviewResponderReview(incoming())
+          && existing().replyStatus != 'posted'
+          && hasTenantImm()
+          && incoming().dedupeKey == existing().dedupeKey
+          && incoming().createdAt == existing().createdAt
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'replyStatus', 'whatsappAlertStatus', 'whatsappAlertSentAt', 'whatsappAlertPreview', 'updatedAt'
+          ]);
+        allow delete: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
+      }
+
+      match /reviewResponderReplies/{docId} {
+        allow get: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
+        allow list: if isVerifiedUser() && resource.data.ownerUid == request.auth.uid;
+        allow create: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId)
+          && isValidReviewResponderReply(incoming());
+        allow update: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId)
+          && isValidReviewResponderReply(incoming())
+          && existing().status != 'posted'
+          && hasTenantImm()
+          && incoming().reviewId == existing().reviewId
+          && incoming().dedupeKey == existing().dedupeKey
+          && incoming().createdAt == existing().createdAt
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'replyTextTamil', 'replyTextEnglish', 'combinedReplyText', 'status', 'deliveryChannel',
+            'manualCopyRequired', 'whatsappAlertSent', 'approvedByEmail', 'approvedAt',
+            'postedAt', 'rejectedAt', 'rejectionReason', 'updatedAt'
+          ]);
+        allow delete: if false;
+      }
+
+      match /reviewResponderSyncLogs/{docId} {
+        allow get: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
+        allow list: if isVerifiedUser() && resource.data.ownerUid == request.auth.uid;
+        allow create: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId)
+          && isValidReviewResponderSyncLog(incoming());
+        allow update: if false;
+        allow delete: if false;
+      }
+
+      match /reviewResponderTemplates/{docId} {
+        allow get, delete: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
+        allow list: if isVerifiedUser() && resource.data.ownerUid == request.auth.uid;
+        allow create: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId)
+          && isValidReviewResponderTemplate(incoming());
+        allow update: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId)
+          && isValidReviewResponderTemplate(incoming())
+          && hasTenantImm()
+          && incoming().createdAt == existing().createdAt
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'positiveTemplateTamil', 'positiveTemplateEnglish',
+            'neutralTemplateTamil', 'neutralTemplateEnglish',
+            'whatsappLink', 'useTemplatesForAutoReply', 'updatedAt'
+          ]);
+      }
+
+      // Master Upgrade & Ecosystem Federation isolated operational subcollections (owner-only, schema-validated)
+      match /{masterCol}/{docId} {
+        allow get: if isMasterCol(masterCol) && isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
+        allow list: if isMasterCol(masterCol) && isVerifiedUser() && resource.data.ownerUid == request.auth.uid;
+        allow create, update: if isMasterCol(masterCol) && isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidMasterSubdoc(masterCol, incoming());
+        allow delete: if masterCol in ['backupManifests', 'publishingJobs', 'ecosystemRecords', 'customer_feedback_unified'] && isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
       }
     }
   }

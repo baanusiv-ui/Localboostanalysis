@@ -5,6 +5,7 @@ import {
   consumeGoogleOAuthState,
   createGoogleOAuthState,
   exchangeGoogleAuthorizationCode,
+  FIREBASE_APPLET_OAUTH_CLIENT_ID,
   getConfiguredGoogleOAuthOrigins,
   getGoogleOAuthBackendConfig,
   getPublicGoogleOAuthConfigStatus,
@@ -240,6 +241,29 @@ test('enforces strict Authorised JavaScript origins and redirect URI parity with
         new URL(authUrl.url).searchParams.get('redirect_uri'),
         `${VERIFIED_SHARED_ORIGIN}/api/auth/google/callback`
       );
+    }
+  );
+});
+
+test('accepts published Cloud Run origins and Firebase Google Popup OAuth Client ID', () => {
+  withEnv(
+    {
+      GOOGLE_CLIENT_ID: '999999999999-newclienthash.apps.googleusercontent.com',
+      GOOGLE_CLIENT_SECRET: 'GOCSPX-test-secret',
+      APP_URL: VERIFIED_DEV_ORIGIN,
+    },
+    () => {
+      const publishedCloudRunOrigin = 'https://localboost-prod-12345.asia-south1.run.app';
+      assert.equal(resolveActiveOAuthOrigin(publishedCloudRunOrigin), publishedCloudRunOrigin);
+
+      const origins = getConfiguredGoogleOAuthOrigins(publishedCloudRunOrigin);
+      assert.equal(origins[0], publishedCloudRunOrigin);
+
+      const pubCfg = getPublicGoogleOAuthConfigStatus(publishedCloudRunOrigin);
+      assert.equal(pubCfg.redirectUri, `${publishedCloudRunOrigin}/api/auth/google/callback`);
+      assert.equal(pubCfg.authorizedRedirectUris[0], `${publishedCloudRunOrigin}/api/auth/google/callback`);
+
+      assert.equal(isCredentialMismatchedWithActiveClient(FIREBASE_APPLET_OAUTH_CLIENT_ID), false);
     }
   );
 });

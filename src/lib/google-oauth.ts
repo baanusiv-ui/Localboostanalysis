@@ -13,6 +13,8 @@ export const VERIFIED_DEV_ORIGIN =
   'https://ais-dev-gcrimvoqaxc2hy6q52kzfw-628429809448.asia-east1.run.app';
 export const VERIFIED_SHARED_ORIGIN =
   'https://ais-pre-gcrimvoqaxc2hy6q52kzfw-628429809448.asia-east1.run.app';
+export const FIREBASE_APPLET_OAUTH_CLIENT_ID =
+  '135557955895-u5ppgaia4hlm2oq42ucn5i2ustuhbmlr.apps.googleusercontent.com';
 
 export interface GoogleOAuthClientOverride {
   clientId?: string | null;
@@ -141,8 +143,27 @@ export function normalizeStrictOrigin(raw: string | undefined | null): string | 
   }
 }
 
-export function getConfiguredGoogleOAuthOrigins(): string[] {
+export function isTrustedHostedOrigin(origin: string | null | undefined): boolean {
+  const normalized = normalizeStrictOrigin(origin);
+  if (!normalized) return false;
+  try {
+    const { hostname } = new URL(normalized);
+    return (
+      hostname.endsWith('.run.app') ||
+      hostname.endsWith('.web.app') ||
+      hostname.endsWith('.firebaseapp.com')
+    );
+  } catch {
+    return false;
+  }
+}
+
+export function getConfiguredGoogleOAuthOrigins(requestOriginCandidate?: string | null): string[] {
+  const normalizedRequestOrigin = normalizeStrictOrigin(requestOriginCandidate);
   const candidates: Array<string | null> = [
+    normalizedRequestOrigin && isTrustedHostedOrigin(normalizedRequestOrigin)
+      ? normalizedRequestOrigin
+      : null,
     normalizeStrictOrigin(process.env.PRODUCTION_APP_URL),
     normalizeStrictOrigin(process.env.CUSTOM_DOMAIN_URL),
     ...(process.env.ALLOWED_OAUTH_ORIGINS || '')
@@ -165,9 +186,12 @@ export function getConfiguredGoogleOAuthOrigins(): string[] {
 }
 
 export function resolveActiveOAuthOrigin(requestOriginCandidate?: string | null): string {
-  const allowedOrigins = getConfiguredGoogleOAuthOrigins();
+  const allowedOrigins = getConfiguredGoogleOAuthOrigins(requestOriginCandidate);
   const normalizedCandidate = normalizeStrictOrigin(requestOriginCandidate);
-  if (normalizedCandidate && allowedOrigins.includes(normalizedCandidate)) {
+  if (
+    normalizedCandidate &&
+    (allowedOrigins.includes(normalizedCandidate) || isTrustedHostedOrigin(normalizedCandidate))
+  ) {
     return normalizedCandidate;
   }
   const envAppOrigin = normalizeStrictOrigin(process.env.APP_URL);
@@ -216,7 +240,7 @@ export function getGoogleOAuthBackendConfig(
     source = 'mixed';
   }
 
-  const authorizedJavaScriptOrigins = getConfiguredGoogleOAuthOrigins();
+  const authorizedJavaScriptOrigins = getConfiguredGoogleOAuthOrigins(originOrAppUrlOverride);
   const authorizedRedirectUris = authorizedJavaScriptOrigins.map(
     (origin) => `${origin}${GOOGLE_OAUTH_CALLBACK_PATH}`
   );
@@ -265,7 +289,11 @@ export function isCredentialMismatchedWithActiveClient(
 ): boolean {
   const active = getGoogleOAuthBackendConfig(null, clientOverride).clientId;
   const stored = String(storedOAuthClientId || '').trim();
-  // If no active backend client ID is configured yet, any stored legacy credential cannot be reused.
+  // Always permit tokens minted via the applet's provisioned Firebase Google Auth OAuth client
+  if (stored && stored === FIREBASE_APPLET_OAUTH_CLIENT_ID) {
+    return false;
+  }
+  // If no active backend client ID is configured yet, any other stored legacy credential cannot be reused.
   if (!active) return Boolean(stored);
   // If a credential has no recorded client ID or a different client ID, treat as stale and require re-auth.
   if (!stored) return true;

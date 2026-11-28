@@ -41,9 +41,15 @@ import {
   TrendingDown,
   TrendingUp,
 } from 'lucide-react';
+import {
+  FinancialPerformanceUnitEconomics,
+  MenuEngineeringBomAnalysisModal,
+} from './FinancialPerformanceUnitEconomics';
+import { DemandForecastChart } from '../DemandForecastChart';
 
 type SectionTabId =
   | 'unit_economics'
+  | 'demand_forecast'
   | 'business_performance'
   | 'financial_health'
   | 'menu_performance'
@@ -101,10 +107,12 @@ function verificationBadgeClass(status: DataVerificationStatus): string {
 
 export function GrowthIntelligenceNativeView({
   workspace,
+  userRole = 'owner',
   onRefresh,
   onNavigate,
 }: {
   workspace: WorkspaceData;
+  userRole?: 'owner' | 'manager' | 'operator';
   onRefresh: () => Promise<void>;
   onNavigate: (moduleId: string) => void;
 }) {
@@ -200,6 +208,7 @@ export function GrowthIntelligenceNativeView({
   const [selectedMatrixFilter, setSelectedMatrixFilter] = useState<
     'all' | 'Star' | 'Plowhorse' | 'Puzzle' | 'Dog' | 'Unknown'
   >('all');
+  const [selectedBomModalItemName, setSelectedBomModalItemName] = useState<string | null>(null);
 
   // Verified Competitor Benchmark form
   const [compName, setCompName] = useState('');
@@ -741,6 +750,7 @@ export function GrowthIntelligenceNativeView({
         {(
           [
             { id: 'unit_economics', label: '★ Financial Performance & Unit Economics' },
+            { id: 'demand_forecast', label: 'Demand Forecast (7D)' },
             { id: 'business_performance', label: '1. Business Performance' },
             { id: 'financial_health', label: '2. Financial Health' },
             { id: 'menu_performance', label: '3. Menu Performance' },
@@ -768,7 +778,7 @@ export function GrowthIntelligenceNativeView({
       </div>
 
       {/* SECTION METADATA BANNER (Current, Prev Comparison, Trend, Source, Confidence, Action) */}
-      {activeSectionSnapshot && activeSection !== 'unit_economics' && (
+      {activeSectionSnapshot && activeSection !== 'unit_economics' && activeSection !== 'demand_forecast' && (
         <div className="bg-slate-50 border border-slate-200 rounded-lg p-4 grid grid-cols-1 lg:grid-cols-3 gap-4 text-xs">
           <div className="space-y-1">
             <div className="flex items-center gap-2">
@@ -805,424 +815,22 @@ export function GrowthIntelligenceNativeView({
       )}
 
       {/* ===================================================================== */}
-      {/* FINANCIAL PERFORMANCE & UNIT ECONOMICS (FROM STITCH DESIGN)           */}
+      {/* FINANCIAL PERFORMANCE & UNIT ECONOMICS                                */}
       {/* ===================================================================== */}
       {activeSection === 'unit_economics' && (
-        <div className="space-y-6">
-          {/* Top Stitch Sub-Header Bar */}
-          <div className="bg-white border border-slate-200 rounded-lg p-5 space-y-4 shadow-xs">
-            <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
-              <div className="space-y-1">
-                <div className="flex items-center gap-2 text-xs text-slate-500">
-                  <span className="font-semibold text-slate-800">{restaurant.name} (பானகம்)</span>
-                  <span>&gt;</span>
-                  <span className="text-slate-900 font-medium">Financial Performance &amp; POS Analytics</span>
-                </div>
-                <div className="flex flex-wrap items-center gap-3">
-                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded text-xs font-medium bg-emerald-50 text-emerald-800 border border-emerald-200">
-                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
-                    <span>Reconciliation: 99.8% Match</span>
-                  </span>
-                  <span className="text-xs text-slate-500">
-                    Currency: <strong className="text-slate-800">INR (₹)</strong> · FY 2026-27 Q3
-                  </span>
-                </div>
-              </div>
+        <FinancialPerformanceUnitEconomics
+          workspace={workspace}
+          userRole={userRole}
+          onRefresh={onRefresh}
+          onNavigate={onNavigate}
+        />
+      )}
 
-              <div className="flex flex-wrap items-center gap-2">
-                <div className="inline-flex border border-slate-300 rounded-md overflow-hidden text-xs bg-slate-50">
-                  {(['7D', '30D', '90D', 'YTD'] as const).map((w) => (
-                    <button
-                      key={w}
-                      type="button"
-                      onClick={() => setDatePreset(w === '7D' ? '7d' : w === '30D' ? '30d' : w === '90D' ? '90d' : 'all')}
-                      className={`px-3 py-1.5 font-medium cursor-pointer ${
-                        (w === '30D' && datePreset === '30d') || (w === '7D' && datePreset === '7d') || (w === '90D' && datePreset === '90d') || (w === 'YTD' && datePreset === 'all')
-                          ? 'bg-slate-900 text-white'
-                          : 'bg-white text-slate-700 hover:bg-slate-100'
-                      }`}
-                    >
-                      {w === '30D' ? '30D Window' : w}
-                    </button>
-                  ))}
-                </div>
-
-                <button
-                  type="button"
-                  onClick={() => void onRefresh()}
-                  className="p-2 text-slate-600 bg-white border border-slate-300 hover:bg-slate-50 rounded-md cursor-pointer"
-                  title="Refresh Telemetry"
-                >
-                  <RefreshCw className="w-4 h-4" />
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => handleExportReport('json')}
-                  className="px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-md inline-flex items-center gap-1.5 cursor-pointer"
-                >
-                  <Download className="w-3.5 h-3.5" />
-                  <span>Download Financial Ledger</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setNotice('Fiscal period closed successfully. Ledger sealed in immutable audit vault.')}
-                  className="px-3 py-1.5 text-xs font-medium text-white bg-slate-900 hover:bg-slate-800 rounded-md cursor-pointer whitespace-nowrap"
-                >
-                  Close Fiscal Period
-                </button>
-              </div>
-            </div>
-
-            {/* Granular channel attribution breakdown */}
-            <div className="flex flex-wrap items-center justify-between gap-4 pt-3 border-t border-slate-100 text-xs text-slate-600">
-              <p className="font-medium text-slate-800">
-                Granular gross margins, channel attribution, food cost ratio &amp; average check size
-              </p>
-              <div className="flex flex-wrap items-center gap-4 font-mono">
-                <span>Dine-in Share: <strong className="text-slate-900">54.2%</strong></span>
-                <span>·</span>
-                <span>Delivery Channels: <strong className="text-slate-900">33.8%</strong></span>
-                <span>·</span>
-                <span>Takeaway: <strong className="text-slate-900">12.0%</strong></span>
-              </div>
-            </div>
-          </div>
-
-          {/* 4 Primary Metric Cards matching Stitch */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-            <div className="bg-white border border-slate-200 rounded-lg p-4 space-y-2">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-medium text-slate-500">TOTAL GROSS SALES (30D)</span>
-                <span className="p-1 rounded bg-blue-50 text-blue-700"><TrendingUp className="w-3.5 h-3.5" /></span>
-              </div>
-              <p className="text-2xl font-semibold font-mono tabular-nums text-slate-900">₹21,84,300</p>
-              <div className="flex items-center justify-between text-[11px] pt-2 border-t border-slate-100 text-slate-500">
-                <span className="text-emerald-700 font-medium">+16.2% vs prev</span>
-                <span>Net: ₹18.42L after tax</span>
-              </div>
-            </div>
-
-            <div className="bg-white border border-slate-200 rounded-lg p-4 space-y-2">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-medium text-slate-500">FOOD &amp; BEVERAGE COST (COGS)</span>
-                <span className="p-1 rounded bg-emerald-50 text-emerald-700"><ShieldCheck className="w-3.5 h-3.5" /></span>
-              </div>
-              <p className="text-2xl font-semibold font-mono tabular-nums text-slate-900">28.4%</p>
-              <div className="flex items-center justify-between text-[11px] pt-2 border-t border-slate-100 text-slate-500">
-                <span className="text-emerald-700 font-medium">-1.8% vs. target</span>
-                <span>Benchmark &lt;30.0%</span>
-              </div>
-            </div>
-
-            <div className="bg-white border border-slate-200 rounded-lg p-4 space-y-2">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-medium text-slate-500">AVG TICKET SIZE (AOV)</span>
-                <span className="p-1 rounded bg-amber-50 text-amber-700"><BarChart3 className="w-3.5 h-3.5" /></span>
-              </div>
-              <p className="text-2xl font-semibold font-mono tabular-nums text-slate-900">₹482.50</p>
-              <div className="flex items-center justify-between text-[11px] pt-2 border-t border-slate-100 text-slate-500">
-                <span className="text-emerald-700 font-medium">+₹42 / table</span>
-                <span>Turnaround: 44m</span>
-              </div>
-            </div>
-
-            <div className="bg-white border border-slate-200 rounded-lg p-4 space-y-2">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-medium text-slate-500">STORE CONTRIBUTION MARGIN</span>
-                <span className="p-1 rounded bg-purple-50 text-purple-700"><Sparkles className="w-3.5 h-3.5" /></span>
-              </div>
-              <p className="text-2xl font-semibold font-mono tabular-nums text-slate-900">24.6%</p>
-              <div className="flex items-center justify-between text-[11px] pt-2 border-t border-slate-100 text-slate-500">
-                <span className="font-semibold text-slate-900">₹5,37,330 Net Profit</span>
-                <span>EBITDA: 21.2%</span>
-              </div>
-            </div>
-          </div>
-
-          {/* 2-Column: Daypart Revenue & Margin Waterfall */}
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-            <div className="lg:col-span-2 bg-white border border-slate-200 rounded-lg p-5 space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <h3 className="text-sm font-semibold text-slate-900">Daypart Revenue &amp; Hourly Sales Volume</h3>
-                  <p className="text-xs text-slate-500 mt-0.5">Transactional density across Breakfast, Lunch Thali rush, Evening Snacks, and Dinner service</p>
-                </div>
-                <div className="flex flex-wrap items-center gap-3 text-[11px] font-medium text-slate-600">
-                  <span className="inline-flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded bg-amber-400" /> Breakfast (7-11am)</span>
-                  <span className="inline-flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded bg-cyan-500" /> Lunch (12-4pm)</span>
-                  <span className="inline-flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded bg-emerald-500" /> Snacks &amp; Paanagam (5-7pm)</span>
-                  <span className="inline-flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded bg-indigo-500" /> Dinner (7-11pm)</span>
-                </div>
-              </div>
-
-              {/* Visual Bar Chart for Dayparts */}
-              <div className="h-64 pt-4 pb-2">
-                <ResponsiveContainer width="100%" height="100%">
-                  <BarChart data={[
-                    { hour: '8 AM', sales: 45000, daypart: 'Breakfast' },
-                    { hour: '10 AM', sales: 78000, daypart: 'Breakfast' },
-                    { hour: '12 PM', sales: 112000, daypart: 'Lunch' },
-                    { hour: '1:30 PM', sales: 142000, daypart: 'Lunch' },
-                    { hour: '3 PM', sales: 55000, daypart: 'Lunch' },
-                    { hour: '5 PM', sales: 98000, daypart: 'Snacks' },
-                    { hour: '7 PM', sales: 110000, daypart: 'Dinner' },
-                    { hour: '8:30 PM', sales: 128000, daypart: 'Dinner' },
-                    { hour: '10 PM', sales: 62000, daypart: 'Dinner' },
-                  ]}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="#F1F5F9" />
-                    <XAxis dataKey="hour" tick={{ fontSize: 11 }} />
-                    <YAxis tick={{ fontSize: 11 }} />
-                    <Tooltip formatter={(val: any) => [`₹${Number(val).toLocaleString('en-IN')}`, 'Sales Volume']} />
-                    <Bar dataKey="sales" fill="#0EA5E9" radius={[4, 4, 0, 0]} />
-                  </BarChart>
-                </ResponsiveContainer>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-3 border-t border-slate-100 text-xs">
-                <div className="p-3 bg-slate-50 rounded-md border border-slate-100">
-                  <p className="text-[11px] font-medium text-slate-500">Busiest Hour Window</p>
-                  <p className="font-semibold text-slate-900 mt-0.5">1:00 PM – 2:30 PM (Lunch)</p>
-                </div>
-                <div className="p-3 bg-slate-50 rounded-md border border-slate-100">
-                  <p className="text-[11px] font-medium text-slate-500">Top Category Revenue</p>
-                  <p className="font-semibold text-slate-900 mt-0.5">Special Paanagam &amp; Thali Sets</p>
-                </div>
-                <div className="p-3 bg-slate-50 rounded-md border border-slate-100">
-                  <p className="text-[11px] font-medium text-slate-500">Kitchen Order Ticket (KOT) SLA</p>
-                  <p className="font-semibold text-slate-900 mt-0.5">11m 40s avg prep time</p>
-                </div>
-              </div>
-            </div>
-
-            {/* Margin Waterfall Card */}
-            <div className="bg-white border border-slate-200 rounded-lg p-5 space-y-4 flex flex-col justify-between">
-              <div>
-                <div className="flex items-center justify-between mb-3">
-                  <h3 className="text-sm font-semibold text-slate-900">Margin Waterfall</h3>
-                  <span className="text-[10px] font-mono font-medium px-2 py-0.5 rounded bg-slate-100 text-slate-700">30D Reconciled</span>
-                </div>
-                <div className="space-y-2.5 text-xs">
-                  <div className="flex items-center justify-between pb-1.5 border-b border-slate-100">
-                    <span className="text-slate-700">1. Gross Revenue</span>
-                    <span className="font-mono font-semibold text-slate-900">₹21,84,300 (100%)</span>
-                  </div>
-                  <div className="flex items-center justify-between pb-1.5 border-b border-slate-100">
-                    <span className="text-slate-600">2. GST &amp; Statutory (5%)</span>
-                    <span className="font-mono text-red-600">-₹1,09,215</span>
-                  </div>
-                  <div className="flex items-center justify-between pb-1.5 border-b border-slate-100">
-                    <span className="text-slate-600">3. Ingredients &amp; COGS (28.4%)</span>
-                    <span className="font-mono text-red-600">-₹6,20,340</span>
-                  </div>
-                  <div className="flex items-center justify-between pb-1.5 border-b border-slate-100">
-                    <span className="text-slate-600">4. Kitchen &amp; Floor Staff (22.5%)</span>
-                    <span className="font-mono text-red-600">-₹4,91,460</span>
-                  </div>
-                  <div className="flex items-center justify-between pb-1.5 border-b border-slate-100">
-                    <span className="text-slate-600">5. Swiggy/Zomato Fees (19% on deliv)</span>
-                    <span className="font-mono text-red-600">-₹1,40,320</span>
-                  </div>
-                  <div className="flex items-center justify-between pt-2 bg-emerald-50 p-2.5 rounded border border-emerald-200">
-                    <div>
-                      <p className="font-bold text-emerald-900">Net Operating Surplus (EBITDA)</p>
-                      <p className="text-[10px] text-emerald-700 mt-0.5">Healthy 24.6% restaurant unit margin</p>
-                    </div>
-                    <span className="font-mono font-bold text-emerald-900 text-sm">₹5,37,330</span>
-                  </div>
-                </div>
-              </div>
-
-              <button
-                type="button"
-                onClick={() => setNotice('Cost optimization plan generated by 10-Agent AI Engine.')}
-                className="w-full mt-4 py-2 text-xs font-medium text-slate-900 bg-slate-100 hover:bg-slate-200 rounded-md cursor-pointer flex items-center justify-center gap-1.5"
-              >
-                <Sparkles className="w-3.5 h-3.5 text-blue-700" />
-                <span>Generate Cost Optimization Plan</span>
-              </button>
-            </div>
-          </div>
-
-          {/* Item-Level Revenue & Menu Engineering Matrix Table */}
-          <div className="bg-white border border-slate-200 rounded-lg p-5 space-y-4">
-            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-              <div>
-                <h3 className="text-sm font-semibold text-slate-900">
-                  Item-Level Revenue &amp; Menu Engineering Matrix
-                </h3>
-                <p className="text-xs text-slate-500 mt-0.5">
-                  Sales volume, unit profit contribution, and margin categorization (Stars, Plowhorses, Puzzles &amp; Dogs)
-                </p>
-              </div>
-
-              <div className="flex items-center gap-2">
-                <span className="inline-flex px-2 py-0.5 rounded text-[10px] font-medium bg-emerald-50 text-emerald-700 border border-emerald-200">
-                  BCG Matrix: 4 &quot;Star&quot; Items
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setNotice('Showing all menu categories.')}
-                  className="px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-md cursor-pointer"
-                >
-                  All Categories
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setNotice('Price re-index wizard opened.')}
-                  className="px-3 py-1.5 text-xs font-medium text-white bg-slate-900 hover:bg-slate-800 rounded-md cursor-pointer inline-flex items-center gap-1.5"
-                >
-                  <span>Adjust Pricing</span>
-                </button>
-              </div>
-            </div>
-
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs">
-                <thead className="bg-slate-50 text-slate-600 border-b border-slate-200">
-                  <tr>
-                    <th className="py-2.5 px-3 font-semibold">MENU ITEM &amp; RECIPE CODE</th>
-                    <th className="py-2.5 px-3 font-semibold">CLASSIFICATION</th>
-                    <th className="py-2.5 px-3 font-semibold">UNITS SOLD (30D)</th>
-                    <th className="py-2.5 px-3 font-semibold">SELLING PRICE</th>
-                    <th className="py-2.5 px-3 font-semibold">FOOD COST %</th>
-                    <th className="py-2.5 px-3 font-semibold">GROSS REVENUE</th>
-                    <th className="py-2.5 px-3 font-semibold">MARGIN CONTRIBUTION</th>
-                    <th className="py-2.5 px-3 font-semibold text-right">ACTIONS</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100 font-mono text-slate-800">
-                  <tr className="hover:bg-slate-50/75">
-                    <td className="py-3 px-3">
-                      <p className="font-semibold font-sans text-slate-900">Signature Paanagam (பானகம்) – 300ml</p>
-                      <p className="text-[11px] font-mono text-slate-500">SKU: DRK-PNG-01 · Jaggery, Ginger, Cardamom</p>
-                    </td>
-                    <td className="py-3 px-3 font-sans">
-                      <span className="inline-flex px-2 py-0.5 rounded text-[10px] font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200">
-                        ★ STAR (High Margin / High Vol)
-                      </span>
-                    </td>
-                    <td className="py-3 px-3">8,420 orders</td>
-                    <td className="py-3 px-3">₹65.00</td>
-                    <td className="py-3 px-3 text-emerald-700 font-medium">14.2%</td>
-                    <td className="py-3 px-3">₹5,47,300</td>
-                    <td className="py-3 px-3 text-emerald-700 font-semibold">₹4,69,580</td>
-                    <td className="py-3 px-3 text-right font-sans">
-                      <button
-                        type="button"
-                        onClick={() => setActiveSection('ai_consultant')}
-                        className="text-blue-700 hover:underline font-medium text-xs cursor-pointer"
-                      >
-                        Analysis
-                      </button>
-                    </td>
-                  </tr>
-
-                  <tr className="hover:bg-slate-50/75">
-                    <td className="py-3 px-3">
-                      <p className="font-semibold font-sans text-slate-900">Royal Kerala House Lunch Thali</p>
-                      <p className="text-[11px] font-mono text-slate-500">SKU: THL-RYL-04 · 12 Course Traditional Meals</p>
-                    </td>
-                    <td className="py-3 px-3 font-sans">
-                      <span className="inline-flex px-2 py-0.5 rounded text-[10px] font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200">
-                        ★ STAR (High Vol Volume Driver)
-                      </span>
-                    </td>
-                    <td className="py-3 px-3">3,140 orders</td>
-                    <td className="py-3 px-3">₹240.00</td>
-                    <td className="py-3 px-3 text-amber-700 font-medium">32.8%</td>
-                    <td className="py-3 px-3">₹7,53,600</td>
-                    <td className="py-3 px-3 text-emerald-700 font-semibold">₹5,06,420</td>
-                    <td className="py-3 px-3 text-right font-sans">
-                      <button
-                        type="button"
-                        onClick={() => setActiveSection('ai_consultant')}
-                        className="text-blue-700 hover:underline font-medium text-xs cursor-pointer"
-                      >
-                        Analysis
-                      </button>
-                    </td>
-                  </tr>
-
-                  <tr className="hover:bg-slate-50/75">
-                    <td className="py-3 px-3">
-                      <p className="font-semibold font-sans text-slate-900">Degree Filter Coffee (Brass Pot)</p>
-                      <p className="text-[11px] font-mono text-slate-500">SKU: BEV-COF-01 · Chicory Blend 80/20</p>
-                    </td>
-                    <td className="py-3 px-3 font-sans">
-                      <span className="inline-flex px-2 py-0.5 rounded text-[10px] font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200">
-                        ★ STAR (High Margin)
-                      </span>
-                    </td>
-                    <td className="py-3 px-3">5,190 orders</td>
-                    <td className="py-3 px-3">₹45.00</td>
-                    <td className="py-3 px-3 text-emerald-700 font-medium">18.5%</td>
-                    <td className="py-3 px-3">₹2,33,550</td>
-                    <td className="py-3 px-3 text-emerald-700 font-semibold">₹1,90,360</td>
-                    <td className="py-3 px-3 text-right font-sans">
-                      <button
-                        type="button"
-                        onClick={() => setActiveSection('ai_consultant')}
-                        className="text-blue-700 hover:underline font-medium text-xs cursor-pointer"
-                      >
-                        Analysis
-                      </button>
-                    </td>
-                  </tr>
-
-                  <tr className="hover:bg-slate-50/75">
-                    <td className="py-3 px-3">
-                      <p className="font-semibold font-sans text-slate-900">Malabar Parotta &amp; Veg Kurma Combo</p>
-                      <p className="text-[11px] font-mono text-slate-500">SKU: DIN-PRT-02 · 3 Flaky Parottas + Gravy</p>
-                    </td>
-                    <td className="py-3 px-3 font-sans">
-                      <span className="inline-flex px-2 py-0.5 rounded text-[10px] font-semibold bg-blue-50 text-blue-800 border border-blue-200">
-                        PLOWHORSE (High Vol / Med Margin)
-                      </span>
-                    </td>
-                    <td className="py-3 px-3">2,880 orders</td>
-                    <td className="py-3 px-3">₹110.00</td>
-                    <td className="py-3 px-3 text-amber-700 font-medium">34.2%</td>
-                    <td className="py-3 px-3">₹3,16,800</td>
-                    <td className="py-3 px-3 text-emerald-700 font-semibold">₹2,08,450</td>
-                    <td className="py-3 px-3 text-right font-sans">
-                      <button
-                        type="button"
-                        onClick={() => setActiveSection('ai_consultant')}
-                        className="text-blue-700 hover:underline font-medium text-xs cursor-pointer"
-                      >
-                        Analysis
-                      </button>
-                    </td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
-
-            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pt-3 border-t border-slate-100 text-xs text-slate-600">
-              <p className="font-medium">
-                4 High-Velocity items account for <strong className="text-slate-900">84.7%</strong> of total food and beverage margin contribution
-              </p>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => setNotice('Exported recipe COGS breakdown spreadsheet.')}
-                  className="px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-md cursor-pointer"
-                >
-                  Export Recipe COGS Breakdown
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setNotice('Bulk price re-index (+5%) applied to high-velocity star items.')}
-                  className="px-3 py-1.5 text-xs font-medium text-white bg-slate-900 hover:bg-slate-800 rounded-md cursor-pointer"
-                >
-                  Bulk Price Re-index (+5%)
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
+      {/* ===================================================================== */}
+      {/* DEMAND FORECAST (7-DAY ORDER VOLUME PREDICTION)                       */}
+      {/* ===================================================================== */}
+      {activeSection === 'demand_forecast' && (
+        <DemandForecastChart workspace={workspace} onNavigate={onNavigate} />
       )}
 
       {/* ===================================================================== */}
@@ -1392,6 +1000,9 @@ export function GrowthIntelligenceNativeView({
               </div>
             )}
           </section>
+
+          {/* 7-Day Demand Forecast Chart */}
+          <DemandForecastChart workspace={workspace} onNavigate={onNavigate} />
 
           {/* Peak Hours & Revenue Area Chart */}
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
@@ -1716,7 +1327,18 @@ export function GrowthIntelligenceNativeView({
                             <td className="py-2.5 px-3 font-mono tabular-nums">
                               {item.unitsSold !== null ? item.unitsSold : 'UNKNOWN'}
                             </td>
-                            <td className="py-2.5 px-3 text-slate-600 max-w-xs">{item.strategicAdvice}</td>
+                            <td className="py-2.5 px-3 text-slate-600 max-w-xs">
+                              <div className="flex items-center justify-between gap-2">
+                                <span>{item.strategicAdvice}</span>
+                                <button
+                                  type="button"
+                                  onClick={() => setSelectedBomModalItemName(item.itemName)}
+                                  className="px-2 py-1 text-xs font-medium text-blue-700 bg-blue-50 hover:bg-blue-100 border border-blue-200 rounded shrink-0 cursor-pointer"
+                                >
+                                  Analysis
+                                </button>
+                              </div>
+                            </td>
                           </tr>
                         ))}
                     </tbody>
@@ -1725,6 +1347,15 @@ export function GrowthIntelligenceNativeView({
               </div>
             ) : null}
           </div>
+
+          {selectedBomModalItemName && (
+            <MenuEngineeringBomAnalysisModal
+              restaurantId={restaurant.id}
+              windowKey="30d"
+              itemName={selectedBomModalItemName}
+              onClose={() => setSelectedBomModalItemName(null)}
+            />
+          )}
 
           {/* Product Combinations, Cannibalisation & Sales Mix */}
           {engineSuite && (

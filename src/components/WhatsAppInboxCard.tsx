@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState, useRef } from 'react';
 import {
+  ArrowUpDown,
   CheckCheck,
   FileText,
   MessageSquare,
@@ -8,10 +9,20 @@ import {
   QrCode,
   RefreshCw,
   Send,
+  Tag,
   Trash2,
   X,
 } from 'lucide-react';
 import { apiRequest } from '../lib/api';
+import {
+  deriveConversationMetadataTags,
+  getWhatsappTagStyles,
+  sortWhatsappConversations,
+  WHATSAPP_TAG_CATALOG,
+  type WhatsappConversationSortKey,
+  type WhatsappMetadataTag,
+  type WhatsappTagKey,
+} from '../lib/whatsapp-tags';
 import { WhatsAppQrGenerator } from './WhatsAppQrGenerator';
 
 interface WhatsAppMessage {
@@ -25,6 +36,12 @@ interface WhatsAppMessage {
   wamid?: string;
   deliveryMode?: 'meta_cloud_api' | 'inbox_sandbox' | 'meta_webhook' | 'simulated_inbound';
   status: string;
+  intent?: string | null;
+  escalated?: boolean;
+  aiSuggestion?: {
+    intent?: string | null;
+    escalateToHuman?: boolean;
+  } | null;
   createdAt: string;
 }
 
@@ -125,6 +142,8 @@ export function WhatsAppInboxCard({
   const [messages, setMessages] = useState<WhatsAppMessage[]>([]);
   const [loading, setLoading] = useState(false);
   const [activePhone, setActivePhone] = useState<string>('');
+  const [selectedTagFilter, setSelectedTagFilter] = useState<'all' | WhatsappTagKey>('all');
+  const [sortBy, setSortBy] = useState<WhatsappConversationSortKey>('recent');
   const [replyText, setReplyText] = useState('');
   const [sending, setSending] = useState(false);
   const [statusNotice, setStatusNotice] = useState<{
@@ -281,7 +300,7 @@ export function WhatsAppInboxCard({
     chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages.length, activePhone]);
 
-  // Group messages by customer phone
+  // Group messages by customer phone & auto-apply intent metadata tags
   const conversations = messages.reduce((acc, msg) => {
     const phone = msg.customerPhone || 'unknown';
     if (!acc[phone]) {
@@ -290,21 +309,60 @@ export function WhatsAppInboxCard({
         customerName: msg.customerName || phone,
         messages: [],
         lastAt: msg.createdAt,
+        lastMessageAt: msg.createdAt,
       };
     }
     acc[phone].messages.push(msg);
     if (new Date(msg.createdAt).getTime() > new Date(acc[phone].lastAt).getTime()) {
       acc[phone].lastAt = msg.createdAt;
+      acc[phone].lastMessageAt = msg.createdAt;
       acc[phone].customerName = msg.customerName || phone;
     }
     return acc;
-  }, {} as Record<string, { customerPhone: string; customerName: string; messages: WhatsAppMessage[]; lastAt: string }>);
+  }, {} as Record<string, { customerPhone: string; customerName: string; messages: WhatsAppMessage[]; lastAt: string; lastMessageAt: string }>);
 
-  const conversationList = Object.values(conversations).sort(
-    (a, b) => new Date(b.lastAt).getTime() - new Date(a.lastAt).getTime()
+  const enrichedConversations: Array<{
+    customerPhone: string;
+    customerName: string;
+    messages: WhatsAppMessage[];
+    lastAt: string;
+    lastMessageAt: string;
+    primaryTag: WhatsappMetadataTag;
+    metadataTags: WhatsappMetadataTag[];
+    intentPriority: number;
+  }> = Object.values(conversations).map((conv) => {
+    const derived = deriveConversationMetadataTags({ messages: conv.messages });
+    return {
+      ...conv,
+      primaryTag: derived.primaryTag,
+      metadataTags: derived.tags,
+      intentPriority: derived.intentPriority,
+    };
+  });
+
+  const tagCounts = new Map<WhatsappTagKey, number>();
+  for (const def of WHATSAPP_TAG_CATALOG) {
+    tagCounts.set(def.key, 0);
+  }
+  for (const conv of enrichedConversations) {
+    for (const tag of conv.metadataTags) {
+      tagCounts.set(tag.key, (tagCounts.get(tag.key) || 0) + 1);
+    }
+  }
+
+  const conversationList = sortWhatsappConversations(
+    enrichedConversations.filter(
+      (conv) =>
+        selectedTagFilter === 'all' ||
+        conv.metadataTags.some((t) => t.key === selectedTagFilter)
+    ),
+    sortBy
   );
 
-  const activeConversation = conversations[activePhone] || conversationList[0] || null;
+  const activeConversation =
+    enrichedConversations.find((c) => c.customerPhone === activePhone) ||
+    conversationList[0] ||
+    null;
   const activeChatMessages = activeConversation
     ? [...activeConversation.messages].sort(
         (a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()
@@ -515,13 +573,71 @@ export function WhatsAppInboxCard({
       <div className="grid grid-cols-1 md:grid-cols-3 border border-slate-200 rounded-lg overflow-hidden min-h-[380px]">
         {/* Conversations Sidebar */}
         <div className="border-r border-slate-200 bg-slate-50 flex flex-col">
-          <div className="p-3 border-b border-slate-200 bg-white text-xs font-semibold text-slate-700">
-            Conversations ({conversationList.length})
+          <div className="p-3 border-b border-slate-200 bg-white space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-semibold text-slate-700 whitespace-nowrap">
+                Conversations <span className="font-mono tabular-nums">({conversationList.length})</span>
+              </span>
+              <div className="inline-flex items-center gap-1 min-w-0">
+                <ArrowUpDown className="w-3 h-3 text-slate-400 shrink-0" />
+                <select
+                  aria-label="Sort conversations"
+                  value={sortBy}
+                  onChange={(e) => setSortBy(e.target.value as WhatsappConversationSortKey)}
+                  className="text-[10px] font-medium text-slate-700 bg-slate-50 border border-slate-200 rounded px-1.5 py-0.5 cursor-pointer"
+                >
+                  <option value="recent">Recent</option>
+                  <option value="intent_priority">Intent Priority</option>
+                  <option value="tag_alpha">Tag (A–Z)</option>
+                </select>
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center gap-1">
+              <Tag className="w-3 h-3 text-slate-400 shrink-0" />
+              <button
+                type="button"
+                onClick={() => setSelectedTagFilter('all')}
+                className={`px-1.5 py-0.5 rounded border text-[10px] font-medium cursor-pointer whitespace-nowrap ${
+                  selectedTagFilter === 'all'
+                    ? 'bg-slate-900 text-white border-slate-900'
+                    : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+                }`}
+              >
+                All
+              </button>
+              {WHATSAPP_TAG_CATALOG.filter(
+                (def) =>
+                  def.key === 'support' ||
+                  def.key === 'reservation' ||
+                  (tagCounts.get(def.key) || 0) > 0
+              ).map((def) => {
+                const count = tagCounts.get(def.key) || 0;
+                const styles = getWhatsappTagStyles(def.key);
+                const isSelected = selectedTagFilter === def.key;
+                return (
+                  <button
+                    key={def.key}
+                    type="button"
+                    onClick={() =>
+                      setSelectedTagFilter((prev) => (prev === def.key ? 'all' : def.key))
+                    }
+                    className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded border text-[10px] font-medium cursor-pointer whitespace-nowrap ${
+                      isSelected ? styles.activeFilter : styles.badge
+                    }`}
+                  >
+                    <span>{def.label}</span>
+                    <span className="font-mono tabular-nums opacity-80">{count}</span>
+                  </button>
+                );
+              })}
+            </div>
           </div>
           <div className="flex-1 overflow-y-auto divide-y divide-slate-100 max-h-[360px]">
             {conversationList.length === 0 ? (
               <div className="p-6 text-center text-xs text-slate-500">
-                No conversations yet. Connect your Meta WhatsApp webhook to receive live customer inquiries.
+                {enrichedConversations.length === 0
+                  ? 'No conversations yet. Connect your Meta WhatsApp webhook to receive live customer inquiries.'
+                  : 'No conversations match the selected intent tag.'}
               </div>
             ) : (
               conversationList.map((conv) => {
@@ -539,7 +655,7 @@ export function WhatsAppInboxCard({
                     <div className="w-8 h-8 rounded-full bg-slate-200 flex items-center justify-center text-slate-700 font-bold text-xs shrink-0">
                       {conv.customerName.charAt(0).toUpperCase()}
                     </div>
-                    <div className="min-w-0 flex-1">
+                    <div className="min-w-0 flex-1 space-y-1">
                       <div className="flex items-center justify-between gap-1">
                         <p className="text-xs font-semibold text-slate-900 truncate">
                           {conv.customerName}
@@ -548,10 +664,24 @@ export function WhatsAppInboxCard({
                           {new Date(conv.lastAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
                         </span>
                       </div>
-                      <p className="text-[11px] text-slate-600 truncate mt-0.5">
+                      <p className="text-[11px] text-slate-600 truncate">
                         {lastMsg?.direction === 'outbound' ? 'You: ' : ''}
                         {lastMsg?.body || 'Attachment'}
                       </p>
+                      <div className="flex flex-wrap items-center gap-1">
+                        {conv.metadataTags.slice(0, 2).map((tag) => {
+                          const styles = getWhatsappTagStyles(tag.key);
+                          return (
+                            <span
+                              key={tag.key}
+                              className={`inline-flex items-center gap-1 px-1.5 py-0.2 rounded border text-[9px] font-medium ${styles.badge}`}
+                            >
+                              <span className={`w-1.5 h-1.5 rounded-full ${styles.dot}`} />
+                              <span>{tag.label}</span>
+                            </span>
+                          );
+                        })}
+                      </div>
                     </div>
                   </button>
                 );
@@ -565,15 +695,29 @@ export function WhatsAppInboxCard({
           {activeConversation ? (
             <>
               {/* Chat Header */}
-              <div className="px-4 py-3 border-b border-slate-200 bg-slate-50 flex items-center justify-between">
+              <div className="px-4 py-3 border-b border-slate-200 bg-slate-50 flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2.5">
                   <div className="w-8 h-8 rounded-full bg-emerald-600 text-white flex items-center justify-center font-bold text-xs">
                     {activeConversation.customerName.charAt(0).toUpperCase()}
                   </div>
                   <div>
-                    <h4 className="text-xs font-semibold text-slate-900">
-                      {activeConversation.customerName}
-                    </h4>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <h4 className="text-xs font-semibold text-slate-900">
+                        {activeConversation.customerName}
+                      </h4>
+                      {activeConversation.metadataTags.map((tag) => {
+                        const styles = getWhatsappTagStyles(tag.key);
+                        return (
+                          <span
+                            key={tag.key}
+                            className={`inline-flex items-center gap-1 px-1.5 py-0.2 rounded border text-[9px] font-medium ${styles.badge}`}
+                          >
+                            <span className={`w-1.5 h-1.5 rounded-full ${styles.dot}`} />
+                            <span>{tag.label}</span>
+                          </span>
+                        );
+                      })}
+                    </div>
                     <p className="text-[11px] text-slate-500 font-mono">
                       +{activeConversation.customerPhone}
                     </p>

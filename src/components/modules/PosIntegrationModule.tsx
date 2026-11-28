@@ -208,22 +208,22 @@ export function PosIntegrationView({
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
-  // Read-only Sales & Product Import state
+  // Read-only Sales & Product Import state (empty by default — no pre-filled mock figures)
   const [impDate, setImpDate] = useState(() => new Date().toISOString().slice(0, 10));
-  const [impGross, setImpGross] = useState('14800');
-  const [impNet, setImpNet] = useState('14100');
-  const [impTax, setImpTax] = useState('705');
-  const [impDiscount, setImpDiscount] = useState('420');
-  const [impOrders, setImpOrders] = useState('68');
-  const [impDineIn, setImpDineIn] = useState('46');
-  const [impTakeaway, setImpTakeaway] = useState('22');
-  const [impUnique, setImpUnique] = useState('59');
-  const [impRepeat, setImpRepeat] = useState('21');
-  const [impPeakHour, setImpPeakHour] = useState('18:00-19:00');
-  const [impTopItemName, setImpTopItemName] = useState('Traditional Panakam');
-  const [impTopItemCategory, setImpTopItemCategory] = useState('Traditional Beverages');
-  const [impTopItemUnits, setImpTopItemUnits] = useState('44');
-  const [impTopItemRevenue, setImpTopItemRevenue] = useState('3520');
+  const [impGross, setImpGross] = useState('');
+  const [impNet, setImpNet] = useState('');
+  const [impTax, setImpTax] = useState('');
+  const [impDiscount, setImpDiscount] = useState('');
+  const [impOrders, setImpOrders] = useState('');
+  const [impDineIn, setImpDineIn] = useState('');
+  const [impTakeaway, setImpTakeaway] = useState('');
+  const [impUnique, setImpUnique] = useState('');
+  const [impRepeat, setImpRepeat] = useState('');
+  const [impPeakHour, setImpPeakHour] = useState('');
+  const [impTopItemName, setImpTopItemName] = useState('');
+  const [impTopItemCategory, setImpTopItemCategory] = useState('');
+  const [impTopItemUnits, setImpTopItemUnits] = useState('');
+  const [impTopItemRevenue, setImpTopItemRevenue] = useState('');
   const [rawBatchJson, setRawBatchJson] = useState('');
   const [importingBatch, setImportingBatch] = useState(false);
 

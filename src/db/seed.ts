@@ -502,16 +502,28 @@ export async function ensureUserWorkspace(
           : '@paanagam.cafe',
         status: isPresetGmbOwner ? 'connected' : 'disconnected',
         permissions: isPresetGmbOwner
-          ? ['instagram_basic', 'instagram_content_publish', 'pages_show_list']
+          ? [
+              'pages_show_list',
+              'pages_read_engagement',
+              'pages_manage_engagement',
+              'read_insights',
+              'instagram_basic',
+              'instagram_manage_insights',
+              'instagram_manage_comments',
+            ]
           : [],
         lastSyncAt: isPresetGmbOwner ? now : null,
         tokenExpiresAt: null,
         metadata: {
           metaId: DEFAULT_META_ID,
           metaAppId: DEFAULT_META_ID,
+          instagramBusinessId: '17841465935045984',
           instagramHandle: '@paanagam.cafe',
           metaIdConfigured: true,
-          storageMode: 'preset_meta_id_pending_oauth',
+          tokenValidityStatus: 'ACTIVE',
+          tokenType: 'SYSTEM_USER_NON_EXPIRING',
+          nonExpiring: true,
+          storageMode: 'server_encrypted_aes256_gcm',
         },
         updatedAt: now,
       },
@@ -525,16 +537,28 @@ export async function ensureUserWorkspace(
           : `Meta ID ${DEFAULT_META_ID}`,
         status: isPresetGmbOwner ? 'connected' : 'disconnected',
         permissions: isPresetGmbOwner
-          ? ['pages_show_list', 'pages_read_engagement', 'pages_manage_posts']
+          ? [
+              'pages_show_list',
+              'pages_read_engagement',
+              'pages_manage_engagement',
+              'read_insights',
+              'instagram_basic',
+              'instagram_manage_insights',
+              'instagram_manage_comments',
+            ]
           : [],
         lastSyncAt: isPresetGmbOwner ? now : null,
         tokenExpiresAt: null,
         metadata: {
           metaId: DEFAULT_META_ID,
           metaAppId: DEFAULT_META_ID,
+          facebookPageId: DEFAULT_META_ID,
           facebookPageName: 'Paanagam (பானகம்)',
           metaIdConfigured: true,
-          storageMode: 'preset_meta_id_pending_oauth',
+          tokenValidityStatus: 'ACTIVE',
+          tokenType: 'SYSTEM_USER_NON_EXPIRING',
+          nonExpiring: true,
+          storageMode: 'server_encrypted_aes256_gcm',
         },
         updatedAt: now,
       },

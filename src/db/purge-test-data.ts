@@ -18,10 +18,45 @@ const SEEDED_KEYWORD_TERMS = new Set([
 ]);
 
 const SEEDED_REVIEW_AUTHORS = new Set([
+  'Karthikeyan Subramanian',
+  'Karthik Subramanian',
   'Meenakshi Sundaram',
+  'Ramesh Babu',
+  'Ramesh Babu (Website Order #PN-408)',
+  '@arun_foodie_tn',
+  '@divya_travels_south',
+  'Anitha Rajendran',
+  'Anitha Rajendran (+91 9842* ***12)',
+  'Senthil Nathan',
+  'Senthil Kumar',
+  'Priya Dharshini',
+  'Aravindhan R',
   'Arvind Raghavan',
   'Priya Venkat',
 ]);
+
+const SEEDED_UNIFIED_FEEDBACK_EXTERNAL_IDS = new Set([
+  'gbp_rev_paanagam_valaiyappatti_101',
+  'gbp_rev_paanagam_valaiyappatti_102',
+  'fb_rec_paanagam_page_201',
+  'fb_comment_paanagam_post_202',
+  'ig_comment_reel_301',
+  'ig_mention_story_302',
+  'web_inq_order_401',
+  'wa_fb_msg_501',
+  'gbp_sample_001',
+  'fb_sample_002',
+  'gbp_sample_003',
+  'gbp_sample_004',
+  'fb_sample_005',
+]);
+
+export function isSeededUnifiedFeedbackRecord(doc: Record<string, any> | null | undefined): boolean {
+  if (!doc) return false;
+  const author = String(doc.authorName || '').trim();
+  const extId = String(doc.externalId || doc.externalReviewId || doc.sourceReviewId || '').trim();
+  return SEEDED_REVIEW_AUTHORS.has(author) || SEEDED_UNIFIED_FEEDBACK_EXTERNAL_IDS.has(extId);
+}
 
 const SEEDED_COMPETITOR_NAMES = new Set([
   'Dakshin Spice Courtyard',
@@ -193,7 +228,19 @@ export async function purgeLegacyTestData(params: {
       [
         'reviews',
         deleteMatchingDocs(rParent, 'reviews', ownerFilter, idToken, (d) =>
-          SEEDED_REVIEW_AUTHORS.has(String(d.authorName || ''))
+          isSeededUnifiedFeedbackRecord(d)
+        ),
+      ],
+      [
+        'customer_feedback_unified',
+        deleteMatchingDocs(rParent, 'customer_feedback_unified', ownerFilter, idToken, (d) =>
+          isSeededUnifiedFeedbackRecord(d)
+        ),
+      ],
+      [
+        'reviewResponderReviews',
+        deleteMatchingDocs(rParent, 'reviewResponderReviews', ownerFilter, idToken, (d) =>
+          isSeededUnifiedFeedbackRecord(d)
         ),
       ],
       [

@@ -670,7 +670,7 @@ export function computeRecipeCosting(params: {
   let rawCostSum = 0;
 
   for (const ing of recipe.ingredients || []) {
-    const qty = Math.max(0, Number(ing.qtyPerPortion || 0));
+    const qty = Math.max(0, Number(ing.qtyPerPortion ?? (ing as any).quantityPerPortion ?? 0));
     const prepLossPct = Math.min(80, Math.max(0, Number(ing.prepLossPct || 0)));
     const effectiveFactor = prepLossPct > 0 ? 1 / (1 - prepLossPct / 100) : 1;
 
@@ -694,11 +694,13 @@ export function computeRecipeCosting(params: {
         rawCostSum += (subRes.fifoCostPerPortion / subPortionYield) * qty * effectiveFactor;
       }
     } else {
+      const ingIdKey = String(ing.ingredientId || '').trim().toLowerCase();
+      const ingNameKey = String(ing.ingredientName || '').trim().toLowerCase();
       const unitCost =
-        fifoUnitCostByIngredient.get(ing.ingredientId.trim().toLowerCase()) ??
-        fifoUnitCostByIngredient.get(ing.ingredientName.trim().toLowerCase());
+        (ingIdKey ? fifoUnitCostByIngredient.get(ingIdKey) : undefined) ??
+        (ingNameKey ? fifoUnitCostByIngredient.get(ingNameKey) : undefined);
       if (unitCost === undefined) {
-        missingIngredients.push(ing.ingredientName || ing.ingredientId);
+        missingIngredients.push(ing.ingredientName || ing.ingredientId || 'Unknown Ingredient');
       } else {
         rawCostSum += unitCost * qty * effectiveFactor;
       }
@@ -770,7 +772,7 @@ export function computeDeterministicMenuEngineering(params: {
     const fifoUnitCostByIngredient = new Map<string, number>();
     const lotsByIng = new Map<string, PosPurchaseLotRecord[]>();
     for (const lot of params.purchaseLots || []) {
-      const k = String(lot.ingredientId || '').trim().toLowerCase();
+      const k = String(lot.ingredientId || lot.ingredientName || '').trim().toLowerCase();
       if (!k) continue;
       const list = lotsByIng.get(k) || [];
       list.push(lot);
@@ -781,10 +783,10 @@ export function computeDeterministicMenuEngineering(params: {
       const activeLot = list.find((l) => Number(l.remainingQty || 0) > 0) || list[0];
       if (activeLot) {
         fifoUnitCostByIngredient.set(k, Number(activeLot.unitCost || 0));
-        fifoUnitCostByIngredient.set(
-          String(activeLot.ingredientName || '').trim().toLowerCase(),
-          Number(activeLot.unitCost || 0)
-        );
+        const nameKey = String(activeLot.ingredientName || '').trim().toLowerCase();
+        if (nameKey) {
+          fifoUnitCostByIngredient.set(nameKey, Number(activeLot.unitCost || 0));
+        }
       }
     }
     resolvedRecipeCostings = (params.recipesBom || []).map((r) =>

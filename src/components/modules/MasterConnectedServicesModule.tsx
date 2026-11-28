@@ -1,0 +1,341 @@
+import { useCallback, useEffect, useState } from 'react';
+import {
+  AlertTriangle,
+  CheckCircle2,
+  Cloud,
+  RefreshCw,
+  ShieldAlert,
+  Sparkles,
+  Unplug,
+  XCircle,
+} from 'lucide-react';
+import { apiRequest } from '../../lib/api';
+import {
+  clearGoogleDriveAccessToken,
+  connectGoogleDriveOAuth,
+  getGoogleDriveAccessToken,
+  getGoogleDriveConnectedEmail,
+} from '../../lib/firebase';
+
+export interface ConnectedServiceItem {
+  provider:
+    | 'meta_facebook'
+    | 'meta_instagram'
+    | 'google_business_profile'
+    | 'whatsapp_cloud_api'
+    | 'google_drive_backup'
+    | 'gemini_ai';
+  label: string;
+  state: 'CONNECTED' | 'DISCONNECTED' | 'DEGRADED' | 'EXPIRED' | 'SYNCING' | 'ACTION_REQUIRED';
+  accountName: string | null;
+  accountId: string | null;
+  lastSyncedAt: string | null;
+  tokenExpiryHint: string | null;
+  healthMessage: string;
+  hideCredentialForm: boolean;
+  canSyncNow: boolean;
+  canTestConnection: boolean;
+  canDisconnect: boolean;
+  serverConfigured: boolean;
+}
+
+interface MasterConnectedServicesModuleProps {
+  restaurantId: number;
+  onOpenLegacyProviderSetup: (provider: 'google' | 'meta' | 'whatsapp') => void;
+}
+
+export function MasterConnectedServicesModule({
+  restaurantId,
+  onOpenLegacyProviderSetup,
+}: MasterConnectedServicesModuleProps) {
+  const [services, setServices] = useState<ConnectedServiceItem[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [busyProvider, setBusyProvider] = useState<string | null>(null);
+  const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+  const [confirmDisconnect, setConfirmDisconnect] = useState<ConnectedServiceItem | null>(null);
+
+  const loadServices = useCallback(async () => {
+    setLoading(true);
+    try {
+      const driveToken = getGoogleDriveAccessToken();
+      const driveEmail = getGoogleDriveConnectedEmail();
+      const qs = driveEmail ? `?driveEmail=${encodeURIComponent(driveEmail)}` : '';
+      const res = await apiRequest<{ services: ConnectedServiceItem[] }>(
+        `/api/v1/restaurants/${restaurantId}/master/connections${qs}`,
+        {
+          headers: driveToken ? { 'X-Google-Drive-Token': driveToken } : undefined,
+        }
+      );
+      setServices(res.services || []);
+    } catch (err: any) {
+      setFeedback({ type: 'err', text: err?.message || 'Unable to inspect connected services.' });
+    } finally {
+      setLoading(false);
+    }
+  }, [restaurantId]);
+
+  useEffect(() => {
+    void loadServices();
+  }, [loadServices]);
+
+  const handleTestConnection = async (svc: ConnectedServiceItem) => {
+    setBusyProvider(svc.provider);
+    setFeedback(null);
+    try {
+      const driveToken = getGoogleDriveAccessToken();
+      const res = await apiRequest<{ ok: boolean; state: string; message: string }>(
+        `/api/v1/restaurants/${restaurantId}/master/connections/${svc.provider}/test`,
+        {
+          method: 'POST',
+          headers: driveToken ? { 'X-Google-Drive-Token': driveToken } : undefined,
+        }
+      );
+      setFeedback({
+        type: res.ok ? 'ok' : 'err',
+        text: `${svc.label}: ${res.message}`,
+      });
+      await loadServices();
+    } catch (err: any) {
+      setFeedback({ type: 'err', text: err?.message || 'Connection test failed.' });
+    } finally {
+      setBusyProvider(null);
+    }
+  };
+
+  const handleConnectDrive = async () => {
+    setBusyProvider('google_drive_backup');
+    setFeedback(null);
+    try {
+      const res = await connectGoogleDriveOAuth();
+      setFeedback({
+        type: 'ok',
+        text: `Google Drive backup session authorized for ${res.email || 'owner account'} (in-memory only, folder "Paanagam Intelligence Backups").`,
+      });
+      await loadServices();
+    } catch (err: any) {
+      setFeedback({
+        type: 'err',
+        text:
+          err?.message ||
+          'Google Drive authorization was not completed. Local AES-256-GCM encrypted backup download remains fully available.',
+      });
+    } finally {
+      setBusyProvider(null);
+    }
+  };
+
+  const handleConfirmedDisconnect = async () => {
+    if (!confirmDisconnect) return;
+    if (confirmDisconnect.provider === 'google_drive_backup') {
+      clearGoogleDriveAccessToken();
+      setFeedback({ type: 'ok', text: 'Google Drive backup session token cleared from memory.' });
+      setConfirmDisconnect(null);
+      await loadServices();
+      return;
+    }
+    const target =
+      confirmDisconnect.provider === 'google_business_profile'
+        ? 'google'
+        : confirmDisconnect.provider === 'whatsapp_cloud_api'
+          ? 'whatsapp'
+          : 'meta';
+    setConfirmDisconnect(null);
+    onOpenLegacyProviderSetup(target);
+  };
+
+  return (
+    <div className="space-y-5">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div>
+          <h2 className="font-display text-lg font-semibold text-[#3B261C] dark:text-[#FFF8E7]">
+            Connected Services
+          </h2>
+          <p className="text-xs text-[#6B5142] dark:text-[#D4C2AD] mt-0.5">
+            Centralized OAuth &amp; API management. Connected services hide raw credential forms automatically.
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={() => void loadServices()}
+          className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[40px] rounded-lg border border-[#E8DEC8] dark:border-[#3E2B21] bg-white dark:bg-[#221712] text-[#3B261C] dark:text-[#FFF8E7] text-xs font-medium cursor-pointer"
+        >
+          <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+          <span>Verify All Connections</span>
+        </button>
+      </div>
+
+      {feedback && (
+        <div
+          className={`rounded-lg border px-4 py-3 text-xs ${
+            feedback.type === 'ok'
+              ? 'border-emerald-300 bg-emerald-50 text-emerald-900 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-200'
+              : 'border-amber-300 bg-amber-50 text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200'
+          }`}
+        >
+          {feedback.text}
+        </div>
+      )}
+
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        {services.map((svc) => {
+          const isConnected = svc.state === 'CONNECTED';
+          const isBusy = busyProvider === svc.provider;
+
+          return (
+            <div
+              key={svc.provider}
+              className="rounded-xl border border-[#E8DEC8] dark:border-[#3E2B21] bg-white dark:bg-[#221712] p-5 flex flex-col justify-between gap-4"
+            >
+              <div className="space-y-2.5">
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <h3 className="font-display text-sm font-semibold text-[#3B261C] dark:text-[#FFF8E7]">
+                      {svc.label}
+                    </h3>
+                    {svc.accountName && (
+                      <p className="text-xs text-[#6B5142] dark:text-[#D4C2AD] mt-0.5">
+                        {svc.accountName}
+                        {svc.accountId ? ` · ${svc.accountId}` : ''}
+                      </p>
+                    )}
+                  </div>
+                  <span
+                    className={`inline-flex items-center gap-1 text-[11px] font-mono font-semibold ${
+                      isConnected
+                        ? 'text-emerald-700 dark:text-emerald-400'
+                        : svc.state === 'DISCONNECTED'
+                          ? 'text-[#6B5142] dark:text-[#D4C2AD]'
+                          : 'text-[#C66A32] dark:text-[#D6A437]'
+                    }`}
+                  >
+                    {isConnected ? (
+                      <CheckCircle2 className="w-3.5 h-3.5" />
+                    ) : svc.state === 'DISCONNECTED' ? (
+                      <XCircle className="w-3.5 h-3.5" />
+                    ) : (
+                      <AlertTriangle className="w-3.5 h-3.5" />
+                    )}
+                    <span>{svc.state}</span>
+                  </span>
+                </div>
+
+                <p className="text-xs text-[#6B5142] dark:text-[#D4C2AD] leading-relaxed">
+                  {svc.healthMessage}
+                </p>
+
+                <div className="text-[11px] text-[#8E7463] dark:text-[#B8A590] flex flex-wrap items-center gap-x-3 gap-y-1 tabular-nums">
+                  <span>
+                    Last Sync:{' '}
+                    {svc.lastSyncedAt ? new Date(svc.lastSyncedAt).toLocaleString() : 'Not yet synced'}
+                  </span>
+                  {svc.tokenExpiryHint && <span>· {svc.tokenExpiryHint}</span>}
+                </div>
+              </div>
+
+              {/* Strict State-Machine Actions */}
+              <div className="flex flex-wrap items-center gap-2 pt-3 border-t border-[#E8DEC8] dark:border-[#3E2B21]">
+                {svc.hideCredentialForm ? (
+                  <>
+                    {svc.canTestConnection && (
+                      <button
+                        type="button"
+                        disabled={isBusy}
+                        onClick={() => void handleTestConnection(svc)}
+                        className="px-3 py-1.5 min-h-[36px] rounded-lg border border-[#E8DEC8] dark:border-[#3E2B21] text-xs font-medium text-[#3B261C] dark:text-[#FFF8E7] hover:bg-[#FFF8E7] dark:hover:bg-[#2C1E17] cursor-pointer"
+                      >
+                        {isBusy ? 'Testing...' : 'Test Connection'}
+                      </button>
+                    )}
+                    {svc.canDisconnect && (
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDisconnect(svc)}
+                        className="inline-flex items-center gap-1 px-3 py-1.5 min-h-[36px] rounded-lg text-xs font-medium text-[#C66A32] dark:text-[#D6A437] hover:bg-[#FFF8E7] dark:hover:bg-[#2C1E17] cursor-pointer"
+                      >
+                        <Unplug className="w-3.5 h-3.5" />
+                        <span>Disconnect / Replace</span>
+                      </button>
+                    )}
+                    {svc.provider === 'gemini_ai' && (
+                      <span className="inline-flex items-center gap-1 text-[11px] text-[#6B5142] dark:text-[#D4C2AD]">
+                        <Sparkles className="w-3.5 h-3.5 text-[#D6A437]" />
+                        <span>Managed server-side (OpenRouter retired)</span>
+                      </span>
+                    )}
+                  </>
+                ) : svc.provider === 'google_drive_backup' ? (
+                  <button
+                    type="button"
+                    disabled={isBusy}
+                    onClick={() => void handleConnectDrive()}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[38px] rounded-lg bg-[#3B261C] text-[#FFF8E7] dark:bg-[#D6A437] dark:text-[#17100C] text-xs font-medium cursor-pointer"
+                  >
+                    <Cloud className="w-3.5 h-3.5" />
+                    <span>{isBusy ? 'Authorizing...' : 'Connect Google Drive'}</span>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const target =
+                        svc.provider === 'google_business_profile'
+                          ? 'google'
+                          : svc.provider === 'whatsapp_cloud_api'
+                            ? 'whatsapp'
+                            : 'meta';
+                      onOpenLegacyProviderSetup(target);
+                    }}
+                    className="px-3.5 py-2 min-h-[38px] rounded-lg bg-[#3B261C] text-[#FFF8E7] dark:bg-[#D6A437] dark:text-[#17100C] text-xs font-medium cursor-pointer"
+                  >
+                    {svc.state === 'DISCONNECTED' ? 'Connect Account' : 'Reconnect / Fix Token'}
+                  </button>
+                )}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+
+      {/* Protected Disconnect Confirmation Dialog */}
+      {confirmDisconnect && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50"
+          role="dialog"
+          aria-modal="true"
+          onClick={() => setConfirmDisconnect(null)}
+        >
+          <div
+            className="w-full max-w-md rounded-xl border border-[#E8DEC8] dark:border-[#3E2B21] bg-white dark:bg-[#221712] p-6 space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center gap-2 text-[#C66A32] dark:text-[#D6A437]">
+              <ShieldAlert className="w-5 h-5" />
+              <h3 className="font-display text-base font-semibold text-[#3B261C] dark:text-[#FFF8E7]">
+                Confirm Disconnect or Replace
+              </h3>
+            </div>
+            <p className="text-xs text-[#6B5142] dark:text-[#D4C2AD] leading-relaxed">
+              You are about to modify or disconnect <strong>{confirmDisconnect.label}</strong>. Existing historical records in Paanagam Intelligence will remain intact.
+            </p>
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setConfirmDisconnect(null)}
+                className="px-4 py-2 min-h-[40px] rounded-lg border border-[#E8DEC8] dark:border-[#3E2B21] text-xs font-medium text-[#3B261C] dark:text-[#FFF8E7] cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleConfirmedDisconnect()}
+                className="px-4 py-2 min-h-[40px] rounded-lg bg-[#C66A32] text-white text-xs font-medium cursor-pointer"
+              >
+                Continue
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

@@ -16,6 +16,7 @@ import {
   type AuthRequest,
 } from '../middleware/auth.ts';
 import {
+  generateStructuredOutput,
   getActiveAiProviderSummary,
   runEvidenceBasedIntelligence,
   runGrowthConsultantTurn,
@@ -25,11 +26,17 @@ import {
   getPaanagamPosApiContracts,
   runDeterministicIntelligenceSuite,
 } from '../services/intelligence-engine.ts';
+import {
+  computeFinancialUnitEconomicsSummary,
+  normalizeFinancialWindow,
+  type PosFinancialSummaryResponse,
+} from '../services/financial-unit-economics.ts';
 import { runHybridMultiAgentAnalysis } from '../services/intelligence-agents.ts';
 import { saveIntelligenceReportToSql } from '../db/sql-repository.ts';
 import { isSqlConfigured } from '../db/users.ts';
 import { aiRateLimiter, handleAiRouteError } from '../middleware/ai-error.ts';
 import { LOCAL_EXPRESS_PORT, getPaanagamHandshakeSecret } from '../lib/pos-handshake.ts';
+import { syncAndLoadUnifiedCustomerFeedback } from '../services/unified-feedback-service.ts';
 
 export const nativeModulesRouter = Router();
 
@@ -1597,9 +1604,21 @@ nativeModulesRouter.get(
       const endDate = typeof req.query.endDate === 'string' ? req.query.endDate.trim() : undefined;
       const branch = typeof req.query.branch === 'string' ? req.query.branch.trim() : undefined;
 
+      const unifiedBundle = await syncAndLoadUnifiedCustomerFeedback({
+        restaurantId,
+        ownerUid: uid,
+        idToken: token,
+        existingReviews: reviews,
+        runGeminiOnNew: false,
+      });
+      const unifiedReviews =
+        unifiedBundle.mergedReviewsForAnalytics.length > 0
+          ? unifiedBundle.mergedReviewsForAnalytics
+          : reviews;
+
       const activeCusts = crmCustomers.filter((c: any) => c.status !== 'erased');
       const crmRepeatCount = activeCusts.filter((c: any) => Number(c.visitsCount || 0) >= 2).length;
-      const repliedRevs = reviews.filter((r: any) => r.replyStatus === 'published').length;
+      const repliedRevs = unifiedReviews.filter((r: any) => r.replyStatus === 'published').length;
 
       const suite = runDeterministicIntelligenceSuite({
         restaurantId,
@@ -1613,7 +1632,7 @@ nativeModulesRouter.get(
         operatingExpenses,
         menuItems,
         locations,
-        reviews,
+        reviews: unifiedReviews,
         keywords,
         competitors,
         googleProfile: googleProfiles[0] || null,
@@ -1633,7 +1652,7 @@ nativeModulesRouter.get(
           outstandingPoints: crmLoyalty.reduce((a: number, l: any) => a + Number(l.pointsBalance || 0), 0),
           openFeedbacksCount: crmFeedbacks.filter((f: any) => f.resolutionStatus !== 'resolved').length,
           reviewResponseRatePct:
-            reviews.length > 0 ? Math.round((repliedRevs / reviews.length) * 100) : null,
+            unifiedReviews.length > 0 ? Math.round((repliedRevs / unifiedReviews.length) * 100) : null,
         },
       });
 
@@ -1717,6 +1736,18 @@ nativeModulesRouter.post(
         queryCollection<any>(rParent, 'integrations', ownerFilter, token),
       ]);
 
+      const unifiedBundle = await syncAndLoadUnifiedCustomerFeedback({
+        restaurantId,
+        ownerUid: uid,
+        idToken: token,
+        existingReviews: reviews,
+        runGeminiOnNew: true,
+      });
+      const unifiedReviews =
+        unifiedBundle.mergedReviewsForAnalytics.length > 0
+          ? unifiedBundle.mergedReviewsForAnalytics
+          : reviews;
+
       const suite = runDeterministicIntelligenceSuite({
         restaurantId,
         restaurantName: restaurant.name,
@@ -1729,7 +1760,7 @@ nativeModulesRouter.post(
         operatingExpenses,
         menuItems,
         locations,
-        reviews,
+        reviews: unifiedReviews,
         keywords,
         competitors,
         googleProfile: googleProfiles[0] || null,
@@ -3385,3 +3416,406 @@ nativeModulesRouter.post(
 nativeModulesRouter.get('/ai-provider/status', requireAuth, (_req: AuthRequest, res: Response) => {
   res.json(getActiveAiProviderSummary());
 });
+
+// =============================================================================
+// FINANCIAL PERFORMANCE & UNIT ECONOMICS (READ-ONLY POS + RBAC FISCAL CLOSE)
+// =============================================================================
+
+async function loadVerifiedPosFinancialSummary(params: {
+  restaurantId: number;
+  restaurantName: string;
+  organisationId: number;
+  uid: string;
+  idToken: string;
+  window?: unknown;
+}): Promise<PosFinancialSummaryResponse> {
+  assertReadOnlyPosMethod('GET');
+  const rParent = `restaurants/${params.restaurantId}`;
+  const ownerFilter = [{ field: 'ownerUid', op: 'EQUAL' as const, value: params.uid }];
+
+  const [
+    posSalesSummaries,
+    posProductStats,
+    posRecipesBom,
+    posPurchaseLots,
+    posOperatingExpenses,
+    posPaymentSummaries,
+    menuItems,
+    integrations,
+    auditLogs,
+  ] = await Promise.all([
+    queryCollection<any>(rParent, 'posSalesSummaries', ownerFilter, params.idToken).catch(() => []),
+    queryCollection<any>(rParent, 'posProductStats', ownerFilter, params.idToken).catch(() => []),
+    queryCollection<any>(rParent, 'posRecipesBom', ownerFilter, params.idToken).catch(() => []),
+    queryCollection<any>(rParent, 'posPurchaseLots', ownerFilter, params.idToken).catch(() => []),
+    queryCollection<any>(rParent, 'posOperatingExpenses', ownerFilter, params.idToken).catch(() => []),
+    queryCollection<any>(rParent, 'posPaymentSummaries', ownerFilter, params.idToken).catch(() => []),
+    queryCollection<any>(rParent, 'menuItems', ownerFilter, params.idToken).catch(() => []),
+    queryCollection<any>(
+      rParent,
+      'integrations',
+      [
+        { field: 'ownerUid', op: 'EQUAL' as const, value: params.uid },
+        { field: 'provider', op: 'EQUAL' as const, value: 'pos' },
+      ],
+      params.idToken
+    ).catch(() => []),
+    queryCollection<any>(
+      `organisations/${params.organisationId}`,
+      'auditLogs',
+      [{ field: 'restaurantId', op: 'EQUAL' as const, value: params.restaurantId }],
+      params.idToken
+    ).catch(() => []),
+  ]);
+
+  return computeFinancialUnitEconomicsSummary({
+    restaurantId: params.restaurantId,
+    restaurantName: params.restaurantName,
+    window: normalizeFinancialWindow(params.window),
+    posIntegration: integrations[0] || null,
+    posSalesSummaries,
+    posProductStats,
+    posRecipesBom,
+    posPurchaseLots,
+    posOperatingExpenses,
+    posPaymentSummaries,
+    menuItems,
+    auditLogs,
+    avgPrepMinutes: null,
+  });
+}
+
+nativeModulesRouter.get(
+  '/restaurants/:restaurantId/pos/summary',
+  requireAuth,
+  async (req: AuthRequest, res: Response) => {
+    try {
+      const restaurantId = Number(req.params.restaurantId);
+      if (!Number.isInteger(restaurantId) || restaurantId <= 0) {
+        return res.status(400).json({ error: 'Invalid restaurantId.' });
+      }
+      const token = req.idToken!;
+      const uid = req.user!.uid;
+      const restaurant = await verifyRestaurantTenant(restaurantId, req.organisationId!, token);
+      if (!restaurant) return res.status(404).json({ error: 'Restaurant not found.' });
+
+      const summary = await loadVerifiedPosFinancialSummary({
+        restaurantId,
+        restaurantName: String(restaurant.name || 'Paanagam'),
+        organisationId: req.organisationId!,
+        uid,
+        idToken: token,
+        window: req.query.window,
+      });
+
+      res.json(summary);
+    } catch (error: any) {
+      res.status(500).json({ error: error.message || 'Failed to compute read-only POS financial summary.' });
+    }
+  }
+);
+
+nativeModulesRouter.get(
+  '/restaurants/:restaurantId/pos/recipes-bom/analysis',
+  requireAuth,
+  async (req: AuthRequest, res: Response) => {
+    try {
+      assertReadOnlyPosMethod('GET');
+      const restaurantId = Number(req.params.restaurantId);
+      if (!Number.isInteger(restaurantId) || restaurantId <= 0) {
+        return res.status(400).json({ error: 'Invalid restaurantId.' });
+      }
+      const token = req.idToken!;
+      const uid = req.user!.uid;
+      const restaurant = await verifyRestaurantTenant(restaurantId, req.organisationId!, token);
+      if (!restaurant) return res.status(404).json({ error: 'Restaurant not found.' });
+
+      const itemNameParam = String(req.query.itemName || '').trim();
+      const recipeCodeParam = String(req.query.recipeCode || '').trim();
+      const windowKey = normalizeFinancialWindow(req.query.window);
+
+      const summary = await loadVerifiedPosFinancialSummary({
+        restaurantId,
+        restaurantName: String(restaurant.name || 'Paanagam'),
+        organisationId: req.organisationId!,
+        uid,
+        idToken: token,
+        window: windowKey,
+      });
+
+      const normQueryName = itemNameParam.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+      const normQueryCode = recipeCodeParam.toLowerCase().trim();
+
+      const matchedRow =
+        summary.menuEngineering.rows.find((row) => {
+          const rName = row.itemName.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+          const rCode = row.recipeCode.toLowerCase().trim();
+          if (normQueryCode && rCode === normQueryCode) return true;
+          if (normQueryName && rName === normQueryName) return true;
+          return false;
+        }) ||
+        summary.menuEngineering.rows.find((row) => {
+          const rName = row.itemName.toLowerCase();
+          return normQueryName ? rName.includes(normQueryName) : false;
+        }) ||
+        null;
+
+      if (!matchedRow) {
+        return res.status(404).json({
+          error: 'No matching menu item or BOM recipe record found in POS telemetry.',
+        });
+      }
+
+      const unitMargin =
+        matchedRow.sellingPrice !== null && matchedRow.ingredientCost !== null
+          ? Math.round((matchedRow.sellingPrice - matchedRow.ingredientCost) * 100) / 100
+          : null;
+
+      res.json({
+        restaurantId,
+        window: summary.window,
+        windowLabel: summary.windowLabel,
+        fetchedAt: new Date().toISOString(),
+        item: {
+          ...matchedRow,
+          unitMargin,
+          targetFoodCostPct: 30.0,
+        },
+      });
+    } catch (error: any) {
+      res.status(500).json({ error: error.message || 'Failed to load BOM recipe cost breakdown.' });
+    }
+  }
+);
+
+nativeModulesRouter.post(
+  '/restaurants/:restaurantId/intelligence/cost-optimization-plan',
+  requireAuth,
+  aiRateLimiter,
+  async (req: AuthRequest, res: Response) => {
+    try {
+      const restaurantId = Number(req.params.restaurantId);
+      if (!Number.isInteger(restaurantId) || restaurantId <= 0) {
+        return res.status(400).json({ error: 'Invalid restaurantId.' });
+      }
+      const token = req.idToken!;
+      const uid = req.user!.uid;
+      const restaurant = await verifyRestaurantTenant(restaurantId, req.organisationId!, token);
+      if (!restaurant) return res.status(404).json({ error: 'Restaurant not found.' });
+
+      const windowKey = normalizeFinancialWindow(req.body?.window);
+      const summary = await loadVerifiedPosFinancialSummary({
+        restaurantId,
+        restaurantName: String(restaurant.name || 'Paanagam'),
+        organisationId: req.organisationId!,
+        uid,
+        idToken: token,
+        window: windowKey,
+      });
+
+      const verifiedFactPayload = {
+        restaurantName: summary.restaurantName,
+        window: summary.windowLabel,
+        dateRange: summary.dateRange,
+        kpis: summary.kpis,
+        channelAttribution: summary.channelAttribution,
+        marginWaterfall: summary.marginWaterfall,
+        topMenuItems: summary.menuEngineering.rows.slice(0, 12).map((r) => ({
+          itemName: r.itemName,
+          category: r.category,
+          classification: r.classification,
+          unitsSold: r.unitsSold,
+          sellingPrice: r.sellingPrice,
+          ingredientCost: r.ingredientCost,
+          foodCostPct: r.foodCostPct,
+          grossRevenue: r.grossRevenue,
+          marginContribution: r.marginContribution,
+        })),
+        dataSourcesStatus: summary.dataSourcesStatus,
+      };
+
+      const aiResult = await generateStructuredOutput<{
+        executiveSummary: string;
+        dataCompletenessNote: string;
+        priorityActions: Array<{
+          title: string;
+          category: 'COGS & Recipes' | 'Pricing & Menu Mix' | 'Channel & Aggregator' | 'Labour & OpEx' | 'Data Hygiene';
+          priority: 'P1' | 'P2' | 'P3';
+          estimatedImpact: string;
+          groundedEvidence: string;
+          actionSteps: string[];
+        }>;
+      }>({
+        restaurantId,
+        ownerUid: uid,
+        idToken: token,
+        moduleId: 'financial_intelligence',
+        taskType: 'financial_intelligence',
+        agentName: 'LocalBoost Cost Optimization Specialist',
+        systemPrompt: [
+          'You are a senior South Indian restaurant financial controller and menu engineering advisor for Paanagam.',
+          'CRITICAL ZERO-FABRICATION RULE: Base every recommendation STRICTLY on the verified JSON metrics provided.',
+          'NEVER invent sales figures, food cost percentages, vendor prices, or EBITDA amounts when fields are null or unverified.',
+          'If POS sales, FIFO BOM recipes, purchase lots, or operating expenses are missing, explicitly prioritize data-sync steps before projecting Rupee savings.',
+          'Return valid JSON matching: { "executiveSummary": string, "dataCompletenessNote": string, "priorityActions": [{ "title": string, "category": "COGS & Recipes"|"Pricing & Menu Mix"|"Channel & Aggregator"|"Labour & OpEx"|"Data Hygiene", "priority": "P1"|"P2"|"P3", "estimatedImpact": string, "groundedEvidence": string, "actionSteps": string[] }] }.',
+        ].join(' '),
+        userPrompt: `Analyze this verified read-only POS & Unit Economics snapshot and produce a practical Cost Optimization Plan (3 to 5 prioritized actions) in INR (₹):\n\n${JSON.stringify(
+          verifiedFactPayload,
+          null,
+          2
+        )}`,
+        temperature: 0.2,
+        maxTokens: 1400,
+        validate: (parsed: any) => {
+          const validCats = new Set([
+            'COGS & Recipes',
+            'Pricing & Menu Mix',
+            'Channel & Aggregator',
+            'Labour & OpEx',
+            'Data Hygiene',
+          ]);
+          const validPri = new Set(['P1', 'P2', 'P3']);
+          const actions = Array.isArray(parsed?.priorityActions)
+            ? parsed.priorityActions.slice(0, 6).map((a: any) => ({
+                title: String(a?.title || 'Action Item').slice(0, 140),
+                category: (validCats.has(String(a?.category))
+                  ? String(a.category)
+                  : 'COGS & Recipes') as
+                  | 'COGS & Recipes'
+                  | 'Pricing & Menu Mix'
+                  | 'Channel & Aggregator'
+                  | 'Labour & OpEx'
+                  | 'Data Hygiene',
+                priority: (validPri.has(String(a?.priority)) ? String(a.priority) : 'P2') as
+                  | 'P1'
+                  | 'P2'
+                  | 'P3',
+                estimatedImpact: String(a?.estimatedImpact || 'Depends on verified POS baseline').slice(0, 160),
+                groundedEvidence: String(a?.groundedEvidence || 'Grounded in current POS summary').slice(0, 240),
+                actionSteps: Array.isArray(a?.actionSteps)
+                  ? a.actionSteps.slice(0, 4).map((s: any) => String(s).slice(0, 200))
+                  : [],
+              }))
+            : [];
+          return {
+            executiveSummary: String(
+              parsed?.executiveSummary ||
+                'Cost optimization review completed against verified POS and FIFO unit economics.'
+            ).slice(0, 600),
+            dataCompletenessNote: String(
+              parsed?.dataCompletenessNote ||
+                (summary.marginWaterfall.ebitda.missingSources.length > 0
+                  ? `Unverified inputs: ${summary.marginWaterfall.ebitda.missingSources.join(', ')}.`
+                  : 'All core revenue, FIFO COGS, and staff OpEx inputs are verified.')
+            ).slice(0, 320),
+            priorityActions: actions,
+          };
+        },
+      });
+
+      await writeOrgAudit({
+        organisationId: req.organisationId!,
+        restaurantId,
+        ownerUid: uid,
+        action: 'financial.cost_optimization_plan_generated',
+        entityType: 'financial_plan',
+        entityId: `${restaurantId}-${windowKey}`,
+        metadata: {
+          window: windowKey,
+          provider: aiResult.provider,
+          model: aiResult.model,
+          actionsCount: aiResult.response.priorityActions.length,
+        },
+        idToken: token,
+      });
+
+      res.json({
+        generatedAt: new Date().toISOString(),
+        window: summary.window,
+        windowLabel: summary.windowLabel,
+        provider: aiResult.provider,
+        model: aiResult.model,
+        plan: aiResult.response,
+      });
+    } catch (error: any) {
+      return handleAiRouteError(res, error, 'Failed to generate Cost Optimization Plan.');
+    }
+  }
+);
+
+nativeModulesRouter.post(
+  '/restaurants/:restaurantId/intelligence/close-fiscal-period',
+  requireAuth,
+  requireRole(['owner', 'manager']),
+  async (req: AuthRequest, res: Response) => {
+    try {
+      const restaurantId = Number(req.params.restaurantId);
+      if (!Number.isInteger(restaurantId) || restaurantId <= 0) {
+        return res.status(400).json({ error: 'Invalid restaurantId.' });
+      }
+      const token = req.idToken!;
+      const uid = req.user!.uid;
+      const restaurant = await verifyRestaurantTenant(restaurantId, req.organisationId!, token);
+      if (!restaurant) return res.status(404).json({ error: 'Restaurant not found.' });
+
+      const windowKey = normalizeFinancialWindow(req.body?.window);
+      const customPeriodLabel = String(req.body?.fiscalPeriodLabel || '').trim().slice(0, 80);
+      const notes = String(req.body?.notes || '').trim().slice(0, 500);
+
+      const summary = await loadVerifiedPosFinancialSummary({
+        restaurantId,
+        restaurantName: String(restaurant.name || 'Paanagam'),
+        organisationId: req.organisationId!,
+        uid,
+        idToken: token,
+        window: windowKey,
+      });
+
+      const periodLabel = customPeriodLabel || summary.fiscalPeriodLabel;
+      const closeRecordId = nextNumericId();
+      const closedAt = new Date().toISOString();
+
+      await writeOrgAudit({
+        organisationId: req.organisationId!,
+        restaurantId,
+        ownerUid: uid,
+        action: 'financial.fiscal_period_closed',
+        entityType: 'fiscal_period_close',
+        entityId: closeRecordId,
+        metadata: {
+          fiscalPeriodLabel: periodLabel,
+          window: windowKey,
+          dateRange: summary.dateRange,
+          grossSales: summary.kpis.totalGrossSales.value,
+          netSales: summary.kpis.totalGrossSales.netSales,
+          foodCostPct: summary.kpis.foodBeverageCost.pct,
+          ebitdaAmount: summary.marginWaterfall.ebitda.amount,
+          ebitdaPct: summary.marginWaterfall.ebitda.marginPct,
+          orderCount: summary.kpis.avgTicketSize.orderCount,
+          notes,
+          readOnlyPosVerified: true,
+        },
+        idToken: token,
+      });
+
+      res.json({
+        closed: true,
+        closeRecordId,
+        fiscalPeriodLabel: periodLabel,
+        window: windowKey,
+        closedAt,
+        closedByRole: req.memberRole || 'owner',
+        snapshot: {
+          grossSales: summary.kpis.totalGrossSales.value,
+          netSales: summary.kpis.totalGrossSales.netSales,
+          foodCostPct: summary.kpis.foodBeverageCost.pct,
+          ebitdaAmount: summary.marginWaterfall.ebitda.amount,
+          orderCount: summary.kpis.avgTicketSize.orderCount,
+        },
+      });
+    } catch (error: any) {
+      res.status(500).json({ error: error.message || 'Failed to close fiscal period.' });
+    }
+  }
+);
+

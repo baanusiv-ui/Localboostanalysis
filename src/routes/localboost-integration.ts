@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
-import { Router, Request, Response } from 'express';
-import { db } from '../db/index.js';
+import { Router, type Request, type Response } from 'express';
+import { db } from '../db/index.ts';
 import {
   restaurants,
   organisations,
@@ -11,9 +11,9 @@ import {
   posRecipesBom,
   posPurchaseLots,
   posStockMovements,
-} from '../db/schema.js';
+} from '../db/schema.ts';
 import { eq, and } from 'drizzle-orm';
-import { isSqlConfigured } from '../db/users.js';
+import { isSqlConfigured } from '../db/users.ts';
 import { getAllowedPaanagamHandshakeSecrets } from '../lib/pos-handshake.ts';
 
 export const localboostIntegrationRouter = Router();

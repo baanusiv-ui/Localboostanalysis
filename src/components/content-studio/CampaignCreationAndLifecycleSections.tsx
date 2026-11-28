@@ -736,16 +736,14 @@ export function AiCaptionStudioSection({
               AI Caption Provider
             </label>
             <select
-              value={captionProvider}
+              value={captionProvider === 'openrouter' ? 'gemini' : captionProvider}
               onChange={(e) =>
                 setCaptionProvider(e.target.value as 'auto' | 'openrouter' | 'gemini' | 'openai')
               }
               className="w-full px-2.5 py-1.5 border border-slate-300 rounded-md bg-white"
             >
-              <option value="auto">Automatic (OpenRouter → Gemini)</option>
-              <option value="openrouter">OpenRouter Free/Paid</option>
-              <option value="gemini">Google Gemini</option>
-              <option value="openai">OpenAI GPT</option>
+              <option value="gemini">Built-in Google Gemini (Recommended)</option>
+              <option value="auto">Automatic (Built-in Gemini)</option>
             </select>
           </div>
           <div>
@@ -954,7 +952,7 @@ export function ImageGenerationSection({
   }) => Promise<void>;
   onCheckPoyoStatus?: (assetId: number, dailyCampaignId: number | null) => Promise<void>;
 }) {
-  const [imageEngine, setImageEngine] = useState<'openrouter' | 'poyo' | 'gemini'>('openrouter');
+  const [imageEngine, setImageEngine] = useState<'openrouter' | 'poyo' | 'gemini'>('gemini');
   const [visualPreset, setVisualPreset] = useState(VISUAL_PRESETS[0]);
   const [aspectRatio, setAspectRatio] = useState<
     '1:1' | '16:9' | '9:16' | '3:2' | '2:3' | '4:3' | '3:4' | 'auto'
@@ -1017,31 +1015,16 @@ export function ImageGenerationSection({
   return (
     <div className="space-y-6">
       {/* Unified Image Provider Architecture Banner */}
-      <div className="bg-slate-900 text-white rounded-lg p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 text-xs">
+      <div className="bg-[#3B261C] text-[#FFF8E7] rounded-lg p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 text-xs">
         <div className="space-y-1">
           <div className="flex flex-wrap items-center gap-2">
-            <span className="px-2 py-0.5 text-[10px] font-mono uppercase bg-blue-600 text-white rounded">
-              Unified Image Studio
-            </span>
             <span className="font-semibold">
-              GPT Image 2.6 Sunburst (OpenRouter) + PoYo (Nano Banana &amp; FLUX) + Gemini
+              Paanagam Intelligence Image Studio — Built-in Gemini AI
             </span>
           </div>
-          <p className="text-slate-300 text-[11px]">
-            Sunburst (<code className="text-blue-300">openai/gpt-image-2.6-sunburst</code> via OpenRouter{' '}
-            <code className="text-blue-300">/images</code>) supports quality tiers, PNG/JPEG/WEBP/GIF, extended ratios &amp; reference-image editing. PoYo (<code className="text-blue-300">nano-banana</code> / <code className="text-blue-300">flux-3-klein</code>) remains independent for culinary tasks.
+          <p className="text-[#D4C2AD] text-[11px]">
+            Powered by server-side <code className="text-[#D6A437]">gemini-3.1-flash-lite-image</code> for authentic South Indian café photography.
           </p>
-        </div>
-        <div className="shrink-0 flex flex-wrap gap-2">
-          <span
-            className={`px-2.5 py-1 rounded font-mono text-[11px] ${
-              poyoInfo?.configured
-                ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
-                : 'bg-slate-800 text-slate-300 border border-slate-700'
-            }`}
-          >
-            {poyoInfo?.configured ? 'PoYo Key Ready' : 'PoYo Key Optional'}
-          </span>
         </div>
       </div>
 
@@ -1049,24 +1032,24 @@ export function ImageGenerationSection({
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
           <div>
             <h2 className="text-sm font-semibold text-slate-900 flex items-center gap-2">
-              <ImageIcon className="w-4 h-4 text-blue-700" />
-              <span>Image Engine &amp; Reference-Image Editor</span>
+              <ImageIcon className="w-4 h-4 text-[#C66A32]" />
+              <span>Built-in Gemini Image Studio</span>
             </h2>
             <p className="text-xs text-slate-600 mt-0.5">
-              Choose GPT Image 2.6 Sunburst for high-control generation/editing or PoYo async culinary photography.
+              Generate brand-consistent Paanagam Café visuals directly via server-side Gemini.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2 text-xs">
             <button
               type="button"
-              onClick={() => setImageEngine('openrouter')}
+              onClick={() => setImageEngine('gemini')}
               className={`px-3 py-1.5 rounded-md border font-medium cursor-pointer ${
-                imageEngine === 'openrouter'
-                  ? 'border-blue-700 bg-blue-50 text-blue-900'
+                imageEngine === 'gemini'
+                  ? 'border-[#3B261C] bg-[#FFF8E7] text-[#3B261C]'
                   : 'border-slate-200 text-slate-700 hover:bg-slate-50'
               }`}
             >
-              GPT Image 2.6 Sunburst
+              Built-in Gemini Image
             </button>
             <button
               type="button"

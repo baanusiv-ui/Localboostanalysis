@@ -1,0 +1,1165 @@
+import { Router, type Response } from 'express';
+import {
+  requireAuth,
+  requireRole,
+  verifyRestaurantTenant,
+  type AuthRequest,
+} from '../middleware/auth.ts';
+import { getDoc, queryCollection, setDoc } from '../db/firestore-rest.ts';
+import {
+  buildRestoreDiffPreview,
+  collectTenantSnapshotFromFirestore,
+  createEncryptedFirestoreBackup,
+  createFirestoreRestoreAdapter,
+  DEFAULT_RETENTION_POLICY,
+  decryptAndVerifyBackupEnvelope,
+  downloadGoogleDriveBackupFile,
+  executeSafeTestDataCleanup,
+  executeStagedRestore,
+  listBackupManifests,
+  listGoogleDriveBackupFiles,
+  scanTestDataForRestaurant,
+  stripSensitiveFields,
+  type BackupRetentionPolicy,
+  type EncryptedBackupEnvelope,
+} from '../services/encrypted-backup-service.ts';
+import {
+  enqueuePublishingJob,
+  getMasterSchedulerHeartbeat,
+  inspectConnectedServices,
+  listPublishingJobs,
+  runSafeSelfRepair,
+  runSystemHealthDiagnostics,
+} from '../services/self-healing-service.ts';
+import {
+  generatePaanagamDailyBriefing,
+  PAANAGAM_GEMINI_IMAGE_MODEL,
+  PAANAGAM_GEMINI_TEXT_MODEL,
+} from '../services/paanagam-gemini-intelligence.ts';
+
+export const masterUpgradeRouter = Router();
+
+export interface AppPreferencesDoc {
+  id: 'default';
+  restaurantId: number;
+  ownerUid: string;
+  theme: 'light' | 'dark';
+  aiLanguage: 'bilingual' | 'tamil' | 'english';
+  openingDateIso: string | null;
+  backupScheduleIst: string; // e.g. '02:00'
+  autoBackupEnabled: boolean;
+  retentionPolicy: BackupRetentionPolicy;
+  updatedAt: string;
+}
+
+const DEFAULT_PREFERENCES = (restaurantId: number, ownerUid: string): AppPreferencesDoc => ({
+  id: 'default',
+  restaurantId,
+  ownerUid,
+  theme: 'light',
+  aiLanguage: 'bilingual',
+  openingDateIso: null,
+  backupScheduleIst: '02:00',
+  autoBackupEnabled: true,
+  retentionPolicy: { ...DEFAULT_RETENTION_POLICY },
+  updatedAt: new Date().toISOString(),
+});
+
+async function verifyMasterOwner(
+  req: AuthRequest,
+  res: Response
+): Promise<{
+  restaurantId: number;
+  organisationId: number;
+  restaurant: Record<string, any>;
+  ownerUid: string;
+  ownerEmail: string;
+  idToken: string;
+} | null> {
+  const restaurantId = Number(req.params.restaurantId);
+  if (!Number.isFinite(restaurantId) || restaurantId <= 0) {
+    res.status(400).json({ error: 'Invalid restaurantId.' });
+    return null;
+  }
+  const uid = req.user?.uid;
+  const token = req.idToken;
+  if (!uid || !token || !req.organisationId) {
+    res.status(401).json({ error: 'Authentication required.' });
+    return null;
+  }
+  if (req.memberRole !== 'owner') {
+    res.status(403).json({ error: 'Owner authorization required.' });
+    return null;
+  }
+  const restaurant = await verifyRestaurantTenant(restaurantId, req.organisationId, token);
+  if (!restaurant || restaurant.ownerUid !== uid) {
+    res.status(403).json({ error: 'Restaurant ownership verification failed.' });
+    return null;
+  }
+  return {
+    restaurantId,
+    organisationId: req.organisationId,
+    restaurant,
+    ownerUid: uid,
+    ownerEmail: req.user?.email || '',
+    idToken: token,
+  };
+}
+
+function resolveDateRangeWindow(
+  rangeParam: string,
+  fromParam?: string,
+  toParam?: string
+): { rangeKey: string; label: string; startMs: number; endMs: number; days: number } {
+  const now = new Date();
+  const endMs = toParam && !Number.isNaN(Date.parse(toParam)) ? Date.parse(toParam) : now.getTime();
+  const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+
+  switch (rangeParam) {
+    case 'today':
+      return { rangeKey: 'today', label: 'Today', startMs: startOfToday, endMs: now.getTime(), days: 1 };
+    case 'yesterday':
+      return {
+        rangeKey: 'yesterday',
+        label: 'Yesterday',
+        startMs: startOfToday - 24 * 60 * 60 * 1000,
+        endMs: startOfToday - 1,
+        days: 1,
+      };
+    case '7d':
+      return {
+        rangeKey: '7d',
+        label: 'Last 7 Days',
+        startMs: now.getTime() - 7 * 24 * 60 * 60 * 1000,
+        endMs: now.getTime(),
+        days: 7,
+      };
+    case '90d':
+      return {
+        rangeKey: '90d',
+        label: 'Last 90 Days',
+        startMs: now.getTime() - 90 * 24 * 60 * 60 * 1000,
+        endMs: now.getTime(),
+        days: 90,
+      };
+    case 'custom': {
+      const startMs =
+        fromParam && !Number.isNaN(Date.parse(fromParam))
+          ? Date.parse(fromParam)
+          : endMs - 30 * 24 * 60 * 60 * 1000;
+      const days = Math.max(1, Math.ceil((endMs - startMs) / (24 * 60 * 60 * 1000)));
+      return { rangeKey: 'custom', label: `Custom (${days}d)`, startMs, endMs, days };
+    }
+    case '30d':
+    default:
+      return {
+        rangeKey: '30d',
+        label: 'Last 30 Days',
+        startMs: now.getTime() - 30 * 24 * 60 * 60 * 1000,
+        endMs: now.getTime(),
+        days: 30,
+      };
+  }
+}
+
+function getDocTimestampMs(doc: Record<string, any>): number | null {
+  const candidates = [
+    doc.createdAt,
+    doc.reviewedAt,
+    doc.publishedAt,
+    doc.scheduledAtIst,
+    doc.timestamp,
+    doc.updatedAt,
+  ];
+  for (const c of candidates) {
+    if (typeof c === 'string' && c.trim()) {
+      const parsed = Date.parse(c);
+      if (!Number.isNaN(parsed)) return parsed;
+    }
+  }
+  return null;
+}
+
+function extractDriveHeader(req: AuthRequest): string | null {
+  const raw = req.header('x-google-drive-token') || '';
+  const trimmed = raw.trim();
+  return trimmed.length > 20 ? trimmed : null;
+}
+
+// ============================================================================
+// 1. Master Dashboard Overview & Live Telemetry
+// ============================================================================
+masterUpgradeRouter.get(
+  '/restaurants/:restaurantId/master/dashboard',
+  requireAuth,
+  requireRole(['owner']),
+  async (req: AuthRequest, res: Response) => {
+    try {
+      const ctx = await verifyMasterOwner(req, res);
+      if (!ctx) return;
+
+      const range = resolveDateRangeWindow(
+        String(req.query.range || '30d'),
+        typeof req.query.from === 'string' ? req.query.from : undefined,
+        typeof req.query.to === 'string' ? req.query.to : undefined
+      );
+
+      const driveToken = extractDriveHeader(req);
+      const [
+        preferencesDoc,
+        reviews,
+        responderReviews,
+        responderReplies,
+        campaigns,
+        whatsappMessages,
+        menuItems,
+        publishingJobs,
+        backups,
+        services,
+      ] = await Promise.all([
+        getDoc<AppPreferencesDoc>(
+          `restaurants/${ctx.restaurantId}/appPreferences/default`,
+          ctx.idToken
+        ).catch(() => null),
+        queryCollection<Record<string, any>>(`restaurants/${ctx.restaurantId}`, 'reviews', [], ctx.idToken).catch(() => []),
+        queryCollection<Record<string, any>>(`restaurants/${ctx.restaurantId}`, 'reviewResponderReviews', [], ctx.idToken).catch(() => []),
+        queryCollection<Record<string, any>>(`restaurants/${ctx.restaurantId}`, 'reviewResponderReplies', [], ctx.idToken).catch(() => []),
+        queryCollection<Record<string, any>>(`restaurants/${ctx.restaurantId}`, 'campaigns', [], ctx.idToken).catch(() => []),
+        queryCollection<Record<string, any>>(`restaurants/${ctx.restaurantId}`, 'whatsappMessages', [], ctx.idToken).catch(() => []),
+        queryCollection<Record<string, any>>(`restaurants/${ctx.restaurantId}`, 'menuItems', [], ctx.idToken).catch(() => []),
+        listPublishingJobs(ctx.restaurantId, ctx.idToken),
+        listBackupManifests(ctx.restaurantId, ctx.idToken),
+        inspectConnectedServices({
+          restaurantId: ctx.restaurantId,
+          idToken: ctx.idToken,
+          googleDriveConnected: Boolean(driveToken),
+        }),
+      ]);
+
+      const prefs = preferencesDoc || DEFAULT_PREFERENCES(ctx.restaurantId, ctx.ownerUid);
+
+      // Merge reviews safely without double-counting
+      const combinedReviews = [
+        ...reviews.map((r) => ({
+          id: String(r.id || r.externalId || ''),
+          rating: Number(r.rating || r.starRating || 0),
+          source: String(r.source || 'google'),
+          text: String(r.comment || r.reviewText || r.text || ''),
+          author: String(r.reviewerName || r.authorName || 'Guest'),
+          createdAt: String(r.reviewedAt || r.createdAt || ''),
+        })),
+        ...responderReviews.map((r) => ({
+          id: String(r.id || r.externalReviewId || ''),
+          rating: Number(r.starRating || r.rating || 0),
+          source: String(r.source || 'google'),
+          text: String(r.reviewText || ''),
+          author: String(r.reviewerName || 'Guest'),
+          createdAt: String(r.reviewedAt || r.createdAt || ''),
+        })),
+      ];
+
+      const inRangeReviews = combinedReviews.filter((r) => {
+        const ts = r.createdAt ? Date.parse(r.createdAt) : NaN;
+        if (Number.isNaN(ts)) return true;
+        return ts >= range.startMs && ts <= range.endMs;
+      });
+
+      const ratedReviews = combinedReviews.filter((r) => r.rating > 0);
+      const avgRating =
+        ratedReviews.length > 0
+          ? Number(
+              (ratedReviews.reduce((acc, r) => acc + r.rating, 0) / ratedReviews.length).toFixed(2)
+            )
+          : null;
+
+      const positiveCount = inRangeReviews.filter((r) => r.rating >= 4).length;
+      const neutralCount = inRangeReviews.filter((r) => r.rating === 3).length;
+      const negativeCount = inRangeReviews.filter((r) => r.rating > 0 && r.rating <= 2).length;
+
+      const pendingReplyDrafts = responderReplies.filter(
+        (rep) => rep.status === 'pending_approval' || rep.status === 'manual_paste_required'
+      ).length;
+
+      const inRangeCampaigns = campaigns.filter((c) => {
+        const ts = getDocTimestampMs(c);
+        return ts === null || (ts >= range.startMs && ts <= range.endMs);
+      });
+      const publishedCampaigns = inRangeCampaigns.filter(
+        (c) => String(c.status || '').toLowerCase() === 'published'
+      ).length;
+
+      const inRangeWhatsapp = whatsappMessages.filter((m) => {
+        const ts = getDocTimestampMs(m);
+        return ts === null || (ts >= range.startMs && ts <= range.endMs);
+      });
+      const unreadWhatsapp = inRangeWhatsapp.filter(
+        (m) => m.direction === 'inbound' && !m.repliedAt
+      ).length;
+
+      // Build daily trend buckets strictly from verified timestamps (never fabricated)
+      const dayBuckets = new Map<
+        string,
+        { date: string; reviews: number; campaigns: number; whatsapp: number }
+      >();
+      const bucketDays = Math.min(range.days, 30);
+      for (let i = bucketDays - 1; i >= 0; i--) {
+        const d = new Date(range.endMs - i * 24 * 60 * 60 * 1000);
+        const key = d.toISOString().slice(0, 10);
+        dayBuckets.set(key, { date: key, reviews: 0, campaigns: 0, whatsapp: 0 });
+      }
+      for (const r of inRangeReviews) {
+        const key = r.createdAt ? r.createdAt.slice(0, 10) : '';
+        const b = dayBuckets.get(key);
+        if (b) b.reviews++;
+      }
+      for (const c of inRangeCampaigns) {
+        const ts = getDocTimestampMs(c);
+        const key = ts ? new Date(ts).toISOString().slice(0, 10) : '';
+        const b = dayBuckets.get(key);
+        if (b) b.campaigns++;
+      }
+      for (const m of inRangeWhatsapp) {
+        const ts = getDocTimestampMs(m);
+        const key = ts ? new Date(ts).toISOString().slice(0, 10) : '';
+        const b = dayBuckets.get(key);
+        if (b) b.whatsapp++;
+      }
+
+      const gbpSvc = services.find((s) => s.provider === 'google_business_profile');
+      const fbSvc = services.find((s) => s.provider === 'meta_facebook');
+      const igSvc = services.find((s) => s.provider === 'meta_instagram');
+      const waSvc = services.find((s) => s.provider === 'whatsapp_cloud_api');
+
+      const completenessFields = [
+        ctx.restaurant.name,
+        ctx.restaurant.address,
+        ctx.restaurant.phone,
+        ctx.restaurant.cuisine || ctx.restaurant.category,
+        ctx.restaurant.openingHours,
+        ctx.restaurant.googleMapsUrl,
+        gbpSvc?.state === 'CONNECTED',
+        fbSvc?.state === 'CONNECTED',
+      ];
+      const completenessScore = Math.round(
+        (completenessFields.filter(Boolean).length / completenessFields.length) * 100
+      );
+
+      const latestReview = [...combinedReviews]
+        .filter((r) => r.text)
+        .sort((a, b) => Date.parse(b.createdAt || '0') - Date.parse(a.createdAt || '0'))[0] || null;
+
+      const verifiedBackups = backups.filter((b) => b.verified);
+      const latestBackup = verifiedBackups[0] || null;
+
+      let openingCountdownDays: number | null = null;
+      if (prefs.openingDateIso) {
+        const diffMs = Date.parse(prefs.openingDateIso) - Date.now();
+        if (!Number.isNaN(diffMs)) {
+          openingCountdownDays = Math.ceil(diffMs / (24 * 60 * 60 * 1000));
+        }
+      }
+
+      res.json({
+        generatedAt: new Date().toISOString(),
+        range,
+        preferences: prefs,
+        openingCountdownDays,
+        placeCard: {
+          restaurantId: ctx.restaurantId,
+          name: String(ctx.restaurant.name || 'Paanagam Café'),
+          logoUrl: '/src/assets/images/restaurant_brand_mark_1794876830447.jpg',
+          address: String(ctx.restaurant.address || ctx.restaurant.city || 'Address not set'),
+          city: String(ctx.restaurant.city || ''),
+          category: String(ctx.restaurant.cuisine || ctx.restaurant.category || 'South Indian Café & Traditional Beverages'),
+          phone: String(ctx.restaurant.phone || ''),
+          openingHours: String(ctx.restaurant.openingHours || 'Not set'),
+          googleMapsUrl: String(ctx.restaurant.googleMapsUrl || ''),
+          facebookUrl: String(ctx.restaurant.facebookUrl || ''),
+          instagramUrl: String(ctx.restaurant.instagramUrl || ''),
+          whatsappConnected: waSvc?.state === 'CONNECTED',
+          googleConnected: gbpSvc?.state === 'CONNECTED',
+          googleRating: avgRating,
+          googleReviewCount: ratedReviews.length > 0 ? ratedReviews.length : null,
+          latestReview: latestReview
+            ? {
+                author: latestReview.author,
+                rating: latestReview.rating,
+                source: latestReview.source,
+                text: latestReview.text.slice(0, 180),
+                createdAt: latestReview.createdAt,
+              }
+            : null,
+          completenessScore,
+          visibilityMetrics: {
+            profileViews: gbpSvc?.state === 'CONNECTED' ? (ctx.restaurant.gbpViews ?? null) : null,
+            directionRequests: gbpSvc?.state === 'CONNECTED' ? (ctx.restaurant.gbpDirections ?? null) : null,
+            callClicks: gbpSvc?.state === 'CONNECTED' ? (ctx.restaurant.gbpCalls ?? null) : null,
+            statusLabel: gbpSvc?.state === 'CONNECTED' ? 'Awaiting Sync' : 'Not Available',
+          },
+        },
+        kpis: {
+          googleRating: avgRating,
+          totalReviews: combinedReviews.length,
+          reviewsInRange: inRangeReviews.length,
+          pendingReplyDrafts,
+          publishedCampaigns,
+          scheduledPosts: publishingJobs.filter((j) => j.status === 'scheduled' || j.status === 'queued').length,
+          whatsappConversations: inRangeWhatsapp.length,
+          unreadWhatsapp,
+          menuItemsCount: menuItems.length,
+          connectedServicesCount: services.filter((s) => s.state === 'CONNECTED').length,
+          totalServicesCount: services.length,
+          verifiedBackupsCount: verifiedBackups.length,
+          lastBackupAt: latestBackup?.createdAt || null,
+        },
+        sentimentBreakdown: [
+          { name: 'Positive (4-5★)', value: positiveCount, fill: '#2E7D5B' },
+          { name: 'Neutral (3★)', value: neutralCount, fill: '#D6A437' },
+          { name: 'Negative (1-2★)', value: negativeCount, fill: '#C66A32' },
+        ],
+        channelComparison: [
+          {
+            channel: 'Google Business',
+            status: gbpSvc?.state || 'DISCONNECTED',
+            activity: inRangeReviews.filter((r) => r.source.toLowerCase().includes('google')).length,
+          },
+          {
+            channel: 'Facebook',
+            status: fbSvc?.state || 'DISCONNECTED',
+            activity: inRangeReviews.filter((r) => r.source.toLowerCase().includes('facebook') || r.source.toLowerCase().includes('meta')).length,
+          },
+          {
+            channel: 'Instagram',
+            status: igSvc?.state || 'DISCONNECTED',
+            activity: inRangeCampaigns.filter((c) => String(c.channel || '').toLowerCase().includes('insta')).length,
+          },
+          {
+            channel: 'WhatsApp',
+            status: waSvc?.state || 'DISCONNECTED',
+            activity: inRangeWhatsapp.length,
+          },
+        ],
+        dailyTrendSeries: Array.from(dayBuckets.values()),
+        services,
+        freshness: {
+          dashboardComputedAt: new Date().toISOString(),
+          scheduler: getMasterSchedulerHeartbeat(),
+          gbpLastSyncAt: gbpSvc?.lastSyncedAt || null,
+          metaLastSyncAt: fbSvc?.lastSyncedAt || null,
+          whatsappLastSyncAt: waSvc?.lastSyncedAt || null,
+        },
+      });
+    } catch (error: any) {
+      res.status(500).json({ error: error?.message || 'Failed to load Paanagam Intelligence dashboard.' });
+    }
+  }
+);
+
+// ============================================================================
+// 2. Preferences (Theme, AI, Opening Date, Backup Retention)
+// ============================================================================
+masterUpgradeRouter.get(
+  '/restaurants/:restaurantId/master/preferences',
+  requireAuth,
+  requireRole(['owner']),
+  async (req: AuthRequest, res: Response) => {
+    try {
+      const ctx = await verifyMasterOwner(req, res);
+      if (!ctx) return;
+
+      const existing = await getDoc<AppPreferencesDoc>(
+        `restaurants/${ctx.restaurantId}/appPreferences/default`,
+        ctx.idToken
+      ).catch(() => null);
+
+      res.json({
+        preferences: existing || DEFAULT_PREFERENCES(ctx.restaurantId, ctx.ownerUid),
+        aiEngine: {
+          primaryProvider: 'gemini',
+          textModel: PAANAGAM_GEMINI_TEXT_MODEL,
+          imageModel: PAANAGAM_GEMINI_IMAGE_MODEL,
+          serverSideOnly: true,
+        },
+      });
+    } catch (error: any) {
+      res.status(500).json({ error: error?.message || 'Failed to load preferences.' });
+    }
+  }
+);
+
+masterUpgradeRouter.put(
+  '/restaurants/:restaurantId/master/preferences',
+  requireAuth,
+  requireRole(['owner']),
+  async (req: AuthRequest, res: Response) => {
+    try {
+      const ctx = await verifyMasterOwner(req, res);
+      if (!ctx) return;
+
+      const existing =
+        (await getDoc<AppPreferencesDoc>(
+          `restaurants/${ctx.restaurantId}/appPreferences/default`,
+          ctx.idToken
+        ).catch(() => null)) || DEFAULT_PREFERENCES(ctx.restaurantId, ctx.ownerUid);
+
+      const theme = req.body?.theme === 'dark' ? 'dark' : req.body?.theme === 'light' ? 'light' : existing.theme;
+      const aiLanguage = ['bilingual', 'tamil', 'english'].includes(req.body?.aiLanguage)
+        ? req.body.aiLanguage
+        : existing.aiLanguage;
+      const openingDateIso =
+        req.body?.openingDateIso === null
+          ? null
+          : typeof req.body?.openingDateIso === 'string' && req.body.openingDateIso.trim()
+            ? req.body.openingDateIso.trim()
+            : existing.openingDateIso;
+      const backupScheduleIst =
+        typeof req.body?.backupScheduleIst === 'string' && /^\d{2}:\d{2}$/.test(req.body.backupScheduleIst)
+          ? req.body.backupScheduleIst
+          : existing.backupScheduleIst;
+      const autoBackupEnabled =
+        typeof req.body?.autoBackupEnabled === 'boolean'
+          ? req.body.autoBackupEnabled
+          : existing.autoBackupEnabled;
+
+      const rawRet = req.body?.retentionPolicy;
+      const retentionPolicy: BackupRetentionPolicy = {
+        dailyCount: Math.max(1, Math.min(30, Number(rawRet?.dailyCount ?? existing.retentionPolicy.dailyCount) || 7)),
+        weeklyCount: Math.max(1, Math.min(24, Number(rawRet?.weeklyCount ?? existing.retentionPolicy.weeklyCount) || 4)),
+        monthlyCount: Math.max(1, Math.min(36, Number(rawRet?.monthlyCount ?? existing.retentionPolicy.monthlyCount) || 12)),
+      };
+
+      const nextPrefs: AppPreferencesDoc = {
+        id: 'default',
+        restaurantId: ctx.restaurantId,
+        ownerUid: ctx.ownerUid,
+        theme,
+        aiLanguage,
+        openingDateIso,
+        backupScheduleIst,
+        autoBackupEnabled,
+        retentionPolicy,
+        updatedAt: new Date().toISOString(),
+      };
+
+      await setDoc(
+        `restaurants/${ctx.restaurantId}/appPreferences/default`,
+        nextPrefs,
+        ctx.idToken
+      );
+
+      res.json({ preferences: nextPrefs });
+    } catch (error: any) {
+      res.status(500).json({ error: error?.message || 'Failed to save preferences.' });
+    }
+  }
+);
+
+// ============================================================================
+// 3. Gemini AI Daily Briefing (Tamil + English, Cached, Sandboxed)
+// ============================================================================
+masterUpgradeRouter.post(
+  '/restaurants/:restaurantId/master/ai/daily-briefing',
+  requireAuth,
+  requireRole(['owner']),
+  async (req: AuthRequest, res: Response) => {
+    try {
+      const ctx = await verifyMasterOwner(req, res);
+      if (!ctx) return;
+
+      const bypassCache = req.body?.bypassCache === true;
+      const rangeLabel = String(req.body?.rangeLabel || 'Last 30 Days');
+
+      const [reviews, responderReviews, responderReplies, campaigns, whatsappMessages, menuItems, publishingJobs, services] =
+        await Promise.all([
+          queryCollection<Record<string, any>>(`restaurants/${ctx.restaurantId}`, 'reviews', [], ctx.idToken).catch(() => []),
+          queryCollection<Record<string, any>>(`restaurants/${ctx.restaurantId}`, 'reviewResponderReviews', [], ctx.idToken).catch(() => []),
+          queryCollection<Record<string, any>>(`restaurants/${ctx.restaurantId}`, 'reviewResponderReplies', [], ctx.idToken).catch(() => []),
+          queryCollection<Record<string, any>>(`restaurants/${ctx.restaurantId}`, 'campaigns', [], ctx.idToken).catch(() => []),
+          queryCollection<Record<string, any>>(`restaurants/${ctx.restaurantId}`, 'whatsappMessages', [], ctx.idToken).catch(() => []),
+          queryCollection<Record<string, any>>(`restaurants/${ctx.restaurantId}`, 'menuItems', [], ctx.idToken).catch(() => []),
+          listPublishingJobs(ctx.restaurantId, ctx.idToken),
+          inspectConnectedServices({
+            restaurantId: ctx.restaurantId,
+            idToken: ctx.idToken,
+            googleDriveConnected: Boolean(extractDriveHeader(req)),
+          }),
+        ]);
+
+      const allReviews = [
+        ...reviews.map((r) => ({
+          rating: Number(r.rating || r.starRating || 0),
+          source: String(r.source || 'google'),
+          text: String(r.comment || r.reviewText || ''),
+        })),
+        ...responderReviews.map((r) => ({
+          rating: Number(r.starRating || r.rating || 0),
+          source: String(r.source || 'google'),
+          text: String(r.reviewText || ''),
+        })),
+      ];
+      const rated = allReviews.filter((r) => r.rating > 0);
+      const googleRating =
+        rated.length > 0
+          ? Number((rated.reduce((s, r) => s + r.rating, 0) / rated.length).toFixed(2))
+          : null;
+
+      const briefing = await generatePaanagamDailyBriefing(
+        {
+          restaurantName: String(ctx.restaurant.name || 'Paanagam Café'),
+          city: String(ctx.restaurant.city || 'Tamil Nadu'),
+          rangeLabel,
+          googleRating,
+          googleReviewCount: rated.length > 0 ? rated.length : null,
+          totalReviewsSynced: allReviews.length,
+          positiveReviews: allReviews.filter((r) => r.rating >= 4).length,
+          neutralReviews: allReviews.filter((r) => r.rating === 3).length,
+          negativeReviews: allReviews.filter((r) => r.rating > 0 && r.rating <= 2).length,
+          pendingReplyDrafts: responderReplies.filter(
+            (rep) => rep.status === 'pending_approval' || rep.status === 'manual_paste_required'
+          ).length,
+          publishedCampaigns: campaigns.filter((c) => String(c.status || '').toLowerCase() === 'published').length,
+          scheduledJobs: publishingJobs.filter((j) => j.status === 'scheduled' || j.status === 'queued').length,
+          whatsappMessagesCount: whatsappMessages.length,
+          unreadWhatsappCount: whatsappMessages.filter((m) => m.direction === 'inbound' && !m.repliedAt).length,
+          menuItemCount: menuItems.length,
+          connectedProviders: services.filter((s) => s.state === 'CONNECTED').map((s) => s.label),
+          disconnectedProviders: services.filter((s) => s.state !== 'CONNECTED').map((s) => s.label),
+          recentReviewExcerpts: allReviews.filter((r) => r.text).slice(0, 6),
+        },
+        { bypassCache }
+      );
+
+      res.json({ briefing });
+    } catch (error: any) {
+      res.status(500).json({ error: error?.message || 'Failed to generate AI Daily Briefing.' });
+    }
+  }
+);
+
+// ============================================================================
+// 4. Connected Services & Self-Healing Health Diagnostics
+// ============================================================================
+masterUpgradeRouter.get(
+  '/restaurants/:restaurantId/master/connections',
+  requireAuth,
+  requireRole(['owner']),
+  async (req: AuthRequest, res: Response) => {
+    try {
+      const ctx = await verifyMasterOwner(req, res);
+      if (!ctx) return;
+
+      const driveToken = extractDriveHeader(req);
+      const services = await inspectConnectedServices({
+        restaurantId: ctx.restaurantId,
+        idToken: ctx.idToken,
+        googleDriveConnected: Boolean(driveToken),
+        googleDriveEmail: typeof req.query.driveEmail === 'string' ? req.query.driveEmail : null,
+      });
+
+      res.json({
+        checkedAt: new Date().toISOString(),
+        services,
+      });
+    } catch (error: any) {
+      res.status(500).json({ error: error?.message || 'Failed to inspect connected services.' });
+    }
+  }
+);
+
+masterUpgradeRouter.post(
+  '/restaurants/:restaurantId/master/connections/:provider/test',
+  requireAuth,
+  requireRole(['owner']),
+  async (req: AuthRequest, res: Response) => {
+    try {
+      const ctx = await verifyMasterOwner(req, res);
+      if (!ctx) return;
+
+      const provider = String(req.params.provider || '');
+      const driveToken = extractDriveHeader(req);
+
+      if (provider === 'google_drive_backup') {
+        if (!driveToken) {
+          return res.json({
+            provider,
+            ok: false,
+            state: 'DISCONNECTED',
+            message: 'No active Google Drive session token. Click Connect Google Drive to authorize backup uploads.',
+          });
+        }
+        const files = await listGoogleDriveBackupFiles(driveToken);
+        return res.json({
+          provider,
+          ok: true,
+          state: 'CONNECTED',
+          message: `Google Drive folder "Paanagam Intelligence Backups" verified (${files.length} backup file(s) found).`,
+        });
+      }
+
+      const services = await inspectConnectedServices({
+        restaurantId: ctx.restaurantId,
+        idToken: ctx.idToken,
+        googleDriveConnected: Boolean(driveToken),
+      });
+      const match = services.find((s) => s.provider === provider);
+      if (!match) {
+        return res.status(404).json({ error: `Unknown integration provider "${provider}".` });
+      }
+      res.json({
+        provider,
+        ok: match.state === 'CONNECTED',
+        state: match.state,
+        message: match.healthMessage,
+      });
+    } catch (error: any) {
+      res.status(500).json({
+        ok: false,
+        state: 'DEGRADED',
+        message: error?.message || 'Connection test failed.',
+      });
+    }
+  }
+);
+
+masterUpgradeRouter.get(
+  '/restaurants/:restaurantId/master/health',
+  requireAuth,
+  requireRole(['owner']),
+  async (req: AuthRequest, res: Response) => {
+    try {
+      const ctx = await verifyMasterOwner(req, res);
+      if (!ctx) return;
+
+      const report = await runSystemHealthDiagnostics({
+        restaurantId: ctx.restaurantId,
+        organisationId: ctx.organisationId,
+        idToken: ctx.idToken,
+        googleDriveConnected: Boolean(extractDriveHeader(req)),
+      });
+
+      await setDoc(
+        `restaurants/${ctx.restaurantId}/systemHealthSnapshots/latest`,
+        {
+          id: 'latest',
+          restaurantId: ctx.restaurantId,
+          ownerUid: ctx.ownerUid,
+          overallStatus: report.overallStatus,
+          deadLetterCount: report.deadLetterCount,
+          queuedJobsCount: report.queuedJobsCount,
+          checkedAt: report.checkedAt,
+        },
+        ctx.idToken
+      ).catch(() => {});
+
+      res.json({ health: report });
+    } catch (error: any) {
+      res.status(500).json({ error: error?.message || 'Failed to run system health diagnostics.' });
+    }
+  }
+);
+
+masterUpgradeRouter.post(
+  '/restaurants/:restaurantId/master/health/repair',
+  requireAuth,
+  requireRole(['owner']),
+  async (req: AuthRequest, res: Response) => {
+    try {
+      const ctx = await verifyMasterOwner(req, res);
+      if (!ctx) return;
+
+      const repair = await runSafeSelfRepair({
+        restaurantId: ctx.restaurantId,
+        organisationId: ctx.organisationId,
+        ownerUid: ctx.ownerUid,
+        idToken: ctx.idToken,
+        googleDriveConnected: Boolean(extractDriveHeader(req)),
+      });
+      res.json({ repair });
+    } catch (error: any) {
+      res.status(500).json({ error: error?.message || 'Safe repair failed.' });
+    }
+  }
+);
+
+// ============================================================================
+// 5. Durable Publishing Jobs (Asia/Kolkata, Idempotent)
+// ============================================================================
+masterUpgradeRouter.get(
+  '/restaurants/:restaurantId/master/publishing-jobs',
+  requireAuth,
+  requireRole(['owner']),
+  async (req: AuthRequest, res: Response) => {
+    try {
+      const ctx = await verifyMasterOwner(req, res);
+      if (!ctx) return;
+      const jobs = await listPublishingJobs(ctx.restaurantId, ctx.idToken);
+      res.json({ jobs, timezone: 'Asia/Kolkata' });
+    } catch (error: any) {
+      res.status(500).json({ error: error?.message || 'Failed to list publishing jobs.' });
+    }
+  }
+);
+
+masterUpgradeRouter.post(
+  '/restaurants/:restaurantId/master/publishing-jobs',
+  requireAuth,
+  requireRole(['owner']),
+  async (req: AuthRequest, res: Response) => {
+    try {
+      const ctx = await verifyMasterOwner(req, res);
+      if (!ctx) return;
+
+      const channel = req.body?.channel;
+      const validChannels = ['facebook', 'instagram', 'google_business_profile', 'whatsapp'];
+      if (!validChannels.includes(channel)) {
+        return res.status(400).json({ error: 'Invalid channel.' });
+      }
+      const title = String(req.body?.title || '').trim();
+      const caption = String(req.body?.caption || '').trim();
+      const scheduledAtIst = String(req.body?.scheduledAtIst || '').trim();
+      if (!title || !caption || !scheduledAtIst || Number.isNaN(Date.parse(scheduledAtIst))) {
+        return res.status(400).json({ error: 'title, caption, and valid scheduledAtIst are required.' });
+      }
+
+      const result = await enqueuePublishingJob({
+        restaurantId: ctx.restaurantId,
+        ownerUid: ctx.ownerUid,
+        idToken: ctx.idToken,
+        channel,
+        title,
+        caption,
+        scheduledAtIst,
+      });
+
+      res.status(result.deduplicated ? 200 : 201).json(result);
+    } catch (error: any) {
+      res.status(500).json({ error: error?.message || 'Failed to schedule publishing job.' });
+    }
+  }
+);
+
+masterUpgradeRouter.post(
+  '/restaurants/:restaurantId/master/publishing-jobs/:jobId/retry',
+  requireAuth,
+  requireRole(['owner']),
+  async (req: AuthRequest, res: Response) => {
+    try {
+      const ctx = await verifyMasterOwner(req, res);
+      if (!ctx) return;
+      const jobId = String(req.params.jobId || '').replace(/[^a-zA-Z0-9_-]/g, '');
+      const existing = await getDoc<Record<string, any>>(
+        `restaurants/${ctx.restaurantId}/publishingJobs/${jobId}`,
+        ctx.idToken
+      );
+      if (!existing) {
+        return res.status(404).json({ error: 'Publishing job not found.' });
+      }
+      const updated = {
+        ...existing,
+        status: 'retrying',
+        nextRetryAt: new Date(Date.now() + 60_000).toISOString(),
+        updatedAt: new Date().toISOString(),
+      };
+      await setDoc(
+        `restaurants/${ctx.restaurantId}/publishingJobs/${jobId}`,
+        updated,
+        ctx.idToken
+      );
+      res.json({ job: updated });
+    } catch (error: any) {
+      res.status(500).json({ error: error?.message || 'Failed to retry publishing job.' });
+    }
+  }
+);
+
+// ============================================================================
+// 6. AES-256-GCM Encrypted Backup & 11-Step Staged Restore
+// ============================================================================
+masterUpgradeRouter.get(
+  '/restaurants/:restaurantId/master/backups',
+  requireAuth,
+  requireRole(['owner']),
+  async (req: AuthRequest, res: Response) => {
+    try {
+      const ctx = await verifyMasterOwner(req, res);
+      if (!ctx) return;
+
+      const manifests = await listBackupManifests(ctx.restaurantId, ctx.idToken);
+      const driveToken = extractDriveHeader(req);
+      let driveFiles: Array<{ id: string; name: string; createdTime: string; size: number }> = [];
+      let driveError: string | null = null;
+
+      if (driveToken) {
+        try {
+          driveFiles = await listGoogleDriveBackupFiles(driveToken);
+        } catch (err: any) {
+          driveError = err?.message || 'Unable to list Google Drive backups.';
+        }
+      }
+
+      res.json({
+        manifests,
+        driveConnected: Boolean(driveToken),
+        driveFiles,
+        driveError,
+        retentionPolicy: DEFAULT_RETENTION_POLICY,
+      });
+    } catch (error: any) {
+      res.status(500).json({ error: error?.message || 'Failed to list encrypted backups.' });
+    }
+  }
+);
+
+masterUpgradeRouter.post(
+  '/restaurants/:restaurantId/master/backups/create',
+  requireAuth,
+  requireRole(['owner']),
+  async (req: AuthRequest, res: Response) => {
+    try {
+      const ctx = await verifyMasterOwner(req, res);
+      if (!ctx) return;
+
+      const passphrase = String(req.body?.passphrase || '');
+      if (passphrase.length < 10) {
+        return res.status(400).json({
+          error: 'Recovery passphrase must be at least 10 characters long and is never stored on the server.',
+        });
+      }
+
+      const tier = ['daily', 'weekly', 'monthly', 'manual'].includes(req.body?.tier)
+        ? req.body.tier
+        : 'manual';
+      const uploadToDrive = req.body?.uploadToDrive === true;
+      const driveToken = uploadToDrive ? extractDriveHeader(req) : null;
+
+      const { envelope, manifest, prunedCount } = await createEncryptedFirestoreBackup({
+        restaurantId: ctx.restaurantId,
+        restaurantName: String(ctx.restaurant.name || 'Paanagam Café'),
+        ownerUid: ctx.ownerUid,
+        idToken: ctx.idToken,
+        passphrase,
+        tier,
+        googleDriveAccessToken: driveToken,
+        notes: typeof req.body?.notes === 'string' ? req.body.notes.slice(0, 200) : '',
+      });
+
+      res.status(201).json({
+        manifest,
+        envelope,
+        prunedCount,
+      });
+    } catch (error: any) {
+      res.status(500).json({ error: error?.message || 'Encrypted backup creation failed.' });
+    }
+  }
+);
+
+masterUpgradeRouter.post(
+  '/restaurants/:restaurantId/master/backups/restore/preview',
+  requireAuth,
+  requireRole(['owner']),
+  async (req: AuthRequest, res: Response) => {
+    try {
+      const ctx = await verifyMasterOwner(req, res);
+      if (!ctx) return;
+
+      const passphrase = String(req.body?.passphrase || '');
+      if (passphrase.length < 10) {
+        return res.status(400).json({ error: 'Recovery passphrase is required (minimum 10 characters).' });
+      }
+
+      let envelope: EncryptedBackupEnvelope | null = req.body?.envelope || null;
+      const driveFileId = typeof req.body?.driveFileId === 'string' ? req.body.driveFileId.trim() : '';
+      if (!envelope && driveFileId) {
+        const driveToken = extractDriveHeader(req);
+        if (!driveToken) {
+          return res.status(400).json({ error: 'Google Drive session required to load backup from Drive.' });
+        }
+        envelope = await downloadGoogleDriveBackupFile(driveToken, driveFileId);
+      }
+
+      if (!envelope) {
+        return res.status(400).json({ error: 'Provide either an uploaded backup envelope or a Google Drive file ID.' });
+      }
+
+      const { payload } = decryptAndVerifyBackupEnvelope(envelope, passphrase);
+      const current = await collectTenantSnapshotFromFirestore(ctx.restaurantId, ctx.idToken);
+      const preview = buildRestoreDiffPreview(envelope, payload, current.collections);
+
+      res.json({ preview, envelope });
+    } catch (error: any) {
+      res.status(400).json({ error: error?.message || 'Backup decryption or verification failed.' });
+    }
+  }
+);
+
+masterUpgradeRouter.post(
+  '/restaurants/:restaurantId/master/backups/restore/apply',
+  requireAuth,
+  requireRole(['owner']),
+  async (req: AuthRequest, res: Response) => {
+    try {
+      const ctx = await verifyMasterOwner(req, res);
+      if (!ctx) return;
+
+      const passphrase = String(req.body?.passphrase || '');
+      const mode = req.body?.mode === 'full_replace' ? 'full_replace' : 'merge';
+      const confirmFullReplace = req.body?.confirmFullReplace === true;
+      let envelope: EncryptedBackupEnvelope | null = req.body?.envelope || null;
+
+      if (!envelope && typeof req.body?.driveFileId === 'string' && req.body.driveFileId.trim()) {
+        const driveToken = extractDriveHeader(req);
+        if (!driveToken) {
+          return res.status(400).json({ error: 'Google Drive session required to restore from Drive.' });
+        }
+        envelope = await downloadGoogleDriveBackupFile(driveToken, req.body.driveFileId.trim());
+      }
+
+      if (!envelope) {
+        return res.status(400).json({ error: 'Encrypted backup envelope is required.' });
+      }
+
+      const adapter = createFirestoreRestoreAdapter({
+        restaurantId: ctx.restaurantId,
+        restaurantName: String(ctx.restaurant.name || 'Paanagam Café'),
+        ownerUid: ctx.ownerUid,
+        idToken: ctx.idToken,
+        passphrase,
+      });
+
+      const report = await executeStagedRestore({
+        envelope,
+        passphrase,
+        mode,
+        confirmFullReplace,
+        adapter,
+      });
+
+      res.json({ report });
+    } catch (error: any) {
+      res.status(400).json({ error: error?.message || 'Restore failed.' });
+    }
+  }
+);
+
+// ============================================================================
+// 7. Safe Provenance-Only Test-Data Audit & Cleanup
+// ============================================================================
+masterUpgradeRouter.get(
+  '/restaurants/:restaurantId/master/test-data/preview',
+  requireAuth,
+  requireRole(['owner']),
+  async (req: AuthRequest, res: Response) => {
+    try {
+      const ctx = await verifyMasterOwner(req, res);
+      if (!ctx) return;
+
+      const preview = await scanTestDataForRestaurant(ctx.restaurantId, ctx.idToken);
+      res.json({ preview });
+    } catch (error: any) {
+      res.status(500).json({ error: error?.message || 'Test-data preview scan failed.' });
+    }
+  }
+);
+
+masterUpgradeRouter.post(
+  '/restaurants/:restaurantId/master/test-data/cleanup',
+  requireAuth,
+  requireRole(['owner']),
+  async (req: AuthRequest, res: Response) => {
+    try {
+      const ctx = await verifyMasterOwner(req, res);
+      if (!ctx) return;
+
+      const passphrase = String(req.body?.passphrase || '');
+      const confirmCleanup = req.body?.confirmCleanup === true;
+      if (passphrase.length < 10) {
+        return res.status(400).json({
+          error: 'Provide a recovery passphrase (10+ characters) for the mandatory pre-cleanup encrypted safety backup.',
+        });
+      }
+
+      const report = await executeSafeTestDataCleanup({
+        restaurantId: ctx.restaurantId,
+        restaurantName: String(ctx.restaurant.name || 'Paanagam Café'),
+        ownerUid: ctx.ownerUid,
+        idToken: ctx.idToken,
+        passphrase,
+        confirmCleanup,
+      });
+
+      res.json({ report });
+    } catch (error: any) {
+      res.status(400).json({ error: error?.message || 'Safe test-data cleanup failed.' });
+    }
+  }
+);
+
+// ============================================================================
+// 8. Reports & Sanitized Exports (paanagam-intelligence-* filenames, zero secrets)
+// ============================================================================
+masterUpgradeRouter.get(
+  '/restaurants/:restaurantId/master/reports',
+  requireAuth,
+  requireRole(['owner']),
+  async (req: AuthRequest, res: Response) => {
+    try {
+      const ctx = await verifyMasterOwner(req, res);
+      if (!ctx) return;
+
+      const period = String(req.query.period || 'monthly');
+      const format = String(req.query.format || 'json').toLowerCase();
+      const rangeKey =
+        period === 'daily'
+          ? 'today'
+          : period === 'weekly'
+            ? '7d'
+            : period === 'custom'
+              ? 'custom'
+              : '30d';
+      const range = resolveDateRangeWindow(
+        rangeKey,
+        typeof req.query.from === 'string' ? req.query.from : undefined,
+        typeof req.query.to === 'string' ? req.query.to : undefined
+      );
+
+      const snapshot = await collectTenantSnapshotFromFirestore(ctx.restaurantId, ctx.idToken);
+      const sanitizedProfile = stripSensitiveFields(snapshot.restaurantProfile || {});
+      const dateStamp = new Date().toISOString().slice(0, 10);
+      const exportFilename = `paanagam-intelligence-${period}-report-${dateStamp}.${format === 'csv' ? 'csv' : 'json'}`;
+
+      const reportPayload = {
+        application: 'Paanagam Intelligence',
+        period,
+        range,
+        generatedAt: new Date().toISOString(),
+        restaurant: {
+          id: ctx.restaurantId,
+          name: String(sanitizedProfile.name || 'Paanagam Café'),
+          city: String(sanitizedProfile.city || ''),
+          address: String(sanitizedProfile.address || ''),
+        },
+        recordCounts: snapshot.recordCounts,
+        totalRecords: snapshot.totalRecords,
+        exportFilename,
+        credentialsIncluded: false,
+      };
+
+      if (format === 'csv') {
+        const rows = [
+          ['Collection', 'Record Count', 'Period', 'Generated At'].join(','),
+          ...Object.entries(snapshot.recordCounts).map(([col, count]) =>
+            [col, String(count), period, reportPayload.generatedAt].join(',')
+          ),
+        ];
+        res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+        res.setHeader('Content-Disposition', `attachment; filename="${exportFilename}"`);
+        return res.send(rows.join('\n'));
+      }
+
+      res.json({ report: reportPayload });
+    } catch (error: any) {
+      res.status(500).json({ error: error?.message || 'Failed to generate report.' });
+    }
+  }
+);

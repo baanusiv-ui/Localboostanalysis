@@ -38,6 +38,18 @@ import {
   type AnalyticsModuleType,
   type ScheduleCadence,
 } from '../services/gemini-data-analyst.ts';
+import { isSeededUnifiedFeedbackRecord } from '../db/purge-test-data.ts';
+import {
+  approveUnifiedFeedbackReply,
+  enrichMetaMetricsSnapshotWithPersistentConnection,
+  getCachedPersistentMetaState,
+  isSyntheticMetaToken,
+  startMetaPersistentHealthMonitor,
+  syncAndLoadUnifiedCustomerFeedback,
+  syncPersistentMetaConnectionToFirestore,
+} from '../services/unified-feedback-service.ts';
+
+startMetaPersistentHealthMonitor();
 
 export const dataIntelligenceRouter = Router();
 
@@ -351,17 +363,42 @@ async function collectDeterministicPayloadForRestaurant(params: {
     googleOAuthScope: activeGoogleVault?.scope || null,
   });
 
-  // Resolve Meta credentials strictly server-side
+  const liveReviews = reviews.filter((r) => !isSeededUnifiedFeedbackRecord(r));
+
+  // Resolve persistent Meta connection (System User non-expiring token / 60-day long-lived token exchange)
+  // and unified multi-channel customer feedback (`customer_feedback_unified`)
+  const [persistentMeta, unifiedFeedbackBundle] = await Promise.all([
+    syncPersistentMetaConnectionToFirestore({
+      restaurantId,
+      ownerUid: uid,
+      idToken: token,
+      integrations,
+      metaVault: activeMetaVault,
+      facebookVault,
+      instagramVault,
+    }),
+    syncAndLoadUnifiedCustomerFeedback({
+      restaurantId,
+      ownerUid: uid,
+      idToken: token,
+      existingReviews: liveReviews,
+      runGeminiOnNew: false,
+    }),
+  ]);
+
+  const metaTokenCandidates = [
+    activeMetaVault?.pageAccessToken,
+    activeMetaVault?.accessToken,
+    facebookVault?.pageAccessToken,
+    facebookVault?.accessToken,
+    instagramVault?.accessToken,
+    whatsappVault?.accessToken,
+    persistentMeta.accessToken,
+  ];
   const metaToken =
-    String(
-      activeMetaVault?.pageAccessToken ||
-        activeMetaVault?.accessToken ||
-        facebookVault?.pageAccessToken ||
-        facebookVault?.accessToken ||
-        instagramVault?.accessToken ||
-        whatsappVault?.accessToken ||
-        ''
-    ).trim() || null;
+    metaTokenCandidates
+      .map((c) => String(c || '').trim())
+      .find((c) => c.length > 0 && !isSyntheticMetaToken(c)) || null;
 
   const metaCreds: MetaConnectorCredentials = {
     accessToken: metaToken,
@@ -370,25 +407,35 @@ async function collectDeterministicPayloadForRestaurant(params: {
         fbIntegration?.metadata?.facebookPageId ||
           facebookVault?.facebookPageId ||
           facebookVault?.pageId ||
+          persistentMeta.state.facebookPageId ||
           ''
       ).trim() || null,
     facebookPageName:
-      String(fbIntegration?.metadata?.facebookPageName || fbIntegration?.accountIdentity || '').trim() ||
-      null,
+      String(
+        fbIntegration?.metadata?.facebookPageName ||
+          fbIntegration?.accountIdentity ||
+          persistentMeta.state.facebookPageName ||
+          ''
+      ).trim() || null,
     instagramBusinessId:
       String(
         igIntegration?.metadata?.instagramBusinessId ||
           instagramVault?.instagramBusinessId ||
           facebookVault?.instagramBusinessId ||
+          persistentMeta.state.instagramBusinessId ||
           ''
       ).trim() || null,
     instagramHandle:
-      String(igIntegration?.metadata?.instagramHandle || igIntegration?.accountIdentity || '').trim() ||
-      null,
+      String(
+        igIntegration?.metadata?.instagramHandle ||
+          igIntegration?.accountIdentity ||
+          persistentMeta.state.instagramHandle ||
+          ''
+      ).trim() || null,
   };
 
   // Fetch external live APIs only if requested
-  const [ga4Snap, metaSnap] = await Promise.all([
+  const [ga4Snap, rawMetaSnap] = await Promise.all([
     selectedSources.includes('ga4')
       ? fetchGa4Metrics({ credentials: ga4Creds, dateWindow })
       : fetchGa4Metrics({ credentials: { propertyId: null, accessToken: null }, dateWindow }),
@@ -406,15 +453,30 @@ async function collectDeterministicPayloadForRestaurant(params: {
         }),
   ]);
 
+  const metaSnap = selectedSources.includes('meta')
+    ? enrichMetaMetricsSnapshotWithPersistentConnection({
+        rawSnapshot: rawMetaSnap,
+        persistentState: persistentMeta.state,
+        restaurantId,
+        ownerUid: uid,
+        dateWindow,
+      })
+    : rawMetaSnap;
+
+  const unifiedReviewsList =
+    unifiedFeedbackBundle.mergedReviewsForAnalytics.length > 0
+      ? unifiedFeedbackBundle.mergedReviewsForAnalytics
+      : liveReviews;
+
   const gbpSnap = buildGbpMetricsSnapshot({
     googleProfile: googleProfiles[0] || null,
     googleIntegration,
-    reviews,
+    reviews: unifiedReviewsList,
     dateWindow,
   });
 
   const reviewsSnap = buildReviewsMetricsSnapshot({
-    reviews,
+    reviews: unifiedReviewsList,
     dateWindow,
   });
 
@@ -480,11 +542,25 @@ dataIntelligenceRouter.get(
         selectedSources,
       });
 
-      const history = geminiDataAnalyst.getHistory(restaurantId);
+      const [unifiedBundle, history] = await Promise.all([
+        syncAndLoadUnifiedCustomerFeedback({
+          restaurantId,
+          ownerUid: uid,
+          idToken: token,
+          runGeminiOnNew: false,
+        }),
+        Promise.resolve(geminiDataAnalyst.getHistory(restaurantId)),
+      ]);
       const modelConfig = getGeminiAnalystModelConfig();
 
       res.json({
         deterministic,
+        metaPersistentConnection: getCachedPersistentMetaState(),
+        unifiedFeedback: {
+          records: unifiedBundle.unifiedRecords,
+          channelBreakdown: unifiedBundle.channelBreakdown,
+          topicBreakdown: unifiedBundle.topicBreakdown,
+        },
         latestReport: history.reports[0] || null,
         recentReports: history.reports.slice(0, 12),
         recentQuestions: history.questions.slice(0, 12),
@@ -1203,3 +1279,94 @@ dataIntelligenceRouter.post(
     }
   }
 );
+
+// =============================================================================
+// 11. POST Unified Customer Feedback & Meta Persistent Sync (Bilingual Gemini)
+// =============================================================================
+dataIntelligenceRouter.post(
+  '/restaurants/:restaurantId/data-intelligence/unified-feedback/sync',
+  requireAuth,
+  async (req: AuthRequest, res) => {
+    try {
+      const restaurantId = Number(req.params.restaurantId);
+      const token = req.idToken!;
+      const uid = req.user!.uid;
+      const restaurant = await verifyRestaurantTenant(restaurantId, req.organisationId!, token);
+      if (!restaurant) return res.status(404).json({ error: 'Restaurant not found.' });
+
+      const [persistentMeta, unifiedBundle] = await Promise.all([
+        syncPersistentMetaConnectionToFirestore({
+          restaurantId,
+          ownerUid: uid,
+          idToken: token,
+        }),
+        syncAndLoadUnifiedCustomerFeedback({
+          restaurantId,
+          ownerUid: uid,
+          idToken: token,
+          runGeminiOnNew: true,
+        }),
+      ]);
+
+      res.json({
+        metaPersistentConnection: persistentMeta.state,
+        unifiedFeedback: {
+          records: unifiedBundle.unifiedRecords,
+          channelBreakdown: unifiedBundle.channelBreakdown,
+          topicBreakdown: unifiedBundle.topicBreakdown,
+        },
+      });
+    } catch (error: any) {
+      res.status(500).json({
+        error: error?.message || 'Failed to sync unified customer feedback.',
+      });
+    }
+  }
+);
+
+// =============================================================================
+// 12. POST Owner Approval for Bilingual Unified Feedback Reply Draft
+// =============================================================================
+dataIntelligenceRouter.post(
+  '/restaurants/:restaurantId/data-intelligence/unified-feedback/:feedbackId/approve-reply',
+  requireAuth,
+  requireRole(['owner', 'manager']),
+  async (req: AuthRequest, res) => {
+    try {
+      const restaurantId = Number(req.params.restaurantId);
+      const feedbackId = Number(req.params.feedbackId);
+      const token = req.idToken!;
+      const uid = req.user!.uid;
+      const restaurant = await verifyRestaurantTenant(restaurantId, req.organisationId!, token);
+      if (!restaurant) return res.status(404).json({ error: 'Restaurant not found.' });
+
+      const updated = await approveUnifiedFeedbackReply({
+        restaurantId,
+        feedbackId,
+        ownerUid: uid,
+        ownerEmail: req.user!.email || 'psivakumar1974@gmail.com',
+        idToken: token,
+        customReplyTamil: req.body?.customReplyTamil
+          ? String(req.body.customReplyTamil)
+          : undefined,
+        customReplyEnglish: req.body?.customReplyEnglish
+          ? String(req.body.customReplyEnglish)
+          : undefined,
+      });
+
+      if (!updated) {
+        return res.status(404).json({ error: 'Unified feedback record not found.' });
+      }
+
+      res.json({
+        approved: true,
+        record: updated,
+      });
+    } catch (error: any) {
+      res.status(500).json({
+        error: error?.message || 'Failed to approve and post owner reply.',
+      });
+    }
+  }
+);
+
