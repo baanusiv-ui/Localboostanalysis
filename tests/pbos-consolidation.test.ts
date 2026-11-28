@@ -204,6 +204,7 @@ test('2. PBOS Internal Workflows #1, #2, #7 & Offline POS Sync with strict dupli
       },
       {
         idempotencyKey: 'offline-bill-002',
+        paymentStatus: 'confirmed', // Explicit verified payment; missing states now remain pending.
         offlineCreatedAt: new Date().toISOString(),
         paymentMode: 'cash',
         customerName: 'Kavitha',

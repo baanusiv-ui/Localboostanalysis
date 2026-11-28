@@ -1,0 +1,345 @@
+{
+  "repositories": [
+    "baanusiv-ui/Paanagam-web",
+    "jothyexports-ai/Paanagam-web"
+  ],
+  "files": [
+    {
+      "path": ".env.example",
+      "jothyBlobSha": "1d160295066d19598f63df8b9927703f7889fc53",
+      "baanusivBlobSha": "1d160295066d19598f63df8b9927703f7889fc53",
+      "status": "IDENTICAL"
+    },
+    {
+      "path": ".gitignore",
+      "jothyBlobSha": "5a86d2a8aeff6b6a27008e3e5f15000b27897f78",
+      "baanusivBlobSha": "5a86d2a8aeff6b6a27008e3e5f15000b27897f78",
+      "status": "IDENTICAL"
+    },
+    {
+      "path": "bun.lock",
+      "jothyBlobSha": "2ff5e7296577cccc1ffe663c8d280c5acd9abfef",
+      "baanusivBlobSha": "2ff5e7296577cccc1ffe663c8d280c5acd9abfef",
+      "status": "IDENTICAL"
+    },
+    {
+      "path": "data/paanagam.db",
+      "jothyBlobSha": "44589f3827222f50fe3231314510122f17fd0229",
+      "baanusivBlobSha": "44589f3827222f50fe3231314510122f17fd0229",
+      "status": "IDENTICAL"
+    },
+    {
+      "path": "data/paanagam.db-shm",
+      "jothyBlobSha": "9a2de9f5e7b4e520fe4ac4e168cb7bd7f5e020a3",
+      "baanusivBlobSha": "9a2de9f5e7b4e520fe4ac4e168cb7bd7f5e020a3",
+      "status": "IDENTICAL"
+    },
+    {
+      "path": "data/paanagam.db-wal",
+      "jothyBlobSha": "ab3019cca0b5cecc2d2c5f6d4fcdc06d49c63fd1",
+      "baanusivBlobSha": "ab3019cca0b5cecc2d2c5f6d4fcdc06d49c63fd1",
+      "status": "IDENTICAL"
+    },
+    {
+      "path": "index.html",
+      "jothyBlobSha": "3d1bbf25f8b3357c12ada08182cda70b175b1be1",
+      "baanusivBlobSha": "3d1bbf25f8b3357c12ada08182cda70b175b1be1",
+      "status": "IDENTICAL"
+    },
+    {
+      "path": "metadata.json",
+      "jothyBlobSha": "e66eae7cb9228b1783e2ad8a45782c8fe57f9892",
+      "baanusivBlobSha": "e66eae7cb9228b1783e2ad8a45782c8fe57f9892",
+      "status": "IDENTICAL"
+    },
+    {
+      "path": "package.json",
+      "jothyBlobSha": "e5e82c8d1093f3308ecca0a478eb8dd88403c90c",
+      "baanusivBlobSha": "e5e82c8d1093f3308ecca0a478eb8dd88403c90c",
+      "status": "IDENTICAL"
+    },
+    {
+      "path": "public/apple-touch-icon.png",
+      "jothyBlobSha": "6d446be69f415a696fbaaccf051b2e5a0d75d8e7",
+      "baanusivBlobSha": "6d446be69f415a696fbaaccf051b2e5a0d75d8e7",
+      "status": "IDENTICAL"
+    },
+    {
+      "path": "public/assets/aistudio/llogo_d890f730.jpg",
+      "jothyBlobSha": "b22941bd734805eefd843081aa1e9491d526b3f3",
+      "baanusivBlobSha": "b22941bd734805eefd843081aa1e9491d526b3f3",
+      "status": "IDENTICAL"
+    },
+    {
+      "path": "public/favicon-16x16.png",
+      "jothyBlobSha": "3145df7714a0e9e38bfe50fbe4ac4eca55ec41ab",
+      "baanusivBlobSha": "3145df7714a0e9e38bfe50fbe4ac4eca55ec41ab",
+      "status": "IDENTICAL"
+    },
+    {
+      "path": "public/favicon-32x32.png",
+      "jothyBlobSha": "6f00fbb3f637e8ea7d97a53c55fd372c28ad3c45",
+      "baanusivBlobSha": "6f00fbb3f637e8ea7d97a53c55fd372c28ad3c45",
+      "status": "IDENTICAL"
+    },
+    {
+      "path": "public/favicon.ico",
+      "jothyBlobSha": "265a4e73ae767e9d70b8cec75849afea061ebe41",
+      "baanusivBlobSha": "265a4e73ae767e9d70b8cec75849afea061ebe41",
+      "status": "IDENTICAL"
+    },
+    {
+      "path": "public/favicon.svg",
+      "jothyBlobSha": "5900bc097a83489c24849ac4c1aadbb31c42c4a9",
+      "baanusivBlobSha": "5900bc097a83489c24849ac4c1aadbb31c42c4a9",
+      "status": "IDENTICAL"
+    },
+    {
+      "path": "public/icon-192.png",
+      "jothyBlobSha": "6c8276050614b3fbc19358f0b1894d0fb8f14a4f",
+      "baanusivBlobSha": "6c8276050614b3fbc19358f0b1894d0fb8f14a4f",
+      "status": "IDENTICAL"
+    },
+    {
+      "path": "public/icon-512.png",
+      "jothyBlobSha": "7400a41aaac336a4c2c9105856f17fbb535c1bf7",
+      "baanusivBlobSha": "7400a41aaac336a4c2c9105856f17fbb535c1bf7",
+      "status": "IDENTICAL"
+    },
+    {
+      "path": "public/maskable-icon-512.png",
+      "jothyBlobSha": "2d2aa89d2c449acbd9bbd1b173d31caf7c9833f6",
+      "baanusivBlobSha": "2d2aa89d2c449acbd9bbd1b173d31caf7c9833f6",
+      "status": "IDENTICAL"
+    },
+    {
+      "path": "public/og-image.png",
+      "jothyBlobSha": "fa92cc393a51deaf42d8227433cd449e8c0c2bf2",
+      "baanusivBlobSha": "fa92cc393a51deaf42d8227433cd449e8c0c2bf2",
+      "status": "IDENTICAL"
+    },
+    {
+      "path": "scripts/generate-brand-icons.mjs",
+      "jothyBlobSha": "a87614099d814826ff5d40fea946946a3cf46a80",
+      "baanusivBlobSha": "a87614099d814826ff5d40fea946946a3cf46a80",
+      "status": "IDENTICAL"
+    },
+    {
+      "path": "server.ts",
+      "jothyBlobSha": "6547ea1dda7c7b57595546f7beac0ad2d74af753",
+      "baanusivBlobSha": "0b49033a7f921fdf77f700db14c58821a8350f1e",
+      "status": "DIFFERENT"
+    },
+    {
+      "path": "server/auth.ts",
+      "jothyBlobSha": "adb1f2f512942733025d8c4d9d539dd9b4b13eaa",
+      "baanusivBlobSha": "adb1f2f512942733025d8c4d9d539dd9b4b13eaa",
+      "status": "IDENTICAL"
+    },
+    {
+      "path": "server/db.ts",
+      "jothyBlobSha": "050559456e3e53169eb9abb6b1dcb86435f16ee7",
+      "baanusivBlobSha": "050559456e3e53169eb9abb6b1dcb86435f16ee7",
+      "status": "IDENTICAL"
+    },
+    {
+      "path": "server/geminiService.ts",
+      "jothyBlobSha": "654751a88cf9c6cc6213b4c90d27395116e0ca37",
+      "baanusivBlobSha": "654751a88cf9c6cc6213b4c90d27395116e0ca37",
+      "status": "IDENTICAL"
+    },
+    {
+      "path": "server/posAdapter.ts",
+      "jothyBlobSha": "e5e64fae5a784cbb0f45eec09da54de4a1f99f52",
+      "baanusivBlobSha": "e5e64fae5a784cbb0f45eec09da54de4a1f99f52",
+      "status": "IDENTICAL"
+    },
+    {
+      "path": "server/whatsappCloud.ts",
+      "jothyBlobSha": "a73843e3e13c1fe0703d42b0ac09c1169a47ae50",
+      "baanusivBlobSha": "a73843e3e13c1fe0703d42b0ac09c1169a47ae50",
+      "status": "IDENTICAL"
+    },
+    {
+      "path": "src/App.tsx",
+      "jothyBlobSha": "eed98d5d875357b62a7bb24b1edd55b3585eeb1f",
+      "baanusivBlobSha": "eed98d5d875357b62a7bb24b1edd55b3585eeb1f",
+      "status": "IDENTICAL"
+    },
+    {
+      "path": "src/assets/images/hero_filter_coffee_1795685332466.jpg",
+      "jothyBlobSha": "0f8ca9d994595ec960e272c423f7733f2eb453cf",
+      "baanusivBlobSha": "0f8ca9d994595ec960e272c423f7733f2eb453cf",
+      "status": "IDENTICAL"
+    },
+    {
+      "path": "src/assets/images/menu_cafe_snacks_1795685332979.jpg",
+      "jothyBlobSha": "0de0eb0e15b9361690948ca4362c5e7d582627a1",
+      "baanusivBlobSha": "0de0eb0e15b9361690948ca4362c5e7d582627a1",
+      "status": "IDENTICAL"
+    },
+    {
+      "path": "src/assets/images/menu_herbal_teas_1795685332472.jpg",
+      "jothyBlobSha": "dacbc23c40702ac7e6e03dae209c5381d74ce2ee",
+      "baanusivBlobSha": "dacbc23c40702ac7e6e03dae209c5381d74ce2ee",
+      "status": "IDENTICAL"
+    },
+    {
+      "path": "src/assets/images/menu_karupatti_coffee_1795685331508.jpg",
+      "jothyBlobSha": "b14c10b66c630d21636967a0fb8681ba52f17353",
+      "baanusivBlobSha": "b14c10b66c630d21636967a0fb8681ba52f17353",
+      "status": "IDENTICAL"
+    },
+    {
+      "path": "src/assets/images/menu_paanagam_cooler_1795685333350.jpg",
+      "jothyBlobSha": "c8498777d1d0dd87f1d3201b022048a8e8b6183a",
+      "baanusivBlobSha": "c8498777d1d0dd87f1d3201b022048a8e8b6183a",
+      "status": "IDENTICAL"
+    },
+    {
+      "path": "src/components/AdminDashboard.tsx",
+      "jothyBlobSha": "f4af6ddd0095a3766e91c12d25ddff68bb3ea6f9",
+      "baanusivBlobSha": "f4af6ddd0095a3766e91c12d25ddff68bb3ea6f9",
+      "status": "IDENTICAL"
+    },
+    {
+      "path": "src/components/AdminIntegrationHealth.tsx",
+      "jothyBlobSha": "2d622edd217c2cd779206ee1f133431a0169417a",
+      "baanusivBlobSha": "2d622edd217c2cd779206ee1f133431a0169417a",
+      "status": "IDENTICAL"
+    },
+    {
+      "path": "src/components/AdminIntegrationsWizard.tsx",
+      "jothyBlobSha": "33957cec4ac1b6c320ca0ab157cd73b7ad834dad",
+      "baanusivBlobSha": "33957cec4ac1b6c320ca0ab157cd73b7ad834dad",
+      "status": "IDENTICAL"
+    },
+    {
+      "path": "src/components/AdminSettingsModule.tsx",
+      "jothyBlobSha": "592252e061ba85607aba5cd23efef9071db5d969",
+      "baanusivBlobSha": "592252e061ba85607aba5cd23efef9071db5d969",
+      "status": "IDENTICAL"
+    },
+    {
+      "path": "src/components/AdminWhatsAppInbox.tsx",
+      "jothyBlobSha": "47dd0e51ef0e4607f3de21e1713d66fc61247ece",
+      "baanusivBlobSha": "47dd0e51ef0e4607f3de21e1713d66fc61247ece",
+      "status": "IDENTICAL"
+    },
+    {
+      "path": "src/components/CartDrawer.tsx",
+      "jothyBlobSha": "df1bbf9f80c7eb2b214a31a4ff55c04196a5608c",
+      "baanusivBlobSha": "df1bbf9f80c7eb2b214a31a4ff55c04196a5608c",
+      "status": "IDENTICAL"
+    },
+    {
+      "path": "src/components/ChatbotDrawer.tsx",
+      "jothyBlobSha": "56c1eb1039c635040e49bdedbc787013bc826538",
+      "baanusivBlobSha": "56c1eb1039c635040e49bdedbc787013bc826538",
+      "status": "IDENTICAL"
+    },
+    {
+      "path": "src/components/CommunitySections.tsx",
+      "jothyBlobSha": "fe3a4f3b2b5faed3fae7a060bcd501d73ca48287",
+      "baanusivBlobSha": "fe3a4f3b2b5faed3fae7a060bcd501d73ca48287",
+      "status": "IDENTICAL"
+    },
+    {
+      "path": "src/components/HeroAndStory.tsx",
+      "jothyBlobSha": "edd40ce84b783f0e120baf14839a3606246b7460",
+      "baanusivBlobSha": "edd40ce84b783f0e120baf14839a3606246b7460",
+      "status": "IDENTICAL"
+    },
+    {
+      "path": "src/components/KolamPattern.tsx",
+      "jothyBlobSha": "7c3c22ae3f27f1ad9004c2c463c676522d19cb99",
+      "baanusivBlobSha": "7c3c22ae3f27f1ad9004c2c463c676522d19cb99",
+      "status": "IDENTICAL"
+    },
+    {
+      "path": "src/components/MenuAndOffers.tsx",
+      "jothyBlobSha": "54d466af2fd0d5814607b42ac614bb1199da65f0",
+      "baanusivBlobSha": "54d466af2fd0d5814607b42ac614bb1199da65f0",
+      "status": "IDENTICAL"
+    },
+    {
+      "path": "src/components/Navbar.tsx",
+      "jothyBlobSha": "46e832d1e7990ba91cfb1c08c5625ecdb3f6e7cb",
+      "baanusivBlobSha": "46e832d1e7990ba91cfb1c08c5625ecdb3f6e7cb",
+      "status": "IDENTICAL"
+    },
+    {
+      "path": "src/components/OfficialLogo.tsx",
+      "jothyBlobSha": "79f163356198f83f832000a3ad4f248f896039ca",
+      "baanusivBlobSha": "79f163356198f83f832000a3ad4f248f896039ca",
+      "status": "IDENTICAL"
+    },
+    {
+      "path": "src/components/PWAInstallAndStatus.tsx",
+      "jothyBlobSha": "d773e2f0be0314662bc7725b867a1350d01af2e7",
+      "baanusivBlobSha": "d773e2f0be0314662bc7725b867a1350d01af2e7",
+      "status": "IDENTICAL"
+    },
+    {
+      "path": "src/components/QRCodeBox.tsx",
+      "jothyBlobSha": "befceff0a32ae319024803e0371d6857983a34b3",
+      "baanusivBlobSha": "befceff0a32ae319024803e0371d6857983a34b3",
+      "status": "IDENTICAL"
+    },
+    {
+      "path": "src/components/admin/WhatsAppSettings.tsx",
+      "jothyBlobSha": "277a426fc16f32def5161a8b8e22897d9461ecaa",
+      "baanusivBlobSha": "277a426fc16f32def5161a8b8e22897d9461ecaa",
+      "status": "IDENTICAL"
+    },
+    {
+      "path": "src/hooks/usePWA.ts",
+      "jothyBlobSha": "6c6da3b0de5d2f2238ebcf07826a5274b53053b1",
+      "baanusivBlobSha": "6c6da3b0de5d2f2238ebcf07826a5274b53053b1",
+      "status": "IDENTICAL"
+    },
+    {
+      "path": "src/index.css",
+      "jothyBlobSha": "be168693589e4f3531f5f0848cef1dc8d16fc394",
+      "baanusivBlobSha": "be168693589e4f3531f5f0848cef1dc8d16fc394",
+      "status": "IDENTICAL"
+    },
+    {
+      "path": "src/lib/offlineCache.ts",
+      "jothyBlobSha": "5246d4c11573045737f52a4d073fc6f4273e24a8",
+      "baanusivBlobSha": "5246d4c11573045737f52a4d073fc6f4273e24a8",
+      "status": "IDENTICAL"
+    },
+    {
+      "path": "src/main.tsx",
+      "jothyBlobSha": "c1d9f920661cb84283eeabccd6ac72fe4233460c",
+      "baanusivBlobSha": "c1d9f920661cb84283eeabccd6ac72fe4233460c",
+      "status": "IDENTICAL"
+    },
+    {
+      "path": "src/types.ts",
+      "jothyBlobSha": "7cebec041360f1e12b4b0a8555cfaed7c806e0a6",
+      "baanusivBlobSha": "7cebec041360f1e12b4b0a8555cfaed7c806e0a6",
+      "status": "IDENTICAL"
+    },
+    {
+      "path": "tests/suite.test.ts",
+      "jothyBlobSha": "f89d387344fa60e790368ead31ee0a4ef454404d",
+      "baanusivBlobSha": "f89d387344fa60e790368ead31ee0a4ef454404d",
+      "status": "IDENTICAL"
+    },
+    {
+      "path": "tsconfig.json",
+      "jothyBlobSha": "37417b1ae371b55e7515a1fc1ca3bedfc757e602",
+      "baanusivBlobSha": "37417b1ae371b55e7515a1fc1ca3bedfc757e602",
+      "status": "IDENTICAL"
+    },
+    {
+      "path": "vite.config.ts",
+      "jothyBlobSha": "e93bb0ddc9bebde1ec85ed0f35c439a4d8c2e6d0",
+      "baanusivBlobSha": "e93bb0ddc9bebde1ec85ed0f35c439a4d8c2e6d0",
+      "status": "IDENTICAL"
+    }
+  ],
+  "recommendation": "Preserve baanusiv-ui server.ts: adds HMAC-SHA256 signed Meta data-deletion callback and status endpoint. Other shared paths have identical Git blobs."
+}

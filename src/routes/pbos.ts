@@ -173,7 +173,9 @@ pbosProtectedRouter.get('/overview', async (req: AuthRequest, res: Response) => 
       loyaltyMembersCount: state.loyaltyCustomers.length,
       winBackEligibleCount: state.winBackRecommendations.length,
       reviewsCount: state.reviews.length,
-      recentWorkflows: state.workflowLogs.slice(0, 20),
+      recentWorkflows: canSeeFinance ? state.workflowLogs.slice(0, 20) : state.workflowLogs.slice(0, 20).map(
+        ({ executionId, workflow, status, executedAt }) => ({ executionId, workflow, status, executedAt })
+      ),
       // Strictly omit revenue, GST, and cash balances when role is Cashier, Kitchen, or Marketing
       analytics: canSeeFinance ? state.analytics : null,
     });
@@ -214,7 +216,8 @@ pbosProtectedRouter.post('/bills', requirePbosPermission('billing:create'), asyn
       customerName: req.body?.customerName,
       customerPhone: req.body?.customerPhone,
       whatsappOptIn: Boolean(req.body?.whatsappOptIn),
-      items: req.body?.items || [],
+      // Counter clients select catalog SKUs; server owns pricing and tax rates.
+      items: Array.isArray(req.body?.items) ? req.body.items.map((item: any) => ({ sku: item?.sku, qty: item?.qty })) : [],
       idempotencyKey: req.body?.idempotencyKey,
       clientReference: req.body?.clientReference,
       createdByRole: req.memberRole!,
@@ -280,7 +283,10 @@ pbosProtectedRouter.post(
   async (req: AuthRequest, res: Response) => {
     try {
       const outletId = req.outletId!;
-      const offlineBills = Array.isArray(req.body?.offlineBills) ? req.body.offlineBills : [];
+      const offlineBills = Array.isArray(req.body?.offlineBills) ? req.body.offlineBills.map((bill: any) => ({
+        ...bill,
+        items: Array.isArray(bill?.items) ? bill.items.map((item: any) => ({ sku: item?.sku, qty: item?.qty })) : [],
+      })) : [];
       const result = await syncOfflineBillsBatch({
         outletId,
         createdByRole: req.memberRole!,
@@ -630,6 +636,11 @@ pbosProtectedRouter.post('/migration/run', requirePbosPermission('migration:mana
       mode,
       outletId: req.outletId || DEFAULT_PBOS_OUTLET_ID,
       resumeFromRunId: req.body?.resumeFromRunId ? String(req.body.resumeFromRunId) : undefined,
+      administratorApproval: mode === 'live' && req.user?.uid ? {
+        approvedByUid: req.user.uid,
+        backupId: String(req.body?.approvedBackupId || ''),
+        checksumSha256: String(req.body?.approvedChecksumSha256 || ''),
+      } : undefined,
     });
     res.status(run.status === 'failed' ? 502 : 201).json({ ok: run.status !== 'failed', run });
   } catch (err: any) {

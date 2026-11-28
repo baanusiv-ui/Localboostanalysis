@@ -774,6 +774,9 @@ async function ensureOutletInitialized(
   adapter: PbosPersistenceAdapter,
   outletId: string
 ): Promise<void> {
+  // Operational inventory and cost records must be imported/entered, never fabricated
+  // by a read or first sale. Seed data is limited to the explicit test adapter.
+  if (adapter.driverName !== 'test_in_memory') return;
   const existingCatalog = await adapter.queryDocs<PbosMenuProductCatalogEntry>(C.menuCatalog);
   const existingInventory = await adapter.queryDocs<PbosInventoryBatch>(C.inventory, {
     field: 'outletId',
@@ -975,6 +978,9 @@ export async function recordBillAndRunWorkflows(params: {
     .sort((a, b) => a.sku.localeCompare(b.sku));
 
   const rawProvidedKey = String(params.idempotencyKey || '').trim();
+  if (rawProvidedKey && !/^[a-zA-Z0-9_.:-]{1,128}$/.test(rawProvidedKey)) {
+    throw new PbosPersistenceError('INVALID_IDEMPOTENCY_KEY', 'Bill keys must contain 1–128 letters, numbers, underscores, dots, colons or hyphens.', 400);
+  }
   const idempotencyKey =
     rawProvidedKey ||
     (params.orderId || params.clientReference
@@ -1009,6 +1015,9 @@ export async function recordBillAndRunWorkflows(params: {
     if (existingIdem?.entityId) {
       const existingBill = await tx.get<PbosBillRecord>(C.bills, existingIdem.entityId);
       if (existingBill) {
+        if (existingBill.outletId !== outletId) {
+          throw new PbosPersistenceError('IDEMPOTENCY_OUTLET_CONFLICT', 'This bill key belongs to another outlet.', 409);
+        }
         const allBills = (
           await tx.list<PbosBillRecord>(C.bills, { field: 'outletId', value: outletId })
         ).map((d) => d.data);
@@ -1054,16 +1063,16 @@ export async function recordBillAndRunWorkflows(params: {
     const lines: PbosBillLineItem[] = params.items.map((item) => {
       const sku = String(item.sku || '').trim();
       const qty = Number(item.qty);
-      if (!sku || !Number.isFinite(qty) || qty <= 0 || qty > 500) {
-        throw new Error(`Invalid bill item quantity for SKU '${sku || 'unknown'}'.`);
+      if (!sku || !Number.isInteger(qty) || qty <= 0 || qty > 500) {
+        throw new PbosPersistenceError('INVALID_BILL_QUANTITY', `Invalid bill item quantity for SKU '${sku || 'unknown'}'.`, 422);
       }
-      const intQty = Math.floor(qty);
+      const intQty = qty;
       const catalogItem = catalogBySku.get(sku);
       const unitPrice = Number.isFinite(Number(item.unitPriceInr))
-        ? Math.max(0, Number(item.unitPriceInr))
+        ? Number(item.unitPriceInr)
         : catalogItem?.priceInr;
       if (unitPrice === undefined || !Number.isFinite(unitPrice) || unitPrice < 0) {
-        throw new Error(`SKU '${sku}' is missing a valid catalog or explicit unitPriceInr.`);
+        throw new PbosPersistenceError('INVALID_BILL_PRICE', `SKU '${sku}' is missing a valid catalog or explicit unitPriceInr.`, 422);
       }
       const gstRatePct = Number.isFinite(Number(item.gstRatePct))
         ? Math.max(0, Math.min(28, Number(item.gstRatePct)))
@@ -1103,7 +1112,9 @@ export async function recordBillAndRunWorkflows(params: {
         for (const bom of recipe.bomIngredients) {
           const currentBatch =
             modifiedBatches.get(bom.ingredientCode) || inventoryMap.get(bom.ingredientCode);
-          if (!currentBatch) continue;
+          if (!currentBatch) {
+            throw new PbosPersistenceError('INVENTORY_NOT_CONFIGURED', `Missing inventory for BOM ingredient '${bom.ingredientCode}'.`, 409);
+          }
           const neededQty = bom.qtyPerUnit * line.qty;
           const deducted = deductFifoFromBatch(currentBatch, neededQty, nowIso);
           modifiedBatches.set(bom.ingredientCode, deducted);
@@ -1530,6 +1541,9 @@ export async function confirmBillPayment(params: {
     if (params.outletId && existingBill.outletId !== params.outletId) {
       throw new PbosPersistenceError('OUTLET_MISMATCH', 'Bill belongs to another outlet.', 403);
     }
+    if (existingBill.paymentStatus === 'refunded') {
+      throw new PbosPersistenceError('PAYMENT_STATE_CONFLICT', 'A refunded bill cannot be confirmed again.', 409);
+    }
 
     const allBills = (
       await tx.list<PbosBillRecord>(C.bills, { field: 'outletId', value: existingBill.outletId })
@@ -1801,6 +1815,9 @@ export async function syncOfflineBillsBatch(params: {
   createdByRole?: string;
   offlineBills: Array<{
     idempotencyKey: string;
+    outletId?: string;
+    paymentStatus?: 'pending' | 'confirmed';
+    paymentReference?: string;
     offlineCreatedAt: string;
     paymentMode: 'upi' | 'cash' | 'card' | 'split';
     customerName?: string;
@@ -1815,17 +1832,39 @@ export async function syncOfflineBillsBatch(params: {
   syncedCount: number;
   duplicateSkippedCount: number;
   bills: PbosBillRecord[];
+  acknowledgments: Array<{
+    idempotencyKey: string;
+    status: 'committed' | 'duplicate' | 'rejected' | 'retry';
+    billId?: string;
+    code?: string;
+    error?: string;
+  }>;
 }> {
   let syncedCount = 0;
   let duplicateSkippedCount = 0;
   const bills: PbosBillRecord[] = [];
+  const acknowledgments: Awaited<ReturnType<typeof syncOfflineBillsBatch>>['acknowledgments'] = [];
+  if (!Array.isArray(params.offlineBills) || params.offlineBills.length > 100) {
+    throw new PbosPersistenceError('INVALID_SYNC_BATCH', 'Submit at most 100 offline bills at a time.', 400);
+  }
 
   for (const offlineBill of params.offlineBills) {
+    try {
+    if (!offlineBill || typeof offlineBill.idempotencyKey !== 'string' || !offlineBill.idempotencyKey.trim()) {
+      throw new PbosPersistenceError('OFFLINE_KEY_REQUIRED', 'Offline bills require their original stable idempotency key.', 400);
+    }
+    if (offlineBill.outletId && offlineBill.outletId !== (params.outletId || DEFAULT_PBOS_OUTLET_ID)) {
+      throw new PbosPersistenceError('OUTLET_MISMATCH', 'Offline bill belongs to another outlet.', 403);
+    }
+    if (offlineBill.paymentStatus !== undefined && !['pending', 'confirmed'].includes(offlineBill.paymentStatus)) {
+      throw new PbosPersistenceError('INVALID_PAYMENT_STATUS', 'Offline payment state must be pending or confirmed.', 400);
+    }
     const res = await recordBillAndRunWorkflows({
       outletId: params.outletId || DEFAULT_PBOS_OUTLET_ID,
       sourceChannel: 'pos_offline',
       paymentMode: offlineBill.paymentMode,
-      paymentStatus: 'confirmed',
+      paymentStatus: offlineBill.paymentStatus || 'pending',
+      paymentReference: offlineBill.paymentReference,
       customerName: offlineBill.customerName,
       customerPhone: offlineBill.customerPhone,
       whatsappOptIn: offlineBill.whatsappOptIn,
@@ -1840,9 +1879,17 @@ export async function syncOfflineBillsBatch(params: {
     if (res.duplicate) duplicateSkippedCount += 1;
     else syncedCount += 1;
     bills.push(res.bill);
+    acknowledgments.push({ idempotencyKey: offlineBill.idempotencyKey,
+      status: res.duplicate ? 'duplicate' : 'committed', billId: res.bill.billId });
+    } catch (error: any) {
+      const status = Number(error?.statusCode || error?.status || 400);
+      acknowledgments.push({ idempotencyKey: String(offlineBill?.idempotencyKey || ''),
+        status: status === 408 || status === 429 || status >= 500 ? 'retry' : 'rejected',
+        code: String(error?.code || 'INVALID_OFFLINE_BILL'), error: error?.message || 'Offline bill failed.' });
+    }
   }
 
-  return { syncedCount, duplicateSkippedCount, bills };
+  return { syncedCount, duplicateSkippedCount, bills, acknowledgments };
 }
 
 /**

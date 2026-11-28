@@ -1591,13 +1591,10 @@ service cloud.firestore {
     }
 
     match /{pbosCol}/{docId} {
-      allow get: if isPbosCol(pbosCol) && isPbosId(docId) && isVerifiedUser();
-      allow list: if isPbosCol(pbosCol) && isVerifiedUser() && resource.data is map;
-      allow create: if isPbosCol(pbosCol) && isPbosId(docId) && isVerifiedUser() && isValidPbosDoc(pbosCol, incoming());
-      allow update: if isPbosCol(pbosCol) && !isPbosImmutableCol(pbosCol) && isPbosId(docId) && isVerifiedUser()
-        && isValidPbosDoc(pbosCol, incoming())
-        && (!('outletId' in existing()) || incoming().outletId == existing().outletId);
-      allow delete: if isPbosCol(pbosCol) && !isPbosImmutableCol(pbosCol) && pbosCol != 'pbosBills' && isPbosId(docId) && isVerifiedUser();
+      // Canonical operational records are served only by the authenticated PBOS API.
+      // Admin SDK bypasses these rules; API permissions/outlet checks are mandatory.
+      // Browser/REST writes would bypass payment, inventory and accounting invariants.
+      allow read, write: if false;
     }
 
     match /restaurants/{restaurantId} {

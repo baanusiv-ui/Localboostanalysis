@@ -607,6 +607,35 @@ export async function beginTransactionRest(
   return String(json.transaction);
 }
 
+/** Transaction reads must bypass caches and carry the same transaction selector as commit. */
+export async function getTransactionDocRest<T>(docPath: string, idToken: string, transaction: string): Promise<T | null> {
+  const res = await fetch(`${DOCS_BASE_URL}/${docPath}?transaction=${encodeURIComponent(transaction)}`, {
+    headers: { Authorization: `Bearer ${idToken}` },
+  });
+  if (res.status === 404) return null;
+  if (!res.ok) throw await parseFirestoreError(res, 'TRANSACTION_GET');
+  return fromFirestoreDoc<T>(await res.json());
+}
+
+export async function queryTransactionCollectionRest<T>(
+  collectionId: string, filter: { field: string; value: unknown } | undefined,
+  idToken: string, transaction: string
+): Promise<Array<{ id: string; data: T }>> {
+  const structuredQuery: Record<string, unknown> = { from: [{ collectionId }] };
+  if (filter) structuredQuery.where = { fieldFilter: {
+    field: { fieldPath: filter.field }, op: 'EQUAL', value: toFirestoreValue(filter.value),
+  } };
+  const res = await fetch(`${DOCS_BASE_URL}:runQuery`, {
+    method: 'POST', headers: { Authorization: `Bearer ${idToken}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ transaction, structuredQuery }),
+  });
+  if (!res.ok) throw await parseFirestoreError(res, 'TRANSACTION_QUERY');
+  const rows: any = await res.json();
+  return rows.filter((row: any) => row.document).map((row: any) => ({
+    id: row.document.name.split('/').pop(), data: fromFirestoreDoc<T>(row.document),
+  }));
+}
+
 export interface RestCommitWrite {
   type: 'set' | 'delete';
   docPath: string;

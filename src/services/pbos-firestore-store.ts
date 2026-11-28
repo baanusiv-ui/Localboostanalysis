@@ -16,7 +16,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import type { DocumentData, Transaction } from 'firebase-admin/firestore';
+import type { DocumentData, Transaction, Firestore } from 'firebase-admin/firestore';
 import { FIRESTORE_TARGET_CONFIG, getMasterFirestore } from '../lib/firebase-admin.ts';
 import {
   beginTransactionRest,
@@ -26,6 +26,8 @@ import {
   queryCollection as queryCollectionRest,
   rollbackTransactionRest,
   setDoc as setDocRest,
+  getTransactionDocRest,
+  queryTransactionCollectionRest,
   type RestCommitWrite,
 } from '../db/firestore-rest.ts';
 
@@ -134,8 +136,7 @@ function sanitizeDocId(rawId: string): string {
 /**
  * Authoritative Firebase Admin SDK transactional adapter targeting gen-lang-client-0958063085 / ai-studio-7386f56b-34d5-4005-a1a8-985829db20a7.
  */
-export function createFirestoreAdminPbosAdapter(): PbosPersistenceAdapter {
-  const db = getMasterFirestore();
+export function createFirestoreAdminPbosAdapter(db: Firestore = getMasterFirestore()): PbosPersistenceAdapter {
 
   return {
     driverName: 'firestore_admin',
@@ -203,6 +204,9 @@ export function createFirestoreAdminPbosAdapter(): PbosPersistenceAdapter {
     async runTransaction<T>(fn: (tx: PbosTransactionContext) => Promise<T>): Promise<T> {
       try {
         return await db.runTransaction(async (fsTx: Transaction) => {
+          // Firestore requires every read before the first write. Workflow code stages
+          // changes interspersed with reads, so flush writes only after fn resolves.
+          const pendingWrites: Array<() => void> = [];
           const ctx: PbosTransactionContext = {
             async get<D = Record<string, any>>(collection: string, id: string): Promise<D | null> {
               const snap = await fsTx.get(db.collection(collection).doc(sanitizeDocId(id)));
@@ -218,22 +222,24 @@ export function createFirestoreAdminPbosAdapter(): PbosPersistenceAdapter {
               return snap.docs.map((d) => ({ id: d.id, data: d.data() as D }));
             },
             create<D extends Record<string, any>>(collection: string, id: string, data: D): void {
-              fsTx.create(
+              pendingWrites.push(() => { fsTx.create(
                 db.collection(collection).doc(sanitizeDocId(id)),
                 sanitizeForFirestore(data) as DocumentData
-              );
+              ); });
             },
             set<D extends Record<string, any>>(collection: string, id: string, data: D): void {
-              fsTx.set(
+              pendingWrites.push(() => { fsTx.set(
                 db.collection(collection).doc(sanitizeDocId(id)),
                 sanitizeForFirestore(data) as DocumentData
-              );
+              ); });
             },
             delete(collection: string, id: string): void {
-              fsTx.delete(db.collection(collection).doc(sanitizeDocId(id)));
+              pendingWrites.push(() => { fsTx.delete(db.collection(collection).doc(sanitizeDocId(id))); });
             },
           };
-          return await fn(ctx);
+          const result = await fn(ctx);
+          pendingWrites.forEach((write) => write());
+          return result;
         });
       } catch (err: any) {
         if (err instanceof PbosPersistenceError) throw err;
@@ -287,20 +293,13 @@ export function createFirestoreRestPbosAdapter(idToken: string): PbosPersistence
       try {
         const ctx: PbosTransactionContext = {
           async get<D = Record<string, any>>(collection: string, id: string): Promise<D | null> {
-            return getDocRest<D>(`${collection}/${sanitizeDocId(id)}`, idToken);
+            return getTransactionDocRest<D>(`${collection}/${sanitizeDocId(id)}`, idToken, txToken);
           },
           async list<D = Record<string, any>>(
             collection: string,
             filter?: { field: string; value: unknown }
           ): Promise<PbosStoredDoc<D>[]> {
-            const filters = filter
-              ? [{ field: filter.field, op: 'EQUAL' as const, value: filter.value }]
-              : [];
-            const rows = await queryCollectionRest<Record<string, any>>(null, collection, filters, idToken);
-            return rows.map((r, idx) => ({
-              id: String(r.id || r.billId || r.orderId || r.recipeId || r.ingredientCode || r.sku || idx),
-              data: r as D,
-            }));
+            return queryTransactionCollectionRest<D>(collection, filter, idToken, txToken);
           },
           create<D extends Record<string, any>>(collection: string, id: string, data: D): void {
             writes.push({
@@ -648,11 +647,6 @@ export async function migrateLegacyJsonStoreToFirestore(
  * AES-256-GCM Encrypted Offline POS Queue Recovery Vault.
  * Strictly reserved for offline POS buffering (NEVER used as authoritative live database).
  */
-const OFFLINE_VAULT_SECRET = crypto
-  .createHash('sha256')
-  .update(process.env.PBOS_OFFLINE_QUEUE_KEY || process.env.CREDENTIALS_ENCRYPTION_KEY || 'pbos-offline-recovery-key')
-  .digest();
-
 export interface EncryptedOfflineBillEnvelope {
   algorithm: 'aes-256-gcm';
   iv: string;
@@ -663,11 +657,15 @@ export interface EncryptedOfflineBillEnvelope {
   capturedAt: string;
 }
 
-function resolveOfflineCipherKey(secretOverride?: string): Buffer {
-  if (secretOverride && secretOverride.trim()) {
-    return crypto.createHash('sha256').update(secretOverride).digest();
+function resolveOfflineCipherKey(secretOverride?: string, legacyDecrypt = false): Buffer {
+  const secret = secretOverride || process.env.PBOS_OFFLINE_QUEUE_KEY;
+  // Historical envelopes can be recovered only with an explicitly supplied key;
+  // new captures and environment-provisioned keys always require 32+ characters.
+  const minimum = legacyDecrypt && secretOverride ? 1 : 32;
+  if (!secret || secret.trim().length < minimum) {
+    throw new PbosPersistenceError('OFFLINE_KEY_REQUIRED', 'Provision a dedicated offline encryption key of at least 32 characters before using the recovery vault.', 503);
   }
-  return OFFLINE_VAULT_SECRET;
+  return crypto.createHash('sha256').update(secret).digest();
 }
 
 export function encryptOfflineBillQueueEntry(
@@ -705,7 +703,7 @@ export function decryptOfflineBillQueueEntry<T = Record<string, any>>(
 ): T {
   const decipher = crypto.createDecipheriv(
     'aes-256-gcm',
-    resolveOfflineCipherKey(secretOverride),
+    resolveOfflineCipherKey(secretOverride, true),
     Buffer.from(envelope.iv, 'base64')
   );
   decipher.setAuthTag(Buffer.from(envelope.authTag, 'base64'));

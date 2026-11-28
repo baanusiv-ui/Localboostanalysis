@@ -29,6 +29,7 @@ import { getFirestore } from 'firebase-admin/firestore';
 import { DEFAULT_PBOS_OUTLET_ID } from '../lib/pbos-rbac.ts';
 import {
   PBOS_FIRESTORE_COLLECTIONS,
+  PbosPersistenceError,
   resolvePbosPersistenceAdapter,
   type PbosPersistenceAdapter,
 } from './pbos-firestore-store.ts';
@@ -111,7 +112,7 @@ export const PBOS_SOURCE_FIREBASE_TARGETS: Record<MigrationSourceApp, FirebaseDb
     label: 'Paanagam SOP Source',
     projectId: 'gen-lang-client-0812588564',
     databaseId: '(default)',
-    sourceRepository: 'INACCESSIBLE_PRIVATE_AI_STUDIO_PROJECT',
+    sourceRepository: 'baanusiv-ui/paanagam-sop',
     collections: ['recipes', 'sops', 'trainingChecklists', 'recipeMedia'],
   },
 };
@@ -290,7 +291,7 @@ async function readDocRecursive(
   docSnap: FirebaseFirestore.QueryDocumentSnapshot<FirebaseFirestore.DocumentData>,
   collection: string
 ): Promise<MigrationDocumentRecord> {
-  const subCols = await docSnap.ref.listCollections().catch(() => []);
+  const subCols = await docSnap.ref.listCollections();
   const subcollections: Record<string, MigrationDocumentRecord[]> = {};
   for (const sc of subCols) {
     const scSnap = await sc.get();
@@ -475,6 +476,9 @@ export async function runMigrationPreflight(
         sourceRepository: target.sourceRepository,
         accessible: probe.accessible,
         collectionsFound: probe.collectionsFound,
+        unmappedCollections: target.key === 'master' ? [] : probe.collectionsFound.filter(
+          (collection) => !CANONICAL_COLLECTION_MAP[target.key as MigrationSourceApp]?.[collection]
+        ),
         errorCode: probe.errorCode || null,
         errorMessage: probe.errorMessage || null,
       };
@@ -503,7 +507,11 @@ export async function createSourceBackupSnapshot(
   const collections: Record<string, MigrationDocumentRecord[]> = {};
   let totalDocuments = 0;
 
-  for (const col of target.collections) {
+  const probe = await adapter.probeTarget(target);
+  if (!probe.accessible) throw new Error(probe.errorMessage || `Source ${sourceApp} is inaccessible; backup refused.`);
+  // Inventory every discovered collection; unmapped collections must not disappear
+  // from backups simply because the operational schema has not yet been adapted.
+  for (const col of new Set([...target.collections, ...probe.collectionsFound])) {
     const docs = await adapter.readCollection(target, col).catch((err: any) => {
       // Allow sources without an optional collection (e.g. purchases before first purchase),
       // while failing loudly on IAM/network/not-found project errors.
@@ -540,6 +548,7 @@ export async function executeMigrationRun(params: {
   outletId?: string;
   batchSize?: number;
   resumeFromRunId?: string;
+  administratorApproval?: { approvedByUid: string; backupId: string; checksumSha256: string };
   adapter?: MigrationDataAdapter;
   stateStore?: PbosPersistenceAdapter;
 }): Promise<MigrationRunRecord> {
@@ -548,6 +557,19 @@ export async function executeMigrationRun(params: {
   const outletId = String(params.outletId || DEFAULT_PBOS_OUTLET_ID).trim().toLowerCase();
   const batchSize = Math.max(1, Math.min(200, Number(params.batchSize || 50)));
   const startedAt = new Date().toISOString();
+  let approvedBackup: MigrationBackupSnapshot | null = null;
+  if (params.mode === 'live' && stateStore.driverName !== 'test_in_memory') {
+    const approval = params.administratorApproval;
+    if (!approval?.approvedByUid || !approval.backupId || !approval.checksumSha256) {
+      throw new PbosPersistenceError('MIGRATION_APPROVAL_REQUIRED', 'Live migration requires administrator approval of a specific backup and checksum.', 409);
+    }
+    approvedBackup = await stateStore.getDoc<MigrationBackupSnapshot>(C.migrationBackups, approval.backupId);
+    if (!approvedBackup || approvedBackup.sourceApp !== params.sourceApp ||
+      approvedBackup.checksumSha256 !== approval.checksumSha256 ||
+      crypto.createHash('sha256').update(JSON.stringify(approvedBackup.collections)).digest('hex') !== approval.checksumSha256) {
+      throw new PbosPersistenceError('MIGRATION_APPROVAL_MISMATCH', 'Reviewed backup is missing, changed, or belongs to another source.', 409);
+    }
+  }
 
   let backup: MigrationBackupSnapshot;
   let runId: string;
@@ -565,6 +587,10 @@ export async function executeMigrationRun(params: {
     );
     if (!prevRun) {
       throw new Error(`Migration run '${params.resumeFromRunId}' not found for resume.`);
+    }
+    if (prevRun.sourceApp !== params.sourceApp || prevRun.mode !== params.mode ||
+      (approvedBackup && prevRun.backupId !== approvedBackup.backupId)) {
+      throw new PbosPersistenceError('MIGRATION_RESUME_MISMATCH', 'Resume must use the original source, mode, and approved backup.', 409);
     }
     const prevBackup = await stateStore.getDoc<MigrationBackupSnapshot>(
       C.migrationBackups,
@@ -587,16 +613,17 @@ export async function executeMigrationRun(params: {
       conflictCount = checkpoint.conflictCount;
     }
   } else {
-    backup = await createSourceBackupSnapshot(params.sourceApp, adapter, stateStore);
+    backup = approvedBackup || await createSourceBackupSnapshot(params.sourceApp, adapter, stateStore);
     runId = `MIG-${params.sourceApp.toUpperCase()}-${Date.now()}-${crypto.randomBytes(2).toString('hex')}`;
   }
 
   try {
+    // Validate all mappings before the first target write. Discovery can reveal
+    // unmapped collections; migrate none until a reviewed schema adapter exists.
+    for (const sourceCol of Object.keys(backup.collections)) mapSourceToCanonicalCollection(params.sourceApp, sourceCol);
     for (const [sourceCol, docs] of Object.entries(backup.collections)) {
       const targetCol = mapSourceToCanonicalCollection(params.sourceApp, sourceCol);
-      const existingTargetDocs = await adapter
-        .readCollection(PBOS_MASTER_FIREBASE_TARGET, targetCol)
-        .catch(() => []);
+      const existingTargetDocs = await adapter.readCollection(PBOS_MASTER_FIREBASE_TARGET, targetCol);
       const existingById = new Map(existingTargetDocs.map((d) => [d.id, d]));
 
       const batchQueue: MigrationDocumentRecord[] = [];

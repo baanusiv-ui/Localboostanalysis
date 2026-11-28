@@ -1,0 +1,287 @@
+{
+  "repository": "jothyexports-ai/Paanagam-web",
+  "commit": "21f5729d850d88c62f782193653bcb5e04bebf85",
+  "truncated": false,
+  "files": [
+    {
+      "path": ".env.example",
+      "sha": "1d160295066d19598f63df8b9927703f7889fc53",
+      "size": 805
+    },
+    {
+      "path": ".gitignore",
+      "sha": "5a86d2a8aeff6b6a27008e3e5f15000b27897f78",
+      "size": 73
+    },
+    {
+      "path": "bun.lock",
+      "sha": "2ff5e7296577cccc1ffe663c8d280c5acd9abfef",
+      "size": 177406
+    },
+    {
+      "path": "data/paanagam.db",
+      "sha": "44589f3827222f50fe3231314510122f17fd0229",
+      "size": 212992
+    },
+    {
+      "path": "data/paanagam.db-shm",
+      "sha": "9a2de9f5e7b4e520fe4ac4e168cb7bd7f5e020a3",
+      "size": 32768
+    },
+    {
+      "path": "data/paanagam.db-wal",
+      "sha": "ab3019cca0b5cecc2d2c5f6d4fcdc06d49c63fd1",
+      "size": 3114752
+    },
+    {
+      "path": "index.html",
+      "sha": "3d1bbf25f8b3357c12ada08182cda70b175b1be1",
+      "size": 3794
+    },
+    {
+      "path": "metadata.json",
+      "sha": "e66eae7cb9228b1783e2ad8a45782c8fe57f9892",
+      "size": 473
+    },
+    {
+      "path": "package.json",
+      "sha": "e5e82c8d1093f3308ecca0a478eb8dd88403c90c",
+      "size": 1123
+    },
+    {
+      "path": "public/apple-touch-icon.png",
+      "sha": "6d446be69f415a696fbaaccf051b2e5a0d75d8e7",
+      "size": 23131
+    },
+    {
+      "path": "public/assets/aistudio/llogo_d890f730.jpg",
+      "sha": "b22941bd734805eefd843081aa1e9491d526b3f3",
+      "size": 54533
+    },
+    {
+      "path": "public/favicon-16x16.png",
+      "sha": "3145df7714a0e9e38bfe50fbe4ac4eca55ec41ab",
+      "size": 693
+    },
+    {
+      "path": "public/favicon-32x32.png",
+      "sha": "6f00fbb3f637e8ea7d97a53c55fd372c28ad3c45",
+      "size": 1599
+    },
+    {
+      "path": "public/favicon.ico",
+      "sha": "265a4e73ae767e9d70b8cec75849afea061ebe41",
+      "size": 5303
+    },
+    {
+      "path": "public/favicon.svg",
+      "sha": "5900bc097a83489c24849ac4c1aadbb31c42c4a9",
+      "size": 1060
+    },
+    {
+      "path": "public/icon-192.png",
+      "sha": "6c8276050614b3fbc19358f0b1894d0fb8f14a4f",
+      "size": 28780
+    },
+    {
+      "path": "public/icon-512.png",
+      "sha": "7400a41aaac336a4c2c9105856f17fbb535c1bf7",
+      "size": 178263
+    },
+    {
+      "path": "public/maskable-icon-512.png",
+      "sha": "2d2aa89d2c449acbd9bbd1b173d31caf7c9833f6",
+      "size": 122641
+    },
+    {
+      "path": "public/og-image.png",
+      "sha": "fa92cc393a51deaf42d8227433cd449e8c0c2bf2",
+      "size": 193689
+    },
+    {
+      "path": "scripts/generate-brand-icons.mjs",
+      "sha": "a87614099d814826ff5d40fea946946a3cf46a80",
+      "size": 9631
+    },
+    {
+      "path": "server.ts",
+      "sha": "6547ea1dda7c7b57595546f7beac0ad2d74af753",
+      "size": 90161
+    },
+    {
+      "path": "server/auth.ts",
+      "sha": "adb1f2f512942733025d8c4d9d539dd9b4b13eaa",
+      "size": 17665
+    },
+    {
+      "path": "server/db.ts",
+      "sha": "050559456e3e53169eb9abb6b1dcb86435f16ee7",
+      "size": 58222
+    },
+    {
+      "path": "server/geminiService.ts",
+      "sha": "654751a88cf9c6cc6213b4c90d27395116e0ca37",
+      "size": 23142
+    },
+    {
+      "path": "server/posAdapter.ts",
+      "sha": "e5e64fae5a784cbb0f45eec09da54de4a1f99f52",
+      "size": 13840
+    },
+    {
+      "path": "server/whatsappCloud.ts",
+      "sha": "a73843e3e13c1fe0703d42b0ac09c1169a47ae50",
+      "size": 47489
+    },
+    {
+      "path": "src/App.tsx",
+      "sha": "eed98d5d875357b62a7bb24b1edd55b3585eeb1f",
+      "size": 17965
+    },
+    {
+      "path": "src/assets/images/hero_filter_coffee_1795685332466.jpg",
+      "sha": "0f8ca9d994595ec960e272c423f7733f2eb453cf",
+      "size": 825254
+    },
+    {
+      "path": "src/assets/images/menu_cafe_snacks_1795685332979.jpg",
+      "sha": "0de0eb0e15b9361690948ca4362c5e7d582627a1",
+      "size": 839707
+    },
+    {
+      "path": "src/assets/images/menu_herbal_teas_1795685332472.jpg",
+      "sha": "dacbc23c40702ac7e6e03dae209c5381d74ce2ee",
+      "size": 821737
+    },
+    {
+      "path": "src/assets/images/menu_karupatti_coffee_1795685331508.jpg",
+      "sha": "b14c10b66c630d21636967a0fb8681ba52f17353",
+      "size": 820055
+    },
+    {
+      "path": "src/assets/images/menu_paanagam_cooler_1795685333350.jpg",
+      "sha": "c8498777d1d0dd87f1d3201b022048a8e8b6183a",
+      "size": 906740
+    },
+    {
+      "path": "src/components/AdminDashboard.tsx",
+      "sha": "f4af6ddd0095a3766e91c12d25ddff68bb3ea6f9",
+      "size": 75569
+    },
+    {
+      "path": "src/components/AdminIntegrationHealth.tsx",
+      "sha": "2d622edd217c2cd779206ee1f133431a0169417a",
+      "size": 9399
+    },
+    {
+      "path": "src/components/AdminIntegrationsWizard.tsx",
+      "sha": "33957cec4ac1b6c320ca0ab157cd73b7ad834dad",
+      "size": 23601
+    },
+    {
+      "path": "src/components/AdminSettingsModule.tsx",
+      "sha": "592252e061ba85607aba5cd23efef9071db5d969",
+      "size": 76045
+    },
+    {
+      "path": "src/components/AdminWhatsAppInbox.tsx",
+      "sha": "47dd0e51ef0e4607f3de21e1713d66fc61247ece",
+      "size": 20421
+    },
+    {
+      "path": "src/components/CartDrawer.tsx",
+      "sha": "df1bbf9f80c7eb2b214a31a4ff55c04196a5608c",
+      "size": 35538
+    },
+    {
+      "path": "src/components/ChatbotDrawer.tsx",
+      "sha": "56c1eb1039c635040e49bdedbc787013bc826538",
+      "size": 7430
+    },
+    {
+      "path": "src/components/CommunitySections.tsx",
+      "sha": "fe3a4f3b2b5faed3fae7a060bcd501d73ca48287",
+      "size": 39547
+    },
+    {
+      "path": "src/components/HeroAndStory.tsx",
+      "sha": "edd40ce84b783f0e120baf14839a3606246b7460",
+      "size": 14196
+    },
+    {
+      "path": "src/components/KolamPattern.tsx",
+      "sha": "7c3c22ae3f27f1ad9004c2c463c676522d19cb99",
+      "size": 7549
+    },
+    {
+      "path": "src/components/MenuAndOffers.tsx",
+      "sha": "54d466af2fd0d5814607b42ac614bb1199da65f0",
+      "size": 22761
+    },
+    {
+      "path": "src/components/Navbar.tsx",
+      "sha": "46e832d1e7990ba91cfb1c08c5625ecdb3f6e7cb",
+      "size": 10168
+    },
+    {
+      "path": "src/components/OfficialLogo.tsx",
+      "sha": "79f163356198f83f832000a3ad4f248f896039ca",
+      "size": 1272
+    },
+    {
+      "path": "src/components/PWAInstallAndStatus.tsx",
+      "sha": "d773e2f0be0314662bc7725b867a1350d01af2e7",
+      "size": 4635
+    },
+    {
+      "path": "src/components/QRCodeBox.tsx",
+      "sha": "befceff0a32ae319024803e0371d6857983a34b3",
+      "size": 1312
+    },
+    {
+      "path": "src/components/admin/WhatsAppSettings.tsx",
+      "sha": "277a426fc16f32def5161a8b8e22897d9461ecaa",
+      "size": 26850
+    },
+    {
+      "path": "src/hooks/usePWA.ts",
+      "sha": "6c6da3b0de5d2f2238ebcf07826a5274b53053b1",
+      "size": 2259
+    },
+    {
+      "path": "src/index.css",
+      "sha": "be168693589e4f3531f5f0848cef1dc8d16fc394",
+      "size": 1429
+    },
+    {
+      "path": "src/lib/offlineCache.ts",
+      "sha": "5246d4c11573045737f52a4d073fc6f4273e24a8",
+      "size": 839
+    },
+    {
+      "path": "src/main.tsx",
+      "sha": "c1d9f920661cb84283eeabccd6ac72fe4233460c",
+      "size": 159
+    },
+    {
+      "path": "src/types.ts",
+      "sha": "7cebec041360f1e12b4b0a8555cfaed7c806e0a6",
+      "size": 10984
+    },
+    {
+      "path": "tests/suite.test.ts",
+      "sha": "f89d387344fa60e790368ead31ee0a4ef454404d",
+      "size": 24280
+    },
+    {
+      "path": "tsconfig.json",
+      "sha": "37417b1ae371b55e7515a1fc1ca3bedfc757e602",
+      "size": 587
+    },
+    {
+      "path": "vite.config.ts",
+      "sha": "e93bb0ddc9bebde1ec85ed0f35c439a4d8c2e6d0",
+      "size": 4175
+    }
+  ]
+}

@@ -1,0 +1,89 @@
+{
+  "node": "v26.13.1",
+  "baselineCommit": "b46791aaba2acb0b2c04ed65d32ed55013fefd26",
+  "unchangedBaseline": {
+    "tests": 248,
+    "suites": 7,
+    "pass": 232,
+    "fail": 16,
+    "cancelled": 0,
+    "skipped": 0
+  },
+  "broadWorkingRun": {
+    "tests": 262,
+    "suites": 7,
+    "pass": 246,
+    "fail": 16,
+    "cancelled": 0,
+    "skipped": 0
+  },
+  "baselineFailureNames": [
+    "2. Cookie-gated preview endpoints (302 /__cookie_check.html) are blocked and never marked Verified connected",
+    "3. Isolated Express HTTP federation endpoints enforce auth, 405 read-only dataset protection, and exclusive WhatsApp receipt gateway",
+    "4. SOP synchronization prevents duplicates, protects local selling prices/costs, and gates material recipe changes",
+    "5, 7, 8, 9, 10, 11, 12. Google GBP SEO 9-step workflow, Shared Context, 14d rotation, 30d similarity auto-regen, Campaign handoff, Reference image edit, Approval & Usage tracking",
+    "5. All 7 standardized HTTP API routes authenticate, register, heartbeat, acknowledge, expose manifest, and survive restart",
+    "6, 7, 11. Meta Content Engine (Shared Brief + 2 Independent GPT Calls, Reels & Tamil Voiceover, Separate Meta History)",
+    "6. Outbound routing automatically retries Cloud Run 503 cold-starts with fresh nonces and rejects 302 cookie gates",
+    "9. Permanently connects all four Firebase projects by Firebase Project ID without manual endpoint URLs and routes POS WhatsApp exclusively via Central Hub",
+    "Express routes serve /valayapatty-cafe, /robots.txt, /sitemap.xml, public JSON, and enforce auth on sync",
+    "tests\\content-studio-intelligence.test.ts",
+    "tests\\hybrid-content-studio-poyo.test.ts",
+    "tests\\integration.test.ts",
+    "tests\\openrouter-free-model.test.ts",
+    "tests\\openrouter-integration.test.ts",
+    "tests\\standalone-sync.test.ts",
+    "tests\\whatsapp-messaging.test.ts"
+  ],
+  "broadFailureNames": [
+    "2. Cookie-gated preview endpoints (302 /__cookie_check.html) are blocked and never marked Verified connected",
+    "3. Isolated Express HTTP federation endpoints enforce auth, 405 read-only dataset protection, and exclusive WhatsApp receipt gateway",
+    "4. SOP synchronization prevents duplicates, protects local selling prices/costs, and gates material recipe changes",
+    "5, 7, 8, 9, 10, 11, 12. Google GBP SEO 9-step workflow, Shared Context, 14d rotation, 30d similarity auto-regen, Campaign handoff, Reference image edit, Approval & Usage tracking",
+    "5. All 7 standardized HTTP API routes authenticate, register, heartbeat, acknowledge, expose manifest, and survive restart",
+    "6, 7, 11. Meta Content Engine (Shared Brief + 2 Independent GPT Calls, Reels & Tamil Voiceover, Separate Meta History)",
+    "6. Outbound routing automatically retries Cloud Run 503 cold-starts with fresh nonces and rejects 302 cookie gates",
+    "9. Permanently connects all four Firebase projects by Firebase Project ID without manual endpoint URLs and routes POS WhatsApp exclusively via Central Hub",
+    "Express routes serve /valayapatty-cafe, /robots.txt, /sitemap.xml, public JSON, and enforce auth on sync",
+    "tests\\content-studio-intelligence.test.ts",
+    "tests\\hybrid-content-studio-poyo.test.ts",
+    "tests\\integration.test.ts",
+    "tests\\openrouter-free-model.test.ts",
+    "tests\\openrouter-integration.test.ts",
+    "tests\\standalone-sync.test.ts",
+    "tests\\whatsapp-messaging.test.ts"
+  ],
+  "newBroadFailureNames": [],
+  "pbosFocused": {
+    "tests": 31,
+    "suites": 0,
+    "pass": 31,
+    "fail": 0,
+    "cancelled": 0,
+    "skipped": 0
+  },
+  "offlineQueue": {
+    "tests": 6,
+    "suites": 0,
+    "pass": 6,
+    "fail": 0,
+    "cancelled": 0,
+    "skipped": 0
+  },
+  "originalPosTests": 37,
+  "emulator": {
+    "tests": 4,
+    "suites": 0,
+    "pass": 4,
+    "fail": 0,
+    "cancelled": 0,
+    "skipped": 0
+  },
+  "typecheckPassed": true,
+  "buildPassed": true,
+  "limitations": [
+    "Broad run was completed before final two focused billing tests were added; final focused run includes them.",
+    "Broad baseline and working runs share the installed dependency set, not a historical bun.lock install.",
+    "Tests do not certify complete module parity, physical browser/device restart, printers, or live providers."
+  ]
+}
