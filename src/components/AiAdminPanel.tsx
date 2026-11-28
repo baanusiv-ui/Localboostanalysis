@@ -26,6 +26,7 @@ import {
   ShieldCheck,
   Sliders,
 } from 'lucide-react';
+import { ResponsiveTableContainer } from './ResponsiveTableContainer';
 
 const DEFAULT_FREE_MODEL = 'openrouter/free';
 
@@ -1170,7 +1171,7 @@ export function AiAdminPanel({
               </button>
             </div>
 
-            <div className="overflow-x-auto">
+            <ResponsiveTableContainer>
               <table className="w-full text-left text-xs">
                 <thead className="text-[11px] text-slate-500 border-b border-slate-200">
                   <tr>
@@ -1239,7 +1240,7 @@ export function AiAdminPanel({
                   })}
                 </tbody>
               </table>
-            </div>
+            </ResponsiveTableContainer>
           </div>
 
           {/* RTCF Unified Google SEO + Meta OpenRouter Configuration */}
@@ -1340,7 +1341,7 @@ export function AiAdminPanel({
                 <span>PII redaction, secret masking &amp; JSON validation enforced</span>
               </span>
             </div>
-            <div className="overflow-x-auto max-h-48 overflow-y-auto">
+            <ResponsiveTableContainer scrollClassName="max-h-48 overflow-y-auto">
               <table className="w-full text-left text-xs">
                 <thead className="text-[11px] text-slate-500 border-b border-slate-200">
                   <tr>
@@ -1363,7 +1364,7 @@ export function AiAdminPanel({
                   ))}
                 </tbody>
               </table>
-            </div>
+            </ResponsiveTableContainer>
           </div>
 
           {/* Error History & Fallback History */}
@@ -1374,7 +1375,7 @@ export function AiAdminPanel({
                 <span>Error History ({adminState.telemetry.errorHistory?.length || 0})</span>
               </h3>
               {adminState.telemetry.errorHistory && adminState.telemetry.errorHistory.length > 0 ? (
-                <div className="overflow-x-auto max-h-40 overflow-y-auto">
+                <ResponsiveTableContainer scrollClassName="max-h-40 overflow-y-auto">
                   <table className="w-full text-left text-xs">
                     <thead className="text-[11px] text-slate-500 border-b border-slate-200">
                       <tr>
@@ -1393,7 +1394,7 @@ export function AiAdminPanel({
                       ))}
                     </tbody>
                   </table>
-                </div>
+                </ResponsiveTableContainer>
               ) : (
                 <p className="text-xs text-slate-500 py-2">No errors recorded in telemetry history.</p>
               )}
@@ -1405,7 +1406,7 @@ export function AiAdminPanel({
                 <span>Fallback History ({adminState.telemetry.fallbackHistory?.length || 0})</span>
               </h3>
               {adminState.telemetry.fallbackHistory && adminState.telemetry.fallbackHistory.length > 0 ? (
-                <div className="overflow-x-auto max-h-40 overflow-y-auto">
+                <ResponsiveTableContainer scrollClassName="max-h-40 overflow-y-auto">
                   <table className="w-full text-left text-xs">
                     <thead className="text-[11px] text-slate-500 border-b border-slate-200">
                       <tr>
@@ -1424,7 +1425,7 @@ export function AiAdminPanel({
                       ))}
                     </tbody>
                   </table>
-                </div>
+                </ResponsiveTableContainer>
               ) : (
                 <p className="text-xs text-slate-500 py-2">No fallback events triggered yet.</p>
               )}

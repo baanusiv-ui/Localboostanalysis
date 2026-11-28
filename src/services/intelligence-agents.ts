@@ -773,7 +773,7 @@ export async function runHybridMultiAgentAnalysis(params: {
       moduleId: 'growth_intelligence',
       agentName: 'Central Intelligence Engine (10-Agent)',
       promptId: 'growth_intelligence_10agent_synthesis',
-      systemPrompt: `You are the Restaurant Growth Consultant Agent (Agent 10) coordinating 9 specialist agents for LocalBoost.
+      systemPrompt: `You are the Restaurant Growth Consultant Agent (Agent 10) coordinating 9 specialist agents for Paanagam Intelligence.
 ${langRule}
 MANDATORY RULES:
 - NEVER invent numbers, profits, food cost percentages, or financial impact estimates.

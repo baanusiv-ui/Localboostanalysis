@@ -31,6 +31,7 @@ import {
 } from 'lucide-react';
 import { apiRequest } from '../../lib/api';
 import { PublicValayapattyCafePage } from '../PublicValayapattyCafePage';
+import { ResponsiveTableContainer } from '../ResponsiveTableContainer';
 
 const OFFICIAL_BUSINESS_PROFILE = {
   businessName: 'Paanagam Café',
@@ -562,7 +563,7 @@ export function SearchAndAiVisibilityView({ restaurantId, subTab = 'overview' }:
 
           <div className="bg-[#FFF8E7] dark:bg-[#221712] p-6 rounded-2xl border border-[#E8DEC8] dark:border-[#3E2B21] space-y-4">
             <h3 className="text-lg font-bold text-[#221712] dark:text-[#FFF8E7]">Local Citation & Directory Checklist (NAP Consistency)</h3>
-            <div className="overflow-x-auto">
+            <ResponsiveTableContainer>
               <table className="w-full text-left text-sm text-[#4A3525] dark:text-[#D4C5B9]">
                 <thead className="border-b border-[#E8DEC8] dark:border-[#3E2B21] text-xs uppercase text-[#7C5A42]">
                   <tr>
@@ -587,7 +588,7 @@ export function SearchAndAiVisibilityView({ restaurantId, subTab = 'overview' }:
                   ))}
                 </tbody>
               </table>
-            </div>
+            </ResponsiveTableContainer>
           </div>
         </div>
       )}
@@ -705,7 +706,7 @@ export function SearchAndAiVisibilityView({ restaurantId, subTab = 'overview' }:
         <div className="bg-[#FFF8E7] dark:bg-[#221712] p-6 rounded-2xl border border-[#E8DEC8] dark:border-[#3E2B21] space-y-6">
           <h3 className="text-lg font-bold text-[#221712] dark:text-[#FFF8E7]">Hyper-Local Keyword &amp; Search Intent Matrix</h3>
           {Array.isArray(overview?.metrics?.trackedKeywords) && overview.metrics.trackedKeywords.length > 0 ? (
-            <div className="overflow-x-auto">
+            <ResponsiveTableContainer>
               <table className="w-full text-left text-sm text-[#4A3525] dark:text-[#D4C5B9]">
                 <thead className="border-b border-[#E8DEC8] dark:border-[#3E2B21] text-xs uppercase text-[#7C5A42]">
                   <tr>
@@ -728,7 +729,7 @@ export function SearchAndAiVisibilityView({ restaurantId, subTab = 'overview' }:
                   ))}
                 </tbody>
               </table>
-            </div>
+            </ResponsiveTableContainer>
           ) : (
             <div className="p-6 rounded-xl bg-white dark:bg-[#17100C] border border-dashed border-[#E8DEC8] dark:border-[#3E2B21] text-center text-sm text-slate-600 dark:text-slate-400">
               No live Search Console keyword rankings or search volume records synced yet. Connect Google Search Console to view real query impressions and positions.

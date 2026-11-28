@@ -43,6 +43,7 @@ import {
   ThumbsDown,
   ThumbsUp,
 } from 'lucide-react';
+import { ResponsiveTableContainer } from '../ResponsiveTableContainer';
 
 type SocialTabId = 'posts' | 'post_detail' | 'sentiment' | 'replies' | 'growth';
 
@@ -1060,7 +1061,7 @@ export function SocialIntelligenceView({
 
           {/* Unified Posts Table */}
           <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">
-            <div className="overflow-x-auto">
+            <ResponsiveTableContainer>
               <table className="w-full text-left border-collapse">
                 <thead>
                   <tr className="border-b border-slate-200 bg-slate-50 text-[11px] font-semibold text-slate-600">
@@ -1216,7 +1217,7 @@ export function SocialIntelligenceView({
                   })()}
                 </tbody>
               </table>
-            </div>
+            </ResponsiveTableContainer>
           </div>
         </div>
       )}
@@ -1949,7 +1950,7 @@ export function SocialIntelligenceView({
               {(growthData?.analytics.formatPerformance || []).length === 0 ? (
                 <p className="text-xs text-slate-500">No post format metrics recorded yet.</p>
               ) : (
-                <div className="overflow-x-auto">
+                <ResponsiveTableContainer>
                   <table className="w-full text-left text-xs">
                     <thead>
                       <tr className="border-b border-slate-200 text-[11px] text-slate-500">
@@ -1972,7 +1973,7 @@ export function SocialIntelligenceView({
                       ))}
                     </tbody>
                   </table>
-                </div>
+                </ResponsiveTableContainer>
               )}
             </div>
           </div>

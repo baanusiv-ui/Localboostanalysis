@@ -258,13 +258,13 @@ export function OwnerDashboardChatWidget({
   const activeCollectionsCount = collections.filter((c) => c.hasData).length;
 
   return (
-    <div className="fixed bottom-5 right-5 z-50 flex flex-col items-end">
+    <div className="fixed bottom-20 right-4 lg:bottom-5 lg:right-5 z-50 flex flex-col items-end">
       {/* Chat Panel */}
       {isOpen && (
         <div
           role="dialog"
           aria-label="Owner Dashboard AI Chat Agent"
-          className="mb-3 w-[380px] sm:w-[440px] max-w-[calc(100vw-24px)] max-h-[calc(100vh-110px)] bg-white border border-slate-200 rounded-xl shadow-2xl flex flex-col overflow-hidden"
+          className="mb-3 w-[380px] sm:w-[440px] max-w-[calc(100vw-24px)] max-h-[calc(100vh-148px)] lg:max-h-[calc(100vh-110px)] bg-white border border-slate-200 rounded-xl shadow-2xl flex flex-col overflow-hidden"
         >
           {/* Header */}
           <div className="bg-[#3B261C] text-[#FFF8E7] px-4 py-3 flex items-center justify-between gap-2 shrink-0">

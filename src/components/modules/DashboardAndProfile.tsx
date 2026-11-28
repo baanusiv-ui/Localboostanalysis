@@ -14,6 +14,7 @@ import { WhatsAppStatusCard } from '../WhatsAppStatusCard';
 import { WhatsAppInboxCard } from '../WhatsAppInboxCard';
 import { WhatsAppAutoRepliesConfigCard } from '../WhatsAppAutoRepliesConfigCard';
 import { WhatsAppInquiryAnalyticsDashboard } from '../WhatsAppInquiryAnalyticsDashboard';
+import { ConnectionStatusBadge } from '../ConnectionStatusBadge';
 import {
   Activity,
   ArrowUpRight,
@@ -1851,6 +1852,7 @@ export function ConnectionsHubView({
   onNavigate,
   gmbConnectionStatus,
   onGmbConnectionStatusChange,
+  providerScope = 'all',
 }: {
   workspace: WorkspaceData;
   userRole: 'owner' | 'manager' | 'operator';
@@ -1858,9 +1860,11 @@ export function ConnectionsHubView({
   onNavigate: (moduleId: string) => void;
   gmbConnectionStatus?: GmbConnectionStatusResponse | null;
   onGmbConnectionStatusChange?: (status: GmbConnectionStatusResponse) => void;
+  providerScope?: 'all' | 'whatsapp';
 }) {
   void gmbConnectionStatus;
   void onGmbConnectionStatusChange;
+  const isWhatsAppOnly = providerScope === 'whatsapp';
   const [handles, setHandles] = useState<Record<string, string>>({});
   const [busyProvider, setBusyProvider] = useState<string | null>(null);
   const [statusMsg, setStatusMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
@@ -1873,14 +1877,10 @@ export function ConnectionsHubView({
   const waInt = getIntegration('whatsapp');
 
   const [waForm, setWaForm] = useState({
-    displayPhoneNumber: String(waInt?.metadata?.displayPhoneNumber || waInt?.accountIdentity || '+91 78717 97171'),
-    phoneNumberId: String(
-      waInt?.metadata?.phoneNumberId && waInt.metadata.phoneNumberId !== '1353107624562971'
-        ? waInt.metadata.phoneNumberId
-        : '779454168588200'
-    ),
-    wabaId: '659350459843324',
-    webhookVerifyToken: String(waInt?.metadata?.webhookVerifyToken || 'localboost_wa_verify'),
+    displayPhoneNumber: String(waInt?.metadata?.displayPhoneNumber || waInt?.accountIdentity || ''),
+    phoneNumberId: String(waInt?.metadata?.phoneNumberId || ''),
+    wabaId: String(waInt?.metadata?.wabaId || ''),
+    webhookVerifyToken: String(waInt?.metadata?.webhookVerifyToken || ''),
     defaultTestRecipient: String(waInt?.metadata?.defaultTestRecipient || ''),
     accessToken: '',
   });
@@ -1888,7 +1888,7 @@ export function ConnectionsHubView({
   const [runningWaDiag, setRunningWaDiag] = useState(false);
   const [waDiag, setWaDiag] = useState<WhatsAppDiagnosticsReport | null>(null);
   const [waTestForm, setWaTestForm] = useState({
-    recipientPhone: String(waInt?.metadata?.defaultTestRecipient || '917871797171'),
+    recipientPhone: String(waInt?.metadata?.defaultTestRecipient || ''),
     mode: 'template' as 'template' | 'text',
     templateName: 'hello_world',
     languageCode: 'en_US',
@@ -1899,8 +1899,10 @@ export function ConnectionsHubView({
   const [waInboxRefreshKey, setWaInboxRefreshKey] = useState(0);
   const [waAutoReplyRefreshKey, setWaAutoReplyRefreshKey] = useState(0);
 
-  const devWaWebhookUrl = 'https://ais-dev-gcrimvoqaxc2hy6q52kzfw-628429809448.asia-east1.run.app/api/webhooks/whatsapp';
-  const sharedWaWebhookUrl = 'https://ais-pre-gcrimvoqaxc2hy6q52kzfw-628429809448.asia-east1.run.app/api/webhooks/whatsapp';
+  const currentOriginWebhookUrl =
+    typeof window !== 'undefined'
+      ? `${window.location.origin}/api/webhooks/whatsapp`
+      : '/api/webhooks/whatsapp';
 
   const handleCopyValue = async (key: string, value: string) => {
     try {
@@ -1920,18 +1922,11 @@ export function ConnectionsHubView({
         waInt?.metadata?.displayPhoneNumber ||
           (waInt?.status === 'connected' ? waInt.accountIdentity : '') ||
           prev.displayPhoneNumber ||
-          '+91 78717 97171'
+          ''
       ),
-      phoneNumberId:
-        waInt?.metadata?.phoneNumberId && waInt.metadata.phoneNumberId !== '1353107624562971'
-          ? String(waInt.metadata.phoneNumberId)
-          : prev.phoneNumberId && prev.phoneNumberId !== '1353107624562971'
-            ? prev.phoneNumberId
-            : '779454168588200',
-      wabaId: '659350459843324',
-      webhookVerifyToken: String(
-        waInt?.metadata?.webhookVerifyToken || prev.webhookVerifyToken || 'localboost_wa_verify'
-      ),
+      phoneNumberId: String(waInt?.metadata?.phoneNumberId || prev.phoneNumberId || ''),
+      wabaId: String(waInt?.metadata?.wabaId || prev.wabaId || ''),
+      webhookVerifyToken: String(waInt?.metadata?.webhookVerifyToken || prev.webhookVerifyToken || ''),
       defaultTestRecipient: String(waInt?.metadata?.defaultTestRecipient || prev.defaultTestRecipient || ''),
     }));
   }, [
@@ -1956,9 +1951,9 @@ export function ConnectionsHubView({
           method: 'POST',
           body: JSON.stringify({
             displayPhoneNumber: waForm.displayPhoneNumber.trim(),
-            phoneNumberId: waForm.phoneNumberId.trim() || '779454168588200',
-            wabaId: '659350459843324',
-            webhookVerifyToken: waForm.webhookVerifyToken.trim() || 'localboost_wa_verify',
+            phoneNumberId: waForm.phoneNumberId.trim(),
+            wabaId: waForm.wabaId.trim(),
+            webhookVerifyToken: waForm.webhookVerifyToken.trim(),
             defaultTestRecipient: waForm.defaultTestRecipient.trim(),
             accessToken: waForm.accessToken.trim() || undefined,
           }),
@@ -1991,9 +1986,9 @@ export function ConnectionsHubView({
         method: 'POST',
         body: JSON.stringify({
           displayPhoneNumber: waForm.displayPhoneNumber.trim(),
-          phoneNumberId: waForm.phoneNumberId.trim() || '779454168588200',
-          wabaId: '659350459843324',
-          webhookVerifyToken: waForm.webhookVerifyToken.trim() || 'localboost_wa_verify',
+          phoneNumberId: waForm.phoneNumberId.trim(),
+          wabaId: waForm.wabaId.trim(),
+          webhookVerifyToken: waForm.webhookVerifyToken.trim(),
           clearAccessToken: true,
         }),
       });
@@ -2137,23 +2132,37 @@ export function ConnectionsHubView({
 
   return (
     <div className="space-y-6 min-w-0 max-w-full overflow-x-hidden">
-      <div className="flex items-center justify-between gap-4">
+      <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <h1 className="font-display text-2xl font-semibold text-slate-900">
-            Meta Channel Connections Hub
+            {isWhatsAppOnly ? 'WhatsApp Business Connectivity' : 'Channel Connections Hub'}
           </h1>
           <p className="text-sm text-slate-600 mt-1">
-            1-Click Facebook Page &amp; Instagram Business login (App ID 29188659877407279) and Pre-Configured WhatsApp Cloud API (WABA 659350459843324 · Phone ID 779454168588200).
+            {isWhatsAppOnly
+              ? 'WhatsApp Business Account (WABA), Phone Number ID, Cloud API token vault, webhook status, and approved templates.'
+              : 'Manage WhatsApp Cloud API and connected external channels.'}
           </p>
         </div>
-        <button
-          type="button"
-          onClick={() => onRefresh()}
-          className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-md hover:bg-slate-50 cursor-pointer whitespace-nowrap shrink-0"
-        >
-          <RefreshCw className="w-3.5 h-3.5" />
-          <span>Refresh</span>
-        </button>
+        <div className="flex items-center gap-2">
+          {isWhatsAppOnly && (
+            <button
+              type="button"
+              onClick={() => onNavigate('marketing:whatsapp')}
+              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-md hover:bg-emerald-100 cursor-pointer whitespace-nowrap shrink-0"
+            >
+              <span>Open WhatsApp Inbox</span>
+              <ArrowUpRight className="w-3.5 h-3.5" />
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => onRefresh()}
+            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-md hover:bg-slate-50 cursor-pointer whitespace-nowrap shrink-0"
+          >
+            <RefreshCw className="w-3.5 h-3.5" />
+            <span>Refresh</span>
+          </button>
+        </div>
       </div>
 
       {statusMsg && (
@@ -2168,12 +2177,13 @@ export function ConnectionsHubView({
         </div>
       )}
 
-      {/* 1-Click Meta (Facebook & Instagram) & Locked WhatsApp Cloud API (29188659877407279) */}
-      <OneClickChannelConnections
-        restaurantId={workspace.restaurant.id}
-        onMetaSynced={onRefresh}
-        onWhatsAppSynced={onRefresh}
-      />
+      {!isWhatsAppOnly && (
+        <OneClickChannelConnections
+          restaurantId={workspace.restaurant.id}
+          onMetaSynced={onRefresh}
+          onWhatsAppSynced={onRefresh}
+        />
+      )}
 
       <WhatsAppStatusCard
         restaurantId={workspace.restaurant.id}
@@ -2182,7 +2192,7 @@ export function ConnectionsHubView({
         diagnostics={waDiag}
         loadingDiagnostics={runningWaDiag}
         savedVerifyToken={waForm.webhookVerifyToken}
-        onOpenInbox={() => onNavigate('whatsapp')}
+        onOpenInbox={() => onNavigate('marketing:whatsapp')}
         onSendTestMessageClick={() => {
           setExpandedChannels((prev) => ({ ...prev, whatsapp: true }));
           window.setTimeout(() => {
@@ -2191,32 +2201,36 @@ export function ConnectionsHubView({
         }}
       />
 
-      <WhatsAppInboxCard
-        restaurantId={workspace.restaurant.id}
-        restaurantName={workspace.restaurant.name}
-        whatsappPhone={
-          waInt?.metadata?.displayPhoneNumber ||
-          waInt?.accountIdentity ||
-          workspace.locations.find((l) => l.isPrimary)?.phone ||
-          '+91 78717 97171'
-        }
-        canManage={canManage}
-        refreshSignal={waInboxRefreshKey}
-        onAutoReplyTriggered={() => setWaAutoReplyRefreshKey((prev) => prev + 1)}
-      />
+      {!isWhatsAppOnly && (
+        <>
+          <WhatsAppInboxCard
+            restaurantId={workspace.restaurant.id}
+            restaurantName={workspace.restaurant.name}
+            whatsappPhone={
+              waInt?.metadata?.displayPhoneNumber ||
+              waInt?.accountIdentity ||
+              workspace.locations.find((l) => l.isPrimary)?.phone ||
+              ''
+            }
+            canManage={canManage}
+            refreshSignal={waInboxRefreshKey}
+            onAutoReplyTriggered={() => setWaAutoReplyRefreshKey((prev) => prev + 1)}
+          />
 
-      <WhatsAppAutoRepliesConfigCard
-        restaurantId={workspace.restaurant.id}
-        restaurantName={workspace.restaurant.name}
-        canManage={canManage}
-        refreshSignal={waAutoReplyRefreshKey}
-      />
+          <WhatsAppAutoRepliesConfigCard
+            restaurantId={workspace.restaurant.id}
+            restaurantName={workspace.restaurant.name}
+            canManage={canManage}
+            refreshSignal={waAutoReplyRefreshKey}
+          />
 
-      <WhatsAppInquiryAnalyticsDashboard
-        restaurantId={workspace.restaurant.id}
-        restaurantName={workspace.restaurant.name}
-        refreshSignal={waInboxRefreshKey + waAutoReplyRefreshKey}
-      />
+          <WhatsAppInquiryAnalyticsDashboard
+            restaurantId={workspace.restaurant.id}
+            restaurantName={workspace.restaurant.name}
+            refreshSignal={waInboxRefreshKey + waAutoReplyRefreshKey}
+          />
+        </>
+      )}
 
       {/* 2. WhatsApp Business Cloud API Configuration Card */}
       <div className="bg-white border border-slate-200 rounded-lg p-6 space-y-5">
@@ -2272,44 +2286,58 @@ export function ConnectionsHubView({
                 <span>Collapse</span>
               </button>
             ) : null}
-            <div className="flex items-center gap-1.5 text-xs font-medium">
-              {waConnected ? (
-                <span className="inline-flex items-center gap-1 text-emerald-700 bg-emerald-50 px-2.5 py-1 rounded-full border border-emerald-200">
-                  <CheckCircle2 className="w-3.5 h-3.5" />
-                  <span>Connected</span>
-                </span>
-              ) : (
-                <span className="inline-flex items-center gap-1 text-amber-700 bg-amber-50 px-2.5 py-1 rounded-full border border-amber-200">
-                  <Activity className="w-3.5 h-3.5" />
-                  <span>Not Connected</span>
-                </span>
-              )}
-            </div>
+            <ConnectionStatusBadge
+              canonicalState={
+                waConnected && waInt?.metadata?.hasVaultToken
+                  ? 'CONNECTED_VERIFIED'
+                  : waForm.phoneNumberId || waForm.wabaId
+                    ? 'CONFIGURED_UNVERIFIED'
+                    : 'NOT_CONFIGURED'
+              }
+            />
           </div>
         </div>
 
         {(!waConnected || expandedChannels['whatsapp']) && (
           <form onSubmit={handleSaveWaConfig} className="grid grid-cols-1 md:grid-cols-3 gap-4 pt-4 border-t border-slate-100">
-            <div className="md:col-span-3 flex flex-wrap items-center justify-between gap-2 p-3 rounded-lg bg-slate-50 border border-slate-200 text-xs">
-              <div className="flex flex-wrap items-center gap-2 text-slate-700">
-                <span className="font-semibold text-slate-900">Locked WhatsApp WABA ID:</span>
-                <code className="px-2 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-emerald-800 font-mono font-bold">
-                  659350459843324
-                </code>
-                <span className="font-semibold text-slate-900">Locked Phone ID:</span>
-                <code className="px-2 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-emerald-800 font-mono font-bold">
-                  779454168588200
-                </code>
-              </div>
-              <a
-                href="https://developers.facebook.com/apps/29188659877407279/whatsapp-business/wa-dev-console/"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-emerald-700 hover:bg-emerald-800 text-white font-semibold"
-              >
-                <span>Open Meta WhatsApp Dev Console</span>
-                <ArrowUpRight className="w-3.5 h-3.5" />
-              </a>
+            <div>
+              <label className="block text-xs font-medium text-slate-700 mb-1">
+                WhatsApp Business Account (WABA) ID
+              </label>
+              <input
+                type="text"
+                disabled={!canManage}
+                value={waForm.wabaId}
+                onChange={(e) => setWaForm({ ...waForm, wabaId: e.target.value })}
+                placeholder="Enter WABA ID"
+                className="w-full px-3 py-2 text-xs font-mono border border-slate-300 rounded-md"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-slate-700 mb-1">
+                Phone Number ID
+              </label>
+              <input
+                type="text"
+                disabled={!canManage}
+                value={waForm.phoneNumberId}
+                onChange={(e) => setWaForm({ ...waForm, phoneNumberId: e.target.value })}
+                placeholder="Enter Phone Number ID"
+                className="w-full px-3 py-2 text-xs font-mono border border-slate-300 rounded-md"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-slate-700 mb-1">
+                Display Phone Number
+              </label>
+              <input
+                type="text"
+                disabled={!canManage}
+                value={waForm.displayPhoneNumber}
+                onChange={(e) => setWaForm({ ...waForm, displayPhoneNumber: e.target.value })}
+                placeholder="+91 ..."
+                className="w-full px-3 py-2 text-xs font-mono border border-slate-300 rounded-md"
+              />
             </div>
 
             <div className="md:col-span-3">
@@ -2372,54 +2400,40 @@ export function ConnectionsHubView({
         {(!waConnected || expandedChannels['whatsapp']) && (
           <div className="pt-4 border-t border-slate-200 space-y-2.5 text-xs">
             <p className="font-semibold text-slate-900">
-              Meta App Dashboard &gt; WhatsApp &gt; Configuration Webhook URLs &amp; Verify Token
+              Meta App Dashboard &gt; WhatsApp &gt; Webhook Callback URL &amp; Verify Token
             </p>
             <div className="divide-y divide-slate-100">
               <div className="py-2 first:pt-0 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
                 <div className="min-w-0">
-                  <p className="font-medium text-slate-800">Shared / Production Webhook Callback URL (Primary)</p>
-                  <p className="font-mono text-[11px] text-slate-600 break-all">{sharedWaWebhookUrl}</p>
+                  <p className="font-medium text-slate-800">Active Deployment Webhook Callback URL</p>
+                  <p className="font-mono text-[11px] text-slate-600 break-all">{currentOriginWebhookUrl}</p>
                 </div>
                 <button
                   type="button"
-                  onClick={() => handleCopyValue('wa_shared_hook', sharedWaWebhookUrl)}
+                  onClick={() => handleCopyValue('wa_active_hook', currentOriginWebhookUrl)}
                   className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-md hover:bg-slate-50 cursor-pointer whitespace-nowrap shrink-0 self-start sm:self-center"
                 >
                   <Copy className="w-3 h-3" />
-                  <span>{copiedField === 'wa_shared_hook' ? 'Copied' : 'Copy Shared URL'}</span>
+                  <span>{copiedField === 'wa_active_hook' ? 'Copied' : 'Copy Webhook URL'}</span>
                 </button>
               </div>
               <div className="py-2 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
                 <div className="min-w-0">
-                  <p className="font-medium text-slate-800">Development Webhook Callback URL</p>
-                  <p className="font-mono text-[11px] text-slate-600 break-all">{devWaWebhookUrl}</p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => handleCopyValue('wa_dev_hook', devWaWebhookUrl)}
-                  className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-md hover:bg-slate-50 cursor-pointer whitespace-nowrap shrink-0 self-start sm:self-center"
-                >
-                  <Copy className="w-3 h-3" />
-                  <span>{copiedField === 'wa_dev_hook' ? 'Copied' : 'Copy Dev URL'}</span>
-                </button>
-              </div>
-              <div className="py-2 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
-                <div className="min-w-0">
-                  <p className="font-medium text-slate-800">Saved Webhook Verify Token</p>
+                  <p className="font-medium text-slate-800">Configured Webhook Verify Token</p>
                   <p className="font-mono text-[11px] text-slate-600 break-all">
-                    {waForm.webhookVerifyToken || 'localboost_wa_verify'}
+                    {waForm.webhookVerifyToken || 'Not configured yet'}
                   </p>
                 </div>
-                <button
-                  type="button"
-                  onClick={() =>
-                    handleCopyValue('wa_verify_token', waForm.webhookVerifyToken || 'localboost_wa_verify')
-                  }
-                  className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-md hover:bg-slate-50 cursor-pointer whitespace-nowrap shrink-0 self-start sm:self-center"
-                >
-                  <Copy className="w-3 h-3" />
-                  <span>{copiedField === 'wa_verify_token' ? 'Copied' : 'Copy Verify Token'}</span>
-                </button>
+                {waForm.webhookVerifyToken && (
+                  <button
+                    type="button"
+                    onClick={() => handleCopyValue('wa_verify_token', waForm.webhookVerifyToken)}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-md hover:bg-slate-50 cursor-pointer whitespace-nowrap shrink-0 self-start sm:self-center"
+                  >
+                    <Copy className="w-3 h-3" />
+                    <span>{copiedField === 'wa_verify_token' ? 'Copied' : 'Copy Verify Token'}</span>
+                  </button>
+                )}
               </div>
             </div>
           </div>
@@ -2603,7 +2617,8 @@ export function ConnectionsHubView({
         )}
       </div>
 
-      {/* 3, 4, 5. Other Channels (Google Business Profile, Instagram, Facebook, POS) */}
+      {/* 3, 4, 5. Other Channels (hidden in whatsapp-only scope) */}
+      {!isWhatsAppOnly && (
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         {channels.map((ch) => {
           const intRow = getIntegration(ch.provider);
@@ -2734,6 +2749,7 @@ export function ConnectionsHubView({
           );
         })}
       </div>
+      )}
     </div>
   );
 }

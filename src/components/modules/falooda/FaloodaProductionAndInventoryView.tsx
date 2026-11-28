@@ -10,6 +10,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import type { FaloodaBootstrapPayload } from './faloodaTypes';
+import { ResponsiveTableContainer } from '../../ResponsiveTableContainer';
 
 interface Props {
   data: FaloodaBootstrapPayload;
@@ -338,7 +339,7 @@ export function FaloodaProductionAndInventoryView({
             </div>
 
             {/* Raw Inputs Table */}
-            <div className="border border-slate-200 rounded-md overflow-hidden">
+            <ResponsiveTableContainer className="border border-slate-200 rounded-md">
               <table className="w-full text-xs">
                 <thead className="bg-slate-50 border-b border-slate-200 text-slate-600">
                   <tr>
@@ -380,7 +381,7 @@ export function FaloodaProductionAndInventoryView({
                   ))}
                 </tbody>
               </table>
-            </div>
+            </ResponsiveTableContainer>
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div>
@@ -971,7 +972,7 @@ export function FaloodaProductionAndInventoryView({
             Active FEFO Lots: {activeLots.length} · Expired Blocked: {expiredLots.length}
           </span>
         </div>
-        <div className="overflow-x-auto">
+        <ResponsiveTableContainer>
           <table className="w-full text-xs">
             <thead className="bg-slate-50 border-b border-slate-200 text-slate-600">
               <tr>
@@ -1017,7 +1018,7 @@ export function FaloodaProductionAndInventoryView({
               })}
             </tbody>
           </table>
-        </div>
+        </ResponsiveTableContainer>
       </div>
 
       {/* Immutable Inventory Ledger */}
@@ -1027,7 +1028,7 @@ export function FaloodaProductionAndInventoryView({
             Immutable Stock Movement Ledger (Latest {data.inventoryLedger.length})
           </h4>
         </div>
-        <div className="overflow-x-auto max-h-72">
+        <ResponsiveTableContainer scrollClassName="max-h-72 overflow-y-auto">
           <table className="w-full text-xs">
             <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 sticky top-0">
               <tr>
@@ -1062,7 +1063,7 @@ export function FaloodaProductionAndInventoryView({
               ))}
             </tbody>
           </table>
-        </div>
+        </ResponsiveTableContainer>
       </div>
     </div>
   );

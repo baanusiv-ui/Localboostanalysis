@@ -92,8 +92,8 @@ test('1. Firebase Admin initializes dedicated named apps for Intelligence, POS, 
   const expectedProjects = {
     intelligence: 'gen-lang-client-0958063085',
     pos: 'cryptic-form-279508',
-    website: 'gen-lang-client-0958063085',
-    sop: 'gen-lang-client-0958063085',
+    website: 'gen-lang-client-0158762190',
+    sop: 'gen-lang-client-0812588564',
   } as const;
 
   const seenAppNames = new Set<string>();
@@ -115,7 +115,7 @@ test('2. Named Firestore database selection binds exact database IDs for all 4 a
     intelligence: 'ai-studio-7386f56b-34d5-4005-a1a8-985829db20a7',
     pos: 'ai-studio-fe1fa3f9-6c42-491a-9794-17c6c0726ae3',
     website: 'ai-studio-cf7da1e1-7700-40d2-bc10-3afa6ecc57e6',
-    sop: 'ai-studio-dd9adc72-1974-4039-826d-4f71518d8031',
+    sop: '(default)',
   } as const;
 
   for (const appKey of ECOSYSTEM_APP_ORDER) {
@@ -751,8 +751,9 @@ test('13. Stateless gateway stores zero business payloads on disk across routed 
 
   const monitor = getRoutingMonitorSnapshot();
   assert.equal(monitor.payloadRetainedCount, 0);
-  assert.equal(monitor.supportedEventTypes.length, 17);
-  assert.equal(SUPPORTED_ROUTING_EVENT_TYPES.length, 17);
+  assert.equal(monitor.canonicalEventTypes.length, 13);
+  assert.ok(monitor.supportedEventTypes.length >= 17);
+  assert.equal(SUPPORTED_ROUTING_EVENT_TYPES.length, monitor.supportedEventTypes.length);
 
   if (fs.existsSync(TEST_ROUTING_META_FILE)) {
     const rawDisk = fs.readFileSync(TEST_ROUTING_META_FILE, 'utf8');
@@ -924,16 +925,25 @@ test('15. Live connection probes report honest status (never fake Verified conne
 });
 
 // ---------------------------------------------------------------------------
-// 16. Clean 8-section navigation & built-in Gemini only (zero OpenRouter)
+// 16. Clean 9-section navigation & built-in Gemini only (zero OpenRouter)
 // ---------------------------------------------------------------------------
-test('16. Navigation has exact 5 Paanagam sections and AI config is locked to built-in Gemini without OpenRouter', () => {
+test('16. Navigation has exact 14 PBOS sections and AI config is locked to built-in Gemini without OpenRouter', () => {
   assert.deepEqual(
     NAV_SECTIONS.map((s) => s.label),
     [
-      'Overview',
+      'Executive Dashboard',
+      'Billing',
+      'Orders',
+      'Inventory and Purchases',
+      'Finance',
+      'Recipes and SOP',
+      'Staff and Operations',
+      'Website Management',
+      'Customers and Loyalty',
       'Marketing',
-      'Analysis',
-      'Connectivity',
+      'WhatsApp and Communications',
+      'SEO and GEO',
+      'Automations',
       'Settings',
     ]
   );

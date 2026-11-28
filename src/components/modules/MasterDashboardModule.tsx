@@ -8,6 +8,7 @@ import {
   RefreshCw,
   ShieldCheck,
   Sparkles,
+  Store,
 } from 'lucide-react';
 import {
   Bar,
@@ -27,14 +28,35 @@ import { apiRequest } from '../../lib/api';
 import { getGoogleDriveAccessToken } from '../../lib/firebase';
 import { PlaceCard, type PlaceCardData } from '../PlaceCard';
 import { ApplicationHealthSummary } from '../ApplicationHealthSummary';
+import {
+  ConnectionStatusBadge,
+  type CanonicalConnectionState,
+} from '../ConnectionStatusBadge';
 
 export type DashboardSubTab = 'overview' | 'daily_briefing' | 'action_centre' | 'alerts';
+
+interface PosPerformanceSummary {
+  available: boolean;
+  source: string;
+  lastUpdatedAt: string | null;
+  todaySalesInr: number | null;
+  todayProfitInr: number | null;
+  todayExpensesInr: number | null;
+  ordersCount: number | null;
+  averageBillInr: number | null;
+  foodCostPct: number | null;
+  wastageInr: number | null;
+  inventoryAlertsCount: number | null;
+  paymentReconciliationNote: string | null;
+}
 
 interface MasterDashboardPayload {
   generatedAt: string;
   range: { rangeKey: string; label: string; days: number };
   openingCountdownDays: number | null;
   placeCard: PlaceCardData;
+  posPerformance?: PosPerformanceSummary;
+  aiRecommendations?: string[];
   kpis: {
     googleRating: number | null;
     totalReviews: number;
@@ -57,10 +79,12 @@ interface MasterDashboardPayload {
     provider: string;
     label: string;
     state: string;
+    canonicalState?: CanonicalConnectionState;
     healthMessage: string;
   }>;
   freshness: {
     dashboardComputedAt: string;
+    posLastSyncAt?: string | null;
     gbpLastSyncAt: string | null;
     metaLastSyncAt: string | null;
     whatsappLastSyncAt: string | null;
@@ -104,6 +128,11 @@ const DATE_RANGES = [
   { id: '90d', label: '90 Days' },
   { id: 'custom', label: 'Custom' },
 ] as const;
+
+function formatInrOrUnavailable(value: number | null | undefined): string {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return 'No data available';
+  return `₹${value.toLocaleString('en-IN', { maximumFractionDigits: 0 })}`;
+}
 
 export function MasterDashboardModule({
   restaurantId,
@@ -211,6 +240,11 @@ export function MasterDashboardModule({
   if (!data) return null;
 
   const totalSentimentCount = data.sentimentBreakdown.reduce((acc, s) => acc + s.value, 0);
+  const pos = data.posPerformance;
+  const fbService = data.services.find((s) => s.provider === 'meta_facebook');
+  const igService = data.services.find((s) => s.provider === 'meta_instagram');
+  const waService = data.services.find((s) => s.provider === 'whatsapp_cloud_api');
+  const nonConnectedAlerts = data.services.filter((s) => s.state !== 'CONNECTED');
 
   return (
     <div className="space-y-6">
@@ -261,7 +295,7 @@ export function MasterDashboardModule({
           )}
           <span className="inline-flex items-center gap-1 tabular-nums">
             <Clock className="w-3.5 h-3.5" />
-            Synced {new Date(data.freshness.dashboardComputedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+            Refreshed {new Date(data.freshness.dashboardComputedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
           </span>
           <button
             type="button"
@@ -274,186 +308,308 @@ export function MasterDashboardModule({
         </div>
       </div>
 
-      {/* SUB-TAB 1: BUSINESS OVERVIEW */}
+      {/* SUB-TAB 1: BUSINESS SUMMARY (6 Ordered Executive Sections) */}
       {subTab === 'overview' && (
         <>
-          <PlaceCard
-            data={data.placeCard}
-            onViewReviews={() => onNavigateTarget('customers', 'reviews')}
-            onAnalyseCompetitors={() => onNavigateTarget('local_growth', 'competitors')}
-            onGenerateGrowthRecommendations={() => onNavigateTarget('local_growth', 'recommendations')}
-            onEditProfile={() => onNavigateTarget('settings', 'profile')}
-          />
-
-          <ApplicationHealthSummary
-            restaurantId={restaurantId}
-            onNavigateProjectConnections={() => onNavigateTarget('settings', 'project_connections')}
-          />
-
-          {/* Clickable Verified KPI Strip */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
-            <button
-              type="button"
-              onClick={() => onNavigateTarget('customers', 'reviews')}
-              className="text-left rounded-xl border border-[#E8DEC8] dark:border-[#3E2B21] bg-white dark:bg-[#221712] p-4 hover:border-[#D6A437] transition-colors cursor-pointer"
-            >
-              <div className="flex items-center justify-between text-xs text-[#6B5142] dark:text-[#D4C2AD]">
-                <span>Customer Reviews ({data.range.label})</span>
-                <ArrowUpRight className="w-3.5 h-3.5" />
+          {/* 1. Actual POS Business Performance */}
+          <section className="rounded-xl border border-[#E8DEC8] dark:border-[#3E2B21] bg-white dark:bg-[#221712] p-5 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="font-display text-sm font-semibold text-[#3B261C] dark:text-[#FFF8E7] flex items-center gap-2">
+                  <Store className="w-4 h-4 text-[#C66A32] dark:text-[#D6A437]" />
+                  <span>1. Actual POS Business Performance ({data.range.label})</span>
+                </h2>
+                <p className="text-xs text-[#6B5142] dark:text-[#D4C2AD] mt-0.5">
+                  Live in-memory POS telemetry only — zero duplicate business records stored in Intelligence.
+                </p>
               </div>
-              <p className="mt-2 font-display text-2xl font-bold text-[#3B261C] dark:text-[#FFF8E7] tabular-nums">
-                {data.kpis.reviewsInRange}
-              </p>
-              <p className="mt-1 text-xs text-[#6B5142] dark:text-[#D4C2AD] tabular-nums">
-                {data.kpis.pendingReplyDrafts} draft(s) awaiting approval · {data.kpis.totalReviews} total
-              </p>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => onNavigateTarget('marketing', 'campaigns')}
-              className="text-left rounded-xl border border-[#E8DEC8] dark:border-[#3E2B21] bg-white dark:bg-[#221712] p-4 hover:border-[#D6A437] transition-colors cursor-pointer"
-            >
-              <div className="flex items-center justify-between text-xs text-[#6B5142] dark:text-[#D4C2AD]">
-                <span>Campaigns &amp; Publishing</span>
+              <button
+                type="button"
+                onClick={() => onNavigateTarget('connectivity', 'ecosystem')}
+                className="inline-flex items-center gap-1 text-xs font-medium text-[#C66A32] dark:text-[#D6A437] hover:underline cursor-pointer"
+              >
+                <span>POS Connection</span>
                 <ArrowUpRight className="w-3.5 h-3.5" />
-              </div>
-              <p className="mt-2 font-display text-2xl font-bold text-[#3B261C] dark:text-[#FFF8E7] tabular-nums">
-                {data.kpis.publishedCampaigns}
-              </p>
-              <p className="mt-1 text-xs text-[#6B5142] dark:text-[#D4C2AD] tabular-nums">
-                {data.kpis.scheduledPosts} scheduled in Asia/Kolkata · {data.kpis.menuItemsCount} menu SKUs
-              </p>
-            </button>
+              </button>
+            </div>
 
-            <button
-              type="button"
-              onClick={() => onNavigateTarget('customers', 'whatsapp')}
-              className="text-left rounded-xl border border-[#E8DEC8] dark:border-[#3E2B21] bg-white dark:bg-[#221712] p-4 hover:border-[#D6A437] transition-colors cursor-pointer"
-            >
-              <div className="flex items-center justify-between text-xs text-[#6B5142] dark:text-[#D4C2AD]">
-                <span>WhatsApp Conversations</span>
-                <ArrowUpRight className="w-3.5 h-3.5" />
-              </div>
-              <p className="mt-2 font-display text-2xl font-bold text-[#3B261C] dark:text-[#FFF8E7] tabular-nums">
-                {data.kpis.whatsappConversations}
-              </p>
-              <p className="mt-1 text-xs text-[#6B5142] dark:text-[#D4C2AD] tabular-nums">
-                {data.kpis.unreadWhatsapp} awaiting response
-              </p>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => onNavigateTarget('settings', 'backups')}
-              className="text-left rounded-xl border border-[#E8DEC8] dark:border-[#3E2B21] bg-white dark:bg-[#221712] p-4 hover:border-[#D6A437] transition-colors cursor-pointer"
-            >
-              <div className="flex items-center justify-between text-xs text-[#6B5142] dark:text-[#D4C2AD]">
-                <span>Connected &amp; Protected</span>
-                <ArrowUpRight className="w-3.5 h-3.5" />
-              </div>
-              <p className="mt-2 font-display text-2xl font-bold text-[#3B261C] dark:text-[#FFF8E7] tabular-nums">
-                {data.kpis.connectedServicesCount}/{data.kpis.totalServicesCount}
-              </p>
-              <p className="mt-1 text-xs text-[#6B5142] dark:text-[#D4C2AD] tabular-nums">
-                {data.kpis.verifiedBackupsCount} verified AES-256-GCM backup(s)
-              </p>
-            </button>
-          </div>
-
-          {/* Interactive Charts Grid */}
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
-            <div className="lg:col-span-2 rounded-xl border border-[#E8DEC8] dark:border-[#3E2B21] bg-white dark:bg-[#221712] p-5">
-              <div className="flex items-center justify-between mb-4">
-                <div>
-                  <h3 className="font-display text-sm font-semibold text-[#3B261C] dark:text-[#FFF8E7]">
-                    Verified Daily Activity Trend
-                  </h3>
-                  <p className="text-xs text-[#6B5142] dark:text-[#D4C2AD]">
-                    Reviews, published campaigns, and WhatsApp activity ({data.range.label})
+            {pos?.available ? (
+              <div className="grid grid-cols-2 lg:grid-cols-6 gap-3 text-xs tabular-nums">
+                <div className="rounded-lg bg-[#FFF8E7]/70 dark:bg-[#2C1E17] p-3">
+                  <p className="text-[#6B5142] dark:text-[#D4C2AD]">Sales</p>
+                  <p className="mt-1 font-display text-lg font-bold text-[#3B261C] dark:text-[#FFF8E7]">
+                    {formatInrOrUnavailable(pos.todaySalesInr)}
+                  </p>
+                </div>
+                <div className="rounded-lg bg-[#FFF8E7]/70 dark:bg-[#2C1E17] p-3">
+                  <p className="text-[#6B5142] dark:text-[#D4C2AD]">Net Profit</p>
+                  <p className="mt-1 font-display text-lg font-bold text-emerald-700 dark:text-emerald-400">
+                    {formatInrOrUnavailable(pos.todayProfitInr)}
+                  </p>
+                </div>
+                <div className="rounded-lg bg-[#FFF8E7]/70 dark:bg-[#2C1E17] p-3">
+                  <p className="text-[#6B5142] dark:text-[#D4C2AD]">Expenses</p>
+                  <p className="mt-1 font-display text-lg font-bold text-[#3B261C] dark:text-[#FFF8E7]">
+                    {formatInrOrUnavailable(pos.todayExpensesInr)}
+                  </p>
+                </div>
+                <div className="rounded-lg bg-[#FFF8E7]/70 dark:bg-[#2C1E17] p-3">
+                  <p className="text-[#6B5142] dark:text-[#D4C2AD]">Orders / Avg Bill</p>
+                  <p className="mt-1 font-display text-lg font-bold text-[#3B261C] dark:text-[#FFF8E7]">
+                    {pos.ordersCount ?? '—'} · {formatInrOrUnavailable(pos.averageBillInr)}
+                  </p>
+                </div>
+                <div className="rounded-lg bg-[#FFF8E7]/70 dark:bg-[#2C1E17] p-3">
+                  <p className="text-[#6B5142] dark:text-[#D4C2AD]">Food Cost</p>
+                  <p className="mt-1 font-display text-lg font-bold text-[#3B261C] dark:text-[#FFF8E7]">
+                    {pos.foodCostPct !== null ? `${pos.foodCostPct.toFixed(1)}%` : '—'}
+                  </p>
+                </div>
+                <div className="rounded-lg bg-[#FFF8E7]/70 dark:bg-[#2C1E17] p-3">
+                  <p className="text-[#6B5142] dark:text-[#D4C2AD]">Wastage</p>
+                  <p className="mt-1 font-display text-lg font-bold text-[#3B261C] dark:text-[#FFF8E7]">
+                    {formatInrOrUnavailable(pos.wastageInr)}
                   </p>
                 </div>
               </div>
-              <div className="h-64 w-full">
-                <ResponsiveContainer width="100%" height="100%">
-                  <LineChart data={data.dailyTrendSeries}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="#E8DEC8" opacity={0.45} />
-                    <XAxis dataKey="date" tick={{ fontSize: 11 }} tickFormatter={(v) => String(v).slice(5)} />
-                    <YAxis allowDecimals={false} tick={{ fontSize: 11 }} />
-                    <Tooltip />
-                    <Line type="monotone" dataKey="reviews" name="Reviews" stroke="#C66A32" strokeWidth={2} dot={false} />
-                    <Line type="monotone" dataKey="campaigns" name="Campaigns" stroke="#D6A437" strokeWidth={2} dot={false} />
-                    <Line type="monotone" dataKey="whatsapp" name="WhatsApp" stroke="#3B261C" strokeWidth={2} dot={false} />
-                  </LineChart>
-                </ResponsiveContainer>
+            ) : (
+              <div className="rounded-lg border border-dashed border-[#E8DEC8] dark:border-[#3E2B21] bg-[#FFFBF2] dark:bg-[#1C130E] px-4 py-3.5 text-xs text-[#6B5142] dark:text-[#D4C2AD] flex flex-wrap items-center justify-between gap-2">
+                <span>
+                  No live POS sales/expense/wastage summary pushed yet for this window. Metrics populate automatically as soon as POS commits signed updates.
+                </span>
+                <span className="font-mono text-[11px] text-[#8E7463]">
+                  POS Last Sync: {data.freshness.posLastSyncAt ? new Date(data.freshness.posLastSyncAt).toLocaleString() : 'Not yet received'}
+                </span>
               </div>
-            </div>
+            )}
+          </section>
 
-            <div className="rounded-xl border border-[#E8DEC8] dark:border-[#3E2B21] bg-white dark:bg-[#221712] p-5">
-              <h3 className="font-display text-sm font-semibold text-[#3B261C] dark:text-[#FFF8E7]">
-                Review Sentiment Split
-              </h3>
-              <p className="text-xs text-[#6B5142] dark:text-[#D4C2AD] mb-4">
-                Grounded strictly in synced ratings
-              </p>
-              {totalSentimentCount === 0 ? (
-                <div className="h-56 flex items-center justify-center text-xs text-[#6B5142] dark:text-[#D4C2AD]">
-                  Not Available — No rated reviews in selected window
+          {/* 2. Google Business Profile Performance */}
+          <section className="space-y-4">
+            <PlaceCard
+              data={data.placeCard}
+              onViewReviews={() => onNavigateTarget('marketing', 'gmb')}
+              onAnalyseCompetitors={() => onNavigateTarget('marketing', 'seo')}
+              onGenerateGrowthRecommendations={() => onNavigateTarget('analysis', 'data_intelligence')}
+              onEditProfile={() => onNavigateTarget('settings', 'business_profile')}
+            />
+
+            <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
+              <div className="rounded-xl border border-[#E8DEC8] dark:border-[#3E2B21] bg-white dark:bg-[#221712] p-5">
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="font-display text-sm font-semibold text-[#3B261C] dark:text-[#FFF8E7]">
+                    2. Review Sentiment Split
+                  </h3>
+                  <span className="text-xs font-mono tabular-nums text-[#6B5142] dark:text-[#D4C2AD]">
+                    {data.kpis.reviewsInRange} in range
+                  </span>
                 </div>
-              ) : (
-                <div className="h-56 w-full">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <PieChart>
-                      <Pie
-                        data={data.sentimentBreakdown}
-                        dataKey="value"
-                        nameKey="name"
-                        innerRadius={48}
-                        outerRadius={76}
-                        paddingAngle={3}
-                      >
-                        {data.sentimentBreakdown.map((entry) => (
-                          <Cell key={entry.name} fill={entry.fill} />
-                        ))}
-                      </Pie>
-                      <Tooltip />
-                    </PieChart>
-                  </ResponsiveContainer>
+                <p className="text-xs text-[#6B5142] dark:text-[#D4C2AD] mb-4">
+                  {data.kpis.pendingReplyDrafts} draft(s) awaiting approval · {data.kpis.totalReviews} total synced
+                </p>
+                {totalSentimentCount === 0 ? (
+                  <div className="h-52 flex items-center justify-center text-xs text-[#6B5142] dark:text-[#D4C2AD]">
+                    No rated reviews in selected window
+                  </div>
+                ) : (
+                  <div className="h-52 w-full">
+                    <ResponsiveContainer width="100%" height="100%">
+                      <PieChart>
+                        <Pie
+                          data={data.sentimentBreakdown}
+                          dataKey="value"
+                          nameKey="name"
+                          innerRadius={46}
+                          outerRadius={72}
+                          paddingAngle={3}
+                        >
+                          {data.sentimentBreakdown.map((entry) => (
+                            <Cell key={entry.name} fill={entry.fill} />
+                          ))}
+                        </Pie>
+                        <Tooltip />
+                      </PieChart>
+                    </ResponsiveContainer>
+                  </div>
+                )}
+                <div className="mt-2 grid grid-cols-3 gap-2 text-center text-xs tabular-nums">
+                  {data.sentimentBreakdown.map((s) => (
+                    <div key={s.name}>
+                      <p className="font-semibold text-[#3B261C] dark:text-[#FFF8E7]">{s.value}</p>
+                      <p className="text-[11px] text-[#6B5142] dark:text-[#D4C2AD] truncate">
+                        {s.name.split(' ')[0]}
+                      </p>
+                    </div>
+                  ))}
                 </div>
-              )}
-              <div className="mt-2 grid grid-cols-3 gap-2 text-center text-xs tabular-nums">
-                {data.sentimentBreakdown.map((s) => (
-                  <div key={s.name}>
-                    <p className="font-semibold text-[#3B261C] dark:text-[#FFF8E7]">{s.value}</p>
-                    <p className="text-[11px] text-[#6B5142] dark:text-[#D4C2AD] truncate">
-                      {s.name.split(' ')[0]}
+              </div>
+
+              {/* 3. Meta Performance (Facebook & Instagram) */}
+              <div className="lg:col-span-2 rounded-xl border border-[#E8DEC8] dark:border-[#3E2B21] bg-white dark:bg-[#221712] p-5 space-y-4">
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <div>
+                    <h3 className="font-display text-sm font-semibold text-[#3B261C] dark:text-[#FFF8E7]">
+                      3. Meta &amp; Multi-Channel Performance
+                    </h3>
+                    <p className="text-xs text-[#6B5142] dark:text-[#D4C2AD]">
+                      {data.kpis.publishedCampaigns} published campaign(s) · {data.kpis.scheduledPosts} scheduled in IST
                     </p>
                   </div>
-                ))}
+                  <div className="flex flex-wrap items-center gap-2">
+                    {fbService && (
+                      <span className="inline-flex items-center gap-1 text-[11px] text-[#6B5142] dark:text-[#D4C2AD]">
+                        FB:
+                        <ConnectionStatusBadge
+                          canonicalState={fbService.canonicalState}
+                          legacyState={fbService.state}
+                        />
+                      </span>
+                    )}
+                    {igService && (
+                      <span className="inline-flex items-center gap-1 text-[11px] text-[#6B5142] dark:text-[#D4C2AD]">
+                        IG:
+                        <ConnectionStatusBadge
+                          canonicalState={igService.canonicalState}
+                          legacyState={igService.state}
+                        />
+                      </span>
+                    )}
+                  </div>
+                </div>
+                <div className="h-52 w-full">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <BarChart data={data.channelComparison}>
+                      <CartesianGrid strokeDasharray="3 3" stroke="#E8DEC8" opacity={0.45} />
+                      <XAxis dataKey="channel" tick={{ fontSize: 12 }} />
+                      <YAxis allowDecimals={false} tick={{ fontSize: 11 }} />
+                      <Tooltip />
+                      <Bar dataKey="activity" name="Verified Activity" fill="#C66A32" radius={[6, 6, 0, 0]} />
+                    </BarChart>
+                  </ResponsiveContainer>
+                </div>
               </div>
             </div>
-          </div>
+          </section>
 
-          {/* Channel Comparison Chart */}
-          <div className="rounded-xl border border-[#E8DEC8] dark:border-[#3E2B21] bg-white dark:bg-[#221712] p-5">
-            <h3 className="font-display text-sm font-semibold text-[#3B261C] dark:text-[#FFF8E7]">
-              Platform Activity Comparison
-            </h3>
-            <p className="text-xs text-[#6B5142] dark:text-[#D4C2AD] mb-4">
-              Verified records across connected channels (disconnected channels display actual 0 synced items)
-            </p>
+          {/* 4. WhatsApp Activity & Daily Trend */}
+          <section className="rounded-xl border border-[#E8DEC8] dark:border-[#3E2B21] bg-white dark:bg-[#221712] p-5 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h3 className="font-display text-sm font-semibold text-[#3B261C] dark:text-[#FFF8E7]">
+                  4. WhatsApp &amp; Customer Activity ({data.range.label})
+                </h3>
+                <p className="text-xs text-[#6B5142] dark:text-[#D4C2AD] tabular-nums">
+                  {data.kpis.whatsappConversations} conversation(s) · {data.kpis.unreadWhatsapp} awaiting reply · {data.kpis.menuItemsCount} menu SKU(s)
+                </p>
+              </div>
+              <div className="flex items-center gap-3">
+                {waService && (
+                  <ConnectionStatusBadge
+                    canonicalState={waService.canonicalState}
+                    legacyState={waService.state}
+                  />
+                )}
+                <button
+                  type="button"
+                  onClick={() => onNavigateTarget('marketing', 'whatsapp')}
+                  className="inline-flex items-center gap-1 text-xs font-medium text-[#C66A32] dark:text-[#D6A437] hover:underline cursor-pointer"
+                >
+                  <span>Open WhatsApp Inbox</span>
+                  <ArrowUpRight className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </div>
             <div className="h-56 w-full">
               <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={data.channelComparison}>
+                <LineChart data={data.dailyTrendSeries}>
                   <CartesianGrid strokeDasharray="3 3" stroke="#E8DEC8" opacity={0.45} />
-                  <XAxis dataKey="channel" tick={{ fontSize: 12 }} />
+                  <XAxis dataKey="date" tick={{ fontSize: 11 }} tickFormatter={(v) => String(v).slice(5)} />
                   <YAxis allowDecimals={false} tick={{ fontSize: 11 }} />
                   <Tooltip />
-                  <Bar dataKey="activity" name="Verified Activity" fill="#C66A32" radius={[6, 6, 0, 0]} />
-                </BarChart>
+                  <Line type="monotone" dataKey="reviews" name="Reviews" stroke="#C66A32" strokeWidth={2} dot={false} />
+                  <Line type="monotone" dataKey="campaigns" name="Campaigns" stroke="#D6A437" strokeWidth={2} dot={false} />
+                  <Line type="monotone" dataKey="whatsapp" name="WhatsApp" stroke="#3B261C" strokeWidth={2} dot={false} />
+                </LineChart>
               </ResponsiveContainer>
             </div>
+          </section>
+
+          {/* 5. Gemini AI Recommendations & 6. Priority Business Alerts */}
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+            <section className="rounded-xl border border-[#E8DEC8] dark:border-[#3E2B21] bg-white dark:bg-[#221712] p-5 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="font-display text-sm font-semibold text-[#3B261C] dark:text-[#FFF8E7] flex items-center gap-2">
+                  <Sparkles className="w-4 h-4 text-[#C66A32] dark:text-[#D6A437]" />
+                  <span>5. Gemini AI Recommendations</span>
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => onNavigateTarget('overview', 'daily_briefing')}
+                  className="text-xs font-medium text-[#C66A32] dark:text-[#D6A437] hover:underline cursor-pointer"
+                >
+                  Open Daily Briefing →
+                </button>
+              </div>
+              <ul className="space-y-2 text-xs text-[#6B5142] dark:text-[#D4C2AD]">
+                {(data.aiRecommendations && data.aiRecommendations.length > 0
+                  ? data.aiRecommendations
+                  : [
+                      'Open Daily Briefing for Tamil & English executive recommendations grounded in live telemetry.',
+                      'Use Analysis > New menu lab to test Gemini recipe concepts with SOP BOM costing before publishing.',
+                    ]
+                ).map((rec, idx) => (
+                  <li key={idx} className="flex items-start gap-2 rounded-lg bg-[#FFF8E7]/60 dark:bg-[#2C1E17] p-2.5">
+                    <CheckCircle2 className="w-3.5 h-3.5 text-[#C66A32] dark:text-[#D6A437] shrink-0 mt-0.5" />
+                    <span>{rec}</span>
+                  </li>
+                ))}
+              </ul>
+            </section>
+
+            <section className="rounded-xl border border-[#E8DEC8] dark:border-[#3E2B21] bg-white dark:bg-[#221712] p-5 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="font-display text-sm font-semibold text-[#3B261C] dark:text-[#FFF8E7] flex items-center gap-2">
+                  <AlertTriangle className="w-4 h-4 text-[#C66A32] dark:text-[#D6A437]" />
+                  <span>6. Priority Business Alerts ({nonConnectedAlerts.length})</span>
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => onNavigateTarget('connectivity', 'system_diagnostics')}
+                  className="text-xs font-medium text-[#C66A32] dark:text-[#D6A437] hover:underline cursor-pointer"
+                >
+                  Diagnostics →
+                </button>
+              </div>
+              {nonConnectedAlerts.length === 0 ? (
+                <div className="py-4 flex items-center gap-2 text-xs text-emerald-700 dark:text-emerald-400">
+                  <ShieldCheck className="w-4 h-4" />
+                  <span>All monitored external services are verified and connected.</span>
+                </div>
+              ) : (
+                <div className="divide-y divide-[#E8DEC8] dark:divide-[#3E2B21] text-xs">
+                  {nonConnectedAlerts.slice(0, 4).map((svc) => (
+                    <div key={svc.provider} className="py-2.5 flex items-start justify-between gap-3">
+                      <div className="min-w-0">
+                        <p className="font-semibold text-[#3B261C] dark:text-[#FFF8E7]">{svc.label}</p>
+                        <p className="text-[#6B5142] dark:text-[#D4C2AD] mt-0.5 line-clamp-2">
+                          {svc.healthMessage}
+                        </p>
+                      </div>
+                      <ConnectionStatusBadge
+                        canonicalState={svc.canonicalState}
+                        legacyState={svc.state}
+                      />
+                    </div>
+                  ))}
+                </div>
+              )}
+            </section>
           </div>
+
+          <ApplicationHealthSummary
+            restaurantId={restaurantId}
+            onNavigateProjectConnections={() => onNavigateTarget('connectivity', 'ecosystem')}
+          />
         </>
       )}
 
@@ -600,10 +756,10 @@ export function MasterDashboardModule({
             </p>
             <button
               type="button"
-              onClick={() => onNavigateTarget('customers', 'reviews')}
+              onClick={() => onNavigateTarget('marketing', 'gmb')}
               className="px-4 py-2 min-h-[40px] rounded-lg bg-[#3B261C] text-[#FFF8E7] dark:bg-[#D6A437] dark:text-[#17100C] text-xs font-medium cursor-pointer"
             >
-              Open Review Responder
+              Open GMB &amp; Reviews
             </button>
           </div>
 
@@ -618,7 +774,7 @@ export function MasterDashboardModule({
             </p>
             <button
               type="button"
-              onClick={() => onNavigateTarget('settings', 'backups')}
+              onClick={() => onNavigateTarget('settings', 'backup_and_restore')}
               className="px-4 py-2 min-h-[40px] rounded-lg border border-[#E8DEC8] dark:border-[#3E2B21] text-[#3B261C] dark:text-[#FFF8E7] hover:bg-[#FFF8E7] dark:hover:bg-[#2C1E17] text-xs font-medium cursor-pointer"
             >
               Manage Backups &amp; Restore
@@ -627,33 +783,33 @@ export function MasterDashboardModule({
 
           <div className="rounded-xl border border-[#E8DEC8] dark:border-[#3E2B21] bg-white dark:bg-[#221712] p-5 space-y-3">
             <h3 className="font-display text-sm font-semibold text-[#3B261C] dark:text-[#FFF8E7]">
-              Project Connections (Integration Centre)
+              Ecosystem Connections
             </h3>
             <p className="text-xs text-[#6B5142] dark:text-[#D4C2AD]">
-              Manage distributed handshakes, read-only data sync, SOP recipe imports, recipe images, and WhatsApp gateway routing for Paanagam AI POS, SOP, Website, and Campaign.
+              Inspect signed HTTPS connectivity across Paanagam Intelligence, POS, Website, and SOP applications.
             </p>
             <button
               type="button"
-              onClick={() => onNavigateTarget('settings', 'project_connections')}
+              onClick={() => onNavigateTarget('connectivity', 'ecosystem')}
               className="px-4 py-2 min-h-[40px] rounded-lg bg-[#C66A32] text-white text-xs font-medium cursor-pointer"
             >
-              Open Project Connections
+              Open Ecosystem Registry
             </button>
           </div>
 
           <div className="rounded-xl border border-[#E8DEC8] dark:border-[#3E2B21] bg-white dark:bg-[#221712] p-5 space-y-3">
             <h3 className="font-display text-sm font-semibold text-[#3B261C] dark:text-[#FFF8E7]">
-              Independent Firebase Configuration
+              Firebase &amp; Security
             </h3>
             <p className="text-xs text-[#6B5142] dark:text-[#D4C2AD]">
-              Inspect independent Firebase backend status, run connection diagnostics, or validate web configuration JSON.
+              Inspect independent Firebase backend status, Firestore reachability diagnostics, and security posture.
             </p>
             <button
               type="button"
-              onClick={() => onNavigateTarget('settings', 'firebase_config')}
+              onClick={() => onNavigateTarget('settings', 'firebase_and_security')}
               className="px-4 py-2 min-h-[40px] rounded-lg border border-[#E8DEC8] dark:border-[#3E2B21] text-[#3B261C] dark:text-[#FFF8E7] hover:bg-[#FFF8E7] dark:hover:bg-[#2C1E17] text-xs font-medium cursor-pointer"
             >
-              Open Firebase Configuration
+              Open Firebase &amp; Security
             </button>
           </div>
         </div>
@@ -668,41 +824,55 @@ export function MasterDashboardModule({
             </h3>
             <button
               type="button"
-              onClick={() => onNavigateTarget('settings', 'health')}
+              onClick={() => onNavigateTarget('connectivity', 'system_diagnostics')}
               className="text-xs font-medium text-[#C66A32] dark:text-[#D6A437] hover:underline cursor-pointer"
             >
-              Open System Health →
+              Open System Diagnostics →
             </button>
           </div>
           <div className="divide-y divide-[#E8DEC8] dark:divide-[#3E2B21]">
-            {data.services
-              .filter((s) => s.state !== 'CONNECTED')
-              .map((s) => (
-                <div key={s.provider} className="py-3 flex items-start justify-between gap-4">
-                  <div className="flex items-start gap-2.5">
-                    <AlertTriangle className="w-4 h-4 text-[#C66A32] dark:text-[#D6A437] shrink-0 mt-0.5" />
-                    <div>
+            {nonConnectedAlerts.map((s) => (
+              <div key={s.provider} className="py-3 flex items-start justify-between gap-4">
+                <div className="flex items-start gap-2.5">
+                  <AlertTriangle className="w-4 h-4 text-[#C66A32] dark:text-[#D6A437] shrink-0 mt-0.5" />
+                  <div>
+                    <div className="flex flex-wrap items-center gap-2">
                       <p className="text-xs font-semibold text-[#3B261C] dark:text-[#FFF8E7]">
-                        {s.label} — {s.state}
+                        {s.label}
                       </p>
-                      <p className="text-xs text-[#6B5142] dark:text-[#D4C2AD] mt-0.5">
-                        {s.healthMessage}
-                      </p>
+                      <ConnectionStatusBadge
+                        canonicalState={s.canonicalState}
+                        legacyState={s.state}
+                      />
                     </div>
+                    <p className="text-xs text-[#6B5142] dark:text-[#D4C2AD] mt-0.5">
+                      {s.healthMessage}
+                    </p>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => onNavigateTarget('settings', 'connections')}
-                    className="text-xs font-medium text-[#3B261C] dark:text-[#FFF8E7] underline shrink-0 cursor-pointer"
-                  >
-                    Configure
-                  </button>
                 </div>
-              ))}
-            {data.services.every((s) => s.state === 'CONNECTED') && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (s.provider.startsWith('google_')) {
+                      onNavigateTarget('connectivity', 'google_services');
+                    } else if (s.provider.startsWith('meta_')) {
+                      onNavigateTarget('connectivity', 'meta_services');
+                    } else if (s.provider === 'whatsapp_cloud_api') {
+                      onNavigateTarget('connectivity', 'whatsapp_services');
+                    } else {
+                      onNavigateTarget('connectivity', 'ecosystem');
+                    }
+                  }}
+                  className="text-xs font-medium text-[#3B261C] dark:text-[#FFF8E7] underline shrink-0 cursor-pointer"
+                >
+                  Configure
+                </button>
+              </div>
+            ))}
+            {nonConnectedAlerts.length === 0 && (
               <div className="py-6 flex items-center gap-2 text-xs text-emerald-700 dark:text-emerald-400">
                 <ShieldCheck className="w-4 h-4" />
-                <span>All monitored integrations are connected and healthy.</span>
+                <span>All monitored integrations are verified and connected.</span>
               </div>
             )}
           </div>

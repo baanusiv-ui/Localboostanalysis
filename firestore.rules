@@ -97,7 +97,7 @@ service cloud.firestore {
         && data.uid == request.auth.uid
         && data.email is string && data.email.size() > 0 && data.email.size() <= 254
         && data.name is string && data.name.size() > 0 && data.name.size() <= 160
-        && (!('role' in data) || data.role in ['owner', 'manager', 'operator'])
+        && (!('role' in data) || data.role in ['owner', 'administrator', 'manager', 'operator', 'viewer'])
         && (!('defaultOrganisationId' in data) || data.defaultOrganisationId == null || data.defaultOrganisationId is int)
         && data.createdAt is string && data.createdAt.size() <= 64
         && (!('updatedAt' in data) || (data.updatedAt is string && data.updatedAt.size() <= 64));
@@ -116,7 +116,7 @@ service cloud.firestore {
 
     function isValidMember(data) {
       return data.keys().hasAll(['id', 'organisationId', 'ownerUid', 'userUid', 'email', 'displayName', 'role', 'status', 'createdAt'])
-        && data.keys().hasOnly(['id', 'organisationId', 'ownerUid', 'userUid', 'email', 'displayName', 'role', 'status', 'createdAt'])
+        && data.keys().hasOnly(['id', 'organisationId', 'ownerUid', 'userUid', 'email', 'displayName', 'role', 'outletId', 'status', 'createdAt'])
         && data.id is int && data.id > 0
         && data.organisationId is int && data.organisationId > 0
         && isValidId(data.ownerUid)
@@ -124,7 +124,8 @@ service cloud.firestore {
         && isValidId(data.userUid)
         && data.email is string && data.email.size() > 0 && data.email.size() <= 254
         && data.displayName is string && data.displayName.size() > 0 && data.displayName.size() <= 160
-        && data.role in ['owner', 'manager', 'operator']
+        && data.role in ['owner', 'administrator', 'manager', 'cashier', 'kitchen_staff', 'marketing_staff', 'customer', 'operator', 'viewer']
+        && (!('outletId' in data) || (data.outletId is string && data.outletId.size() <= 64))
         && data.status in ['active', 'invited', 'suspended']
         && data.createdAt is string && data.createdAt.size() <= 64;
     }
@@ -1486,22 +1487,32 @@ service cloud.firestore {
         && d.useTemplatesForAutoReply is bool;
     }
 
+    function isPbosCol(c) {
+      return c.matches('^pbos(Bills|Orders|Inventory|Recipes|ShiftClosings|MigrationRuns|InternalEvents)$');
+    }
+
     function isMasterCol(c) {
-      return c in ['backupManifests', 'appPreferences', 'systemHealthSnapshots', 'publishingJobs', 'ecosystemRecords', 'customer_feedback_unified'];
+      return c in ['backupManifests', 'appPreferences', 'systemHealthSnapshots', 'publishingJobs', 'ecosystemRecords', 'customer_feedback_unified', 'rtcfGoogleHistory', 'rtcfMetaHistory'] || isPbosCol(c);
     }
 
     function isValidMasterSubdoc(col, d) {
       return isNotDashboardChatAgentWrite(d)
-        && d.restaurantId is int && d.restaurantId > 0
-        && isValidId(d.ownerUid) && d.ownerUid == request.auth.uid
-        && d.size() <= 60
         && (
-          (col == 'backupManifests' && d.verified is bool)
-          || (col == 'appPreferences' && d.theme in ['light', 'dark'])
-          || (col == 'systemHealthSnapshots' && d.overallStatus is string)
-          || (col == 'publishingJobs' && d.channel is string)
-          || (col == 'ecosystemRecords' && d.recordType is string)
-          || (col == 'customer_feedback_unified' && d.requiresOwnerApproval is bool)
+          (col in ['rtcfGoogleHistory', 'rtcfMetaHistory'] && isValidStudioEntity(d))
+          || (
+            d.restaurantId is int && d.restaurantId > 0
+            && isValidId(d.ownerUid) && d.ownerUid == request.auth.uid
+            && d.size() <= 60
+            && (
+              (col == 'backupManifests' && d.verified is bool)
+              || (col == 'appPreferences' && d.theme in ['light', 'dark'])
+              || (col == 'systemHealthSnapshots' && d.overallStatus is string)
+              || (col == 'publishingJobs' && d.channel is string)
+              || (col == 'ecosystemRecords' && d.recordType is string)
+              || (col == 'customer_feedback_unified' && d.requiresOwnerApproval is bool)
+              || (isPbosCol(col) && d.outletId is string && d.outletId.size() <= 64)
+            )
+          )
         );
     }
 
@@ -1538,7 +1549,7 @@ service cloud.firestore {
           && incoming().organisationId == existing().organisationId
           && incoming().ownerUid == existing().ownerUid
           && incoming().createdAt == existing().createdAt
-          && incoming().diff(existing()).affectedKeys().hasOnly(['role', 'status', 'displayName', 'email']);
+          && incoming().diff(existing()).affectedKeys().hasOnly(['role', 'outletId', 'status', 'displayName', 'email']);
         allow delete: if isValidId(orgId) && isValidId(memberId) && isOrgOwner(orgId);
       }
 
@@ -2417,19 +2428,7 @@ service cloud.firestore {
         allow delete: if false;
       }
 
-      match /rtcfGoogleHistory/{docId} {
-        allow get: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
-        allow list: if isVerifiedUser() && resource.data.ownerUid == request.auth.uid;
-        allow create, update: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidStudioEntity(incoming());
-        allow delete: if false;
-      }
-
-      match /rtcfMetaHistory/{docId} {
-        allow get: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
-        allow list: if isVerifiedUser() && resource.data.ownerUid == request.auth.uid;
-        allow create, update: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidStudioEntity(incoming());
-        allow delete: if false;
-      }
+      // rtcfGoogleHistory and rtcfMetaHistory are enforced inside the unified masterCol wildcard below (delete=false).
 
       // Owner Dashboard AI Chat Agent namespace — strictly read-only, all writes/edits/deletes blocked
       match /dashboardChatAgent/{docId} {

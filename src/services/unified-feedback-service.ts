@@ -174,11 +174,18 @@ const PERSISTENT_META_VAULT_FILE = path.join(
   'meta-persistent-connection.json'
 );
 
-const DEFAULT_PAANAGAM_FB_PAGE_ID = '29188659877407279';
+const DEFAULT_PAANAGAM_META_APP_ID = (process.env.META_APP_ID || '29188659877407279').trim();
+const DEFAULT_PAANAGAM_FB_PAGE_ID =
+  String(process.env.META_FACEBOOK_PAGE_ID || '').trim() === DEFAULT_PAANAGAM_META_APP_ID
+    ? ''
+    : String(process.env.META_FACEBOOK_PAGE_ID || '').trim();
 const DEFAULT_PAANAGAM_FB_PAGE_NAME = 'Paanagam (பானகம்)';
-const DEFAULT_PAANAGAM_IG_BUSINESS_ID = '17841465935045984';
+const DEFAULT_PAANAGAM_IG_BUSINESS_ID =
+  String(process.env.META_INSTAGRAM_BUSINESS_ID || '').trim() === DEFAULT_PAANAGAM_META_APP_ID
+    ? ''
+    : String(process.env.META_INSTAGRAM_BUSINESS_ID || '').trim();
 const DEFAULT_PAANAGAM_IG_HANDLE = '@paanagam.cafe';
-const GEMINI_FEEDBACK_MODEL = 'gemini-4-hydrogen';
+const GEMINI_FEEDBACK_MODEL = (process.env.GEMINI_MODEL || 'gemini-4-hydrogen').trim() || 'gemini-4-hydrogen';
 
 let monitorIntervalHandle: ReturnType<typeof setInterval> | null = null;
 let cachedPersistentMetaState: MetaPersistentConnectionState | null = null;

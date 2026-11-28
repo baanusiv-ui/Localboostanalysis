@@ -46,6 +46,7 @@ import {
   MenuEngineeringBomAnalysisModal,
 } from './FinancialPerformanceUnitEconomics';
 import { DemandForecastChart } from '../DemandForecastChart';
+import { ResponsiveTableContainer } from '../ResponsiveTableContainer';
 
 type SectionTabId =
   | 'unit_economics'
@@ -110,11 +111,13 @@ export function GrowthIntelligenceNativeView({
   userRole = 'owner',
   onRefresh,
   onNavigate,
+  initialSection = 'unit_economics',
 }: {
   workspace: WorkspaceData;
   userRole?: 'owner' | 'manager' | 'operator';
   onRefresh: () => Promise<void>;
   onNavigate: (moduleId: string) => void;
+  initialSection?: SectionTabId;
 }) {
   const { restaurant, menuItems, competitors, reviews, recommendations, locations } = workspace;
   const sales = workspace.posSalesSummaries || [];
@@ -122,7 +125,11 @@ export function GrowthIntelligenceNativeView({
   const growthGoals = workspace.growthGoals || [];
 
   const [uiLang, setUiLang] = useState<'bilingual' | 'en' | 'ta'>('bilingual');
-  const [activeSection, setActiveSection] = useState<SectionTabId>('unit_economics');
+  const [activeSection, setActiveSection] = useState<SectionTabId>(initialSection);
+
+  useEffect(() => {
+    setActiveSection(initialSection);
+  }, [initialSection]);
   const [datePreset, setDatePreset] = useState<'all' | '7d' | '30d' | '90d' | 'custom'>('all');
   const [startDate, setStartDate] = useState<string>('');
   const [endDate, setEndDate] = useState<string>('');
@@ -1057,7 +1064,7 @@ export function GrowthIntelligenceNativeView({
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
               <div className="bg-white border border-slate-200 rounded-lg p-6 space-y-3">
                 <h3 className="font-display text-base font-semibold text-slate-900">Branch Comparison</h3>
-                <div className="overflow-x-auto">
+                <ResponsiveTableContainer>
                   <table className="w-full text-left text-xs border-collapse">
                     <thead>
                       <tr className="border-b border-slate-200 bg-slate-50 text-slate-500">
@@ -1082,7 +1089,7 @@ export function GrowthIntelligenceNativeView({
                       ))}
                     </tbody>
                   </table>
-                </div>
+                </ResponsiveTableContainer>
               </div>
 
               <div className="bg-white border border-slate-200 rounded-lg p-6 space-y-3">
@@ -1287,7 +1294,7 @@ export function GrowthIntelligenceNativeView({
                   </div>
                 </div>
 
-                <div className="overflow-x-auto">
+                <ResponsiveTableContainer>
                   <table className="w-full text-left border-collapse text-xs">
                     <thead>
                       <tr className="border-b border-slate-200 bg-slate-50 text-slate-500">
@@ -1343,7 +1350,7 @@ export function GrowthIntelligenceNativeView({
                         ))}
                     </tbody>
                   </table>
-                </div>
+                </ResponsiveTableContainer>
               </div>
             ) : null}
           </div>
@@ -1448,7 +1455,7 @@ export function GrowthIntelligenceNativeView({
                 No BOM recipes imported yet. Import Recipes &amp; FIFO Purchase Lots in POS Integrations (Operational tab).
               </p>
             ) : (
-              <div className="overflow-x-auto">
+              <ResponsiveTableContainer>
                 <table className="w-full text-left border-collapse text-xs">
                   <thead>
                     <tr className="border-b border-slate-200 bg-slate-50 text-slate-500">
@@ -1481,7 +1488,7 @@ export function GrowthIntelligenceNativeView({
                     ))}
                   </tbody>
                 </table>
-              </div>
+              </ResponsiveTableContainer>
             )}
           </div>
 
@@ -1537,7 +1544,7 @@ export function GrowthIntelligenceNativeView({
             {(engineSuite.inventory.stockSummary || []).length === 0 ? (
               <p className="text-xs text-slate-500">No FIFO purchase lots or stock movements recorded yet.</p>
             ) : (
-              <div className="overflow-x-auto">
+              <ResponsiveTableContainer>
                 <table className="w-full text-left border-collapse text-xs">
                   <thead>
                     <tr className="border-b border-slate-200 bg-slate-50 text-slate-500">
@@ -1562,7 +1569,7 @@ export function GrowthIntelligenceNativeView({
                     ))}
                   </tbody>
                 </table>
-              </div>
+              </ResponsiveTableContainer>
             )}
           </div>
         </div>
@@ -1663,7 +1670,7 @@ export function GrowthIntelligenceNativeView({
               Verified Local Competitor Positioning
             </h2>
             {competitors.length > 0 && (
-              <div className="overflow-x-auto">
+              <ResponsiveTableContainer>
                 <table className="w-full text-left border-collapse text-xs">
                   <thead>
                     <tr className="border-b border-slate-200 bg-slate-50 text-slate-500">
@@ -1686,7 +1693,7 @@ export function GrowthIntelligenceNativeView({
                     ))}
                   </tbody>
                 </table>
-              </div>
+              </ResponsiveTableContainer>
             )}
 
             <form onSubmit={handleAddCompetitor} className="pt-4 border-t border-slate-100 space-y-3">

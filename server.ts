@@ -86,6 +86,7 @@ import { ecosystemFederationRouter } from './src/routes/ecosystem-federation.ts'
 import { ecosystemRoutingRouter } from './src/routes/ecosystem-routing.ts';
 import { geoSeoAutomationRouter } from './src/routes/geo-seo-automation.ts';
 import { publicCrawlerRouter, publicWebsiteApiRouter } from './src/routes/public-website.ts';
+import { pbosProtectedRouter, pbosPublicRouter } from './src/routes/pbos.ts';
 import { startMasterUpgradeScheduler } from './src/services/self-healing-service.ts';
 import { normalizeCompetitorVerifiedFields } from './src/services/competitor-insights-agent.ts';
 import { geminiDataAnalyst } from './src/services/gemini-data-analyst.ts';
@@ -172,6 +173,7 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const app = express();
+app.set('trust proxy', 1);
 app.use(
   express.json({
     limit: '15mb',
@@ -199,6 +201,8 @@ app.use('/api/v1', ecosystemRoutingRouter);
 app.use('/api', ecosystemRoutingRouter);
 app.use('/api/v1', geoSeoAutomationRouter);
 app.use('/api/v1', publicWebsiteApiRouter);
+app.use('/api/v1/pbos', pbosProtectedRouter);
+app.use('/api/public/pbos', pbosPublicRouter);
 app.use('/', publicCrawlerRouter);
 app.use(
   '/assets/falooda',
@@ -208,7 +212,11 @@ app.use(
 );
 app.use('/integration/localboost/v1', localboostIntegrationRouter);
 
-const PORT = 3000;
+const parsedEnvPort = Number(process.env.PORT);
+const PORT =
+  Number.isInteger(parsedEnvPort) && parsedEnvPort > 0 && parsedEnvPort < 65536
+    ? parsedEnvPort
+    : LOCAL_EXPRESS_PORT;
 const FALLBACK_DEV_APP_URL = 'https://ais-dev-gcrimvoqaxc2hy6q52kzfw-628429809448.asia-east1.run.app';
 
 async function logAudit(params: {
@@ -224,6 +232,8 @@ async function logAudit(params: {
 }) {
   try {
     const id = nextNumericId();
+    const { sanitizeAuditMetadata } = await import('./src/services/connection-registry.ts');
+    const safeMetadata = sanitizeAuditMetadata(params.metadata ?? {});
     await setDoc(
       `organisations/${params.organisationId}/auditLogs/${id}`,
       {
@@ -235,7 +245,7 @@ async function logAudit(params: {
         action: params.action,
         entityType: params.entityType,
         entityId: String(params.entityId),
-        metadata: params.metadata ?? {},
+        metadata: safeMetadata,
         createdAt: new Date().toISOString(),
       },
       params.idToken
@@ -248,12 +258,23 @@ async function logAudit(params: {
 // Health check (Built-in Gemini + Stateless 4-App Gateway — zero OpenRouter references)
 app.get('/api/health', (_req, res) => {
   const aiSummary = getActiveAiProviderSummary();
+  const firestoreTarget = getFirestoreTargetInfo();
+  const configuredProdUrl = String(
+    process.env.PRODUCTION_APP_URL || process.env.PAANAGAM_INTELLIGENCE_URL || ''
+  ).trim();
   res.json({
     status: 'ok',
     service: 'paanagam-intelligence-api',
+    identity: 'paanagam-intelligence',
     version: 'v2',
     database: 'firestore',
+    firebaseProjectId: firestoreTarget.projectId,
+    firestoreDatabaseId: firestoreTarget.databaseId,
     statelessRoutingGateway: true,
+    cookieGateFree: true,
+    standaloneProductionMode: process.env.NODE_ENV === 'production',
+    productionUrlConfigured: Boolean(configuredProdUrl),
+    timestamp: new Date().toISOString(),
     aiGateway: {
       provider: 'gemini',
       model: aiSummary.model,
@@ -7601,19 +7622,103 @@ app.post('/api/v1/notifications/:notifId/read', requireAuth, async (req: AuthReq
 app.post('/api/v1/organisation/members/:memberId/role', requireAuth, requireRole(['owner']), async (req: AuthRequest, res) => {
   try {
     const memberId = Number(req.params.memberId);
-    const token = req.idToken!;
-    const { role } = req.body;
-    if (!['owner', 'manager', 'operator'].includes(role)) {
-      return res.status(400).json({ error: 'Invalid role.' });
+    if (!Number.isInteger(memberId) || memberId <= 0) {
+      return res.status(400).json({ error: 'Invalid member ID.' });
     }
+    const token = req.idToken!;
+    const role = String(req.body?.role || '').trim().toLowerCase();
+    if (!['owner', 'manager', 'operator', 'viewer'].includes(role)) {
+      return res.status(400).json({ error: 'Invalid role. Allowed roles: owner, manager, operator, viewer.' });
+    }
+    const orgId = req.organisationId!;
     const updated = await patchDoc(
-      `organisations/${req.organisationId!}/members/${memberId}`,
+      `organisations/${orgId}/members/${memberId}`,
       { role },
       token
     );
+    await logAudit({
+      organisationId: orgId,
+      ownerUid: req.user!.uid,
+      actorUid: req.user!.uid,
+      action: 'update_member_role',
+      entityType: 'organisation_member',
+      entityId: memberId,
+      metadata: { role },
+      idToken: token,
+    });
     res.json(updated);
   } catch (error: any) {
     res.status(500).json({ error: error.message || 'Failed to update member role' });
+  }
+});
+
+// Invite / Add Team Member (Owner only — supports manager, operator, or viewer)
+app.post('/api/v1/organisation/members', requireAuth, requireRole(['owner']), async (req: AuthRequest, res) => {
+  try {
+    const token = req.idToken!;
+    const ownerUid = req.user!.uid;
+    const orgId = req.organisationId!;
+    const normalizedEmail = String(req.body?.email || '').trim().toLowerCase();
+    const rawDisplayName = String(req.body?.displayName || '').trim();
+    const normalizedRole = String(req.body?.role || '').trim().toLowerCase();
+
+    if (
+      !normalizedEmail ||
+      normalizedEmail.length > 254 ||
+      !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(normalizedEmail)
+    ) {
+      return res.status(400).json({ error: 'A valid email address is required.' });
+    }
+    if (!['manager', 'operator', 'viewer'].includes(normalizedRole)) {
+      return res.status(400).json({
+        error: 'Invalid role. Invited members must be assigned manager, operator, or viewer.',
+      });
+    }
+
+    const existingMembers = await queryCollection<{ id: number; email?: string }>(
+      `organisations/${orgId}`,
+      'members',
+      [{ field: 'ownerUid', op: 'EQUAL', value: ownerUid }],
+      token
+    );
+    if (
+      existingMembers.some(
+        (m) => String(m.email || '').trim().toLowerCase() === normalizedEmail
+      )
+    ) {
+      return res.status(409).json({
+        error: `A workspace member with email ${normalizedEmail} already exists.`,
+      });
+    }
+
+    const memberId = nextNumericId();
+    const displayName = (rawDisplayName || normalizedEmail.split('@')[0] || 'Team Member').slice(0, 160);
+    const newMember = {
+      id: memberId,
+      organisationId: orgId,
+      ownerUid,
+      userUid: `invited_${memberId}`,
+      email: normalizedEmail,
+      displayName,
+      role: normalizedRole as 'manager' | 'operator' | 'viewer',
+      status: 'invited',
+      createdAt: new Date().toISOString(),
+    };
+
+    await setDoc(`organisations/${orgId}/members/${memberId}`, newMember, token);
+    await logAudit({
+      organisationId: orgId,
+      ownerUid,
+      actorUid: ownerUid,
+      action: 'invite_member',
+      entityType: 'organisation_member',
+      entityId: memberId,
+      metadata: { email: newMember.email, role: newMember.role, status: newMember.status },
+      idToken: token,
+    });
+    res.status(201).json({ ok: true, member: newMember });
+  } catch (error: any) {
+    res.status(500).json({ error: error.message || 'Failed to invite team member' });
   }
 });
 
@@ -11184,11 +11289,45 @@ app.get('/api/v1/system/db-diagnostics', requireAuth, async (req: AuthRequest, r
 // Vite / Static Frontend Serving
 async function startServer() {
   validateAiConfigAtStartup();
+
+  // Automatically register this Intelligence instance's live production endpoint if configured
+  const configuredProductionUrl = String(
+    process.env.PRODUCTION_APP_URL || process.env.PAANAGAM_INTELLIGENCE_URL || ''
+  ).trim();
+  if (configuredProductionUrl) {
+    try {
+      const { registerDynamicAppEndpoint } = await import('./src/services/ecosystem-registry.ts');
+      registerDynamicAppEndpoint({
+        appKey: 'intelligence',
+        deploymentUrl: configuredProductionUrl,
+        webhookUrl: `${configuredProductionUrl.replace(/\/+$/, '')}/api/v1/routing/events`,
+        firebaseProjectId: getFirestoreTargetInfo().projectId,
+        capabilities: [
+          'stateless_routing_gateway',
+          'whatsapp_cloud_gateway',
+          'meta_publishing_gateway',
+          'google_business_gateway',
+          'gemini_intelligence',
+        ],
+        eventSchemaVersion: '2.0',
+        authIdentity: 'paanagam-intelligence',
+        allowLoopback: process.env.NODE_ENV === 'test',
+      });
+    } catch (err) {
+      console.warn('Startup self-registration skipped:', (err as Error)?.message || err);
+    }
+  }
+
   // Start centralized server-side 1-hour Google Business Profile sync scheduler (survives restarts)
   gbpSyncManager.start();
   geminiDataAnalyst.startSchedulerHeartbeat();
   startReviewResponderScheduler();
   startMasterUpgradeScheduler();
+
+  // Never serve SPA index.html for unmatched backend API routes
+  app.use('/api', (_req, res) => {
+    res.status(404).json({ ok: false, error: 'API endpoint not found.' });
+  });
 
   if (process.env.NODE_ENV !== 'production') {
     const { createServer: createViteServer } = await import('vite');
@@ -11199,15 +11338,28 @@ async function startServer() {
     app.use(vite.middlewares);
   } else {
     const distPath = path.resolve(__dirname, 'dist');
-    app.use(express.static(distPath));
+    app.use(express.static(distPath, { maxAge: '1h' }));
     app.get('*', (_req, res) => {
       res.sendFile(path.join(distPath, 'index.html'));
     });
   }
 
-  app.listen(PORT, '0.0.0.0', () => {
-    console.log(`Paanagam Intelligence API & Owner Dashboard listening on port ${PORT}`);
+  const server = app.listen(PORT, '0.0.0.0', () => {
+    console.log(
+      `Paanagam Intelligence API & Owner Dashboard listening on port ${PORT} (NODE_ENV=${process.env.NODE_ENV || 'development'})`
+    );
   });
+
+  // Graceful shutdown for Cloud Run scale-to-zero (SIGTERM) without dropping in-flight requests
+  const shutdown = (signal: string) => {
+    console.log(`Received ${signal}; draining in-flight HTTP requests...`);
+    server.close(() => {
+      process.exit(0);
+    });
+    setTimeout(() => process.exit(0), 8000).unref();
+  };
+  process.on('SIGTERM', () => shutdown('SIGTERM'));
+  process.on('SIGINT', () => shutdown('SIGINT'));
 }
 
 startServer();

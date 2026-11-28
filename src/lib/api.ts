@@ -1653,12 +1653,33 @@ export interface AuditLog {
   createdAt: string;
 }
 
+export type WorkspaceRole =
+  | 'owner'
+  | 'administrator'
+  | 'manager'
+  | 'cashier'
+  | 'kitchen_staff'
+  | 'marketing_staff'
+  | 'customer'
+  | 'operator'
+  | 'viewer';
+export type InvitableMemberRole =
+  | 'administrator'
+  | 'manager'
+  | 'cashier'
+  | 'kitchen_staff'
+  | 'marketing_staff'
+  | 'customer'
+  | 'operator'
+  | 'viewer';
+
 export interface OrgMember {
   id: number;
   userUid: string;
   email: string;
   displayName: string;
-  role: 'owner' | 'manager' | 'operator';
+  role: WorkspaceRole;
+  outletId?: string;
   status: string;
 }
 

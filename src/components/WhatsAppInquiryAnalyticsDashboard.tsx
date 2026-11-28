@@ -12,6 +12,7 @@ import {
 import { BarChart3, MessageSquareText, RefreshCw } from 'lucide-react';
 import { apiRequest, type WhatsappAutoReplyAnalytics } from '../lib/api';
 import { buildWhatsappAutoReplyAnalytics } from '../lib/whatsapp';
+import { ResponsiveTableContainer } from './ResponsiveTableContainer';
 
 interface WhatsAppInquiryAnalyticsDashboardProps {
   restaurantId: number;
@@ -514,7 +515,7 @@ export function WhatsAppInquiryAnalyticsDashboard({
             </span>
           </div>
 
-          <div className="overflow-x-auto">
+          <ResponsiveTableContainer>
             <table className="w-full text-left text-xs">
               <thead className="text-[11px] text-slate-500 border-b border-slate-200">
                 <tr>
@@ -557,7 +558,7 @@ export function WhatsAppInquiryAnalyticsDashboard({
                 })}
               </tbody>
             </table>
-          </div>
+          </ResponsiveTableContainer>
         </div>
       )}
     </section>

@@ -18,6 +18,7 @@ import {
   Trash2,
   XCircle,
 } from 'lucide-react';
+import { ResponsiveTableContainer } from '../ResponsiveTableContainer';
 
 const FOCUS_AREAS = [
   'Business Performance',
@@ -64,11 +65,13 @@ export function GrowthConsultantView({
   userRole,
   onRefresh,
   onNavigate,
+  initialFocusArea = 'Business Performance',
 }: {
   workspace: WorkspaceData;
   userRole: 'owner' | 'manager' | 'operator';
   onRefresh: () => Promise<void>;
   onNavigate: (moduleId: string) => void;
+  initialFocusArea?: string;
 }) {
   const { restaurant } = workspace;
   const threads = workspace.consultantThreads || [];
@@ -80,7 +83,11 @@ export function GrowthConsultantView({
     threads[0]?.id ?? null
   );
   const [language, setLanguage] = useState<'bilingual' | 'ta' | 'en'>('bilingual');
-  const [focusArea, setFocusArea] = useState<string>('Business Performance');
+  const [focusArea, setFocusArea] = useState<string>(initialFocusArea);
+
+  useEffect(() => {
+    setFocusArea(initialFocusArea);
+  }, [initialFocusArea]);
   const [inputText, setInputText] = useState('');
   const [sending, setSending] = useState(false);
   const [convertingKey, setConvertingKey] = useState<string | null>(null);
@@ -659,7 +666,7 @@ export function GrowthConsultantView({
             No external action requests queued yet.
           </div>
         ) : (
-          <div className="overflow-x-auto">
+          <ResponsiveTableContainer>
             <table className="w-full text-left border-collapse text-xs">
               <thead>
                 <tr className="border-b border-slate-200 bg-slate-50 text-slate-500">
@@ -731,7 +738,7 @@ export function GrowthConsultantView({
                 ))}
               </tbody>
             </table>
-          </div>
+          </ResponsiveTableContainer>
         )}
       </div>
     </div>

@@ -63,3 +63,86 @@ export class ErrorBoundary extends Component<Props, State> {
     return this.props.children;
   }
 }
+
+interface ModuleErrorBoundaryProps {
+  children: ReactNode;
+  moduleLabel: string;
+  resetKey: string;
+}
+
+interface ModuleErrorBoundaryState {
+  hasError: boolean;
+  message: string;
+  lastResetKey: string;
+}
+
+export class ModuleErrorBoundary extends Component<
+  ModuleErrorBoundaryProps,
+  ModuleErrorBoundaryState
+> {
+  state: ModuleErrorBoundaryState = {
+    hasError: false,
+    message: '',
+    lastResetKey: '',
+  };
+
+  static getDerivedStateFromProps(
+    props: ModuleErrorBoundaryProps,
+    state: ModuleErrorBoundaryState
+  ): Partial<ModuleErrorBoundaryState> | null {
+    if (props.resetKey !== state.lastResetKey) {
+      return {
+        hasError: false,
+        message: '',
+        lastResetKey: props.resetKey,
+      };
+    }
+    return null;
+  }
+
+  static getDerivedStateFromError(error: Error): Partial<ModuleErrorBoundaryState> {
+    let readable = error?.message || 'An unexpected module rendering error occurred.';
+    try {
+      const parsed = JSON.parse(readable);
+      if (parsed && typeof parsed.error === 'string') {
+        readable = parsed.error;
+      }
+    } catch {
+      // keep raw readable message
+    }
+    return { hasError: true, message: readable };
+  }
+
+  componentDidCatch(error: Error, info: ErrorInfo) {
+    console.error(`ModuleErrorBoundary [${this.props.moduleLabel}] caught error:`, error, info);
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="rounded-xl border border-amber-300 dark:border-amber-800 bg-white dark:bg-[#221712] p-6 space-y-4">
+          <div className="flex items-center gap-2.5 text-[#C66A32] dark:text-[#D6A437]">
+            <AlertTriangle className="w-5 h-5 shrink-0" />
+            <h2 className="font-display text-base font-semibold text-[#3B261C] dark:text-[#FFF8E7]">
+              Unable to render {this.props.moduleLabel}
+            </h2>
+          </div>
+          <p className="text-sm text-[#6B5142] dark:text-[#D4C2AD] leading-relaxed">
+            {this.state.message}
+          </p>
+          <button
+            type="button"
+            onClick={() => this.setState({ hasError: false, message: '' })}
+            className="px-4 py-2 min-h-[40px] text-xs font-medium bg-[#3B261C] hover:bg-[#2A1A13] dark:bg-[#D6A437] dark:text-[#17100C] text-[#FFF8E7] rounded-lg inline-flex items-center gap-2 cursor-pointer"
+          >
+            <RefreshCw className="w-3.5 h-3.5" />
+            <span>Retry Module</span>
+          </button>
+        </div>
+      );
+    }
+
+    return this.props.children;
+  }
+}
+

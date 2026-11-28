@@ -1,0 +1,62 @@
+# Paanagam Intelligence — Standalone Google Cloud Run Service Manifest
+# Project: gen-lang-client-0958063085
+# Firestore Database: ai-studio-7386f56b-34d5-4005-a1a8-985829db20a7
+# Scale-to-zero enabled (minScale: 0) — ZERO paid minimum instances.
+apiVersion: serving.knative.dev/v1
+kind: Service
+metadata:
+  name: paanagam-intelligence
+  labels:
+    app.kubernetes.io/name: paanagam-intelligence
+    app.kubernetes.io/part-of: paanagam-ecosystem
+spec:
+  template:
+    metadata:
+      annotations:
+        autoscaling.knative.dev/minScale: "0"
+        autoscaling.knative.dev/maxScale: "5"
+        run.googleapis.com/cpu-throttling: "true"
+        run.googleapis.com/startup-cpu-boost: "true"
+    spec:
+      containerConcurrency: 80
+      timeoutSeconds: 60
+      containers:
+        - image: asia-south1-docker.pkg.dev/gen-lang-client-0958063085/paanagam/paanagam-intelligence:latest
+          ports:
+            - name: http1
+              containerPort: 8080
+          resources:
+            limits:
+              cpu: "1"
+              memory: 512Mi
+          env:
+            - name: NODE_ENV
+              value: production
+            - name: AI_ENVIRONMENT
+              value: production
+            - name: SINGLE_USER_EMAIL
+              value: psivakumar1974@gmail.com
+            # Set after first deploy to the actual Cloud Run HTTPS URL (never ais-dev-* / ais-pre-*)
+            - name: PRODUCTION_APP_URL
+              value: ""
+            - name: PAANAGAM_WEBSITE_URL
+              value: "https://96degree.co.in"
+            # Bind sensitive keys exclusively via Google Secret Manager (never hardcode here):
+            # GEMINI_API_KEY, CREDENTIAL_ENCRYPTION_KEY, PAANAGAM_POS_SIGNING_KEY,
+            # PAANAGAM_WEBSITE_SIGNING_KEY, PAANAGAM_WEBSITE_SERVICE_TOKEN,
+            # PAANAGAM_SOP_SIGNING_KEY, GOOGLE_CLIENT_SECRET, META_APP_SECRET, WHATSAPP_ACCESS_TOKEN
+          startupProbe:
+            httpGet:
+              path: /api/health
+              port: 8080
+            initialDelaySeconds: 2
+            periodSeconds: 5
+            timeoutSeconds: 4
+            failureThreshold: 6
+          livenessProbe:
+            httpGet:
+              path: /api/health
+              port: 8080
+            periodSeconds: 30
+            timeoutSeconds: 4
+            failureThreshold: 3

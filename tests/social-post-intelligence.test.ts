@@ -941,7 +941,7 @@ test('auto-discovers real GBP locations/{id} when selectedLocationName is a disp
     'accounts/103535203910645032470/locations/9876543210'
   );
 
-  // 2) Meta ID configured without live OAuth token yet: must stay 'connected' (not 'expired' or 'disconnected')
+  // 2) Meta App ID configured without live OAuth token yet: must NEVER fabricate 'connected' (Phase 7 & 8 truthfulness)
   const metaLinkedOnly: MetaVaultBundle = {
     accessToken: null,
     expiresAt: null,
@@ -956,9 +956,9 @@ test('auto-discovers real GBP locations/{id} when selectedLocationName is a disp
     metaVault: metaLinkedOnly,
     menuNames: ['Paanagam'],
   });
-  assert.equal(fbLinkedRes.status, 'partial');
+  assert.equal(fbLinkedRes.status, 'error');
   assert.equal(fbLinkedRes.tokenExpired, false);
-  assert.equal(fbLinkedRes.account?.connectionStatus, 'connected');
+  assert.equal(fbLinkedRes.account?.connectionStatus, 'disconnected');
   assert.equal(fbLinkedRes.account?.tokenExpiresAt, null);
 
   const igLinkedRes = await syncInstagramPostsAndComments({
@@ -967,9 +967,9 @@ test('auto-discovers real GBP locations/{id} when selectedLocationName is a disp
     metaVault: metaLinkedOnly,
     menuNames: ['Paanagam'],
   });
-  assert.equal(igLinkedRes.status, 'partial');
+  assert.equal(igLinkedRes.status, 'error');
   assert.equal(igLinkedRes.tokenExpired, false);
-  assert.equal(igLinkedRes.account?.connectionStatus, 'connected');
+  assert.equal(igLinkedRes.account?.connectionStatus, 'disconnected');
   assert.equal(igLinkedRes.account?.tokenExpiresAt, null);
 });
 

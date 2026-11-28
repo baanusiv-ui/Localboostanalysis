@@ -18,6 +18,7 @@ import {
   ShieldCheck,
   Trash2,
 } from 'lucide-react';
+import { ResponsiveTableContainer } from '../ResponsiveTableContainer';
 
 const PHASE_LABELS: Record<LaunchTask['phase'], string> = {
   pre_launch: 'Pre-Launch',
@@ -981,7 +982,7 @@ export function LaunchPlannerView({
                 No tasks match the selected filter. Add a pre-launch or daily task above.
               </div>
             ) : (
-              <div className="overflow-x-auto">
+              <ResponsiveTableContainer>
                 <table className="w-full text-left border-collapse text-xs">
                   <thead>
                     <tr className="border-b border-slate-200 bg-slate-50 text-slate-500">
@@ -1066,7 +1067,7 @@ export function LaunchPlannerView({
                     })}
                   </tbody>
                 </table>
-              </div>
+              </ResponsiveTableContainer>
             )}
           </div>
         </div>
@@ -1180,7 +1181,7 @@ export function LaunchPlannerView({
                 No marketing activities scheduled yet.
               </div>
             ) : (
-              <div className="overflow-x-auto">
+              <ResponsiveTableContainer>
                 <table className="w-full text-left border-collapse text-xs">
                   <thead>
                     <tr className="border-b border-slate-200 bg-slate-50 text-slate-500">
@@ -1276,7 +1277,7 @@ export function LaunchPlannerView({
                     ))}
                   </tbody>
                 </table>
-              </div>
+              </ResponsiveTableContainer>
             )}
           </div>
         </div>
@@ -1397,7 +1398,7 @@ export function LaunchPlannerView({
                 No launch budget items recorded yet.
               </div>
             ) : (
-              <div className="overflow-x-auto">
+              <ResponsiveTableContainer>
                 <table className="w-full text-left border-collapse text-xs">
                   <thead>
                     <tr className="border-b border-slate-200 bg-white text-slate-500">
@@ -1479,7 +1480,7 @@ export function LaunchPlannerView({
                     })}
                   </tbody>
                 </table>
-              </div>
+              </ResponsiveTableContainer>
             )}
           </div>
         </div>

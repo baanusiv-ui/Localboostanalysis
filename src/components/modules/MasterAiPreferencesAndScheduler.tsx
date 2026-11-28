@@ -1,7 +1,21 @@
 import { useCallback, useEffect, useState } from 'react';
-import { CalendarClock, CheckCircle2, Moon, RefreshCw, Sparkles, Sun } from 'lucide-react';
+import {
+  AlertTriangle,
+  CalendarClock,
+  CheckCircle2,
+  ChevronDown,
+  ChevronUp,
+  Moon,
+  RefreshCw,
+  Sparkles,
+  Sun,
+} from 'lucide-react';
 import { apiRequest } from '../../lib/api';
 import type { ThemeMode } from '../../hooks/useTheme';
+import {
+  ConnectionStatusBadge,
+  type CanonicalConnectionState,
+} from '../ConnectionStatusBadge';
 
 interface PreferencesResponse {
   preferences: {
@@ -17,6 +31,12 @@ interface PreferencesResponse {
     textModel: string;
     imageModel: string;
     serverSideOnly: boolean;
+    canonicalState?: CanonicalConnectionState;
+    operationalHealth?: string;
+    quotaExhausted?: boolean;
+    lastSuccessfulAiRequestAt?: string | null;
+    recentFailureCount?: number;
+    lastError?: string | null;
   };
 }
 
@@ -37,6 +57,7 @@ export function MasterAiPreferencesView({
   const [weeklyCount, setWeeklyCount] = useState(4);
   const [monthlyCount, setMonthlyCount] = useState(12);
   const [aiEngine, setAiEngine] = useState<PreferencesResponse['aiEngine'] | null>(null);
+  const [showAdvancedAi, setShowAdvancedAi] = useState(false);
   const [saving, setSaving] = useState(false);
   const [savedMsg, setSavedMsg] = useState<string | null>(null);
 
@@ -90,35 +111,75 @@ export function MasterAiPreferencesView({
   return (
     <div className="space-y-5">
       <div className="rounded-xl border border-[#E8DEC8] dark:border-[#3E2B21] bg-white dark:bg-[#221712] p-5 space-y-4">
-        <div className="flex items-start justify-between gap-4">
+        <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
             <h2 className="font-display text-base font-semibold text-[#3B261C] dark:text-[#FFF8E7] flex items-center gap-2">
               <Sparkles className="w-4 h-4 text-[#C66A32] dark:text-[#D6A437]" />
               <span>AI Engine &amp; Workspace Preferences</span>
             </h2>
             <p className="text-xs text-[#6B5142] dark:text-[#D4C2AD] mt-0.5">
-              Built-in server-side Gemini AI handles Daily Briefings, Content Studio, Review Responder, and Owner Chat.
+              Built-in server-side Gemini powers Daily Briefings, Content Studio, Review Responder, New Menu Lab, and Owner Chat.
             </p>
           </div>
           {aiEngine && (
-            <span className="text-[11px] font-mono text-emerald-700 dark:text-emerald-400 shrink-0">
-              {aiEngine.textModel}
-            </span>
+            <ConnectionStatusBadge
+              canonicalState={aiEngine.canonicalState}
+              legacyState={aiEngine.quotaExhausted ? 'DEGRADED' : 'CONNECTED'}
+            />
           )}
         </div>
 
+        {aiEngine?.quotaExhausted && (
+          <div className="rounded-lg border border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 px-4 py-3 text-xs text-amber-900 dark:text-amber-200 flex items-start gap-2.5">
+            <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+            <div>
+              <p className="font-semibold">Built-in Gemini Quota / Rate Limit Active</p>
+              <p className="mt-0.5">
+                {aiEngine.lastError ||
+                  'Recent Gemini requests returned HTTP 429 quota exhaustion. Wait for quota reset before running heavy AI generations.'}
+              </p>
+            </div>
+          </div>
+        )}
+
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
-          <div className="rounded-lg bg-[#FFF8E7]/70 dark:bg-[#2C1E17] p-3.5 space-y-1">
-            <p className="font-semibold text-[#3B261C] dark:text-[#FFF8E7]">Active AI Routing</p>
+          <div className="rounded-lg bg-[#FFF8E7]/70 dark:bg-[#2C1E17] p-3.5 space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <p className="font-semibold text-[#3B261C] dark:text-[#FFF8E7]">Built-in Gemini Status</p>
+              <button
+                type="button"
+                onClick={() => setShowAdvancedAi((v) => !v)}
+                className="inline-flex items-center gap-1 text-[11px] font-medium text-[#C66A32] dark:text-[#D6A437] cursor-pointer"
+              >
+                <span>Advanced</span>
+                {showAdvancedAi ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+              </button>
+            </div>
             <p className="text-[#6B5142] dark:text-[#D4C2AD]">
-              Text &amp; Reasoning: <span className="font-mono">{aiEngine?.textModel || 'gemini-4-hydrogen'}</span>
+              Operational Health:{' '}
+              <strong className="text-[#3B261C] dark:text-[#FFF8E7]">
+                {aiEngine?.operationalHealth || 'Checking...'}
+              </strong>
             </p>
-            <p className="text-[#6B5142] dark:text-[#D4C2AD]">
-              Image Generation: <span className="font-mono">{aiEngine?.imageModel || 'gemini-3.1-flash-lite-image'}</span>
+            <p className="text-[#6B5142] dark:text-[#D4C2AD] tabular-nums">
+              Last Successful AI Request:{' '}
+              {aiEngine?.lastSuccessfulAiRequestAt
+                ? new Date(aiEngine.lastSuccessfulAiRequestAt).toLocaleString()
+                : 'No completed run recorded yet'}
             </p>
-            <p className="text-[#6B5142] dark:text-[#D4C2AD]">
-              Built-in Gemini API only; credentials stay strictly server-side with no third-party AI gateways.
-            </p>
+            {showAdvancedAi && (
+              <div className="pt-2 border-t border-[#E8DEC8] dark:border-[#3E2B21] space-y-1 text-[11px] text-[#6B5142] dark:text-[#D4C2AD]">
+                <p>
+                  Text &amp; Reasoning: <span className="font-mono">{aiEngine?.textModel || 'gemini-2.5-flash'}</span>
+                </p>
+                <p>
+                  Image Generation: <span className="font-mono">{aiEngine?.imageModel || 'gemini-2.5-flash-image'}</span>
+                </p>
+                <p>
+                  Recent Failures: <span className="font-mono">{aiEngine?.recentFailureCount ?? 0}</span> · Server-side only (no third-party AI gateways).
+                </p>
+              </div>
+            )}
           </div>
 
           <div className="rounded-lg bg-[#FFF8E7]/70 dark:bg-[#2C1E17] p-3.5 space-y-2">

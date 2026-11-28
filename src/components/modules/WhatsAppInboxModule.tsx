@@ -815,22 +815,45 @@ export function WhatsAppInboxView({
     if (msg.direction !== 'outbound') return null;
     if (msg.status === 'failed') {
       return (
-        <span className="inline-flex items-center gap-0.5 text-red-200 font-medium" title={msg.statusError || 'Failed'}>
+        <span
+          className="inline-flex items-center gap-0.5 text-red-200 font-medium"
+          title={msg.statusError || 'Delivery failed'}
+        >
           <AlertTriangle className="w-3 h-3" />
           <span>Failed</span>
         </span>
       );
     }
     if (msg.status === 'read') {
-      return <CheckCheck className="w-3.5 h-3.5 text-sky-200" aria-label="Read" />;
+      return (
+        <span className="inline-flex items-center gap-0.5 text-[10px] text-sky-200" title="Read by recipient">
+          <CheckCheck className="w-3.5 h-3.5" aria-label="Read" />
+          <span>Read</span>
+        </span>
+      );
     }
     if (msg.status === 'delivered') {
-      return <CheckCheck className="w-3.5 h-3.5 text-emerald-100" aria-label="Delivered" />;
+      return (
+        <span className="inline-flex items-center gap-0.5 text-[10px] text-emerald-100" title="Delivered to recipient device">
+          <CheckCheck className="w-3.5 h-3.5" aria-label="Delivered" />
+          <span>Delivered</span>
+        </span>
+      );
     }
     if (msg.status === 'sent') {
-      return <Check className="w-3.5 h-3.5 text-emerald-100" aria-label="Sent" />;
+      return (
+        <span className="inline-flex items-center gap-0.5 text-[10px] text-emerald-100/90" title="Accepted by Meta Cloud API (awaiting delivery webhook)">
+          <Check className="w-3.5 h-3.5" aria-label="Provider accepted" />
+          <span>Accepted</span>
+        </span>
+      );
     }
-    return <span className="text-[10px] opacity-85">Sandbox</span>;
+    return (
+      <span className="inline-flex items-center gap-0.5 text-[10px] opacity-85" title="Queued locally in sandbox mode">
+        <Clock className="w-3 h-3" />
+        <span>Queued</span>
+      </span>
+    );
   };
 
   const renderMessageTypeBadge = (msg: InboxMessage) => {
@@ -885,7 +908,7 @@ export function WhatsAppInboxView({
             <div className="flex flex-wrap items-center gap-2">
               <h1 className="text-lg font-semibold text-slate-950">WhatsApp Inbox</h1>
               <span className="text-xs font-mono text-slate-600 bg-slate-100 px-2 py-0.5 rounded">
-                +91 78717 97171 · ID 779454168588200
+                {restaurantWhatsAppNumber || 'Number not configured'}
               </span>
               <span
                 className={`inline-flex items-center gap-1.5 text-xs font-medium px-2 py-0.5 rounded ${
@@ -975,10 +998,10 @@ export function WhatsAppInboxView({
 
           <button
             type="button"
-            onClick={() => onNavigate('connections')}
+            onClick={() => onNavigate('connectivity:whatsapp_services')}
             className="px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-md hover:bg-slate-50 cursor-pointer"
           >
-            Health &amp; Setup
+            WhatsApp Connectivity
           </button>
           <button
             type="button"

@@ -42,17 +42,18 @@ export const faloodaPosRouter = Router();
  * - Workspace operator -> capped at cashier / kitchen_staff (never admin or manager).
  */
 export function resolveEffectiveFaloodaRole(
-  workspaceMemberRole: 'owner' | 'manager' | 'operator' | undefined,
+  workspaceMemberRole: 'owner' | 'manager' | 'operator' | 'viewer' | undefined,
   requestedHeader: unknown
 ): FaloodaStaffRole {
   const reqRole = String(requestedHeader || '').trim().toLowerCase() as FaloodaStaffRole;
-  const allowedByWorkspace: Record<'owner' | 'manager' | 'operator', FaloodaStaffRole[]> = {
+  const allowedByWorkspace: Record<'owner' | 'manager' | 'operator' | 'viewer', FaloodaStaffRole[]> = {
     owner: ['admin', 'manager', 'cashier', 'kitchen_staff'],
     manager: ['manager', 'cashier', 'kitchen_staff'],
     operator: ['cashier', 'kitchen_staff'],
+    viewer: ['kitchen_staff'],
   };
   const baseMember = workspaceMemberRole || 'operator';
-  const allowed = allowedByWorkspace[baseMember] || ['cashier'];
+  const allowed = allowedByWorkspace[baseMember] || ['kitchen_staff'];
   if (allowed.includes(reqRole)) {
     return reqRole;
   }
@@ -94,8 +95,18 @@ async function resolveTenantAndRole(req: AuthRequest, res: Response) {
     res.status(404).json({ error: 'Restaurant not found in your organisation.' });
     return null;
   }
+  const normalizedLegacyRole: 'owner' | 'manager' | 'operator' | 'viewer' | undefined =
+    req.memberRole === 'owner' || req.memberRole === 'administrator'
+      ? 'owner'
+      : req.memberRole === 'manager'
+        ? 'manager'
+        : req.memberRole === 'viewer'
+          ? 'viewer'
+          : req.memberRole
+            ? 'operator'
+            : undefined;
   const staffRole = resolveEffectiveFaloodaRole(
-    req.memberRole,
+    normalizedLegacyRole,
     req.header('x-falooda-role') || req.query.staffRole
   );
   return { restaurantId, restaurant, staffRole };

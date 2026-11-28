@@ -43,6 +43,7 @@ import {
   type CompetitorItem,
   type WorkspaceData,
 } from '../../lib/api';
+import { ResponsiveTableContainer } from '../ResponsiveTableContainer';
 
 type ReportTab = 'summary' | 'strategies' | 'offerings' | 'gaps' | 'recommendations';
 type ChartMetric = 'rating' | 'reviewCount';
@@ -1069,6 +1070,7 @@ export function CompetitorInsightsModule({
                     No competitor popular offerings were recorded yet. Edit tracked competitors to add their popular dishes or signature specials.
                   </div>
                 ) : (
+                  <ResponsiveTableContainer>
                   <table className="w-full text-left border-collapse">
                     <thead>
                       <tr className="border-b border-slate-200 bg-slate-50 text-[11px] font-semibold text-slate-600">
@@ -1109,6 +1111,7 @@ export function CompetitorInsightsModule({
                       ))}
                     </tbody>
                   </table>
+                  </ResponsiveTableContainer>
                 )}
               </div>
             )}
@@ -1391,6 +1394,7 @@ export function CompetitorInsightsModule({
                   Edit any competitor to record their popular offerings or signature specials. We will automatically compare them against your {workspace.menuItems.length} menu item(s).
                 </div>
               ) : (
+                <ResponsiveTableContainer>
                 <table className="w-full text-left border-collapse">
                   <thead>
                     <tr className="border-b border-slate-200 bg-slate-50 text-[11px] font-semibold text-slate-600">
@@ -1426,6 +1430,7 @@ export function CompetitorInsightsModule({
                     ))}
                   </tbody>
                 </table>
+                </ResponsiveTableContainer>
               )}
             </div>
           </div>
@@ -1467,7 +1472,7 @@ export function CompetitorInsightsModule({
           </div>
         </div>
 
-        <div className="overflow-x-auto">
+        <ResponsiveTableContainer>
           <table className="w-full text-left border-collapse">
             <thead>
               <tr className="border-b border-slate-200 bg-slate-50 text-[11px] font-semibold text-slate-600">
@@ -1631,7 +1636,7 @@ export function CompetitorInsightsModule({
               )}
             </tbody>
           </table>
-        </div>
+        </ResponsiveTableContainer>
       </section>
 
       {/* Add / Edit Competitor Enrichment Modal */}

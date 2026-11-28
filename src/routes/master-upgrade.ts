@@ -5,7 +5,7 @@ import {
   verifyRestaurantTenant,
   type AuthRequest,
 } from '../middleware/auth.ts';
-import { getDoc, queryCollection, setDoc } from '../db/firestore-rest.ts';
+import { getDoc, nextNumericId, queryCollection, setDoc } from '../db/firestore-rest.ts';
 import {
   buildRestoreDiffPreview,
   collectTenantSnapshotFromFirestore,
@@ -36,6 +36,19 @@ import {
   PAANAGAM_GEMINI_IMAGE_MODEL,
   PAANAGAM_GEMINI_TEXT_MODEL,
 } from '../services/paanagam-gemini-intelligence.ts';
+import { getInMemoryHubTelemetryState } from '../services/hub-telemetry-service.ts';
+import {
+  approveProposalForPublish,
+  assertProposalOwnerApprovedForPublish,
+  createNewMenuProposalRecord,
+  dispatchProposalToSop,
+  generateGeminiNewMenuProposals,
+  getNewMenuProposal,
+  listNewMenuProposals,
+  markProposalPublished,
+  recordSopBomVerification,
+  updateTrialPerformance,
+} from '../services/new-menu-lab-service.ts';
 
 export const masterUpgradeRouter = Router();
 
@@ -231,11 +244,20 @@ masterUpgradeRouter.get(
         listBackupManifests(ctx.restaurantId, ctx.idToken),
         inspectConnectedServices({
           restaurantId: ctx.restaurantId,
+          organisationId: ctx.organisationId,
           idToken: ctx.idToken,
           googleDriveConnected: Boolean(driveToken),
         }),
       ]);
 
+      const posTelemetry = getInMemoryHubTelemetryState(ctx.restaurantId);
+      const latestPosMetrics = posTelemetry?.latestUpdate?.metrics as Record<string, any> | undefined;
+      const openRecommendations = await queryCollection<Record<string, any>>(
+        `restaurants/${ctx.restaurantId}`,
+        'recommendations',
+        [],
+        ctx.idToken
+      ).catch(() => []);
       const prefs = preferencesDoc || DEFAULT_PREFERENCES(ctx.restaurantId, ctx.ownerUid);
 
       // Merge reviews safely without double-counting
@@ -441,12 +463,96 @@ masterUpgradeRouter.get(
         ],
         dailyTrendSeries: Array.from(dayBuckets.values()),
         services,
+        posPerformance: latestPosMetrics
+          ? {
+              available: true,
+              source: 'paanagam_pos',
+              lastUpdatedAt: posTelemetry?.lastUpdatedIso || null,
+              todaySalesInr:
+                typeof latestPosMetrics.netSalesInr === 'number'
+                  ? latestPosMetrics.netSalesInr
+                  : typeof latestPosMetrics.totalSales === 'number'
+                    ? latestPosMetrics.totalSales
+                    : null,
+              todayProfitInr:
+                typeof latestPosMetrics.netProfitInr === 'number'
+                  ? latestPosMetrics.netProfitInr
+                  : typeof latestPosMetrics.netProfit === 'number'
+                    ? latestPosMetrics.netProfit
+                    : typeof latestPosMetrics.netSalesInr === 'number' &&
+                        typeof latestPosMetrics.grossMarginPercent === 'number'
+                      ? Math.round((latestPosMetrics.netSalesInr * latestPosMetrics.grossMarginPercent) / 100)
+                      : null,
+              todayExpensesInr:
+                typeof latestPosMetrics.totalExpensesInr === 'number'
+                  ? latestPosMetrics.totalExpensesInr
+                  : typeof latestPosMetrics.totalExpenses === 'number'
+                    ? latestPosMetrics.totalExpenses
+                    : null,
+              ordersCount:
+                typeof latestPosMetrics.totalOrders === 'number'
+                  ? latestPosMetrics.totalOrders
+                  : typeof latestPosMetrics.orderCount === 'number'
+                    ? latestPosMetrics.orderCount
+                    : null,
+              averageBillInr:
+                typeof latestPosMetrics.averageOrderValueInr === 'number'
+                  ? latestPosMetrics.averageOrderValueInr
+                  : typeof latestPosMetrics.avgOrderValue === 'number'
+                    ? latestPosMetrics.avgOrderValue
+                    : null,
+              foodCostPct:
+                typeof latestPosMetrics.foodCostPercent === 'number'
+                  ? latestPosMetrics.foodCostPercent
+                  : typeof latestPosMetrics.foodCostPct === 'number'
+                    ? latestPosMetrics.foodCostPct
+                    : null,
+              wastageInr:
+                typeof latestPosMetrics.wastageValueInr === 'number'
+                  ? latestPosMetrics.wastageValueInr
+                  : typeof latestPosMetrics.wastageValue === 'number'
+                    ? latestPosMetrics.wastageValue
+                    : null,
+              inventoryAlertsCount:
+                typeof latestPosMetrics.inventoryAlertsCount === 'number'
+                  ? latestPosMetrics.inventoryAlertsCount
+                  : null,
+              paymentReconciliationNote:
+                typeof latestPosMetrics.paymentReconciliationNote === 'string'
+                  ? latestPosMetrics.paymentReconciliationNote
+                  : null,
+            }
+          : {
+              available: false,
+              source: 'paanagam_pos',
+              lastUpdatedAt: null,
+              todaySalesInr: null,
+              todayProfitInr: null,
+              todayExpensesInr: null,
+              ordersCount: null,
+              averageBillInr: null,
+              foodCostPct: null,
+              wastageInr: null,
+              inventoryAlertsCount: null,
+              paymentReconciliationNote: null,
+            },
+        aiRecommendations: openRecommendations
+          .filter((r) => String(r.status || 'open') === 'open')
+          .slice(0, 4)
+          .map((r) => {
+            const priority = String(r.priority || 'P2');
+            const category = String(r.category || 'Operations');
+            const text = String(r.recommendedAction || r.opportunity || '').trim();
+            return text ? `[${priority} · ${category}] ${text}` : '';
+          })
+          .filter(Boolean),
         freshness: {
           dashboardComputedAt: new Date().toISOString(),
           scheduler: getMasterSchedulerHeartbeat(),
           gbpLastSyncAt: gbpSvc?.lastSyncedAt || null,
           metaLastSyncAt: fbSvc?.lastSyncedAt || null,
           whatsappLastSyncAt: waSvc?.lastSyncedAt || null,
+          posLastSyncAt: posTelemetry?.lastUpdatedIso || null,
         },
       });
     } catch (error: any) {
@@ -467,10 +573,19 @@ masterUpgradeRouter.get(
       const ctx = await verifyMasterOwner(req, res);
       if (!ctx) return;
 
-      const existing = await getDoc<AppPreferencesDoc>(
-        `restaurants/${ctx.restaurantId}/appPreferences/default`,
-        ctx.idToken
-      ).catch(() => null);
+      const [existing, services] = await Promise.all([
+        getDoc<AppPreferencesDoc>(
+          `restaurants/${ctx.restaurantId}/appPreferences/default`,
+          ctx.idToken
+        ).catch(() => null),
+        inspectConnectedServices({
+          restaurantId: ctx.restaurantId,
+          organisationId: ctx.organisationId,
+          idToken: ctx.idToken,
+        }).catch(() => []),
+      ]);
+
+      const geminiSvc = services.find((s) => s.provider === 'gemini_ai') || null;
 
       res.json({
         preferences: existing || DEFAULT_PREFERENCES(ctx.restaurantId, ctx.ownerUid),
@@ -479,6 +594,13 @@ masterUpgradeRouter.get(
           textModel: PAANAGAM_GEMINI_TEXT_MODEL,
           imageModel: PAANAGAM_GEMINI_IMAGE_MODEL,
           serverSideOnly: true,
+          canonicalState: geminiSvc?.canonicalState || 'UNKNOWN',
+          operationalHealth: geminiSvc?.operationalHealth || 'Action Required',
+          healthMessage: geminiSvc?.healthMessage || 'Checking Gemini AI status.',
+          quotaExhausted: Boolean(geminiSvc?.metadata?.quotaExhausted),
+          lastSuccessfulAiRequestAt: (geminiSvc?.metadata?.lastSuccessfulAiRequestAt as string | null) || null,
+          recentFailureCount: Number(geminiSvc?.metadata?.recentFailureCount || 0),
+          lastError: geminiSvc?.lastError || null,
         },
       });
     } catch (error: any) {
@@ -637,33 +759,58 @@ masterUpgradeRouter.post(
 );
 
 // ============================================================================
-// 4. Connected Services & Self-Healing Health Diagnostics
+// 4. Single Authoritative Connection Registry & Self-Healing Diagnostics
 // ============================================================================
+const handleAuthoritativeConnectionsGet = async (req: AuthRequest, res: Response) => {
+  try {
+    const ctx = await verifyMasterOwner(req, res);
+    if (!ctx) return;
+
+    const driveToken = extractDriveHeader(req);
+    const providerGroupFilter =
+      typeof req.query.group === 'string' && ['google', 'meta', 'whatsapp', 'ai'].includes(req.query.group)
+        ? req.query.group
+        : null;
+
+    const allServices = await inspectConnectedServices({
+      restaurantId: ctx.restaurantId,
+      organisationId: ctx.organisationId,
+      idToken: ctx.idToken,
+      googleDriveConnected: Boolean(driveToken),
+      googleDriveEmail: typeof req.query.driveEmail === 'string' ? req.query.driveEmail : null,
+    });
+
+    const services = providerGroupFilter
+      ? allServices.filter((s) => s.providerGroup === providerGroupFilter)
+      : allServices;
+
+    res.json({
+      checkedAt: new Date().toISOString(),
+      authoritative: true,
+      services,
+    });
+  } catch (error: any) {
+    res.status(500).json({ error: error?.message || 'Failed to inspect authoritative connection registry.' });
+  }
+};
+
 masterUpgradeRouter.get(
   '/restaurants/:restaurantId/master/connections',
   requireAuth,
   requireRole(['owner']),
-  async (req: AuthRequest, res: Response) => {
-    try {
-      const ctx = await verifyMasterOwner(req, res);
-      if (!ctx) return;
-
-      const driveToken = extractDriveHeader(req);
-      const services = await inspectConnectedServices({
-        restaurantId: ctx.restaurantId,
-        idToken: ctx.idToken,
-        googleDriveConnected: Boolean(driveToken),
-        googleDriveEmail: typeof req.query.driveEmail === 'string' ? req.query.driveEmail : null,
-      });
-
-      res.json({
-        checkedAt: new Date().toISOString(),
-        services,
-      });
-    } catch (error: any) {
-      res.status(500).json({ error: error?.message || 'Failed to inspect connected services.' });
-    }
-  }
+  handleAuthoritativeConnectionsGet
+);
+masterUpgradeRouter.get(
+  '/restaurants/:restaurantId/master/connection-registry',
+  requireAuth,
+  requireRole(['owner']),
+  handleAuthoritativeConnectionsGet
+);
+masterUpgradeRouter.get(
+  '/restaurants/:restaurantId/master/connected-services',
+  requireAuth,
+  requireRole(['owner']),
+  handleAuthoritativeConnectionsGet
 );
 
 masterUpgradeRouter.post(
@@ -1160,6 +1307,289 @@ masterUpgradeRouter.get(
       res.json({ report: reportPayload });
     } catch (error: any) {
       res.status(500).json({ error: error?.message || 'Failed to generate report.' });
+    }
+  }
+);
+
+// ============================================================================
+// 8. New Menu Lab (Built-in Gemini -> SOP BOM -> Trial -> Owner Approval Gate)
+// ============================================================================
+masterUpgradeRouter.get(
+  '/restaurants/:restaurantId/master/new-menu-lab',
+  requireAuth,
+  requireRole(['owner', 'manager']),
+  async (req: AuthRequest, res: Response) => {
+    try {
+      const restaurantId = Number(req.params.restaurantId);
+      if (!Number.isFinite(restaurantId) || restaurantId <= 0) {
+        return res.status(400).json({ error: 'Invalid restaurantId.' });
+      }
+      if (!req.user?.uid || !req.idToken || !req.organisationId) {
+        return res.status(401).json({ error: 'Authentication required.' });
+      }
+      const restaurant = await verifyRestaurantTenant(restaurantId, req.organisationId, req.idToken);
+      if (!restaurant) {
+        return res.status(403).json({ error: 'Restaurant access denied.' });
+      }
+
+      const menuItems = await queryCollection<Record<string, any>>(
+        `restaurants/${restaurantId}`,
+        'menuItems',
+        [],
+        req.idToken
+      ).catch(() => []);
+      const posTelemetry = getInMemoryHubTelemetryState(restaurantId);
+
+      res.json({
+        checkedAt: new Date().toISOString(),
+        posDataAvailable: Boolean(posTelemetry?.latestUpdate),
+        posLastReceivedAt: posTelemetry?.lastUpdatedIso || null,
+        existingMenuCount: menuItems.length,
+        proposals: listNewMenuProposals(restaurantId),
+      });
+    } catch (error: any) {
+      res.status(500).json({ error: error?.message || 'Failed to load New Menu Lab.' });
+    }
+  }
+);
+
+masterUpgradeRouter.post(
+  '/restaurants/:restaurantId/master/new-menu-lab/propose-ai',
+  requireAuth,
+  requireRole(['owner', 'manager']),
+  async (req: AuthRequest, res: Response) => {
+    try {
+      const ctx = await verifyMasterOwner(req, res);
+      if (!ctx) return;
+
+      const [menuItems, reviews] = await Promise.all([
+        queryCollection<Record<string, any>>(`restaurants/${ctx.restaurantId}`, 'menuItems', [], ctx.idToken).catch(() => []),
+        queryCollection<Record<string, any>>(`restaurants/${ctx.restaurantId}`, 'reviews', [], ctx.idToken).catch(() => []),
+      ]);
+
+      const result = await generateGeminiNewMenuProposals({
+        restaurantId: ctx.restaurantId,
+        restaurantName: String(ctx.restaurant.name || 'Paanagam Café'),
+        city: String(ctx.restaurant.city || 'Tamil Nadu'),
+        existingMenuItems: menuItems.map((m) => ({
+          name: String(m.name || ''),
+          tamilName: m.tamilName ? String(m.tamilName) : undefined,
+          category: m.category ? String(m.category) : undefined,
+          price: m.price ? String(m.price) : undefined,
+        })),
+        recentReviewSnippets: reviews
+          .map((r) => String(r.comment || r.reviewText || '').trim())
+          .filter(Boolean)
+          .slice(0, 8),
+        focusGoal: typeof req.body?.focusGoal === 'string' ? req.body.focusGoal.trim() : undefined,
+      });
+
+      res.status(result.ok ? 200 : result.quotaExhausted ? 429 : 503).json(result);
+    } catch (error: any) {
+      res.status(500).json({ ok: false, error: error?.message || 'Gemini menu proposal generation failed.' });
+    }
+  }
+);
+
+masterUpgradeRouter.post(
+  '/restaurants/:restaurantId/master/new-menu-lab/proposals',
+  requireAuth,
+  requireRole(['owner', 'manager']),
+  async (req: AuthRequest, res: Response) => {
+    try {
+      const ctx = await verifyMasterOwner(req, res);
+      if (!ctx) return;
+
+      const name = String(req.body?.name || '').trim();
+      const conceptSummary = String(req.body?.conceptSummary || '').trim();
+      if (!name || !conceptSummary) {
+        return res.status(400).json({ error: 'Dish name and concept summary are required.' });
+      }
+
+      const posTelemetry = getInMemoryHubTelemetryState(ctx.restaurantId);
+      const proposal = createNewMenuProposalRecord({
+        restaurantId: ctx.restaurantId,
+        name,
+        tamilName: typeof req.body?.tamilName === 'string' ? req.body.tamilName : '',
+        category: typeof req.body?.category === 'string' ? req.body.category : 'Heritage Specialty',
+        conceptSummary,
+        localDemandRationale:
+          typeof req.body?.localDemandRationale === 'string' ? req.body.localDemandRationale : '',
+        proposedSellingPriceInr: req.body?.proposedSellingPriceInr ? Number(req.body.proposedSellingPriceInr) : null,
+        targetFoodCostPct: req.body?.targetFoodCostPct ? Number(req.body.targetFoodCostPct) : null,
+        suggestedIngredients: Array.isArray(req.body?.suggestedIngredients)
+          ? req.body.suggestedIngredients
+          : [],
+        source: 'owner_manual',
+        groundedInPosData: Boolean(posTelemetry?.latestUpdate),
+      });
+
+      res.status(201).json({ ok: true, proposal });
+    } catch (error: any) {
+      res.status(500).json({ error: error?.message || 'Failed to create menu proposal.' });
+    }
+  }
+);
+
+masterUpgradeRouter.post(
+  '/restaurants/:restaurantId/master/new-menu-lab/proposals/:proposalId/send-to-sop',
+  requireAuth,
+  requireRole(['owner']),
+  async (req: AuthRequest, res: Response) => {
+    try {
+      const ctx = await verifyMasterOwner(req, res);
+      if (!ctx) return;
+
+      const outcome = await dispatchProposalToSop({
+        restaurantId: ctx.restaurantId,
+        proposalId: String(req.params.proposalId || ''),
+      });
+      if (!outcome.proposal) {
+        return res.status(404).json({ error: outcome.dispatchMessage });
+      }
+      res.json(outcome);
+    } catch (error: any) {
+      res.status(500).json({ error: error?.message || 'Failed to dispatch recipe proposal to SOP.' });
+    }
+  }
+);
+
+masterUpgradeRouter.post(
+  '/restaurants/:restaurantId/master/new-menu-lab/proposals/:proposalId/bom',
+  requireAuth,
+  requireRole(['owner']),
+  async (req: AuthRequest, res: Response) => {
+    try {
+      const ctx = await verifyMasterOwner(req, res);
+      if (!ctx) return;
+
+      const batchYieldPortions = Number(req.body?.batchYieldPortions);
+      const verifiedUnitCostInr = Number(req.body?.verifiedUnitCostInr);
+      if (!Number.isFinite(batchYieldPortions) || batchYieldPortions <= 0 || !Number.isFinite(verifiedUnitCostInr) || verifiedUnitCostInr < 0) {
+        return res.status(400).json({ error: 'Valid batchYieldPortions (>0) and verifiedUnitCostInr (>=0) are required.' });
+      }
+
+      const updated = recordSopBomVerification({
+        restaurantId: ctx.restaurantId,
+        proposalId: String(req.params.proposalId || ''),
+        sopReferenceId: typeof req.body?.sopReferenceId === 'string' ? req.body.sopReferenceId : null,
+        batchYieldPortions,
+        verifiedUnitCostInr,
+        prepTimeMinutes: req.body?.prepTimeMinutes ? Number(req.body.prepTimeMinutes) : null,
+        sopNotes: typeof req.body?.sopNotes === 'string' ? req.body.sopNotes : null,
+      });
+      if (!updated) {
+        return res.status(404).json({ error: 'Menu proposal not found.' });
+      }
+      res.json({ ok: true, proposal: updated });
+    } catch (error: any) {
+      res.status(500).json({ error: error?.message || 'Failed to record SOP BOM verification.' });
+    }
+  }
+);
+
+masterUpgradeRouter.post(
+  '/restaurants/:restaurantId/master/new-menu-lab/proposals/:proposalId/trial',
+  requireAuth,
+  requireRole(['owner']),
+  async (req: AuthRequest, res: Response) => {
+    try {
+      const ctx = await verifyMasterOwner(req, res);
+      if (!ctx) return;
+
+      const status = ['not_started', 'active_trial', 'completed'].includes(req.body?.status)
+        ? req.body.status
+        : 'active_trial';
+
+      const updated = updateTrialPerformance({
+        restaurantId: ctx.restaurantId,
+        proposalId: String(req.params.proposalId || ''),
+        status,
+        trialSellingPriceInr:
+          req.body?.trialSellingPriceInr !== undefined ? Number(req.body.trialSellingPriceInr) || null : undefined,
+        ordersServed: req.body?.ordersServed !== undefined ? Number(req.body.ordersServed) : undefined,
+        revenueInr: req.body?.revenueInr !== undefined ? Number(req.body.revenueInr) : undefined,
+        repeatOrderRatePct:
+          req.body?.repeatOrderRatePct !== undefined ? Number(req.body.repeatOrderRatePct) : undefined,
+        guestFeedbackSummary:
+          typeof req.body?.guestFeedbackSummary === 'string' ? req.body.guestFeedbackSummary : undefined,
+      });
+      if (!updated) {
+        return res.status(404).json({ error: 'Menu proposal not found.' });
+      }
+      res.json({ ok: true, proposal: updated });
+    } catch (error: any) {
+      res.status(500).json({ error: error?.message || 'Failed to update trial performance.' });
+    }
+  }
+);
+
+masterUpgradeRouter.post(
+  '/restaurants/:restaurantId/master/new-menu-lab/proposals/:proposalId/approve',
+  requireAuth,
+  requireRole(['owner']),
+  async (req: AuthRequest, res: Response) => {
+    try {
+      const ctx = await verifyMasterOwner(req, res);
+      if (!ctx) return;
+
+      const outcome = approveProposalForPublish({
+        restaurantId: ctx.restaurantId,
+        proposalId: String(req.params.proposalId || ''),
+        actorRole: req.memberRole || 'operator',
+        actorUid: ctx.ownerUid,
+        actorEmail: ctx.ownerEmail,
+        ownerConfirmed: req.body?.ownerConfirmed === true,
+        approvedSellingPriceInr: Number(req.body?.approvedSellingPriceInr),
+        approvalNote: typeof req.body?.approvalNote === 'string' ? req.body.approvalNote : null,
+      });
+      if (!outcome.ok) {
+        return res.status(outcome.statusCode).json({ ok: false, error: outcome.error });
+      }
+      res.json({ ok: true, proposal: outcome.proposal });
+    } catch (error: any) {
+      res.status(500).json({ error: error?.message || 'Failed to approve menu proposal.' });
+    }
+  }
+);
+
+masterUpgradeRouter.post(
+  '/restaurants/:restaurantId/master/new-menu-lab/proposals/:proposalId/publish',
+  requireAuth,
+  requireRole(['owner']),
+  async (req: AuthRequest, res: Response) => {
+    try {
+      const ctx = await verifyMasterOwner(req, res);
+      if (!ctx) return;
+
+      const proposal = getNewMenuProposal(ctx.restaurantId, String(req.params.proposalId || ''));
+      const gate = assertProposalOwnerApprovedForPublish(proposal, req.memberRole || 'operator');
+      if (!gate.allowed || !proposal) {
+        return res.status(gate.statusCode).json({ ok: false, error: gate.error });
+      }
+
+      // Publish approved dish into restaurants/{id}/menuItems matching strict firestore.rules schema
+      const id = nextNumericId();
+      const now = new Date().toISOString();
+      const sellingPrice = proposal.ownerApproval.approvedSellingPriceInr || proposal.proposedSellingPriceInr || 0;
+      const menuDoc = {
+        id,
+        restaurantId: ctx.restaurantId,
+        ownerUid: ctx.ownerUid,
+        name: proposal.name.slice(0, 160),
+        tamilName: (proposal.tamilName || '').slice(0, 200),
+        category: (proposal.category || 'Specialty').slice(0, 100),
+        price: `₹${Math.round(sellingPrice)}`,
+        description: proposal.conceptSummary.slice(0, 1000),
+        isSignature: false,
+        createdAt: now,
+      };
+      await setDoc(`restaurants/${ctx.restaurantId}/menuItems/${id}`, menuDoc, ctx.idToken);
+      const published = markProposalPublished(ctx.restaurantId, proposal.id);
+
+      res.json({ ok: true, menuItem: menuDoc, proposal: published });
+    } catch (error: any) {
+      res.status(500).json({ error: error?.message || 'Failed to publish approved menu item.' });
     }
   }
 );

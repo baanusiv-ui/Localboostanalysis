@@ -65,6 +65,11 @@ syncRouter.post(
       const uid = req.user!.uid;
       const email = req.user!.email || `${uid}@localboost.app`;
       const role = req.memberRole || 'owner';
+      if (role === 'viewer') {
+        return res.status(403).json({
+          error: 'Forbidden: Read-only viewer role cannot register standalone sync devices.',
+        });
+      }
 
       const restaurant = await verifyRestaurantTenant(restaurantId, req.organisationId!, token);
       if (!restaurant) {
@@ -88,7 +93,12 @@ syncRouter.post(
         ownerUid: uid,
         actorUid: uid,
         actorEmail: email,
-        actorRole: role,
+        actorRole:
+          role === 'owner' || role === 'administrator'
+            ? 'owner'
+            : role === 'manager'
+              ? 'manager'
+              : 'operator',
         platform,
         deviceId: body.deviceId ? String(body.deviceId) : undefined,
         deviceName,

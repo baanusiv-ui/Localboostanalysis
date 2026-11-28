@@ -45,6 +45,7 @@ import {
   type RecommendationOutcomeRecord,
   type WorkspaceData,
 } from '../../lib/api';
+import { ResponsiveTableContainer } from '../ResponsiveTableContainer';
 
 interface DataIntelligenceViewProps {
   workspace: WorkspaceData;
@@ -1412,7 +1413,7 @@ export function DataIntelligenceView({
                 Quality: {det.dataQuality.status.toUpperCase()}
               </span>
             </div>
-            <div className="overflow-x-auto">
+            <ResponsiveTableContainer>
               <table className="w-full text-left text-xs">
                 <thead className="bg-slate-50 text-slate-500 border-b border-slate-200">
                   <tr>
@@ -1458,7 +1459,7 @@ export function DataIntelligenceView({
                   })}
                 </tbody>
               </table>
-            </div>
+            </ResponsiveTableContainer>
           </section>
 
           {/* SECTION 4: GEMINI AI INTERPRETATION & FORECAST */}

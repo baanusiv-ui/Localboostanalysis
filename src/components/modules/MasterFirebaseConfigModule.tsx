@@ -2,6 +2,8 @@ import { useCallback, useEffect, useState } from 'react';
 import {
   Activity,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Database,
   FileJson,
   RefreshCw,
@@ -56,6 +58,7 @@ export function MasterFirebaseConfigModule({ restaurantId }: MasterFirebaseConfi
   const [testing, setTesting] = useState(false);
   const [saving, setSaving] = useState(false);
   const [showDiagnostics, setShowDiagnostics] = useState(false);
+  const [showAdvancedDetails, setShowAdvancedDetails] = useState(false);
   const [reconfiguring, setReconfiguring] = useState(false);
   const [jsonInput, setJsonInput] = useState('');
   const [notice, setNotice] = useState<{ type: 'ok' | 'error'; text: string } | null>(null);
@@ -318,34 +321,53 @@ export function MasterFirebaseConfigModule({ restaurantId }: MasterFirebaseConfi
             </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 text-xs">
-            <div>
-              <p className="text-[#8B6F5E] dark:text-[#BFA892]">Configuration Source</p>
-              <p className="font-medium text-[#3B261C] dark:text-[#FFF8E7] mt-0.5">
+          <div className="flex items-center justify-between gap-2 text-xs">
+            <span className="text-[#6B5142] dark:text-[#D4C2AD]">
+              Source:{' '}
+              <strong className="text-[#3B261C] dark:text-[#FFF8E7]">
                 {data.source === 'auto_detected_applet'
-                  ? 'Auto-detected Active Applet Config'
+                  ? 'Active Applet Backend'
                   : 'Administrator Validated Config'}
-              </p>
-            </div>
-            <div>
-              <p className="text-[#8B6F5E] dark:text-[#BFA892]">Auth Domain</p>
-              <p className="font-mono text-[#3B261C] dark:text-[#FFF8E7] mt-0.5 truncate">
-                {data.activeBackend.authDomain || 'Not configured'}
-              </p>
-            </div>
-            <div>
-              <p className="text-[#8B6F5E] dark:text-[#BFA892]">Web API Key</p>
-              <p className="font-mono text-[#3B261C] dark:text-[#FFF8E7] mt-0.5">
-                {data.activeBackend.apiKeyMasked || 'Masked'}
-              </p>
-            </div>
-            <div>
-              <p className="text-[#8B6F5E] dark:text-[#BFA892]">Authorized Backend Endpoint</p>
-              <p className="font-mono text-[#3B261C] dark:text-[#FFF8E7] mt-0.5 truncate">
-                {data.activeBackend.authorizedBackendEndpoint || 'Current Host'}
-              </p>
-            </div>
+              </strong>
+            </span>
+            <button
+              type="button"
+              onClick={() => setShowAdvancedDetails((v) => !v)}
+              className="inline-flex items-center gap-1 text-xs font-medium text-[#C66A32] dark:text-[#D6A437] cursor-pointer"
+            >
+              <span>{showAdvancedDetails ? 'Hide Advanced Details' : 'Advanced Technical Details'}</span>
+              {showAdvancedDetails ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+            </button>
           </div>
+
+          {showAdvancedDetails && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 text-xs pt-2 border-t border-[#EFE6D4] dark:border-[#34231A]">
+              <div>
+                <p className="text-[#8B6F5E] dark:text-[#BFA892]">Logical Project ID</p>
+                <p className="font-mono text-[#3B261C] dark:text-[#FFF8E7] mt-0.5 truncate">
+                  {data.logicalProjectId}
+                </p>
+              </div>
+              <div>
+                <p className="text-[#8B6F5E] dark:text-[#BFA892]">Auth Domain</p>
+                <p className="font-mono text-[#3B261C] dark:text-[#FFF8E7] mt-0.5 truncate">
+                  {data.activeBackend.authDomain || 'Not configured'}
+                </p>
+              </div>
+              <div>
+                <p className="text-[#8B6F5E] dark:text-[#BFA892]">Web API Key</p>
+                <p className="font-mono text-[#3B261C] dark:text-[#FFF8E7] mt-0.5">
+                  {data.activeBackend.apiKeyMasked || 'Masked'}
+                </p>
+              </div>
+              <div>
+                <p className="text-[#8B6F5E] dark:text-[#BFA892]">Authorized Backend Endpoint</p>
+                <p className="font-mono text-[#3B261C] dark:text-[#FFF8E7] mt-0.5 truncate">
+                  {data.activeBackend.authorizedBackendEndpoint || 'Current Host'}
+                </p>
+              </div>
+            </div>
+          )}
 
           <div className="flex items-start gap-2 pt-2 border-t border-[#EFE6D4] dark:border-[#34231A] text-[11px] text-[#6B5142] dark:text-[#D4C2AD]">
             <ShieldCheck className="w-4 h-4 text-[#C66A32] dark:text-[#D6A437] shrink-0 mt-0.5" />

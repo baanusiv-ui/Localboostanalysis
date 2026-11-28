@@ -1,0 +1,2515 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null && request.auth.uid is string;
+    }
+
+    function isSingleAuthorizedUser() {
+      return request.auth.token.email_verified == true
+        && request.auth.token.email == 'psivakumar1974@gmail.com';
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && isSingleAuthorizedUser();
+    }
+
+    function isOwner(uid) {
+      return isVerifiedUser() && request.auth.uid == uid;
+    }
+
+    function isOrgOwner(orgId) {
+      return isVerifiedUser()
+        && exists(/databases/$(database)/documents/organisations/$(orgId))
+        && get(/databases/$(database)/documents/organisations/$(orgId)).data.ownerUid == request.auth.uid;
+    }
+
+    function isRestaurantOwner(restaurantId) {
+      return isVerifiedUser()
+        && exists(/databases/$(database)/documents/restaurants/$(restaurantId))
+        && get(/databases/$(database)/documents/restaurants/$(restaurantId)).data.ownerUid == request.auth.uid;
+    }
+
+    function isAuthenticatedRestaurantOwner(restaurantId) {
+      return isSignedIn()
+        && exists(/databases/$(database)/documents/restaurants/$(restaurantId))
+        && get(/databases/$(database)/documents/restaurants/$(restaurantId)).data.ownerUid == request.auth.uid;
+    }
+
+    function isNotDashboardChatAgentWrite(data) {
+      return !('sourceFeature' in data)
+        && !('createdByDashboardChatAgent' in data);
+    }
+
+    function hasValidTenantHeader(data) {
+      return data.keys().hasAll(['id', 'restaurantId', 'ownerUid'])
+        && isNotDashboardChatAgentWrite(data)
+        && data.id is int && data.id > 0
+        && data.restaurantId is int && data.restaurantId > 0
+        && isValidId(data.ownerUid)
+        && data.ownerUid == request.auth.uid;
+    }
+
+    function hasTenantImm() {
+      return incoming().id == existing().id
+        && incoming().restaurantId == existing().restaurantId
+        && incoming().ownerUid == existing().ownerUid;
+    }
+
+    function optStr(d, k, m) {
+      return !(k in d) || d[k] == null || (d[k] is string && d[k].size() <= m);
+    }
+
+    function optInt(d, k) {
+      return !(k in d) || d[k] == null || d[k] is int;
+    }
+
+    function optBool(d, k) {
+      return !(k in d) || d[k] is bool;
+    }
+
+    function optList(d, k, m) {
+      return !(k in d) || (d[k] is list && d[k].size() <= m);
+    }
+
+    function isValidUser(data) {
+      return data.keys().hasAll(['uid', 'email', 'name', 'createdAt'])
+        && data.keys().hasOnly(['uid', 'email', 'name', 'role', 'defaultOrganisationId', 'createdAt', 'updatedAt'])
+        && isValidId(data.uid)
+        && data.uid == request.auth.uid
+        && data.email is string && data.email.size() > 0 && data.email.size() <= 254
+        && data.name is string && data.name.size() > 0 && data.name.size() <= 160
+        && (!('role' in data) || data.role in ['owner', 'manager', 'operator', 'viewer'])
+        && (!('defaultOrganisationId' in data) || data.defaultOrganisationId == null || data.defaultOrganisationId is int)
+        && data.createdAt is string && data.createdAt.size() <= 64
+        && (!('updatedAt' in data) || (data.updatedAt is string && data.updatedAt.size() <= 64));
+    }
+
+    function isValidOrganisation(data) {
+      return data.keys().hasAll(['id', 'name', 'ownerUid', 'plan', 'createdAt'])
+        && data.keys().hasOnly(['id', 'name', 'ownerUid', 'plan', 'createdAt'])
+        && data.id is int && data.id > 0
+        && data.name is string && data.name.size() > 0 && data.name.size() <= 160
+        && isValidId(data.ownerUid)
+        && data.ownerUid == request.auth.uid
+        && data.plan in ['starter', 'growth_pro', 'enterprise']
+        && data.createdAt is string && data.createdAt.size() <= 64;
+    }
+
+    function isValidMember(data) {
+      return data.keys().hasAll(['id', 'organisationId', 'ownerUid', 'userUid', 'email', 'displayName', 'role', 'status', 'createdAt'])
+        && data.keys().hasOnly(['id', 'organisationId', 'ownerUid', 'userUid', 'email', 'displayName', 'role', 'status', 'createdAt'])
+        && data.id is int && data.id > 0
+        && data.organisationId is int && data.organisationId > 0
+        && isValidId(data.ownerUid)
+        && data.ownerUid == request.auth.uid
+        && isValidId(data.userUid)
+        && data.email is string && data.email.size() > 0 && data.email.size() <= 254
+        && data.displayName is string && data.displayName.size() > 0 && data.displayName.size() <= 160
+        && data.role in ['owner', 'manager', 'operator', 'viewer']
+        && data.status in ['active', 'invited', 'suspended']
+        && data.createdAt is string && data.createdAt.size() <= 64;
+    }
+
+    function isValidAuditLog(data) {
+      return data.keys().hasAll(['id', 'organisationId', 'ownerUid', 'actorUid', 'action', 'entityType', 'entityId', 'createdAt'])
+        && data.keys().hasOnly(['id', 'organisationId', 'restaurantId', 'ownerUid', 'actorUid', 'action', 'entityType', 'entityId', 'metadata', 'createdAt'])
+        && data.id is int && data.id > 0
+        && data.organisationId is int && data.organisationId > 0
+        && (!('restaurantId' in data) || data.restaurantId == null || data.restaurantId is int)
+        && isValidId(data.ownerUid)
+        && data.ownerUid == request.auth.uid
+        && isValidId(data.actorUid)
+        && data.action is string && data.action.size() > 0 && data.action.size() <= 120
+        && data.entityType is string && data.entityType.size() > 0 && data.entityType.size() <= 80
+        && data.entityId is string && data.entityId.size() > 0 && data.entityId.size() <= 128
+        && (!('metadata' in data) || data.metadata is map)
+        && data.createdAt is string && data.createdAt.size() <= 64;
+    }
+
+    function isValidRestaurant(data) {
+      return data.keys().hasAll(['id', 'organisationId', 'ownerUid', 'name', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'id', 'organisationId', 'ownerUid', 'name', 'cuisineCategories', 'services',
+          'brandDescription', 'brandVoice', 'targetCustomers', 'serviceArea', 'languages',
+          'brandColors', 'website', 'logoUrl', 'coverImageUrl', 'createdAt', 'updatedAt'
+        ])
+        && data.id is int && data.id > 0
+        && data.organisationId is int && data.organisationId > 0
+        && isValidId(data.ownerUid)
+        && data.ownerUid == request.auth.uid
+        && data.name is string && data.name.size() > 0 && data.name.size() <= 160
+        && (!('cuisineCategories' in data) || (data.cuisineCategories is list && data.cuisineCategories.size() <= 20))
+        && (!('services' in data) || (data.services is list && data.services.size() <= 20))
+        && (!('languages' in data) || (data.languages is list && data.languages.size() <= 10))
+        && (!('brandDescription' in data) || (data.brandDescription is string && data.brandDescription.size() <= 2000))
+        && (!('brandVoice' in data) || (data.brandVoice is string && data.brandVoice.size() <= 500))
+        && (!('targetCustomers' in data) || (data.targetCustomers is string && data.targetCustomers.size() <= 500))
+        && (!('serviceArea' in data) || (data.serviceArea is string && data.serviceArea.size() <= 300))
+        && (!('brandColors' in data) || data.brandColors is map)
+        && (!('website' in data) || (data.website is string && data.website.size() <= 500))
+        && (!('logoUrl' in data) || (data.logoUrl is string && data.logoUrl.size() <= 500))
+        && (!('coverImageUrl' in data) || (data.coverImageUrl is string && data.coverImageUrl.size() <= 500))
+        && data.createdAt is string && data.createdAt.size() <= 64
+        && data.updatedAt is string && data.updatedAt.size() <= 64;
+    }
+
+    function isValidCredentialDoc(data) {
+      return data.keys().hasAll(['restaurantId', 'ownerUid', 'provider', 'encryptedPayload', 'iv', 'authTag', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'restaurantId', 'ownerUid', 'provider', 'encryptedPayload', 'iv', 'authTag', 'tokenScope', 'expiresAt', 'updatedAt'])
+        && (!('id' in data) || data.id == null || data.id is int)
+        && data.restaurantId is int && data.restaurantId > 0
+        && isValidId(data.ownerUid)
+        && data.ownerUid == request.auth.uid
+        && data.provider is string && data.provider.size() > 0 && data.provider.size() <= 60
+        && data.encryptedPayload is string && data.encryptedPayload.size() > 0 && data.encryptedPayload.size() <= 16384
+        && data.iv is string && data.iv.size() > 0 && data.iv.size() <= 128
+        && data.authTag is string && data.authTag.size() > 0 && data.authTag.size() <= 128
+        && (!('tokenScope' in data) || data.tokenScope == null || (data.tokenScope is string && data.tokenScope.size() <= 512))
+        && (!('expiresAt' in data) || data.expiresAt == null || (data.expiresAt is string && data.expiresAt.size() <= 64))
+        && data.updatedAt is string && data.updatedAt.size() <= 64;
+    }
+
+    function isValidLocation(data) {
+      return hasValidTenantHeader(data)
+        && data.keys().hasOnly(['id', 'restaurantId', 'ownerUid', 'name', 'address', 'city', 'phone', 'email', 'openingHours', 'isPrimary', 'createdAt'])
+        && data.name is string && data.name.size() > 0 && data.name.size() <= 160
+        && data.address is string && data.address.size() <= 400
+        && data.city is string && data.city.size() <= 120
+        && (!('phone' in data) || (data.phone is string && data.phone.size() <= 60))
+        && (!('email' in data) || (data.email is string && data.email.size() <= 254))
+        && (!('openingHours' in data) || data.openingHours is map)
+        && (!('isPrimary' in data) || data.isPrimary is bool)
+        && (!('createdAt' in data) || (data.createdAt is string && data.createdAt.size() <= 64));
+    }
+
+    function isValidMenuItem(data) {
+      return hasValidTenantHeader(data)
+        && data.keys().hasOnly(['id', 'restaurantId', 'ownerUid', 'name', 'tamilName', 'category', 'price', 'description', 'isSignature', 'createdAt'])
+        && data.name is string && data.name.size() > 0 && data.name.size() <= 160
+        && (!('tamilName' in data) || (data.tamilName is string && data.tamilName.size() <= 200))
+        && data.category is string && data.category.size() <= 100
+        && data.price is string && data.price.size() <= 40
+        && (!('description' in data) || (data.description is string && data.description.size() <= 1000))
+        && (!('isSignature' in data) || data.isSignature is bool)
+        && (!('createdAt' in data) || (data.createdAt is string && data.createdAt.size() <= 64));
+    }
+
+    function isValidIntegration(data) {
+      return hasValidTenantHeader(data)
+        && data.keys().hasOnly(['id', 'restaurantId', 'ownerUid', 'provider', 'accountIdentity', 'status', 'permissions', 'lastSyncAt', 'tokenExpiresAt', 'metadata', 'updatedAt'])
+        && data.provider is string && data.provider.size() > 0 && data.provider.size() <= 60
+        && (!('accountIdentity' in data) || data.accountIdentity == null || (data.accountIdentity is string && data.accountIdentity.size() <= 240))
+        && data.status in ['connected', 'disconnected', 'expired', 'error']
+        && (!('permissions' in data) || (data.permissions is list && data.permissions.size() <= 20))
+        && (!('lastSyncAt' in data) || data.lastSyncAt == null || (data.lastSyncAt is string && data.lastSyncAt.size() <= 64))
+        && (!('tokenExpiresAt' in data) || data.tokenExpiresAt == null || (data.tokenExpiresAt is string && data.tokenExpiresAt.size() <= 64))
+        && (!('metadata' in data) || data.metadata == null || data.metadata is map)
+        && (!('updatedAt' in data) || data.updatedAt == null || (data.updatedAt is string && data.updatedAt.size() <= 64));
+    }
+
+    function isValidGoogleProfile(data) {
+      return hasValidTenantHeader(data)
+        && data.keys().hasOnly(['id', 'restaurantId', 'ownerUid', 'isVerifiedSource', 'placeName', 'completenessScore', 'auditChecks', 'performanceMetrics', 'lastAuditAt'])
+        && data.isVerifiedSource is bool
+        && (!('placeName' in data) || (data.placeName is string && data.placeName.size() <= 240))
+        && (!('completenessScore' in data) || data.completenessScore == null || data.completenessScore is int)
+        && (!('auditChecks' in data) || (data.auditChecks is list && data.auditChecks.size() <= 20))
+        && (!('performanceMetrics' in data) || data.performanceMetrics is map)
+        && (!('lastAuditAt' in data) || data.lastAuditAt == null || (data.lastAuditAt is string && data.lastAuditAt.size() <= 64));
+    }
+
+    function isValidGbpSyncState(data) {
+      return data is map
+        && data.restaurantId is int && data.restaurantId > 0
+        && data.ownerUid is string && data.ownerUid == request.auth.uid
+        && data.keys().hasOnly([
+          'restaurantId', 'ownerUid', 'business_profile_id', 'account_id',
+          'last_sync_started_at', 'last_successful_sync_at', 'next_sync_at',
+          'sync_status', 'retry_count', 'last_error', 'request_lock',
+          'created_at', 'updated_at'
+        ])
+        && data.business_profile_id is string && data.business_profile_id.size() > 0 && data.business_profile_id.size() <= 200
+        && data.account_id is string && data.account_id.size() <= 200
+        && (!('last_sync_started_at' in data) || data.last_sync_started_at == null || (data.last_sync_started_at is string && data.last_sync_started_at.size() <= 64))
+        && (!('last_successful_sync_at' in data) || data.last_successful_sync_at == null || (data.last_successful_sync_at is string && data.last_successful_sync_at.size() <= 64))
+        && (!('next_sync_at' in data) || data.next_sync_at == null || (data.next_sync_at is string && data.next_sync_at.size() <= 64))
+        && data.sync_status in ['synced', 'pending', 'rate_limited', 'failed']
+        && data.retry_count is int && data.retry_count >= 0 && data.retry_count <= 3
+        && (!('last_error' in data) || data.last_error == null || (data.last_error is string && data.last_error.size() <= 1000))
+        && data.request_lock is bool
+        && data.created_at is string && data.created_at.size() <= 64
+        && data.updated_at is string && data.updated_at.size() <= 64;
+    }
+
+    function isValidKeyword(data) {
+      return hasValidTenantHeader(data)
+        && data.keys().hasOnly(['id', 'restaurantId', 'ownerUid', 'term', 'tamilTerm', 'groupName', 'intent', 'language', 'opportunityScore', 'competitorRank', 'recommendation', 'createdAt'])
+        && data.term is string && data.term.size() > 0 && data.term.size() <= 240
+        && (!('tamilTerm' in data) || (data.tamilTerm is string && data.tamilTerm.size() <= 300))
+        && (!('groupName' in data) || (data.groupName is string && data.groupName.size() <= 120))
+        && (!('intent' in data) || (data.intent is string && data.intent.size() <= 80))
+        && (!('language' in data) || (data.language is string && data.language.size() <= 20))
+        && (!('opportunityScore' in data) || data.opportunityScore is int)
+        && (!('competitorRank' in data) || (data.competitorRank is string && data.competitorRank.size() <= 80))
+        && (!('recommendation' in data) || (data.recommendation is string && data.recommendation.size() <= 500))
+        && (!('createdAt' in data) || (data.createdAt is string && data.createdAt.size() <= 64));
+    }
+
+    function isValidReview(data) {
+      return hasValidTenantHeader(data)
+        && data.keys().hasOnly([
+          'id', 'restaurantId', 'ownerUid', 'authorName', 'rating', 'source', 'comment',
+          'reviewDate', 'sentiment', 'topics', 'complaintFlag', 'replyDraft', 'replyStatus',
+          'approvedByUid', 'approvedAt', 'publishedAt', 'createdAt',
+          'sourceReviewId', 'locationName', 'workflowStatus', 'language',
+          'feedbackKind', 'externalPostId', 'permalink',
+          'originalCommentHash', 'archivedAt', 'updatedAt', 'sourceDeleted'
+        ])
+        && data.authorName is string && data.authorName.size() > 0 && data.authorName.size() <= 160
+        && data.rating is int && data.rating >= 1 && data.rating <= 5
+        && (!('source' in data) || (data.source is string && data.source.size() <= 80))
+        && data.comment is string && data.comment.size() <= 4000
+        && (!('reviewDate' in data) || (data.reviewDate is string && data.reviewDate.size() <= 40))
+        && (!('sentiment' in data) || (data.sentiment is string && data.sentiment.size() <= 40))
+        && (!('topics' in data) || (data.topics is list && data.topics.size() <= 20))
+        && (!('complaintFlag' in data) || data.complaintFlag is bool)
+        && (!('replyDraft' in data) || (data.replyDraft is string && data.replyDraft.size() <= 4000))
+        && data.replyStatus in ['none', 'draft', 'approved', 'published']
+        && (!('approvedByUid' in data) || data.approvedByUid == null || (data.approvedByUid is string && data.approvedByUid.size() <= 128))
+        && (!('approvedAt' in data) || data.approvedAt == null || (data.approvedAt is string && data.approvedAt.size() <= 64))
+        && (!('publishedAt' in data) || data.publishedAt == null || (data.publishedAt is string && data.publishedAt.size() <= 64))
+        && (!('sourceReviewId' in data) || data.sourceReviewId == null || (data.sourceReviewId is string && data.sourceReviewId.size() <= 200))
+        && (!('locationName' in data) || data.locationName == null || (data.locationName is string && data.locationName.size() <= 160))
+        && (!('workflowStatus' in data) || data.workflowStatus in ['new', 'analysed', 'needs_attention', 'draft_ready', 'awaiting_approval', 'approved', 'replied', 'reply_failed', 'archived'])
+        && (!('language' in data) || data.language in ['en', 'ta', 'bilingual', 'tanglish'])
+        && (!('feedbackKind' in data) || data.feedbackKind == null || data.feedbackKind in ['review', 'recommendation', 'comment', 'mention'])
+        && (!('externalPostId' in data) || data.externalPostId == null || (data.externalPostId is string && data.externalPostId.size() <= 200))
+        && (!('permalink' in data) || data.permalink == null || (data.permalink is string && data.permalink.size() <= 500))
+        && (!('originalCommentHash' in data) || data.originalCommentHash == null || (data.originalCommentHash is string && data.originalCommentHash.size() <= 128))
+        && (!('archivedAt' in data) || data.archivedAt == null || (data.archivedAt is string && data.archivedAt.size() <= 64))
+        && (!('updatedAt' in data) || data.updatedAt == null || (data.updatedAt is string && data.updatedAt.size() <= 64))
+        && (!('sourceDeleted' in data) || data.sourceDeleted is bool)
+        && (!('createdAt' in data) || (data.createdAt is string && data.createdAt.size() <= 64));
+    }
+
+    function isValidCompetitor(data) {
+      return hasValidTenantHeader(data)
+        && data.keys().hasOnly(['id', 'restaurantId', 'ownerUid', 'name', 'location', 'category', 'rating', 'reviewCount', 'sentimentSummary', 'verifiedFields', 'aiInferredNotes', 'lastSnapshotAt'])
+        && data.name is string && data.name.size() > 0 && data.name.size() <= 160
+        && (!('location' in data) || (data.location is string && data.location.size() <= 240))
+        && (!('category' in data) || (data.category is string && data.category.size() <= 160))
+        && (!('rating' in data) || (data.rating is string && data.rating.size() <= 40))
+        && (!('reviewCount' in data) || data.reviewCount == null || data.reviewCount is int)
+        && (!('sentimentSummary' in data) || (data.sentimentSummary is string && data.sentimentSummary.size() <= 1000))
+        && (!('verifiedFields' in data) || data.verifiedFields is map)
+        && (!('aiInferredNotes' in data) || (data.aiInferredNotes is string && data.aiInferredNotes.size() <= 1000))
+        && (!('lastSnapshotAt' in data) || (data.lastSnapshotAt is string && data.lastSnapshotAt.size() <= 64));
+    }
+
+    function isValidCampaign(data) {
+      return hasValidTenantHeader(data)
+        && data.keys().hasOnly(['id', 'restaurantId', 'ownerUid', 'title', 'objective', 'menuItem', 'offerDetails', 'targetAudience', 'language', 'tone', 'platform', 'campaignDate', 'status', 'createdAt'])
+        && data.title is string && data.title.size() > 0 && data.title.size() <= 200
+        && data.objective is string && data.objective.size() <= 500
+        && (!('menuItem' in data) || (data.menuItem is string && data.menuItem.size() <= 200))
+        && (!('offerDetails' in data) || (data.offerDetails is string && data.offerDetails.size() <= 500))
+        && (!('targetAudience' in data) || (data.targetAudience is string && data.targetAudience.size() <= 300))
+        && (!('language' in data) || (data.language is string && data.language.size() <= 40))
+        && (!('tone' in data) || (data.tone is string && data.tone.size() <= 80))
+        && (!('platform' in data) || (data.platform is string && data.platform.size() <= 60))
+        && (!('campaignDate' in data) || (data.campaignDate is string && data.campaignDate.size() <= 40))
+        && data.status in ['planned', 'active', 'completed', 'paused']
+        && (!('createdAt' in data) || (data.createdAt is string && data.createdAt.size() <= 64));
+    }
+
+    function isValidContentItem(data) {
+      return hasValidTenantHeader(data)
+        && data.keys().hasOnly([
+          'id', 'restaurantId', 'ownerUid', 'campaignId', 'title', 'platform', 'language', 'caption',
+          'hashtags', 'cta', 'imageConcept', 'imagePrompt', 'videoBrief', 'selectedAssetId', 'version',
+          'approvalStatus', 'approvedVersion', 'approvedByUid', 'approvedByEmail', 'approvedAt',
+          'rejectionReason', 'destinationAccount', 'publishIdempotencyKey', 'publishedPostUrl',
+          'publishResult', 'publishedAt', 'createdAt', 'updatedAt'
+        ])
+        && data.title is string && data.title.size() > 0 && data.title.size() <= 240
+        && (!('campaignId' in data) || data.campaignId == null || data.campaignId is int)
+        && (!('platform' in data) || (data.platform is string && data.platform.size() <= 60))
+        && (!('language' in data) || (data.language is string && data.language.size() <= 40))
+        && (!('caption' in data) || (data.caption is string && data.caption.size() <= 5000))
+        && (!('hashtags' in data) || (data.hashtags is list && data.hashtags.size() <= 30))
+        && (!('cta' in data) || (data.cta is string && data.cta.size() <= 500))
+        && (!('imageConcept' in data) || (data.imageConcept is string && data.imageConcept.size() <= 2000))
+        && (!('imagePrompt' in data) || (data.imagePrompt is string && data.imagePrompt.size() <= 4000))
+        && (!('videoBrief' in data) || data.videoBrief == null || data.videoBrief is map)
+        && (!('selectedAssetId' in data) || data.selectedAssetId == null || data.selectedAssetId is int)
+        && data.version is int && data.version >= 1
+        && data.approvalStatus in ['draft', 'ready_for_review', 'pending_approval', 'approved', 'rejected', 'publishing', 'published', 'failed', 'cancelled']
+        && (!('approvedVersion' in data) || data.approvedVersion == null || data.approvedVersion is int)
+        && (!('approvedByUid' in data) || data.approvedByUid == null || (data.approvedByUid is string && data.approvedByUid.size() <= 128))
+        && (!('approvedByEmail' in data) || data.approvedByEmail == null || (data.approvedByEmail is string && data.approvedByEmail.size() <= 254))
+        && (!('approvedAt' in data) || data.approvedAt == null || (data.approvedAt is string && data.approvedAt.size() <= 64))
+        && (!('rejectionReason' in data) || data.rejectionReason == null || (data.rejectionReason is string && data.rejectionReason.size() <= 1000))
+        && (!('destinationAccount' in data) || (data.destinationAccount is string && data.destinationAccount.size() <= 240))
+        && (!('publishIdempotencyKey' in data) || data.publishIdempotencyKey == null || (data.publishIdempotencyKey is string && data.publishIdempotencyKey.size() <= 200))
+        && (!('publishedPostUrl' in data) || data.publishedPostUrl == null || (data.publishedPostUrl is string && data.publishedPostUrl.size() <= 500))
+        && (!('publishResult' in data) || data.publishResult == null || (data.publishResult is string && data.publishResult.size() <= 1000))
+        && (!('publishedAt' in data) || data.publishedAt == null || (data.publishedAt is string && data.publishedAt.size() <= 64))
+        && (!('createdAt' in data) || (data.createdAt is string && data.createdAt.size() <= 64))
+        && (!('updatedAt' in data) || (data.updatedAt is string && data.updatedAt.size() <= 64));
+    }
+
+    function isValidAsset(data) {
+      return hasValidTenantHeader(data)
+        && data.keys().hasOnly(['id', 'restaurantId', 'ownerUid', 'campaignId', 'contentItemId', 'type', 'promptUsed', 'provider', 'dataUrl', 'acceptanceStatus', 'createdAt', 'modelId', 'modelFamily', 'modelDisplayName', 'selectionMode', 'selectionReason', 'generationStatus', 'generationTimeMs', 'errorMessage', 'aspectRatio', 'quality', 'outputFormat', 'referenceImageCount', 'estimatedCostUsd', 'poyoTaskId'])
+        && (!('campaignId' in data) || data.campaignId == null || data.campaignId is int)
+        && (!('contentItemId' in data) || data.contentItemId == null || data.contentItemId is int)
+        && data.type in ['image', 'video']
+        && (!('promptUsed' in data) || (data.promptUsed is string && data.promptUsed.size() <= 4000))
+        && (!('provider' in data) || (data.provider is string && data.provider.size() <= 100))
+        && data.dataUrl is string && data.dataUrl.size() <= 600000
+        && data.acceptanceStatus in ['pending', 'accepted', 'rejected']
+        && (!('modelId' in data) || data.modelId == null || (data.modelId is string && data.modelId.size() <= 120))
+        && (!('modelFamily' in data) || data.modelFamily == null || (data.modelFamily is string && data.modelFamily.size() <= 80))
+        && (!('modelDisplayName' in data) || data.modelDisplayName == null || (data.modelDisplayName is string && data.modelDisplayName.size() <= 100))
+        && (!('selectionMode' in data) || data.selectionMode == null || (data.selectionMode is string && data.selectionMode.size() <= 60))
+        && (!('selectionReason' in data) || data.selectionReason == null || (data.selectionReason is string && data.selectionReason.size() <= 500))
+        && (!('generationStatus' in data) || data.generationStatus == null || (data.generationStatus is string && data.generationStatus.size() <= 60))
+        && (!('generationTimeMs' in data) || data.generationTimeMs == null || data.generationTimeMs is int)
+        && (!('errorMessage' in data) || data.errorMessage == null || (data.errorMessage is string && data.errorMessage.size() <= 1000))
+        && (!('aspectRatio' in data) || data.aspectRatio == null || (data.aspectRatio is string && data.aspectRatio.size() <= 30))
+        && (!('quality' in data) || data.quality == null || (data.quality is string && data.quality.size() <= 30))
+        && (!('outputFormat' in data) || data.outputFormat == null || (data.outputFormat is string && data.outputFormat.size() <= 30))
+        && (!('referenceImageCount' in data) || data.referenceImageCount == null || data.referenceImageCount is int)
+        && (!('estimatedCostUsd' in data) || data.estimatedCostUsd == null || data.estimatedCostUsd is number)
+        && (!('poyoTaskId' in data) || data.poyoTaskId == null || (data.poyoTaskId is string && data.poyoTaskId.size() <= 120))
+        && (!('createdAt' in data) || (data.createdAt is string && data.createdAt.size() <= 64));
+    }
+
+    function isValidApprovalEvent(data) {
+      return hasValidTenantHeader(data)
+        && data.keys().hasOnly(['id', 'restaurantId', 'ownerUid', 'contentItemId', 'contentVersion', 'action', 'actorUid', 'actorEmail', 'details', 'createdAt'])
+        && data.contentItemId is int
+        && data.contentVersion is int
+        && data.action is string && data.action.size() > 0 && data.action.size() <= 80
+        && isValidId(data.actorUid)
+        && data.actorEmail is string && data.actorEmail.size() <= 254
+        && (!('details' in data) || (data.details is string && data.details.size() <= 1000))
+        && (!('createdAt' in data) || (data.createdAt is string && data.createdAt.size() <= 64));
+    }
+
+    function isValidAiRun(data) {
+      return hasValidTenantHeader(data)
+        && data.keys().hasOnly([
+          'id', 'restaurantId', 'ownerUid', 'agentName', 'provider', 'model', 'promptVersion',
+          'inputSummary', 'outputSummary', 'tokensUsed', 'durationMs', 'status', 'errorMessage',
+          'createdAt', 'requestId', 'moduleId', 'promptTokens', 'completionTokens',
+          'estimatedCostUsd', 'fallbackUsed', 'fallbackReason', 'attemptCount'
+        ])
+        && data.agentName is string && data.agentName.size() > 0 && data.agentName.size() <= 120
+        && (!('provider' in data) || (data.provider is string && data.provider.size() <= 80))
+        && (!('model' in data) || (data.model is string && data.model.size() <= 120))
+        && (!('promptVersion' in data) || (data.promptVersion is string && data.promptVersion.size() <= 60))
+        && (!('inputSummary' in data) || (data.inputSummary is string && data.inputSummary.size() <= 1000))
+        && (!('outputSummary' in data) || (data.outputSummary is string && data.outputSummary.size() <= 1000))
+        && (!('tokensUsed' in data) || data.tokensUsed is int)
+        && (!('durationMs' in data) || data.durationMs is int)
+        && data.status in ['success', 'error']
+        && (!('errorMessage' in data) || data.errorMessage == null || (data.errorMessage is string && data.errorMessage.size() <= 1000))
+        && (!('requestId' in data) || data.requestId == null || (data.requestId is string && data.requestId.size() <= 120))
+        && (!('moduleId' in data) || data.moduleId == null || (data.moduleId is string && data.moduleId.size() <= 80))
+        && (!('promptTokens' in data) || data.promptTokens == null || data.promptTokens is int)
+        && (!('completionTokens' in data) || data.completionTokens == null || data.completionTokens is int)
+        && (!('estimatedCostUsd' in data) || data.estimatedCostUsd == null || data.estimatedCostUsd is number)
+        && (!('fallbackUsed' in data) || data.fallbackUsed is bool)
+        && (!('fallbackReason' in data) || data.fallbackReason == null || (data.fallbackReason is string && data.fallbackReason.size() <= 500))
+        && (!('attemptCount' in data) || data.attemptCount is int)
+        && (!('createdAt' in data) || (data.createdAt is string && data.createdAt.size() <= 64));
+    }
+
+    function isValidRecommendation(data) {
+      return hasValidTenantHeader(data)
+        && data.keys().hasOnly(['id', 'restaurantId', 'ownerUid', 'priority', 'weaknessFlag', 'category', 'opportunity', 'evidence', 'expectedBenefit', 'confidence', 'recommendedAction', 'requiredOwnerAction', 'status', 'createdAt'])
+        && (!('priority' in data) || data.priority in ['P1', 'P2', 'P3'])
+        && (!('weaknessFlag' in data) || data.weaknessFlag is bool)
+        && data.category is string && data.category.size() <= 120
+        && data.opportunity is string && data.opportunity.size() <= 500
+        && (!('evidence' in data) || (data.evidence is string && data.evidence.size() <= 1000))
+        && (!('expectedBenefit' in data) || (data.expectedBenefit is string && data.expectedBenefit.size() <= 1000))
+        && (!('confidence' in data) || data.confidence in ['high', 'medium', 'low'])
+        && (!('recommendedAction' in data) || (data.recommendedAction is string && data.recommendedAction.size() <= 1000))
+        && (!('requiredOwnerAction' in data) || (data.requiredOwnerAction is string && data.requiredOwnerAction.size() <= 1000))
+        && data.status in ['open', 'accepted', 'dismissed']
+        && (!('createdAt' in data) || (data.createdAt is string && data.createdAt.size() <= 64));
+    }
+
+    function isValidNotification(data) {
+      return hasValidTenantHeader(data)
+        && data.keys().hasOnly(['id', 'restaurantId', 'ownerUid', 'type', 'title', 'message', 'isRead', 'targetModule', 'createdAt'])
+        && data.type is string && data.type.size() <= 80
+        && data.title is string && data.title.size() <= 240
+        && (!('message' in data) || (data.message is string && data.message.size() <= 1000))
+        && data.isRead is bool
+        && (!('targetModule' in data) || (data.targetModule is string && data.targetModule.size() <= 80))
+        && (!('createdAt' in data) || (data.createdAt is string && data.createdAt.size() <= 64));
+    }
+
+    function isValidLaunchPlan(data) {
+      return hasValidTenantHeader(data)
+        && data.keys().hasAll(['id', 'restaurantId', 'ownerUid', 'openingDate', 'softLaunchDate', 'grandOpeningDate', 'totalBudget', 'updatedAt'])
+        && data.keys().hasOnly([
+          'id', 'restaurantId', 'ownerUid', 'openingDate', 'softLaunchDate', 'grandOpeningDate',
+          'totalBudget', 'targetDailyCovers', 'targetLaunchRevenue', 'postLaunchActualRevenue',
+          'postLaunchActualCovers', 'postLaunchAvgRating', 'postLaunchNotes', 'createdAt', 'updatedAt'
+        ])
+        && data.openingDate is string && data.openingDate.size() <= 40
+        && data.softLaunchDate is string && data.softLaunchDate.size() <= 40
+        && data.grandOpeningDate is string && data.grandOpeningDate.size() <= 40
+        && data.totalBudget is number
+        && (!('targetDailyCovers' in data) || data.targetDailyCovers is number)
+        && (!('targetLaunchRevenue' in data) || data.targetLaunchRevenue is number)
+        && (!('postLaunchActualRevenue' in data) || data.postLaunchActualRevenue == null || data.postLaunchActualRevenue is number)
+        && (!('postLaunchActualCovers' in data) || data.postLaunchActualCovers == null || data.postLaunchActualCovers is number)
+        && (!('postLaunchAvgRating' in data) || data.postLaunchAvgRating == null || data.postLaunchAvgRating is number)
+        && (!('postLaunchNotes' in data) || (data.postLaunchNotes is string && data.postLaunchNotes.size() <= 2000))
+        && (!('createdAt' in data) || (data.createdAt is string && data.createdAt.size() <= 64))
+        && data.updatedAt is string && data.updatedAt.size() <= 64;
+    }
+
+    function isValidLaunchTask(data) {
+      return hasValidTenantHeader(data)
+        && data.keys().hasAll(['id', 'restaurantId', 'ownerUid', 'title', 'phase', 'category', 'priority', 'status', 'dueDate', 'isDailyTask', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'id', 'restaurantId', 'ownerUid', 'title', 'phase', 'category', 'ownerName',
+          'priority', 'status', 'dueDate', 'reminderAt', 'isDailyTask', 'notes', 'sourceModule',
+          'createdAt', 'updatedAt'
+        ])
+        && data.title is string && data.title.size() > 0 && data.title.size() <= 240
+        && data.phase in ['pre_launch', 'soft_launch', 'grand_opening', 'post_launch']
+        && data.category is string && data.category.size() > 0 && data.category.size() <= 100
+        && (!('ownerName' in data) || (data.ownerName is string && data.ownerName.size() <= 120))
+        && data.priority in ['high', 'medium', 'low']
+        && data.status in ['todo', 'in_progress', 'completed', 'blocked']
+        && data.dueDate is string && data.dueDate.size() <= 40
+        && (!('reminderAt' in data) || data.reminderAt == null || (data.reminderAt is string && data.reminderAt.size() <= 64))
+        && data.isDailyTask is bool
+        && (!('notes' in data) || (data.notes is string && data.notes.size() <= 1000))
+        && (!('sourceModule' in data) || (data.sourceModule is string && data.sourceModule.size() <= 80))
+        && data.createdAt is string && data.createdAt.size() <= 64
+        && data.updatedAt is string && data.updatedAt.size() <= 64;
+    }
+
+    function isValidLaunchActivity(data) {
+      return hasValidTenantHeader(data)
+        && data.keys().hasAll(['id', 'restaurantId', 'ownerUid', 'title', 'channel', 'activityDate', 'phase', 'status', 'estimatedCost', 'actualCost', 'requiresOwnerApproval', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'id', 'restaurantId', 'ownerUid', 'title', 'channel', 'activityDate', 'phase', 'status',
+          'estimatedCost', 'actualCost', 'notes', 'requiresOwnerApproval', 'ownerApprovedAt',
+          'createdAt', 'updatedAt'
+        ])
+        && data.title is string && data.title.size() > 0 && data.title.size() <= 240
+        && data.channel is string && data.channel.size() > 0 && data.channel.size() <= 100
+        && data.activityDate is string && data.activityDate.size() <= 40
+        && data.phase in ['pre_launch', 'soft_launch', 'grand_opening', 'post_launch']
+        && data.status in ['scheduled', 'in_progress', 'approved', 'completed']
+        && data.estimatedCost is number
+        && data.actualCost is number
+        && (!('notes' in data) || (data.notes is string && data.notes.size() <= 1000))
+        && data.requiresOwnerApproval is bool
+        && (!('ownerApprovedAt' in data) || data.ownerApprovedAt == null || (data.ownerApprovedAt is string && data.ownerApprovedAt.size() <= 64))
+        && data.createdAt is string && data.createdAt.size() <= 64
+        && data.updatedAt is string && data.updatedAt.size() <= 64;
+    }
+
+    function isValidLaunchBudgetItem(data) {
+      return hasValidTenantHeader(data)
+        && data.keys().hasAll(['id', 'restaurantId', 'ownerUid', 'category', 'itemName', 'plannedAmount', 'actualAmount', 'paymentStatus', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'id', 'restaurantId', 'ownerUid', 'category', 'itemName', 'plannedAmount', 'actualAmount',
+          'vendor', 'paymentStatus', 'dueDate', 'createdAt', 'updatedAt'
+        ])
+        && data.category is string && data.category.size() > 0 && data.category.size() <= 100
+        && data.itemName is string && data.itemName.size() > 0 && data.itemName.size() <= 200
+        && data.plannedAmount is number
+        && data.actualAmount is number
+        && (!('vendor' in data) || (data.vendor is string && data.vendor.size() <= 160))
+        && data.paymentStatus in ['planned', 'committed', 'paid']
+        && (!('dueDate' in data) || (data.dueDate is string && data.dueDate.size() <= 40))
+        && data.createdAt is string && data.createdAt.size() <= 64
+        && data.updatedAt is string && data.updatedAt.size() <= 64;
+    }
+
+    function isValidGrowthGoal(data) {
+      return hasValidTenantHeader(data)
+        && data.keys().hasAll(['id', 'restaurantId', 'ownerUid', 'metricType', 'title', 'horizon', 'periodLabel', 'baselineValue', 'targetValue', 'currentValue', 'unit', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'id', 'restaurantId', 'ownerUid', 'metricType', 'title', 'horizon', 'periodLabel',
+          'baselineValue', 'targetValue', 'currentValue', 'unit', 'deadline', 'status',
+          'correctiveAction', 'notes', 'createdAt', 'updatedAt'
+        ])
+        && data.metricType in ['revenue_growth', 'customer_acquisition', 'customer_retention', 'average_order_value', 'order_volume', 'repeat_customer_pct', 'review_growth']
+        && data.title is string && data.title.size() > 0 && data.title.size() <= 240
+        && data.horizon in ['monthly', 'quarterly']
+        && data.periodLabel is string && data.periodLabel.size() > 0 && data.periodLabel.size() <= 40
+        && data.baselineValue is number
+        && data.targetValue is number
+        && data.currentValue is number
+        && data.unit is string && data.unit.size() > 0 && data.unit.size() <= 24
+        && (!('deadline' in data) || (data.deadline is string && data.deadline.size() <= 40))
+        && data.status in ['on_track', 'at_risk', 'achieved', 'off_track']
+        && (!('correctiveAction' in data) || (data.correctiveAction is string && data.correctiveAction.size() <= 1000))
+        && (!('notes' in data) || (data.notes is string && data.notes.size() <= 1000))
+        && data.createdAt is string && data.createdAt.size() <= 64
+        && data.updatedAt is string && data.updatedAt.size() <= 64;
+    }
+
+    function isValidPosSalesSummary(data) {
+      return hasValidTenantHeader(data)
+        && data.keys().hasAll(['id', 'restaurantId', 'ownerUid', 'periodDate', 'periodType', 'grossSales', 'netSales', 'orderCount', 'avgOrderValue', 'dedupeKey', 'sourceProvider', 'syncedAt'])
+        && data.keys().hasOnly([
+          'id', 'restaurantId', 'ownerUid', 'periodDate', 'periodType', 'grossSales', 'netSales',
+          'taxAmount', 'discountAmount', 'orderCount', 'avgOrderValue', 'dineInOrders', 'takeawayOrders',
+          'uniqueCustomers', 'repeatCustomers', 'peakHour', 'hourlyOrders', 'dedupeKey',
+          'sourceProvider', 'syncedAt'
+        ])
+        && data.periodDate is string && data.periodDate.size() > 0 && data.periodDate.size() <= 40
+        && data.periodType in ['daily', 'weekly', 'monthly']
+        && data.grossSales is number
+        && data.netSales is number
+        && (!('taxAmount' in data) || data.taxAmount is number)
+        && (!('discountAmount' in data) || data.discountAmount is number)
+        && data.orderCount is int
+        && data.avgOrderValue is number
+        && (!('dineInOrders' in data) || data.dineInOrders == null || data.dineInOrders is int)
+        && (!('takeawayOrders' in data) || data.takeawayOrders == null || data.takeawayOrders is int)
+        && (!('uniqueCustomers' in data) || data.uniqueCustomers == null || data.uniqueCustomers is int)
+        && (!('repeatCustomers' in data) || data.repeatCustomers == null || data.repeatCustomers is int)
+        && (!('peakHour' in data) || data.peakHour == null || (data.peakHour is string && data.peakHour.size() <= 40))
+        && (!('hourlyOrders' in data) || data.hourlyOrders is map)
+        && data.dedupeKey is string && data.dedupeKey.size() > 0 && data.dedupeKey.size() <= 160
+        && data.sourceProvider is string && data.sourceProvider.size() > 0 && data.sourceProvider.size() <= 80
+        && data.syncedAt is string && data.syncedAt.size() <= 64;
+    }
+
+    function isValidPosProductStat(data) {
+      return hasValidTenantHeader(data)
+        && data.keys().hasAll(['id', 'restaurantId', 'ownerUid', 'externalId', 'itemName', 'category', 'unitsSold', 'revenue', 'avgUnitPrice', 'periodDate', 'dedupeKey', 'syncedAt'])
+        && data.keys().hasOnly([
+          'id', 'restaurantId', 'ownerUid', 'externalId', 'itemName', 'category',
+          'unitsSold', 'revenue', 'avgUnitPrice', 'periodDate', 'dedupeKey', 'syncedAt'
+        ])
+        && data.externalId is string && data.externalId.size() > 0 && data.externalId.size() <= 120
+        && data.itemName is string && data.itemName.size() > 0 && data.itemName.size() <= 160
+        && data.category is string && data.category.size() > 0 && data.category.size() <= 100
+        && data.unitsSold is number
+        && data.revenue is number
+        && data.avgUnitPrice is number
+        && data.periodDate is string && data.periodDate.size() > 0 && data.periodDate.size() <= 40
+        && data.dedupeKey is string && data.dedupeKey.size() > 0 && data.dedupeKey.size() <= 160
+        && data.syncedAt is string && data.syncedAt.size() <= 64;
+    }
+
+    function isValidPosSyncLog(data) {
+      return hasValidTenantHeader(data)
+        && data.keys().hasAll(['id', 'restaurantId', 'ownerUid', 'provider', 'mode', 'status', 'recordsFetched', 'recordsImported', 'duplicatesSkipped', 'createdAt'])
+        && data.keys().hasOnly([
+          'id', 'restaurantId', 'ownerUid', 'provider', 'mode', 'status', 'httpStatus',
+          'latencyMs', 'recordsFetched', 'recordsImported', 'duplicatesSkipped', 'errorMessage', 'createdAt'
+        ])
+        && data.provider is string && data.provider.size() > 0 && data.provider.size() <= 80
+        && data.mode in ['read_only_api', 'read_only_import', 'connection_probe']
+        && data.status in ['success', 'error']
+        && (!('httpStatus' in data) || data.httpStatus == null || data.httpStatus is int)
+        && (!('latencyMs' in data) || data.latencyMs == null || data.latencyMs is int)
+        && data.recordsFetched is int
+        && data.recordsImported is int
+        && data.duplicatesSkipped is int
+        && (!('errorMessage' in data) || data.errorMessage == null || (data.errorMessage is string && data.errorMessage.size() <= 1000))
+        && data.createdAt is string && data.createdAt.size() <= 64;
+    }
+
+    function isValidConsultantThread(data) {
+      return hasValidTenantHeader(data)
+        && data.keys().hasAll(['id', 'restaurantId', 'ownerUid', 'title', 'language', 'focusArea', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'id', 'restaurantId', 'ownerUid', 'title', 'language', 'focusArea', 'messageCount', 'createdAt', 'updatedAt'
+        ])
+        && data.title is string && data.title.size() > 0 && data.title.size() <= 240
+        && data.language in ['en', 'ta', 'bilingual']
+        && data.focusArea is string && data.focusArea.size() > 0 && data.focusArea.size() <= 80
+        && (!('messageCount' in data) || data.messageCount is int)
+        && data.createdAt is string && data.createdAt.size() <= 64
+        && data.updatedAt is string && data.updatedAt.size() <= 64;
+    }
+
+    function isValidConsultantMessage(data) {
+      return hasValidTenantHeader(data)
+        && data.keys().hasAll(['id', 'restaurantId', 'ownerUid', 'threadId', 'role', 'content', 'language', 'createdAt'])
+        && data.keys().hasOnly([
+          'id', 'restaurantId', 'ownerUid', 'threadId', 'role', 'content', 'language',
+          'providerName', 'modelName', 'suggestedTasks', 'proposedExternalActions', 'createdAt'
+        ])
+        && data.threadId is int && data.threadId > 0
+        && data.role in ['user', 'assistant']
+        && data.content is string && data.content.size() > 0 && data.content.size() <= 12000
+        && data.language in ['en', 'ta', 'bilingual']
+        && (!('providerName' in data) || (data.providerName is string && data.providerName.size() <= 80))
+        && (!('modelName' in data) || (data.modelName is string && data.modelName.size() <= 120))
+        && (!('suggestedTasks' in data) || (data.suggestedTasks is list && data.suggestedTasks.size() <= 15))
+        && (!('proposedExternalActions' in data) || (data.proposedExternalActions is list && data.proposedExternalActions.size() <= 10))
+        && data.createdAt is string && data.createdAt.size() <= 64;
+    }
+
+    function isValidExternalActionApproval(data) {
+      return hasValidTenantHeader(data)
+        && data.keys().hasAll(['id', 'restaurantId', 'ownerUid', 'actionType', 'targetSystem', 'summary', 'payloadPreview', 'status', 'requestedByModule', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'id', 'restaurantId', 'ownerUid', 'actionType', 'targetSystem', 'summary', 'payloadPreview',
+          'status', 'requestedByModule', 'approvedByEmail', 'decidedAt', 'executionNote', 'createdAt', 'updatedAt'
+        ])
+        && data.actionType is string && data.actionType.size() > 0 && data.actionType.size() <= 100
+        && data.targetSystem is string && data.targetSystem.size() > 0 && data.targetSystem.size() <= 100
+        && data.summary is string && data.summary.size() > 0 && data.summary.size() <= 500
+        && data.payloadPreview is string && data.payloadPreview.size() <= 4000
+        && data.status in ['pending_owner_approval', 'approved', 'rejected']
+        && data.requestedByModule is string && data.requestedByModule.size() > 0 && data.requestedByModule.size() <= 80
+        && (!('approvedByEmail' in data) || data.approvedByEmail == null || (data.approvedByEmail is string && data.approvedByEmail.size() <= 254))
+        && (!('decidedAt' in data) || data.decidedAt == null || (data.decidedAt is string && data.decidedAt.size() <= 64))
+        && (!('executionNote' in data) || data.executionNote == null || (data.executionNote is string && data.executionNote.size() <= 1000))
+        && data.createdAt is string && data.createdAt.size() <= 64
+        && data.updatedAt is string && data.updatedAt.size() <= 64;
+    }
+
+    function isValidPosPaymentSummary(data) {
+      return hasValidTenantHeader(data)
+        && data.keys().hasAll(['id', 'restaurantId', 'ownerUid', 'periodDate', 'cashCollected', 'upiCollected', 'cardCollected', 'refundsCash', 'refundsUpi', 'dedupeKey', 'syncedAt'])
+        && data.keys().hasOnly([
+          'id', 'restaurantId', 'ownerUid', 'periodDate', 'branchName',
+          'cashCollected', 'upiCollected', 'cardCollected', 'otherCollected',
+          'refundsCash', 'refundsUpi', 'refundsCard',
+          'cashDrawerExpected', 'cashDrawerActual',
+          'upiSettlementExpected', 'upiSettlementActual',
+          'dedupeKey', 'syncedAt'
+        ])
+        && data.periodDate is string && data.periodDate.size() > 0 && data.periodDate.size() <= 40
+        && (!('branchName' in data) || data.branchName == null || (data.branchName is string && data.branchName.size() <= 120))
+        && data.cashCollected is number
+        && data.upiCollected is number
+        && data.cardCollected is number
+        && (!('otherCollected' in data) || data.otherCollected == null || data.otherCollected is number)
+        && data.refundsCash is number
+        && data.refundsUpi is number
+        && (!('refundsCard' in data) || data.refundsCard == null || data.refundsCard is number)
+        && (!('cashDrawerExpected' in data) || data.cashDrawerExpected == null || data.cashDrawerExpected is number)
+        && (!('cashDrawerActual' in data) || data.cashDrawerActual == null || data.cashDrawerActual is number)
+        && (!('upiSettlementExpected' in data) || data.upiSettlementExpected == null || data.upiSettlementExpected is number)
+        && (!('upiSettlementActual' in data) || data.upiSettlementActual == null || data.upiSettlementActual is number)
+        && data.dedupeKey is string && data.dedupeKey.size() > 0 && data.dedupeKey.size() <= 160
+        && data.syncedAt is string && data.syncedAt.size() <= 64;
+    }
+
+    function isValidPosRecipeBom(data) {
+      return hasValidTenantHeader(data)
+        && data.keys().hasAll(['id', 'restaurantId', 'ownerUid', 'externalRecipeId', 'itemName', 'isSubRecipe', 'yieldPct', 'ingredients', 'dedupeKey', 'syncedAt'])
+        && data.keys().hasOnly([
+          'id', 'restaurantId', 'ownerUid', 'externalRecipeId', 'menuItemId',
+          'itemName', 'isSubRecipe', 'yieldPct', 'portionYieldCount',
+          'ingredients', 'dedupeKey', 'syncedAt'
+        ])
+        && data.externalRecipeId is string && data.externalRecipeId.size() > 0 && data.externalRecipeId.size() <= 120
+        && (!('menuItemId' in data) || data.menuItemId == null || data.menuItemId is int)
+        && data.itemName is string && data.itemName.size() > 0 && data.itemName.size() <= 160
+        && data.isSubRecipe is bool
+        && data.yieldPct is number
+        && (!('portionYieldCount' in data) || data.portionYieldCount == null || data.portionYieldCount is number)
+        && data.ingredients is list && data.ingredients.size() <= 50
+        && data.dedupeKey is string && data.dedupeKey.size() > 0 && data.dedupeKey.size() <= 160
+        && data.syncedAt is string && data.syncedAt.size() <= 64;
+    }
+
+    function isValidPosPurchaseLot(data) {
+      return hasValidTenantHeader(data)
+        && data.keys().hasAll(['id', 'restaurantId', 'ownerUid', 'lotId', 'ingredientId', 'ingredientName', 'purchasedAt', 'quantityPurchased', 'remainingQty', 'unit', 'unitCost', 'totalCost', 'dedupeKey', 'syncedAt'])
+        && data.keys().hasOnly([
+          'id', 'restaurantId', 'ownerUid', 'lotId', 'ingredientId', 'ingredientName',
+          'branchName', 'purchasedAt', 'quantityPurchased', 'remainingQty', 'unit',
+          'unitCost', 'totalCost', 'supplierName', 'expiryDate', 'dedupeKey', 'syncedAt'
+        ])
+        && data.lotId is string && data.lotId.size() > 0 && data.lotId.size() <= 120
+        && data.ingredientId is string && data.ingredientId.size() > 0 && data.ingredientId.size() <= 120
+        && data.ingredientName is string && data.ingredientName.size() > 0 && data.ingredientName.size() <= 160
+        && (!('branchName' in data) || data.branchName == null || (data.branchName is string && data.branchName.size() <= 120))
+        && data.purchasedAt is string && data.purchasedAt.size() > 0 && data.purchasedAt.size() <= 40
+        && data.quantityPurchased is number
+        && data.remainingQty is number
+        && data.unit is string && data.unit.size() > 0 && data.unit.size() <= 40
+        && data.unitCost is number
+        && data.totalCost is number
+        && (!('supplierName' in data) || data.supplierName == null || (data.supplierName is string && data.supplierName.size() <= 160))
+        && (!('expiryDate' in data) || data.expiryDate == null || (data.expiryDate is string && data.expiryDate.size() <= 40))
+        && data.dedupeKey is string && data.dedupeKey.size() > 0 && data.dedupeKey.size() <= 160
+        && data.syncedAt is string && data.syncedAt.size() <= 64;
+    }
+
+    function isValidPosStockMovement(data) {
+      return hasValidTenantHeader(data)
+        && data.keys().hasAll(['id', 'restaurantId', 'ownerUid', 'movementDate', 'movementType', 'ingredientId', 'ingredientName', 'quantity', 'unit', 'dedupeKey', 'syncedAt'])
+        && data.keys().hasOnly([
+          'id', 'restaurantId', 'ownerUid', 'movementDate', 'branchName', 'movementType',
+          'ingredientId', 'ingredientName', 'quantity', 'unit', 'fromLocation',
+          'toLocation', 'expiryDate', 'reason', 'dedupeKey', 'syncedAt'
+        ])
+        && data.movementDate is string && data.movementDate.size() > 0 && data.movementDate.size() <= 40
+        && (!('branchName' in data) || data.branchName == null || (data.branchName is string && data.branchName.size() <= 120))
+        && data.movementType in ['store_balance', 'kitchen_balance', 'transfer', 'production_batch', 'consumption', 'wastage']
+        && data.ingredientId is string && data.ingredientId.size() > 0 && data.ingredientId.size() <= 120
+        && data.ingredientName is string && data.ingredientName.size() > 0 && data.ingredientName.size() <= 160
+        && data.quantity is number
+        && data.unit is string && data.unit.size() > 0 && data.unit.size() <= 40
+        && (!('fromLocation' in data) || data.fromLocation == null || (data.fromLocation is string && data.fromLocation.size() <= 120))
+        && (!('toLocation' in data) || data.toLocation == null || (data.toLocation is string && data.toLocation.size() <= 120))
+        && (!('expiryDate' in data) || data.expiryDate == null || (data.expiryDate is string && data.expiryDate.size() <= 40))
+        && (!('reason' in data) || data.reason == null || (data.reason is string && data.reason.size() <= 300))
+        && data.dedupeKey is string && data.dedupeKey.size() > 0 && data.dedupeKey.size() <= 160
+        && data.syncedAt is string && data.syncedAt.size() <= 64;
+    }
+
+    function isValidPosOperatingExpense(data) {
+      return hasValidTenantHeader(data)
+        && data.keys().hasAll(['id', 'restaurantId', 'ownerUid', 'expenseDate', 'category', 'recurrence', 'amount', 'description', 'dedupeKey', 'syncedAt'])
+        && data.keys().hasOnly([
+          'id', 'restaurantId', 'ownerUid', 'expenseDate', 'branchName', 'category',
+          'recurrence', 'amount', 'description', 'vendor', 'dedupeKey', 'syncedAt'
+        ])
+        && data.expenseDate is string && data.expenseDate.size() > 0 && data.expenseDate.size() <= 40
+        && (!('branchName' in data) || data.branchName == null || (data.branchName is string && data.branchName.size() <= 120))
+        && data.category in ['labour', 'rent', 'electricity', 'lpg_gas', 'maintenance', 'marketing', 'other']
+        && data.recurrence in ['daily', 'recurring', 'monthly', 'one_time']
+        && data.amount is number
+        && data.description is string && data.description.size() > 0 && data.description.size() <= 400
+        && (!('vendor' in data) || data.vendor == null || (data.vendor is string && data.vendor.size() <= 160))
+        && data.dedupeKey is string && data.dedupeKey.size() > 0 && data.dedupeKey.size() <= 160
+        && data.syncedAt is string && data.syncedAt.size() <= 64;
+    }
+
+    function isValidIntelligenceReport(data) {
+      return hasValidTenantHeader(data)
+        && data.keys().hasAll(['id', 'restaurantId', 'ownerUid', 'language', 'providerName', 'modelName', 'generatedAt', 'reportingPeriod', 'dataHealthStatus', 'dataHealthScore', 'confidence', 'hallucinationGuardPassed', 'structuredReport', 'markdownReport'])
+        && data.keys().hasOnly([
+          'id', 'restaurantId', 'ownerUid', 'language', 'providerName', 'modelName',
+          'generatedAt', 'reportingPeriod', 'dataHealthStatus', 'dataHealthScore', 'confidence',
+          'hallucinationGuardPassed', 'hallucinationGuardNotes', 'agentOutputs', 'problems',
+          'opportunities', 'structuredReport', 'markdownReport'
+        ])
+        && data.language in ['en', 'ta', 'bilingual']
+        && data.providerName is string && data.providerName.size() > 0 && data.providerName.size() <= 80
+        && data.modelName is string && data.modelName.size() > 0 && data.modelName.size() <= 120
+        && data.generatedAt is string && data.generatedAt.size() <= 64
+        && data.reportingPeriod is string && data.reportingPeriod.size() > 0 && data.reportingPeriod.size() <= 80
+        && data.dataHealthStatus in ['VERIFIED', 'ESTIMATED', 'INCOMPLETE', 'STALE', 'UNKNOWN']
+        && data.dataHealthScore is int
+        && data.confidence in ['high', 'medium', 'low']
+        && data.hallucinationGuardPassed is bool
+        && (!('hallucinationGuardNotes' in data) || (data.hallucinationGuardNotes is list && data.hallucinationGuardNotes.size() <= 20))
+        && (!('agentOutputs' in data) || (data.agentOutputs is list && data.agentOutputs.size() <= 15))
+        && (!('problems' in data) || (data.problems is list && data.problems.size() <= 15))
+        && (!('opportunities' in data) || (data.opportunities is list && data.opportunities.size() <= 15))
+        && data.structuredReport is map
+        && data.markdownReport is string && data.markdownReport.size() <= 32000;
+    }
+
+    function isValidReviewSource(data) {
+      return hasValidTenantHeader(data)
+        && data.keys().hasAll(['id', 'restaurantId', 'ownerUid', 'platform', 'displayName', 'connectionStatus', 'updatedAt'])
+        && data.keys().hasOnly([
+          'id', 'restaurantId', 'ownerUid', 'platform', 'displayName', 'connectionStatus',
+          'accountIdentity', 'syncCursor', 'lastSyncAt', 'lastError', 'totalSynced',
+          'autoAnalyse', 'defaultReplyLanguage', 'updatedAt'
+        ])
+        && data.platform in ['google_business', 'facebook', 'instagram', 'localboost_qr']
+        && data.displayName is string && data.displayName.size() > 0 && data.displayName.size() <= 160
+        && data.connectionStatus in ['Connected', 'Expired', 'Error', 'Not Connected']
+        && optStr(data, 'accountIdentity', 240)
+        && optStr(data, 'syncCursor', 400)
+        && optStr(data, 'lastSyncAt', 64)
+        && optStr(data, 'lastError', 500)
+        && optInt(data, 'totalSynced')
+        && optBool(data, 'autoAnalyse')
+        && (!('defaultReplyLanguage' in data) || data.defaultReplyLanguage in ['en', 'ta', 'bilingual', 'tanglish', 'match_customer'])
+        && data.updatedAt is string && data.updatedAt.size() <= 64;
+    }
+
+    function isValidReviewAnalysis(data) {
+      return hasValidTenantHeader(data)
+        && data.keys().hasAll(['id', 'restaurantId', 'ownerUid', 'reviewId', 'sentiment', 'mainTopic', 'summary', 'urgency', 'analysedAt'])
+        && data.keys().hasOnly([
+          'id', 'restaurantId', 'ownerUid', 'reviewId', 'sentiment', 'sentimentScore', 'confidenceScore',
+          'mainTopic', 'secondaryTopics', 'categories', 'intentType', 'isComplaint', 'isAppreciation',
+          'isSuggestion', 'hasPurchaseIntent', 'mentionedProducts', 'seriousAlertFlag', 'seriousAlertType',
+          'seriousAlertReason', 'requiresAdminApproval', 'summary', 'customerComplaint', 'positiveFeedback',
+          'urgency', 'operationalImprovement', 'suggestedOwnerAction', 'detectedLanguage',
+          'recurringPatternKey', 'modelName', 'analysedAt'
+        ])
+        && data.reviewId is int && data.reviewId > 0
+        && data.sentiment in ['Positive', 'Neutral', 'Negative']
+        && optInt(data, 'sentimentScore')
+        && optInt(data, 'confidenceScore')
+        && data.mainTopic in ['Food', 'Taste', 'Price', 'Service', 'Staff', 'Hygiene', 'Ambience', 'Waiting Time', 'Delivery', 'Other']
+        && optList(data, 'secondaryTopics', 15)
+        && optList(data, 'categories', 10)
+        && (!('intentType' in data) || data.intentType in ['complaint', 'appreciation', 'suggestion', 'purchase_intent', 'general'])
+        && optBool(data, 'isComplaint')
+        && optBool(data, 'isAppreciation')
+        && optBool(data, 'isSuggestion')
+        && optBool(data, 'hasPurchaseIntent')
+        && optList(data, 'mentionedProducts', 15)
+        && optBool(data, 'seriousAlertFlag')
+        && (!('seriousAlertType' in data) || data.seriousAlertType == null || data.seriousAlertType in ['hygiene', 'food_safety', 'staff_misconduct'])
+        && optStr(data, 'seriousAlertReason', 500)
+        && optBool(data, 'requiresAdminApproval')
+        && data.summary is string && data.summary.size() <= 800
+        && optStr(data, 'customerComplaint', 1000)
+        && optStr(data, 'positiveFeedback', 1000)
+        && data.urgency in ['low', 'medium', 'high', 'critical']
+        && optStr(data, 'operationalImprovement', 1000)
+        && optStr(data, 'suggestedOwnerAction', 1000)
+        && (!('detectedLanguage' in data) || data.detectedLanguage in ['en', 'ta', 'bilingual', 'tanglish'])
+        && optStr(data, 'recurringPatternKey', 160)
+        && optStr(data, 'modelName', 120)
+        && data.analysedAt is string && data.analysedAt.size() <= 64;
+    }
+
+    function isValidReviewResponse(data) {
+      return hasValidTenantHeader(data)
+        && data.keys().hasAll(['id', 'restaurantId', 'ownerUid', 'reviewId', 'version', 'language', 'draftText', 'destinationPlatform', 'status', 'updatedAt'])
+        && data.keys().hasOnly([
+          'id', 'restaurantId', 'ownerUid', 'reviewId', 'version', 'language', 'draftText',
+          'destinationPlatform', 'status', 'approvedVersion', 'approvedDestination',
+          'approvedByUid', 'approvedByEmail', 'approvedAt', 'rejectionReason',
+          'providerPublishId', 'providerResponse', 'publishedAt', 'updatedAt'
+        ])
+        && data.reviewId is int && data.reviewId > 0
+        && data.version is int && data.version >= 1
+        && data.language in ['en', 'ta', 'bilingual', 'tanglish']
+        && data.draftText is string && data.draftText.size() <= 4000
+        && data.destinationPlatform is string && data.destinationPlatform.size() > 0 && data.destinationPlatform.size() <= 80
+        && data.status in ['draft_ready', 'awaiting_approval', 'approved', 'rejected', 'published', 'publish_failed']
+        && optInt(data, 'approvedVersion')
+        && optStr(data, 'approvedDestination', 80)
+        && optStr(data, 'approvedByUid', 128)
+        && optStr(data, 'approvedByEmail', 254)
+        && optStr(data, 'approvedAt', 64)
+        && optStr(data, 'rejectionReason', 500)
+        && optStr(data, 'providerPublishId', 240)
+        && optStr(data, 'providerResponse', 1000)
+        && optStr(data, 'publishedAt', 64)
+        && data.updatedAt is string && data.updatedAt.size() <= 64;
+    }
+
+    function isValidReviewResponseApproval(data) {
+      return hasValidTenantHeader(data)
+        && data.keys().hasAll(['id', 'restaurantId', 'ownerUid', 'reviewId', 'responseId', 'responseVersion', 'destinationPlatform', 'action', 'actorUid', 'createdAt'])
+        && data.keys().hasOnly([
+          'id', 'restaurantId', 'ownerUid', 'reviewId', 'responseId', 'responseVersion',
+          'destinationPlatform', 'action', 'actorUid', 'actorEmail', 'notes', 'createdAt'
+        ])
+        && data.reviewId is int && data.reviewId > 0
+        && data.responseId is int && data.responseId > 0
+        && data.responseVersion is int && data.responseVersion >= 1
+        && data.destinationPlatform is string && data.destinationPlatform.size() <= 80
+        && data.action in ['approved', 'rejected', 'invalidated_by_edit', 'published', 'publish_failed', 'manual_copy_marked', 'auto_published']
+        && isValidId(data.actorUid)
+        && optStr(data, 'actorEmail', 254)
+        && optStr(data, 'notes', 1000)
+        && data.createdAt is string && data.createdAt.size() <= 64;
+    }
+
+    function isValidReviewCorrectiveAction(data) {
+      return hasValidTenantHeader(data)
+        && data.keys().hasAll(['id', 'restaurantId', 'ownerUid', 'title', 'category', 'severity', 'assignee', 'dueDate', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'id', 'restaurantId', 'ownerUid', 'title', 'description', 'category', 'alertType',
+          'severity', 'assignee', 'dueDate', 'status', 'linkedReviewIds', 'resolutionNotes',
+          'resolvedAt', 'createdAt', 'updatedAt'
+        ])
+        && data.title is string && data.title.size() > 0 && data.title.size() <= 200
+        && optStr(data, 'description', 2000)
+        && data.category is string && data.category.size() > 0 && data.category.size() <= 60
+        && (!('alertType' in data) || data.alertType == null || data.alertType in ['hygiene', 'food_safety', 'staff_misconduct'])
+        && data.severity in ['critical', 'high', 'medium', 'low']
+        && data.assignee is string && data.assignee.size() > 0 && data.assignee.size() <= 160
+        && data.dueDate is string && data.dueDate.size() > 0 && data.dueDate.size() <= 40
+        && data.status in ['open', 'in_progress', 'resolved']
+        && optList(data, 'linkedReviewIds', 25)
+        && optStr(data, 'resolutionNotes', 2000)
+        && optStr(data, 'resolvedAt', 64)
+        && data.createdAt is string && data.createdAt.size() <= 64
+        && data.updatedAt is string && data.updatedAt.size() <= 64;
+    }
+
+    function isValidReviewExperienceSetting(data) {
+      return hasValidTenantHeader(data)
+        && data.keys().hasAll([
+          'id', 'restaurantId', 'ownerUid', 'autoReplyLowRiskPositive', 'autoReplyMinRating',
+          'autoAnalyseOnSync', 'scheduledSyncEnabled', 'syncIntervalMinutes', 'defaultReplyLanguage',
+          'alertOnHygieneFoodSafety', 'alertOnStaffMisconduct', 'recurringComplaintThreshold', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'restaurantId', 'ownerUid', 'autoReplyLowRiskPositive', 'autoReplyMinRating',
+          'autoAnalyseOnSync', 'scheduledSyncEnabled', 'syncIntervalMinutes', 'defaultReplyLanguage',
+          'alertOnHygieneFoodSafety', 'alertOnStaffMisconduct', 'recurringComplaintThreshold', 'updatedAt'
+        ])
+        && data.autoReplyLowRiskPositive is bool
+        && data.autoReplyMinRating is int && data.autoReplyMinRating >= 4 && data.autoReplyMinRating <= 5
+        && data.autoAnalyseOnSync is bool
+        && data.scheduledSyncEnabled is bool
+        && data.syncIntervalMinutes is int && data.syncIntervalMinutes >= 15 && data.syncIntervalMinutes <= 1440
+        && data.defaultReplyLanguage in ['en', 'ta', 'bilingual', 'tanglish', 'match_customer']
+        && data.alertOnHygieneFoodSafety is bool
+        && data.alertOnStaffMisconduct is bool
+        && data.recurringComplaintThreshold is int && data.recurringComplaintThreshold >= 2 && data.recurringComplaintThreshold <= 20
+        && data.updatedAt is string && data.updatedAt.size() <= 64;
+    }
+
+    function isValidReviewResponseTemplate(data) {
+      return hasValidTenantHeader(data)
+        && data.keys().hasAll(['id', 'restaurantId', 'ownerUid', 'title', 'category', 'language', 'body', 'usageCount', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'id', 'restaurantId', 'ownerUid', 'title', 'category', 'language',
+          'body', 'usageCount', 'createdAt', 'updatedAt'
+        ])
+        && data.title is string && data.title.size() > 0 && data.title.size() <= 120
+        && data.category in ['positive', 'neutral', 'negative', 'apology', 'service_recovery', 'general']
+        && data.language in ['en', 'ta', 'bilingual']
+        && data.body is string && data.body.size() > 0 && data.body.size() <= 2000
+        && data.usageCount is int && data.usageCount >= 0
+        && data.createdAt is string && data.createdAt.size() <= 64
+        && data.updatedAt is string && data.updatedAt.size() <= 64;
+    }
+
+    function isValidReviewSyncLog(data) {
+      return hasValidTenantHeader(data)
+        && data.keys().hasAll(['id', 'restaurantId', 'ownerUid', 'platform', 'status', 'fetchedCount', 'importedCount', 'duplicatesSkipped', 'createdAt'])
+        && data.keys().hasOnly([
+          'id', 'restaurantId', 'ownerUid', 'platform', 'status', 'fetchedCount',
+          'importedCount', 'updatedCount', 'duplicatesSkipped', 'errorMessage', 'createdAt'
+        ])
+        && data.platform is string && data.platform.size() > 0 && data.platform.size() <= 80
+        && data.status in ['success', 'error', 'unavailable']
+        && data.fetchedCount is int
+        && data.importedCount is int
+        && (!('updatedCount' in data) || data.updatedCount is int)
+        && data.duplicatesSkipped is int
+        && (!('errorMessage' in data) || data.errorMessage == null || (data.errorMessage is string && data.errorMessage.size() <= 1000))
+        && data.createdAt is string && data.createdAt.size() <= 64;
+    }
+
+    function isValidCustomer(data) {
+      return hasValidTenantHeader(data)
+        && data.keys().hasAll(['id', 'restaurantId', 'ownerUid', 'fullName', 'preferredLanguage', 'source', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'id', 'restaurantId', 'ownerUid', 'fullName', 'phone', 'normalizedPhone',
+          'email', 'normalizedEmail', 'preferredLanguage', 'source', 'posCustomerRef',
+          'birthday', 'anniversary', 'dietaryPreferences', 'favouriteItems', 'tags',
+          'notes', 'visitsCount', 'totalSpend', 'avgOrderValue', 'lastVisitAt',
+          'firstVisitAt', 'status', 'erasedAt', 'createdAt', 'updatedAt'
+        ])
+        && data.fullName is string && data.fullName.size() > 0 && data.fullName.size() <= 160
+        && optStr(data, 'phone', 40)
+        && optStr(data, 'normalizedPhone', 40)
+        && optStr(data, 'email', 254)
+        && optStr(data, 'normalizedEmail', 254)
+        && data.preferredLanguage in ['en', 'ta', 'bilingual']
+        && data.source in ['qr_signup', 'manual', 'authorized_import', 'pos_linked', 'referral', 'feedback_form', 'whatsapp']
+        && optStr(data, 'posCustomerRef', 120)
+        && optStr(data, 'birthday', 20)
+        && optStr(data, 'anniversary', 20)
+        && optList(data, 'dietaryPreferences', 20)
+        && optList(data, 'favouriteItems', 20)
+        && optList(data, 'tags', 30)
+        && optStr(data, 'notes', 2000)
+        && optInt(data, 'visitsCount')
+        && (!('totalSpend' in data) || data.totalSpend is number)
+        && (!('avgOrderValue' in data) || data.avgOrderValue is number)
+        && optStr(data, 'lastVisitAt', 64)
+        && optStr(data, 'firstVisitAt', 64)
+        && data.status in ['active', 'inactive', 'erased']
+        && optStr(data, 'erasedAt', 64)
+        && data.createdAt is string && data.createdAt.size() <= 64
+        && data.updatedAt is string && data.updatedAt.size() <= 64;
+    }
+
+    function isValidCustomerIdentity(data) {
+      return hasValidTenantHeader(data)
+        && data.keys().hasAll(['id', 'restaurantId', 'ownerUid', 'customerId', 'identityType', 'normalizedValue', 'createdAt'])
+        && data.keys().hasOnly(['id', 'restaurantId', 'ownerUid', 'customerId', 'identityType', 'normalizedValue', 'createdAt'])
+        && data.customerId is int && data.customerId > 0
+        && data.identityType in ['phone', 'email', 'pos_ref']
+        && data.normalizedValue is string && data.normalizedValue.size() > 0 && data.normalizedValue.size() <= 254
+        && data.createdAt is string && data.createdAt.size() <= 64;
+    }
+
+    function isValidCustomerConsent(data) {
+      return hasValidTenantHeader(data)
+        && data.keys().hasAll(['id', 'restaurantId', 'ownerUid', 'customerId', 'channel', 'granted', 'source', 'policyVersion', 'action', 'createdAt'])
+        && data.keys().hasOnly(['id', 'restaurantId', 'ownerUid', 'customerId', 'channel', 'granted', 'source', 'policyVersion', 'action', 'recordedByUid', 'createdAt'])
+        && data.customerId is int && data.customerId > 0
+        && data.channel in ['whatsapp', 'sms', 'email']
+        && data.granted is bool
+        && data.source is string && data.source.size() > 0 && data.source.size() <= 120
+        && data.policyVersion is string && data.policyVersion.size() > 0 && data.policyVersion.size() <= 40
+        && data.action in ['opt_in', 'withdrawn']
+        && (!('recordedByUid' in data) || data.recordedByUid == null || (data.recordedByUid is string && data.recordedByUid.size() <= 128))
+        && data.createdAt is string && data.createdAt.size() <= 64;
+    }
+
+    function isValidCommunicationPreference(data) {
+      return hasValidTenantHeader(data)
+        && data.keys().hasAll(['id', 'restaurantId', 'ownerUid', 'customerId', 'whatsappOptIn', 'smsOptIn', 'emailOptIn', 'doNotContact', 'updatedAt'])
+        && data.keys().hasOnly([
+          'id', 'restaurantId', 'ownerUid', 'customerId', 'whatsappOptIn', 'smsOptIn',
+          'emailOptIn', 'doNotContact', 'preferredLanguage', 'updatedAt'
+        ])
+        && data.customerId is int && data.customerId > 0
+        && data.whatsappOptIn is bool
+        && data.smsOptIn is bool
+        && data.emailOptIn is bool
+        && data.doNotContact is bool
+        && (!('preferredLanguage' in data) || data.preferredLanguage in ['en', 'ta', 'bilingual'])
+        && data.updatedAt is string && data.updatedAt.size() <= 64;
+    }
+
+    function isValidCustomerEvent(data) {
+      return hasValidTenantHeader(data)
+        && data.keys().hasAll(['id', 'restaurantId', 'ownerUid', 'externalTransactionId', 'eventType', 'eventDate', 'totalAmount', 'status', 'dedupeKey', 'createdAt'])
+        && data.keys().hasOnly([
+          'id', 'restaurantId', 'ownerUid', 'customerId', 'posCustomerRef', 'externalTransactionId',
+          'eventType', 'eventDate', 'locationName', 'items', 'totalAmount', 'status', 'dedupeKey', 'createdAt'
+        ])
+        && (!('customerId' in data) || data.customerId == null || data.customerId is int)
+        && (!('posCustomerRef' in data) || data.posCustomerRef == null || (data.posCustomerRef is string && data.posCustomerRef.size() <= 120))
+        && data.externalTransactionId is string && data.externalTransactionId.size() > 0 && data.externalTransactionId.size() <= 160
+        && data.eventType in ['pos_order', 'qr_visit', 'redemption', 'referral', 'feedback', 'refund', 'cancelled']
+        && data.eventDate is string && data.eventDate.size() > 0 && data.eventDate.size() <= 40
+        && (!('locationName' in data) || data.locationName == null || (data.locationName is string && data.locationName.size() <= 160))
+        && (!('items' in data) || (data.items is list && data.items.size() <= 40))
+        && data.totalAmount is number
+        && data.status in ['confirmed', 'refunded', 'cancelled']
+        && data.dedupeKey is string && data.dedupeKey.size() > 0 && data.dedupeKey.size() <= 160
+        && data.createdAt is string && data.createdAt.size() <= 64;
+    }
+
+    function isValidCustomerSegment(data) {
+      return hasValidTenantHeader(data)
+        && data.keys().hasAll(['id', 'restaurantId', 'ownerUid', 'name', 'slug', 'segmentType', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'restaurantId', 'ownerUid', 'name', 'slug', 'description', 'segmentType', 'rules', 'memberCount', 'updatedAt'])
+        && data.name is string && data.name.size() > 0 && data.name.size() <= 120
+        && data.slug is string && data.slug.size() > 0 && data.slug.size() <= 100
+        && (!('description' in data) || data.description == null || (data.description is string && data.description.size() <= 400))
+        && data.segmentType in ['system_dynamic', 'custom_dynamic', 'manual']
+        && (!('rules' in data) || data.rules is map)
+        && (!('memberCount' in data) || data.memberCount is int)
+        && data.updatedAt is string && data.updatedAt.size() <= 64;
+    }
+
+    function isValidSegmentMembership(data) {
+      return hasValidTenantHeader(data)
+        && data.keys().hasAll(['id', 'restaurantId', 'ownerUid', 'segmentId', 'customerId', 'assignedBy', 'createdAt'])
+        && data.keys().hasOnly(['id', 'restaurantId', 'ownerUid', 'segmentId', 'customerId', 'assignedBy', 'createdAt'])
+        && data.segmentId is int && data.segmentId > 0
+        && data.customerId is int && data.customerId > 0
+        && data.assignedBy in ['rule_engine', 'manual']
+        && data.createdAt is string && data.createdAt.size() <= 64;
+    }
+
+    function isValidLoyaltyAccount(data) {
+      return hasValidTenantHeader(data)
+        && data.keys().hasAll(['id', 'restaurantId', 'ownerUid', 'customerId', 'pointsBalance', 'lifetimeEarned', 'lifetimeRedeemed', 'updatedAt'])
+        && data.keys().hasOnly([
+          'id', 'restaurantId', 'ownerUid', 'customerId', 'pointsBalance',
+          'lifetimeEarned', 'lifetimeRedeemed', 'lifetimeExpired', 'tier', 'updatedAt'
+        ])
+        && data.customerId is int && data.customerId > 0
+        && data.pointsBalance is int && data.pointsBalance >= 0
+        && data.lifetimeEarned is int && data.lifetimeEarned >= 0
+        && data.lifetimeRedeemed is int && data.lifetimeRedeemed >= 0
+        && (!('lifetimeExpired' in data) || data.lifetimeExpired is int)
+        && (!('tier' in data) || (data.tier is string && data.tier.size() <= 60))
+        && data.updatedAt is string && data.updatedAt.size() <= 64;
+    }
+
+    function isValidLoyaltyTransaction(data) {
+      return hasValidTenantHeader(data)
+        && data.keys().hasAll(['id', 'restaurantId', 'ownerUid', 'customerId', 'loyaltyAccountId', 'txType', 'pointsDelta', 'balanceAfter', 'reason', 'createdAt'])
+        && data.keys().hasOnly([
+          'id', 'restaurantId', 'ownerUid', 'customerId', 'loyaltyAccountId',
+          'txType', 'pointsDelta', 'balanceAfter', 'reason', 'rewardId',
+          'expiresAt', 'referenceId', 'actorUid', 'createdAt'
+        ])
+        && data.customerId is int && data.customerId > 0
+        && data.loyaltyAccountId is int && data.loyaltyAccountId > 0
+        && data.txType in ['earn', 'redeem', 'adjust', 'expire', 'referral_bonus']
+        && data.pointsDelta is int
+        && data.balanceAfter is int && data.balanceAfter >= 0
+        && data.reason is string && data.reason.size() > 0 && data.reason.size() <= 300
+        && (!('rewardId' in data) || data.rewardId == null || data.rewardId is int)
+        && (!('expiresAt' in data) || data.expiresAt == null || (data.expiresAt is string && data.expiresAt.size() <= 64))
+        && (!('referenceId' in data) || data.referenceId == null || (data.referenceId is string && data.referenceId.size() <= 160))
+        && (!('actorUid' in data) || data.actorUid == null || (data.actorUid is string && data.actorUid.size() <= 128))
+        && data.createdAt is string && data.createdAt.size() <= 64;
+    }
+
+    function isValidLoyaltyReward(data) {
+      return hasValidTenantHeader(data)
+        && data.keys().hasAll(['id', 'restaurantId', 'ownerUid', 'title', 'pointsCost', 'active', 'createdAt'])
+        && data.keys().hasOnly(['id', 'restaurantId', 'ownerUid', 'title', 'tamilTitle', 'pointsCost', 'description', 'active', 'createdAt'])
+        && data.title is string && data.title.size() > 0 && data.title.size() <= 160
+        && (!('tamilTitle' in data) || (data.tamilTitle is string && data.tamilTitle.size() <= 200))
+        && data.pointsCost is int && data.pointsCost > 0
+        && (!('description' in data) || (data.description is string && data.description.size() <= 500))
+        && data.active is bool
+        && data.createdAt is string && data.createdAt.size() <= 64;
+    }
+
+    function isValidMembershipPlan(data) {
+      return hasValidTenantHeader(data)
+        && data.keys().hasAll(['id', 'restaurantId', 'ownerUid', 'name', 'price', 'durationDays', 'active', 'createdAt'])
+        && data.keys().hasOnly(['id', 'restaurantId', 'ownerUid', 'name', 'price', 'durationDays', 'benefits', 'active', 'createdAt'])
+        && data.name is string && data.name.size() > 0 && data.name.size() <= 160
+        && data.price is number && data.price >= 0
+        && data.durationDays is int && data.durationDays > 0
+        && (!('benefits' in data) || (data.benefits is list && data.benefits.size() <= 20))
+        && data.active is bool
+        && data.createdAt is string && data.createdAt.size() <= 64;
+    }
+
+    function isValidCustomerMembership(data) {
+      return hasValidTenantHeader(data)
+        && data.keys().hasAll(['id', 'restaurantId', 'ownerUid', 'customerId', 'planId', 'planName', 'status', 'startsAt', 'endsAt', 'createdAt'])
+        && data.keys().hasOnly(['id', 'restaurantId', 'ownerUid', 'customerId', 'planId', 'planName', 'status', 'startsAt', 'endsAt', 'createdAt'])
+        && data.customerId is int && data.customerId > 0
+        && data.planId is int && data.planId > 0
+        && data.planName is string && data.planName.size() > 0 && data.planName.size() <= 160
+        && data.status in ['active', 'expired', 'cancelled']
+        && data.startsAt is string && data.startsAt.size() <= 40
+        && data.endsAt is string && data.endsAt.size() <= 40
+        && data.createdAt is string && data.createdAt.size() <= 64;
+    }
+
+    function isValidReferral(data) {
+      return hasValidTenantHeader(data)
+        && data.keys().hasAll(['id', 'restaurantId', 'ownerUid', 'referrerCustomerId', 'referredCustomerId', 'referralCode', 'status', 'createdAt'])
+        && data.keys().hasOnly([
+          'id', 'restaurantId', 'ownerUid', 'referrerCustomerId', 'referredCustomerId',
+          'referralCode', 'status', 'referrerPoints', 'referredPoints', 'rewardedAt', 'createdAt'
+        ])
+        && data.referrerCustomerId is int && data.referrerCustomerId > 0
+        && data.referredCustomerId is int && data.referredCustomerId > 0
+        && data.referrerCustomerId != data.referredCustomerId
+        && data.referralCode is string && data.referralCode.size() > 0 && data.referralCode.size() <= 60
+        && data.status in ['pending', 'completed', 'rewarded', 'rejected']
+        && (!('referrerPoints' in data) || data.referrerPoints is int)
+        && (!('referredPoints' in data) || data.referredPoints is int)
+        && (!('rewardedAt' in data) || data.rewardedAt == null || (data.rewardedAt is string && data.rewardedAt.size() <= 64))
+        && data.createdAt is string && data.createdAt.size() <= 64;
+    }
+
+    function isValidCrmCampaign(data) {
+      return hasValidTenantHeader(data)
+        && data.keys().hasAll(['id', 'restaurantId', 'ownerUid', 'name', 'channel', 'language', 'messageBody', 'version', 'status', 'updatedAt'])
+        && data.keys().hasOnly([
+          'id', 'restaurantId', 'ownerUid', 'name', 'channel', 'segmentId', 'language',
+          'messageBody', 'scheduledAt', 'version', 'status', 'approvedVersion',
+          'approvedByUid', 'approvedByEmail', 'approvedAt', 'eligibleCount',
+          'sentCount', 'failedCount', 'lastSendError', 'updatedAt'
+        ])
+        && data.name is string && data.name.size() > 0 && data.name.size() <= 160
+        && data.channel in ['whatsapp', 'sms', 'email']
+        && optInt(data, 'segmentId')
+        && data.language in ['en', 'ta', 'bilingual']
+        && data.messageBody is string && data.messageBody.size() <= 4000
+        && optStr(data, 'scheduledAt', 64)
+        && data.version is int && data.version >= 1
+        && data.status in ['draft', 'awaiting_approval', 'approved', 'rejected', 'sent', 'send_failed']
+        && optInt(data, 'approvedVersion')
+        && optStr(data, 'approvedByUid', 128)
+        && optStr(data, 'approvedByEmail', 254)
+        && optStr(data, 'approvedAt', 64)
+        && optInt(data, 'eligibleCount')
+        && optInt(data, 'sentCount')
+        && optInt(data, 'failedCount')
+        && optStr(data, 'lastSendError', 500)
+        && data.updatedAt is string && data.updatedAt.size() <= 64;
+    }
+
+    function isValidCampaignAudience(data) {
+      return hasValidTenantHeader(data)
+        && data.keys().hasAll(['id', 'restaurantId', 'ownerUid', 'campaignId', 'customerId', 'channel', 'consentVerified', 'deliveryStatus', 'createdAt'])
+        && data.keys().hasOnly(['id', 'restaurantId', 'ownerUid', 'campaignId', 'customerId', 'channel', 'consentVerified', 'deliveryStatus', 'createdAt'])
+        && data.campaignId is int && data.campaignId > 0
+        && data.customerId is int && data.customerId > 0
+        && data.channel in ['whatsapp', 'sms', 'email']
+        && data.consentVerified is bool
+        && data.deliveryStatus in ['eligible', 'blocked_no_consent', 'sent', 'failed']
+        && data.createdAt is string && data.createdAt.size() <= 64;
+    }
+
+    function isValidCustomerJourney(data) {
+      return hasValidTenantHeader(data)
+        && data.keys().hasAll(['id', 'restaurantId', 'ownerUid', 'name', 'triggerType', 'channel', 'templateCopy', 'active', 'requireOwnerApproval', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'restaurantId', 'ownerUid', 'name', 'triggerType', 'channel', 'templateCopy', 'active', 'requireOwnerApproval', 'updatedAt'])
+        && data.name is string && data.name.size() > 0 && data.name.size() <= 160
+        && data.triggerType in ['new_signup', 'post_visit_feedback', 'winback_30d', 'loyal_milestone', 'birthday', 'referral_reward']
+        && data.channel in ['whatsapp', 'sms', 'email']
+        && data.templateCopy is string && data.templateCopy.size() <= 2000
+        && data.active is bool
+        && data.requireOwnerApproval is bool
+        && data.updatedAt is string && data.updatedAt.size() <= 64;
+    }
+
+    function isValidJourneyExecution(data) {
+      return hasValidTenantHeader(data)
+        && data.keys().hasAll(['id', 'restaurantId', 'ownerUid', 'journeyId', 'customerId', 'status', 'recommendedMessage', 'createdAt'])
+        && data.keys().hasOnly(['id', 'restaurantId', 'ownerUid', 'journeyId', 'customerId', 'status', 'recommendedMessage', 'createdAt'])
+        && data.journeyId is int && data.journeyId > 0
+        && data.customerId is int && data.customerId > 0
+        && data.status in ['prepared_recommendation', 'awaiting_owner_approval', 'approved', 'dismissed', 'sent', 'blocked_no_consent']
+        && data.recommendedMessage is string && data.recommendedMessage.size() <= 2000
+        && data.createdAt is string && data.createdAt.size() <= 64;
+    }
+
+    function isValidCustomerMessage(data) {
+      return hasValidTenantHeader(data)
+        && data.keys().hasAll(['id', 'restaurantId', 'ownerUid', 'customerId', 'channel', 'body', 'status', 'createdAt'])
+        && data.keys().hasOnly(['id', 'restaurantId', 'ownerUid', 'customerId', 'campaignId', 'channel', 'body', 'status', 'providerMessageId', 'errorMessage', 'createdAt'])
+        && data.customerId is int && data.customerId > 0
+        && optInt(data, 'campaignId')
+        && data.channel in ['whatsapp', 'sms', 'email']
+        && data.body is string && data.body.size() <= 4000
+        && data.status in ['sent', 'failed', 'blocked_no_consent', 'blocked_provider_unconfigured']
+        && optStr(data, 'providerMessageId', 240)
+        && optStr(data, 'errorMessage', 500)
+        && data.createdAt is string && data.createdAt.size() <= 64;
+    }
+
+    function isValidWhatsappMessage(data) {
+      return hasValidTenantHeader(data)
+        && data.keys().hasAll(['id', 'restaurantId', 'ownerUid', 'customerPhone', 'customerName', 'direction', 'messageType', 'body', 'status', 'createdAt'])
+        && data.keys().hasOnly([
+          'id', 'restaurantId', 'ownerUid', 'customerPhone', 'customerName', 'waId',
+          'direction', 'messageType', 'body', 'wamid', 'deliveryMode', 'status',
+          'statusError', 'statusUpdatedAt', 'mediaMetadata', 'readByOperator',
+          'customerId', 'aiSuggestion', 'intent', 'escalated', 'repliedAt',
+          'idempotencyKey', 'createdAt'
+        ])
+        && data.customerPhone is string && data.customerPhone.size() > 0 && data.customerPhone.size() <= 32
+        && data.customerName is string && data.customerName.size() > 0 && data.customerName.size() <= 160
+        && optStr(data, 'waId', 64)
+        && data.direction in ['inbound', 'outbound']
+        && data.messageType in ['text', 'image', 'video', 'audio', 'document', 'location', 'interactive', 'template']
+        && data.body is string && data.body.size() <= 4000
+        && optStr(data, 'wamid', 240)
+        && (!('deliveryMode' in data) || data.deliveryMode == null || data.deliveryMode in ['meta_cloud_api', 'inbox_sandbox', 'meta_webhook', 'simulated_inbound'])
+        && data.status in ['received', 'sent', 'sandbox_queued', 'delivered', 'read', 'failed']
+        && optStr(data, 'statusError', 500)
+        && optStr(data, 'statusUpdatedAt', 64)
+        && (!('mediaMetadata' in data) || data.mediaMetadata == null || data.mediaMetadata is map)
+        && optBool(data, 'readByOperator')
+        && optInt(data, 'customerId')
+        && (!('aiSuggestion' in data) || data.aiSuggestion == null || data.aiSuggestion is map)
+        && optStr(data, 'intent', 60)
+        && optBool(data, 'escalated')
+        && optStr(data, 'repliedAt', 64)
+        && optStr(data, 'idempotencyKey', 160)
+        && data.createdAt is string && data.createdAt.size() <= 64;
+    }
+
+    function isValidWhatsappAutoReply(data) {
+      return hasValidTenantHeader(data)
+        && data.keys().hasAll(['id', 'restaurantId', 'ownerUid', 'title', 'category', 'matchType', 'keywords', 'replyBody', 'language', 'priority', 'active', 'requireManualReview', 'triggerCount', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'restaurantId', 'ownerUid', 'title', 'category', 'matchType', 'keywords', 'replyBody', 'language', 'priority', 'active', 'requireManualReview', 'triggerCount', 'lastTriggeredAt', 'createdAt', 'updatedAt'])
+        && data.title is string && data.title.size() > 0 && data.title.size() <= 160
+        && data.category in ['reservations', 'hours_location', 'menu_specials', 'takeaway_delivery', 'catering', 'support', 'custom']
+        && data.matchType in ['keywords', 'contains_all', 'exact', 'fallback']
+        && data.keywords is list && data.keywords.size() <= 20
+        && data.replyBody is string && data.replyBody.size() > 0 && data.replyBody.size() <= 2000
+        && data.language in ['en', 'ta', 'bilingual']
+        && data.priority is int && data.priority >= 1 && data.priority <= 999
+        && data.active is bool
+        && data.requireManualReview is bool
+        && data.triggerCount is int && data.triggerCount >= 0
+        && (!('lastTriggeredAt' in data) || data.lastTriggeredAt == null || (data.lastTriggeredAt is string && data.lastTriggeredAt.size() <= 64))
+        && data.createdAt is string && data.createdAt.size() <= 64
+        && data.updatedAt is string && data.updatedAt.size() <= 64;
+    }
+
+    function isValidCustomerFeedback(data) {
+      return hasValidTenantHeader(data)
+        && data.keys().hasAll(['id', 'restaurantId', 'ownerUid', 'guestName', 'rating', 'comment', 'source', 'resolutionStatus', 'createdAt'])
+        && data.keys().hasOnly(['id', 'restaurantId', 'ownerUid', 'customerId', 'guestName', 'rating', 'category', 'comment', 'source', 'resolutionStatus', 'linkedReviewId', 'createdAt'])
+        && (!('customerId' in data) || data.customerId == null || data.customerId is int)
+        && data.guestName is string && data.guestName.size() > 0 && data.guestName.size() <= 160
+        && data.rating is int && data.rating >= 1 && data.rating <= 5
+        && (!('category' in data) || (data.category is string && data.category.size() <= 80))
+        && data.comment is string && data.comment.size() <= 4000
+        && data.source in ['qr_form', 'kiosk', 'staff_logged']
+        && data.resolutionStatus in ['open', 'in_review', 'resolved']
+        && (!('linkedReviewId' in data) || data.linkedReviewId == null || data.linkedReviewId is int)
+        && data.createdAt is string && data.createdAt.size() <= 64;
+    }
+
+    function isValidCustomerActivity(data) {
+      return hasValidTenantHeader(data)
+        && data.keys().hasAll(['id', 'restaurantId', 'ownerUid', 'customerId', 'activityType', 'summary', 'createdAt'])
+        && data.keys().hasOnly(['id', 'restaurantId', 'ownerUid', 'customerId', 'activityType', 'summary', 'metadata', 'createdAt'])
+        && data.customerId is int && data.customerId > 0
+        && data.activityType is string && data.activityType.size() > 0 && data.activityType.size() <= 80
+        && data.summary is string && data.summary.size() > 0 && data.summary.size() <= 500
+        && (!('metadata' in data) || data.metadata is map)
+        && data.createdAt is string && data.createdAt.size() <= 64;
+    }
+
+    function isValidCustomerImportAudit(data) {
+      return hasValidTenantHeader(data)
+        && data.keys().hasAll(['id', 'restaurantId', 'ownerUid', 'operationType', 'actorUid', 'recordsProcessed', 'createdAt'])
+        && data.keys().hasOnly([
+          'id', 'restaurantId', 'ownerUid', 'operationType', 'actorUid', 'recordsProcessed',
+          'recordsLinked', 'anonymousSkipped', 'duplicatesSkipped', 'details', 'createdAt'
+        ])
+        && data.operationType in ['customer_import', 'pos_customer_sync', 'data_export', 'data_erasure']
+        && isValidId(data.actorUid)
+        && data.recordsProcessed is int
+        && (!('recordsLinked' in data) || data.recordsLinked is int)
+        && (!('anonymousSkipped' in data) || data.anonymousSkipped is int)
+        && (!('duplicatesSkipped' in data) || data.duplicatesSkipped is int)
+        && (!('details' in data) || data.details == null || (data.details is string && data.details.size() <= 1000))
+        && data.createdAt is string && data.createdAt.size() <= 64;
+    }
+
+    function isValidQrAcquisitionForm(data) {
+      return hasValidTenantHeader(data)
+        && data.keys().hasAll(['id', 'restaurantId', 'ownerUid', 'title', 'formType', 'policyVersion', 'active', 'createdAt'])
+        && data.keys().hasOnly(['id', 'restaurantId', 'ownerUid', 'title', 'formType', 'locationName', 'policyVersion', 'active', 'submissionsCount', 'createdAt'])
+        && data.title is string && data.title.size() > 0 && data.title.size() <= 160
+        && data.formType in ['customer_signup', 'feedback', 'loyalty_join']
+        && (!('locationName' in data) || data.locationName == null || (data.locationName is string && data.locationName.size() <= 160))
+        && data.policyVersion is string && data.policyVersion.size() > 0 && data.policyVersion.size() <= 40
+        && data.active is bool
+        && (!('submissionsCount' in data) || data.submissionsCount is int)
+        && data.createdAt is string && data.createdAt.size() <= 64;
+    }
+
+    function isValidStudioEntity(data) {
+      return hasValidTenantHeader(data)
+        && data.size() <= 60;
+    }
+
+    function isValidReviewResponderReview(d) {
+      return hasValidTenantHeader(d)
+        && d.keys().hasOnly([
+          'id', 'restaurantId', 'ownerUid', 'source', 'externalReviewId', 'dedupeKey',
+          'authorName', 'rating', 'sentiment', 'comment', 'reviewDate', 'mode',
+          'replyStatus', 'apiPostingSupported', 'whatsappAlertStatus',
+          'whatsappAlertSentAt', 'whatsappAlertPreview', 'createdAt', 'updatedAt'
+        ])
+        && d.source in ['google_business', 'facebook']
+        && d.externalReviewId is string && d.dedupeKey is string
+        && d.rating is int && d.rating >= 1 && d.rating <= 5
+        && d.sentiment in ['positive', 'neutral', 'negative']
+        && d.mode in ['test', 'live']
+        && d.replyStatus in ['posted', 'pending_approval', 'manual_copy_needed', 'rejected']
+        && d.whatsappAlertStatus in ['not_needed', 'sent_live', 'simulated_test_mode', 'failed']
+        && optStr(d, 'whatsappAlertPreview', 4000);
+    }
+
+    function isValidReviewResponderReply(d) {
+      return hasValidTenantHeader(d)
+        && d.keys().hasOnly([
+          'id', 'restaurantId', 'ownerUid', 'reviewId', 'dedupeKey', 'source', 'rating',
+          'sentiment', 'replyTextTamil', 'replyTextEnglish', 'combinedReplyText', 'whatsappLink',
+          'status', 'deliveryChannel', 'manualCopyRequired', 'autoReplied', 'whatsappAlertSent',
+          'approvedByEmail', 'approvedAt', 'postedAt', 'rejectedAt', 'rejectionReason',
+          'createdAt', 'updatedAt'
+        ])
+        && d.reviewId is int && d.dedupeKey is string
+        && d.source in ['google_business', 'facebook']
+        && d.rating is int && d.rating >= 1 && d.rating <= 5
+        && d.sentiment in ['positive', 'neutral', 'negative']
+        && d.replyTextTamil is string && d.replyTextEnglish is string && d.combinedReplyText is string
+        && d.status in ['posted', 'pending_approval', 'manual_copy_needed', 'rejected']
+        && d.deliveryChannel in ['google_api', 'google_test_simulated', 'facebook_manual_paste', 'not_sent'];
+    }
+
+    function isValidReviewResponderSyncLog(d) {
+      return hasValidTenantHeader(d)
+        && d.keys().hasOnly([
+          'id', 'restaurantId', 'ownerUid', 'trigger', 'mode', 'checkedAt',
+          'newReviewsFound', 'autoRepliedCount', 'pendingApprovalCount', 'manualCopyCount',
+          'skippedDuplicatesCount', 'whatsappAlertsSent', 'status', 'note', 'createdAt'
+        ])
+        && d.trigger in ['scheduled_15m', 'manual_check', 'test_seed', 'simulate_review']
+        && d.mode in ['test', 'live']
+        && d.status in ['success', 'error'];
+    }
+
+    function isValidReviewResponderTemplate(d) {
+      return hasValidTenantHeader(d)
+        && d.keys().hasOnly([
+          'id', 'restaurantId', 'ownerUid',
+          'positiveTemplateTamil', 'positiveTemplateEnglish',
+          'neutralTemplateTamil', 'neutralTemplateEnglish',
+          'whatsappLink', 'useTemplatesForAutoReply', 'createdAt', 'updatedAt'
+        ])
+        && d.positiveTemplateTamil is string && d.positiveTemplateTamil.size() > 0 && d.positiveTemplateTamil.size() <= 1500
+        && d.positiveTemplateEnglish is string && d.positiveTemplateEnglish.size() > 0 && d.positiveTemplateEnglish.size() <= 1500
+        && d.neutralTemplateTamil is string && d.neutralTemplateTamil.size() > 0 && d.neutralTemplateTamil.size() <= 1500
+        && d.neutralTemplateEnglish is string && d.neutralTemplateEnglish.size() > 0 && d.neutralTemplateEnglish.size() <= 1500
+        && d.whatsappLink is string && d.whatsappLink.size() > 0 && d.whatsappLink.size() <= 120
+        && d.useTemplatesForAutoReply is bool;
+    }
+
+    function isMasterCol(c) {
+      return c in ['backupManifests', 'appPreferences', 'systemHealthSnapshots', 'publishingJobs', 'ecosystemRecords', 'customer_feedback_unified'];
+    }
+
+    function isValidMasterSubdoc(col, d) {
+      return isNotDashboardChatAgentWrite(d)
+        && d.restaurantId is int && d.restaurantId > 0
+        && isValidId(d.ownerUid) && d.ownerUid == request.auth.uid
+        && d.size() <= 60
+        && (
+          (col == 'backupManifests' && d.verified is bool)
+          || (col == 'appPreferences' && d.theme in ['light', 'dark'])
+          || (col == 'systemHealthSnapshots' && d.overallStatus is string)
+          || (col == 'publishingJobs' && d.channel is string)
+          || (col == 'ecosystemRecords' && d.recordType is string)
+          || (col == 'customer_feedback_unified' && d.requiresOwnerApproval is bool)
+        );
+    }
+
+    match /users/{uid} {
+      allow get: if isValidId(uid) && isOwner(uid);
+      allow list: if isVerifiedUser() && resource.data.uid == request.auth.uid;
+      allow create: if isValidId(uid) && isOwner(uid) && isValidUser(incoming());
+      allow update: if isValidId(uid) && isOwner(uid) && isValidUser(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'name', 'defaultOrganisationId', 'updatedAt']);
+      allow delete: if isValidId(uid) && isOwner(uid);
+    }
+
+    match /organisations/{orgId} {
+      allow get: if isValidId(orgId) && isVerifiedUser() && existing().ownerUid == request.auth.uid;
+      allow list: if isVerifiedUser() && resource.data.ownerUid == request.auth.uid;
+      allow create: if isValidId(orgId) && isVerifiedUser() && isValidOrganisation(incoming());
+      allow update: if isValidId(orgId) && isVerifiedUser() && existing().ownerUid == request.auth.uid
+        && isValidOrganisation(incoming())
+        && incoming().id == existing().id
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'plan']);
+      allow delete: if isValidId(orgId) && isVerifiedUser() && existing().ownerUid == request.auth.uid;
+
+      match /members/{memberId} {
+        allow get: if isValidId(orgId) && isValidId(memberId) && isVerifiedUser()
+          && (existing().ownerUid == request.auth.uid || existing().userUid == request.auth.uid);
+        allow list: if isVerifiedUser() && resource.data.ownerUid == request.auth.uid;
+        allow create: if isValidId(orgId) && isValidId(memberId) && isOrgOwner(orgId) && isValidMember(incoming());
+        allow update: if isValidId(orgId) && isValidId(memberId) && isOrgOwner(orgId) && isValidMember(incoming())
+          && incoming().id == existing().id
+          && incoming().organisationId == existing().organisationId
+          && incoming().ownerUid == existing().ownerUid
+          && incoming().createdAt == existing().createdAt
+          && incoming().diff(existing()).affectedKeys().hasOnly(['role', 'status', 'displayName', 'email']);
+        allow delete: if isValidId(orgId) && isValidId(memberId) && isOrgOwner(orgId);
+      }
+
+      match /auditLogs/{logId} {
+        allow get: if isValidId(orgId) && isValidId(logId) && isVerifiedUser() && existing().ownerUid == request.auth.uid;
+        allow list: if isVerifiedUser() && resource.data.ownerUid == request.auth.uid;
+        allow create: if isValidId(orgId) && isValidId(logId) && isOrgOwner(orgId) && isValidAuditLog(incoming());
+        allow update: if false;
+        allow delete: if false;
+      }
+    }
+
+    match /restaurants/{restaurantId} {
+      allow get: if isValidId(restaurantId) && isVerifiedUser() && existing().ownerUid == request.auth.uid;
+      allow list: if isVerifiedUser() && resource.data.ownerUid == request.auth.uid;
+      allow create: if isValidId(restaurantId) && isVerifiedUser() && isValidRestaurant(incoming());
+      allow update: if isValidId(restaurantId) && isVerifiedUser() && existing().ownerUid == request.auth.uid
+        && isValidRestaurant(incoming())
+        && incoming().id == existing().id
+        && incoming().organisationId == existing().organisationId
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'name', 'cuisineCategories', 'services', 'brandDescription', 'brandVoice',
+          'targetCustomers', 'serviceArea', 'languages', 'brandColors', 'website',
+          'logoUrl', 'coverImageUrl', 'updatedAt'
+        ]);
+      allow delete: if isValidId(restaurantId) && isVerifiedUser() && existing().ownerUid == request.auth.uid;
+
+      match /credentials/{credentialId} {
+        allow get: if isValidId(restaurantId) && isValidId(credentialId) && isAuthenticatedRestaurantOwner(restaurantId);
+        allow list: if isSignedIn() && resource.data.ownerUid == request.auth.uid;
+        allow create: if isValidId(restaurantId) && isValidId(credentialId) && isAuthenticatedRestaurantOwner(restaurantId)
+          && isValidCredentialDoc(incoming());
+        allow update: if isValidId(restaurantId) && isValidId(credentialId) && isAuthenticatedRestaurantOwner(restaurantId)
+          && existing().ownerUid == request.auth.uid
+          && isValidCredentialDoc(incoming())
+          && incoming().restaurantId == existing().restaurantId
+          && incoming().ownerUid == existing().ownerUid
+          && incoming().provider == existing().provider
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'id', 'encryptedPayload', 'iv', 'authTag', 'tokenScope', 'expiresAt', 'updatedAt'
+          ]);
+        allow delete: if isValidId(restaurantId) && isValidId(credentialId) && isAuthenticatedRestaurantOwner(restaurantId);
+      }
+
+      match /locations/{docId} {
+        allow get: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
+        allow list: if isVerifiedUser() && resource.data.ownerUid == request.auth.uid;
+        allow create: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidLocation(incoming());
+        allow update: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidLocation(incoming())
+          && hasTenantImm()
+          && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'address', 'city', 'phone', 'email', 'openingHours', 'isPrimary']);
+        allow delete: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
+      }
+
+      match /menuItems/{docId} {
+        allow get: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
+        allow list: if isVerifiedUser() && resource.data.ownerUid == request.auth.uid;
+        allow create: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidMenuItem(incoming());
+        allow update: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidMenuItem(incoming())
+          && hasTenantImm()
+          && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'tamilName', 'category', 'price', 'description', 'isSignature']);
+        allow delete: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
+      }
+
+      match /integrations/{integrationId} {
+        allow get: if isValidId(restaurantId) && isValidId(integrationId) && isAuthenticatedRestaurantOwner(restaurantId);
+        allow list: if isSignedIn() && resource.data.ownerUid == request.auth.uid;
+        allow create: if isValidId(restaurantId) && isValidId(integrationId) && isAuthenticatedRestaurantOwner(restaurantId) && isValidIntegration(incoming());
+        allow update: if isValidId(restaurantId) && isValidId(integrationId) && isAuthenticatedRestaurantOwner(restaurantId) && isValidIntegration(incoming())
+          && hasTenantImm() && incoming().provider == existing().provider
+          && incoming().diff(existing()).affectedKeys().hasOnly(['accountIdentity', 'status', 'permissions', 'lastSyncAt', 'tokenExpiresAt', 'metadata', 'updatedAt']);
+        allow delete: if isValidId(restaurantId) && isValidId(integrationId) && isAuthenticatedRestaurantOwner(restaurantId);
+      }
+
+      match /googleProfiles/{docId} {
+        allow get: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
+        allow list: if isVerifiedUser() && resource.data.ownerUid == request.auth.uid;
+        allow create: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidGoogleProfile(incoming());
+        allow update: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidGoogleProfile(incoming())
+          && hasTenantImm()
+          && incoming().diff(existing()).affectedKeys().hasOnly(['isVerifiedSource', 'placeName', 'completenessScore', 'auditChecks', 'performanceMetrics', 'lastAuditAt']);
+        allow delete: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
+      }
+
+      match /gbpSyncStates/{docId} {
+        allow get: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
+        allow list: if isVerifiedUser() && resource.data.ownerUid == request.auth.uid;
+        allow create: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidGbpSyncState(incoming());
+        allow update: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidGbpSyncState(incoming())
+          && incoming().restaurantId == existing().restaurantId
+          && incoming().ownerUid == existing().ownerUid
+          && incoming().business_profile_id == existing().business_profile_id
+          && incoming().created_at == existing().created_at
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'account_id', 'last_sync_started_at', 'last_successful_sync_at', 'next_sync_at',
+            'sync_status', 'retry_count', 'last_error', 'request_lock', 'updated_at'
+          ]);
+        allow delete: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
+      }
+
+      match /keywords/{docId} {
+        allow get: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
+        allow list: if isVerifiedUser() && resource.data.ownerUid == request.auth.uid;
+        allow create: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidKeyword(incoming());
+        allow update: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidKeyword(incoming())
+          && hasTenantImm()
+          && incoming().diff(existing()).affectedKeys().hasOnly(['term', 'tamilTerm', 'groupName', 'intent', 'language', 'opportunityScore', 'competitorRank', 'recommendation']);
+        allow delete: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
+      }
+
+      match /reviews/{docId} {
+        allow get: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
+        allow list: if isVerifiedUser() && resource.data.ownerUid == request.auth.uid;
+        allow create: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidReview(incoming());
+        allow update: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidReview(incoming())
+          && hasTenantImm()
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'sentiment', 'topics', 'complaintFlag', 'replyDraft', 'replyStatus',
+            'approvedByUid', 'approvedAt', 'publishedAt', 'workflowStatus', 'language',
+            'archivedAt', 'updatedAt', 'sourceDeleted', 'locationName'
+          ]);
+        allow delete: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
+      }
+
+      match /competitors/{docId} {
+        allow get: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
+        allow list: if isVerifiedUser() && resource.data.ownerUid == request.auth.uid;
+        allow create: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidCompetitor(incoming());
+        allow update: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidCompetitor(incoming())
+          && hasTenantImm()
+          && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'location', 'category', 'rating', 'reviewCount', 'sentimentSummary', 'verifiedFields', 'aiInferredNotes', 'lastSnapshotAt']);
+        allow delete: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
+      }
+
+      match /campaigns/{docId} {
+        allow get: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
+        allow list: if isVerifiedUser() && resource.data.ownerUid == request.auth.uid;
+        allow create: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidCampaign(incoming());
+        allow update: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidCampaign(incoming())
+          && hasTenantImm()
+          && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'objective', 'menuItem', 'offerDetails', 'targetAudience', 'language', 'tone', 'platform', 'campaignDate', 'status']);
+        allow delete: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
+      }
+
+      match /contentItems/{docId} {
+        allow get: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
+        allow list: if isVerifiedUser() && resource.data.ownerUid == request.auth.uid;
+        allow create: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidContentItem(incoming());
+        allow update: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidContentItem(incoming())
+          && hasTenantImm()
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'campaignId', 'title', 'platform', 'language', 'caption', 'hashtags', 'cta', 'imageConcept', 'imagePrompt',
+            'videoBrief', 'selectedAssetId', 'version', 'approvalStatus', 'approvedVersion', 'approvedByUid',
+            'approvedByEmail', 'approvedAt', 'rejectionReason', 'destinationAccount', 'publishIdempotencyKey',
+            'publishedPostUrl', 'publishResult', 'publishedAt', 'updatedAt'
+          ]);
+        allow delete: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
+      }
+
+      match /assets/{docId} {
+        allow get: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
+        allow list: if isVerifiedUser() && resource.data.ownerUid == request.auth.uid;
+        allow create: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidAsset(incoming());
+        allow update: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidAsset(incoming())
+          && hasTenantImm()
+          && incoming().diff(existing()).affectedKeys().hasOnly(['acceptanceStatus', 'campaignId']);
+        allow delete: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
+      }
+
+      match /approvalEvents/{docId} {
+        allow get: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
+        allow list: if isVerifiedUser() && resource.data.ownerUid == request.auth.uid;
+        allow create: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidApprovalEvent(incoming());
+        allow update: if false;
+        allow delete: if false;
+      }
+
+      match /aiRuns/{docId} {
+        allow get: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
+        allow list: if isVerifiedUser() && resource.data.ownerUid == request.auth.uid;
+        allow create: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidAiRun(incoming());
+        allow update: if false;
+        allow delete: if false;
+      }
+
+      match /recommendations/{docId} {
+        allow get: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
+        allow list: if isVerifiedUser() && resource.data.ownerUid == request.auth.uid;
+        allow create: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidRecommendation(incoming());
+        allow update: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidRecommendation(incoming())
+          && hasTenantImm()
+          && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'priority', 'weaknessFlag']);
+        allow delete: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
+      }
+
+      match /notifications/{docId} {
+        allow get: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
+        allow list: if isVerifiedUser() && resource.data.ownerUid == request.auth.uid;
+        allow create: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidNotification(incoming());
+        allow update: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidNotification(incoming())
+          && hasTenantImm()
+          && incoming().diff(existing()).affectedKeys().hasOnly(['isRead']);
+        allow delete: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
+      }
+
+      match /launchPlans/{docId} {
+        allow get: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
+        allow list: if isVerifiedUser() && resource.data.ownerUid == request.auth.uid;
+        allow create: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidLaunchPlan(incoming());
+        allow update: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidLaunchPlan(incoming())
+          && hasTenantImm()
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'openingDate', 'softLaunchDate', 'grandOpeningDate', 'totalBudget',
+            'targetDailyCovers', 'targetLaunchRevenue', 'postLaunchActualRevenue',
+            'postLaunchActualCovers', 'postLaunchAvgRating', 'postLaunchNotes', 'updatedAt'
+          ]);
+        allow delete: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
+      }
+
+      match /launchTasks/{docId} {
+        allow get: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
+        allow list: if isVerifiedUser() && resource.data.ownerUid == request.auth.uid;
+        allow create: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidLaunchTask(incoming());
+        allow update: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidLaunchTask(incoming())
+          && hasTenantImm()
+          && incoming().createdAt == existing().createdAt
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'title', 'phase', 'category', 'ownerName', 'priority', 'status',
+            'dueDate', 'reminderAt', 'isDailyTask', 'notes', 'updatedAt'
+          ]);
+        allow delete: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
+      }
+
+      match /launchActivities/{docId} {
+        allow get: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
+        allow list: if isVerifiedUser() && resource.data.ownerUid == request.auth.uid;
+        allow create: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidLaunchActivity(incoming());
+        allow update: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidLaunchActivity(incoming())
+          && hasTenantImm()
+          && incoming().createdAt == existing().createdAt
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'title', 'channel', 'activityDate', 'phase', 'status', 'estimatedCost',
+            'actualCost', 'notes', 'requiresOwnerApproval', 'ownerApprovedAt', 'updatedAt'
+          ]);
+        allow delete: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
+      }
+
+      match /launchBudgetItems/{docId} {
+        allow get: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
+        allow list: if isVerifiedUser() && resource.data.ownerUid == request.auth.uid;
+        allow create: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidLaunchBudgetItem(incoming());
+        allow update: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidLaunchBudgetItem(incoming())
+          && hasTenantImm()
+          && incoming().createdAt == existing().createdAt
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'category', 'itemName', 'plannedAmount', 'actualAmount', 'vendor', 'paymentStatus', 'dueDate', 'updatedAt'
+          ]);
+        allow delete: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
+      }
+
+      match /growthGoals/{docId} {
+        allow get: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
+        allow list: if isVerifiedUser() && resource.data.ownerUid == request.auth.uid;
+        allow create: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidGrowthGoal(incoming());
+        allow update: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidGrowthGoal(incoming())
+          && hasTenantImm()
+          && incoming().createdAt == existing().createdAt
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'metricType', 'title', 'horizon', 'periodLabel', 'baselineValue', 'targetValue',
+            'currentValue', 'unit', 'deadline', 'status', 'correctiveAction', 'notes', 'updatedAt'
+          ]);
+        allow delete: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
+      }
+
+      match /posSalesSummaries/{docId} {
+        allow get: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
+        allow list: if isVerifiedUser() && resource.data.ownerUid == request.auth.uid;
+        allow create: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidPosSalesSummary(incoming());
+        allow update: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidPosSalesSummary(incoming())
+          && hasTenantImm()
+          && incoming().dedupeKey == existing().dedupeKey
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'grossSales', 'netSales', 'taxAmount', 'discountAmount', 'orderCount',
+            'avgOrderValue', 'dineInOrders', 'takeawayOrders', 'uniqueCustomers',
+            'repeatCustomers', 'peakHour', 'hourlyOrders', 'syncedAt'
+          ]);
+        allow delete: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
+      }
+
+      match /posProductStats/{docId} {
+        allow get: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
+        allow list: if isVerifiedUser() && resource.data.ownerUid == request.auth.uid;
+        allow create: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidPosProductStat(incoming());
+        allow update: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidPosProductStat(incoming())
+          && hasTenantImm()
+          && incoming().dedupeKey == existing().dedupeKey
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'itemName', 'category', 'unitsSold', 'revenue', 'avgUnitPrice', 'syncedAt'
+          ]);
+        allow delete: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
+      }
+
+      match /posSyncLogs/{docId} {
+        allow get: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
+        allow list: if isVerifiedUser() && resource.data.ownerUid == request.auth.uid;
+        allow create: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidPosSyncLog(incoming());
+        allow update: if false;
+        allow delete: if false;
+      }
+
+      match /consultantThreads/{docId} {
+        allow get: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
+        allow list: if isVerifiedUser() && resource.data.ownerUid == request.auth.uid;
+        allow create: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidConsultantThread(incoming());
+        allow update: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidConsultantThread(incoming())
+          && hasTenantImm()
+          && incoming().createdAt == existing().createdAt
+          && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'language', 'focusArea', 'messageCount', 'updatedAt']);
+        allow delete: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
+      }
+
+      match /consultantMessages/{docId} {
+        allow get: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
+        allow list: if isVerifiedUser() && resource.data.ownerUid == request.auth.uid;
+        allow create: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidConsultantMessage(incoming());
+        allow update: if false;
+        allow delete: if false;
+      }
+
+      match /externalActionApprovals/{docId} {
+        allow get: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
+        allow list: if isVerifiedUser() && resource.data.ownerUid == request.auth.uid;
+        allow create: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidExternalActionApproval(incoming());
+        allow update: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidExternalActionApproval(incoming())
+          && hasTenantImm()
+          && incoming().createdAt == existing().createdAt
+          && existing().status == 'pending_owner_approval'
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'status', 'approvedByEmail', 'decidedAt', 'executionNote', 'updatedAt'
+          ]);
+        allow delete: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
+      }
+
+      match /posPaymentSummaries/{docId} {
+        allow get: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
+        allow list: if isVerifiedUser() && resource.data.ownerUid == request.auth.uid;
+        allow create: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidPosPaymentSummary(incoming());
+        allow update: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidPosPaymentSummary(incoming())
+          && hasTenantImm()
+          && incoming().dedupeKey == existing().dedupeKey
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'cashCollected', 'upiCollected', 'cardCollected', 'otherCollected',
+            'refundsCash', 'refundsUpi', 'refundsCard',
+            'cashDrawerExpected', 'cashDrawerActual',
+            'upiSettlementExpected', 'upiSettlementActual', 'syncedAt'
+          ]);
+        allow delete: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
+      }
+
+      match /posRecipesBom/{docId} {
+        allow get: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
+        allow list: if isVerifiedUser() && resource.data.ownerUid == request.auth.uid;
+        allow create: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidPosRecipeBom(incoming());
+        allow update: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidPosRecipeBom(incoming())
+          && hasTenantImm()
+          && incoming().dedupeKey == existing().dedupeKey
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'itemName', 'isSubRecipe', 'yieldPct', 'portionYieldCount', 'ingredients', 'syncedAt'
+          ]);
+        allow delete: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
+      }
+
+      match /posPurchaseLots/{docId} {
+        allow get: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
+        allow list: if isVerifiedUser() && resource.data.ownerUid == request.auth.uid;
+        allow create: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidPosPurchaseLot(incoming());
+        allow update: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidPosPurchaseLot(incoming())
+          && hasTenantImm()
+          && incoming().dedupeKey == existing().dedupeKey
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'remainingQty', 'expiryDate', 'syncedAt'
+          ]);
+        allow delete: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
+      }
+
+      match /posStockMovements/{docId} {
+        allow get: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
+        allow list: if isVerifiedUser() && resource.data.ownerUid == request.auth.uid;
+        allow create: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidPosStockMovement(incoming());
+        allow update: if false;
+        allow delete: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
+      }
+
+      match /posOperatingExpenses/{docId} {
+        allow get: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
+        allow list: if isVerifiedUser() && resource.data.ownerUid == request.auth.uid;
+        allow create: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidPosOperatingExpense(incoming());
+        allow update: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidPosOperatingExpense(incoming())
+          && hasTenantImm()
+          && incoming().dedupeKey == existing().dedupeKey
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'amount', 'description', 'vendor', 'syncedAt'
+          ]);
+        allow delete: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
+      }
+
+      match /intelligenceReports/{docId} {
+        allow get: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
+        allow list: if isVerifiedUser() && resource.data.ownerUid == request.auth.uid;
+        allow create: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidIntelligenceReport(incoming());
+        allow update: if false;
+        allow delete: if false;
+      }
+
+      match /reviewSources/{docId} {
+        allow get: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
+        allow list: if isVerifiedUser() && resource.data.ownerUid == request.auth.uid;
+        allow create: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidReviewSource(incoming());
+        allow update: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidReviewSource(incoming())
+          && hasTenantImm()
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'displayName', 'connectionStatus', 'accountIdentity', 'syncCursor', 'lastSyncAt',
+            'lastError', 'totalSynced', 'autoAnalyse', 'defaultReplyLanguage', 'updatedAt'
+          ]);
+        allow delete: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
+      }
+
+      match /reviewAnalyses/{docId} {
+        allow get: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
+        allow list: if isVerifiedUser() && resource.data.ownerUid == request.auth.uid;
+        allow create: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidReviewAnalysis(incoming());
+        allow update: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidReviewAnalysis(incoming())
+          && hasTenantImm()
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'sentiment', 'sentimentScore', 'confidenceScore', 'mainTopic', 'secondaryTopics',
+            'categories', 'intentType', 'isComplaint', 'isAppreciation', 'isSuggestion',
+            'hasPurchaseIntent', 'mentionedProducts', 'seriousAlertFlag', 'seriousAlertType',
+            'seriousAlertReason', 'requiresAdminApproval', 'summary', 'customerComplaint',
+            'positiveFeedback', 'urgency', 'operationalImprovement', 'suggestedOwnerAction',
+            'detectedLanguage', 'recurringPatternKey', 'modelName', 'analysedAt'
+          ]);
+        allow delete: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
+      }
+
+      match /reviewResponses/{docId} {
+        allow get: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
+        allow list: if isVerifiedUser() && resource.data.ownerUid == request.auth.uid;
+        allow create: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidReviewResponse(incoming());
+        allow update: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidReviewResponse(incoming())
+          && hasTenantImm()
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'version', 'language', 'draftText', 'destinationPlatform', 'status', 'approvedVersion',
+            'approvedDestination', 'approvedByUid', 'approvedByEmail', 'approvedAt', 'rejectionReason',
+            'providerPublishId', 'providerResponse', 'publishedAt', 'updatedAt'
+          ]);
+        allow delete: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
+      }
+
+      match /reviewResponseApprovals/{docId} {
+        allow get: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
+        allow list: if isVerifiedUser() && resource.data.ownerUid == request.auth.uid;
+        allow create: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidReviewResponseApproval(incoming());
+        allow update: if false;
+        allow delete: if false;
+      }
+
+      match /reviewResponseTemplates/{docId} {
+        allow get: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
+        allow list: if isVerifiedUser() && resource.data.ownerUid == request.auth.uid;
+        allow create: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidReviewResponseTemplate(incoming());
+        allow update: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidReviewResponseTemplate(incoming())
+          && hasTenantImm()
+          && incoming().createdAt == existing().createdAt
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'title', 'category', 'language', 'body', 'usageCount', 'updatedAt'
+          ]);
+        allow delete: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
+      }
+
+      match /reviewSyncLogs/{docId} {
+        allow get: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
+        allow list: if isVerifiedUser() && resource.data.ownerUid == request.auth.uid;
+        allow create: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidReviewSyncLog(incoming());
+        allow update: if false;
+        allow delete: if false;
+      }
+
+      match /reviewCorrectiveActions/{docId} {
+        allow get: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
+        allow list: if isVerifiedUser() && resource.data.ownerUid == request.auth.uid;
+        allow create: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidReviewCorrectiveAction(incoming());
+        allow update: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidReviewCorrectiveAction(incoming())
+          && hasTenantImm()
+          && incoming().createdAt == existing().createdAt
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'title', 'description', 'category', 'alertType', 'severity', 'assignee',
+            'dueDate', 'status', 'linkedReviewIds', 'resolutionNotes', 'resolvedAt', 'updatedAt'
+          ]);
+        allow delete: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
+      }
+
+      match /reviewExperienceSettings/{docId} {
+        allow get: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
+        allow list: if isVerifiedUser() && resource.data.ownerUid == request.auth.uid;
+        allow create: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidReviewExperienceSetting(incoming());
+        allow update: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidReviewExperienceSetting(incoming())
+          && hasTenantImm()
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'autoReplyLowRiskPositive', 'autoReplyMinRating', 'autoAnalyseOnSync',
+            'scheduledSyncEnabled', 'syncIntervalMinutes', 'defaultReplyLanguage',
+            'alertOnHygieneFoodSafety', 'alertOnStaffMisconduct', 'recurringComplaintThreshold', 'updatedAt'
+          ]);
+        allow delete: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
+      }
+
+      match /customers/{docId} {
+        allow get: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
+        allow list: if isVerifiedUser() && resource.data.ownerUid == request.auth.uid;
+        allow create: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidCustomer(incoming());
+        allow update: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidCustomer(incoming())
+          && hasTenantImm()
+          && incoming().createdAt == existing().createdAt
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'fullName', 'phone', 'normalizedPhone', 'email', 'normalizedEmail', 'preferredLanguage',
+            'posCustomerRef', 'birthday', 'anniversary', 'dietaryPreferences', 'favouriteItems',
+            'tags', 'notes', 'visitsCount', 'totalSpend', 'avgOrderValue', 'lastVisitAt',
+            'firstVisitAt', 'status', 'erasedAt', 'updatedAt'
+          ]);
+        allow delete: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
+      }
+
+      match /customerIdentities/{docId} {
+        allow get: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
+        allow list: if isVerifiedUser() && resource.data.ownerUid == request.auth.uid;
+        allow create: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidCustomerIdentity(incoming());
+        allow update: if false;
+        allow delete: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
+      }
+
+      match /customerConsents/{docId} {
+        allow get: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
+        allow list: if isVerifiedUser() && resource.data.ownerUid == request.auth.uid;
+        allow create: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidCustomerConsent(incoming());
+        allow update: if false;
+        allow delete: if false;
+      }
+
+      match /communicationPreferences/{docId} {
+        allow get: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
+        allow list: if isVerifiedUser() && resource.data.ownerUid == request.auth.uid;
+        allow create: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidCommunicationPreference(incoming());
+        allow update: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidCommunicationPreference(incoming())
+          && hasTenantImm()
+          && incoming().customerId == existing().customerId
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'whatsappOptIn', 'smsOptIn', 'emailOptIn', 'doNotContact', 'preferredLanguage', 'updatedAt'
+          ]);
+        allow delete: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
+      }
+
+      match /customerEvents/{docId} {
+        allow get: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
+        allow list: if isVerifiedUser() && resource.data.ownerUid == request.auth.uid;
+        allow create: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidCustomerEvent(incoming());
+        allow update: if false;
+        allow delete: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
+      }
+
+      match /customerSegments/{docId} {
+        allow get: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
+        allow list: if isVerifiedUser() && resource.data.ownerUid == request.auth.uid;
+        allow create: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidCustomerSegment(incoming());
+        allow update: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidCustomerSegment(incoming())
+          && hasTenantImm()
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'name', 'description', 'rules', 'memberCount', 'updatedAt'
+          ]);
+        allow delete: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
+      }
+
+      match /segmentMemberships/{docId} {
+        allow get: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
+        allow list: if isVerifiedUser() && resource.data.ownerUid == request.auth.uid;
+        allow create: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidSegmentMembership(incoming());
+        allow update: if false;
+        allow delete: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
+      }
+
+      match /loyaltyAccounts/{docId} {
+        allow get: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
+        allow list: if isVerifiedUser() && resource.data.ownerUid == request.auth.uid;
+        allow create: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidLoyaltyAccount(incoming());
+        allow update: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidLoyaltyAccount(incoming())
+          && hasTenantImm()
+          && incoming().customerId == existing().customerId
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'pointsBalance', 'lifetimeEarned', 'lifetimeRedeemed', 'lifetimeExpired', 'tier', 'updatedAt'
+          ]);
+        allow delete: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
+      }
+
+      match /loyaltyTransactions/{docId} {
+        allow get: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
+        allow list: if isVerifiedUser() && resource.data.ownerUid == request.auth.uid;
+        allow create: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidLoyaltyTransaction(incoming());
+        allow update: if false;
+        allow delete: if false;
+      }
+
+      match /loyaltyRewards/{docId} {
+        allow get: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
+        allow list: if isVerifiedUser() && resource.data.ownerUid == request.auth.uid;
+        allow create: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidLoyaltyReward(incoming());
+        allow update: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidLoyaltyReward(incoming())
+          && hasTenantImm()
+          && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'tamilTitle', 'pointsCost', 'description', 'active']);
+        allow delete: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
+      }
+
+      match /membershipPlans/{docId} {
+        allow get: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
+        allow list: if isVerifiedUser() && resource.data.ownerUid == request.auth.uid;
+        allow create: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidMembershipPlan(incoming());
+        allow update: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidMembershipPlan(incoming())
+          && hasTenantImm()
+          && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'price', 'durationDays', 'benefits', 'active']);
+        allow delete: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
+      }
+
+      match /customerMemberships/{docId} {
+        allow get: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
+        allow list: if isVerifiedUser() && resource.data.ownerUid == request.auth.uid;
+        allow create: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidCustomerMembership(incoming());
+        allow update: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidCustomerMembership(incoming())
+          && hasTenantImm()
+          && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'endsAt']);
+        allow delete: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
+      }
+
+      match /referrals/{docId} {
+        allow get: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
+        allow list: if isVerifiedUser() && resource.data.ownerUid == request.auth.uid;
+        allow create: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidReferral(incoming());
+        allow update: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidReferral(incoming())
+          && hasTenantImm()
+          && incoming().referrerCustomerId == existing().referrerCustomerId && incoming().referredCustomerId == existing().referredCustomerId
+          && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'referrerPoints', 'referredPoints', 'rewardedAt']);
+        allow delete: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
+      }
+
+      match /crmCampaigns/{docId} {
+        allow get: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
+        allow list: if isVerifiedUser() && resource.data.ownerUid == request.auth.uid;
+        allow create: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidCrmCampaign(incoming());
+        allow update: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidCrmCampaign(incoming())
+          && hasTenantImm()
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'name', 'channel', 'segmentId', 'language', 'messageBody', 'scheduledAt',
+            'version', 'status', 'approvedVersion', 'approvedByUid', 'approvedByEmail',
+            'approvedAt', 'eligibleCount', 'sentCount', 'failedCount', 'lastSendError', 'updatedAt'
+          ]);
+        allow delete: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
+      }
+
+      match /campaignAudiences/{docId} {
+        allow get: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
+        allow list: if isVerifiedUser() && resource.data.ownerUid == request.auth.uid;
+        allow create: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidCampaignAudience(incoming());
+        allow update: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidCampaignAudience(incoming())
+          && hasTenantImm()
+          && incoming().diff(existing()).affectedKeys().hasOnly(['consentVerified', 'deliveryStatus']);
+        allow delete: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
+      }
+
+      match /customerJourneys/{docId} {
+        allow get: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
+        allow list: if isVerifiedUser() && resource.data.ownerUid == request.auth.uid;
+        allow create: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidCustomerJourney(incoming());
+        allow update: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidCustomerJourney(incoming())
+          && hasTenantImm()
+          && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'channel', 'templateCopy', 'active', 'requireOwnerApproval', 'updatedAt']);
+        allow delete: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
+      }
+
+      match /journeyExecutions/{docId} {
+        allow get: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
+        allow list: if isVerifiedUser() && resource.data.ownerUid == request.auth.uid;
+        allow create: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidJourneyExecution(incoming());
+        allow update: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidJourneyExecution(incoming())
+          && hasTenantImm()
+          && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'recommendedMessage']);
+        allow delete: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
+      }
+
+      match /customerMessages/{docId} {
+        allow get: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
+        allow list: if isVerifiedUser() && resource.data.ownerUid == request.auth.uid;
+        allow create: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidCustomerMessage(incoming());
+        allow update: if false;
+        allow delete: if false;
+      }
+
+      match /whatsappMessages/{docId} {
+        allow get: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
+        allow list: if isVerifiedUser() && resource.data.ownerUid == request.auth.uid;
+        allow create: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidWhatsappMessage(incoming());
+        allow update: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidWhatsappMessage(incoming())
+          && hasTenantImm()
+          && incoming().direction == existing().direction && incoming().customerPhone == existing().customerPhone && incoming().createdAt == existing().createdAt
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'status', 'statusError', 'statusUpdatedAt', 'readByOperator',
+            'customerId', 'aiSuggestion', 'intent', 'escalated', 'repliedAt'
+          ]);
+        allow delete: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
+      }
+
+      match /whatsappAutoReplies/{docId} {
+        allow get: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
+        allow list: if isVerifiedUser() && resource.data.ownerUid == request.auth.uid;
+        allow create: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidWhatsappAutoReply(incoming());
+        allow update: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidWhatsappAutoReply(incoming())
+          && hasTenantImm()
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'title', 'category', 'matchType', 'keywords', 'replyBody', 'language',
+            'priority', 'active', 'requireManualReview', 'triggerCount', 'lastTriggeredAt', 'updatedAt'
+          ]);
+        allow delete: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
+      }
+
+      match /customerFeedbacks/{docId} {
+        allow get: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
+        allow list: if isVerifiedUser() && resource.data.ownerUid == request.auth.uid;
+        allow create: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidCustomerFeedback(incoming());
+        allow update: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidCustomerFeedback(incoming())
+          && hasTenantImm()
+          && incoming().diff(existing()).affectedKeys().hasOnly(['resolutionStatus', 'linkedReviewId']);
+        allow delete: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
+      }
+
+      match /customerActivities/{docId} {
+        allow get: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
+        allow list: if isVerifiedUser() && resource.data.ownerUid == request.auth.uid;
+        allow create: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidCustomerActivity(incoming());
+        allow update: if false;
+        allow delete: if false;
+      }
+
+      match /customerImportAudits/{docId} {
+        allow get: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
+        allow list: if isVerifiedUser() && resource.data.ownerUid == request.auth.uid;
+        allow create: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidCustomerImportAudit(incoming());
+        allow update: if false;
+        allow delete: if false;
+      }
+
+      match /qrAcquisitionForms/{docId} {
+        allow get: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
+        allow list: if isVerifiedUser() && resource.data.ownerUid == request.auth.uid;
+        allow create: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidQrAcquisitionForm(incoming());
+        allow update: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidQrAcquisitionForm(incoming())
+          && hasTenantImm()
+          && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'locationName', 'policyVersion', 'active', 'submissionsCount']);
+        allow delete: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
+      }
+
+      match /aiConfigs/{docId} {
+        allow get, delete: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
+        allow list: if isVerifiedUser() && resource.data.ownerUid == request.auth.uid;
+        allow create, update: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidStudioEntity(incoming());
+      }
+
+      match /customerFeedbackAnalyses/{docId} {
+        allow get, delete: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
+        allow list: if isVerifiedUser() && resource.data.ownerUid == request.auth.uid;
+        allow create, update: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidStudioEntity(incoming());
+      }
+
+      match /customerPainPoints/{docId} {
+        allow get, delete: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
+        allow list: if isVerifiedUser() && resource.data.ownerUid == request.auth.uid;
+        allow create, update: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidStudioEntity(incoming());
+      }
+
+      match /painPointSummary/{docId} {
+        allow get, delete: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
+        allow list: if isVerifiedUser() && resource.data.ownerUid == request.auth.uid;
+        allow create, update: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidStudioEntity(incoming());
+      }
+
+      match /menuIntelligenceMeta/{docId} {
+        allow get, delete: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
+        allow list: if isVerifiedUser() && resource.data.ownerUid == request.auth.uid;
+        allow create, update: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidStudioEntity(incoming());
+      }
+
+      match /menuAvailabilityOverrides/{docId} {
+        allow get, delete: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
+        allow list: if isVerifiedUser() && resource.data.ownerUid == request.auth.uid;
+        allow create, update: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidStudioEntity(incoming());
+      }
+
+      match /contentStudioSettings/{docId} {
+        allow get, delete: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
+        allow list: if isVerifiedUser() && resource.data.ownerUid == request.auth.uid;
+        allow create, update: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidStudioEntity(incoming());
+      }
+
+      match /dailyCampaignRecommendations/{docId} {
+        allow get, delete: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
+        allow list: if isVerifiedUser() && resource.data.ownerUid == request.auth.uid;
+        allow create, update: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidStudioEntity(incoming());
+      }
+
+      match /campaignPerformance/{docId} {
+        allow get, delete: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
+        allow list: if isVerifiedUser() && resource.data.ownerUid == request.auth.uid;
+        allow create, update: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidStudioEntity(incoming());
+      }
+
+      match /campaignLearningSummary/{docId} {
+        allow get, delete: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
+        allow list: if isVerifiedUser() && resource.data.ownerUid == request.auth.uid;
+        allow create, update: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidStudioEntity(incoming());
+      }
+
+      match /aiAnalysisHistory/{docId} {
+        allow get: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
+        allow list: if isVerifiedUser() && resource.data.ownerUid == request.auth.uid;
+        allow create: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidStudioEntity(incoming());
+        allow update: if false;
+        allow delete: if false;
+      }
+
+      match /registeredDevices/{docId} {
+        allow get, delete: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
+        allow list: if isVerifiedUser() && resource.data.ownerUid == request.auth.uid;
+        allow create, update: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidStudioEntity(incoming());
+      }
+
+      match /syncConflicts/{docId} {
+        allow get: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
+        allow list: if isVerifiedUser() && resource.data.ownerUid == request.auth.uid;
+        allow create, update: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidStudioEntity(incoming());
+        allow delete: if false;
+      }
+
+      match /syncChangelog/{docId} {
+        allow get: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
+        allow list: if isVerifiedUser() && resource.data.ownerUid == request.auth.uid;
+        allow create: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidStudioEntity(incoming());
+        allow update: if false;
+        allow delete: if false;
+      }
+
+      match /syncIdempotency/{docId} {
+        allow get: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
+        allow list: if isVerifiedUser() && resource.data.ownerUid == request.auth.uid;
+        allow create: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidStudioEntity(incoming());
+        allow update: if false;
+        allow delete: if false;
+      }
+
+      match /rtcfConfigs/{docId} {
+        allow get, delete: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
+        allow list: if isVerifiedUser() && resource.data.ownerUid == request.auth.uid;
+        allow create, update: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidStudioEntity(incoming());
+      }
+
+      match /rtcfCampaignBriefs/{docId} {
+        allow get: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
+        allow list: if isVerifiedUser() && resource.data.ownerUid == request.auth.uid;
+        allow create: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidStudioEntity(incoming());
+        allow update: if false;
+        allow delete: if false;
+      }
+
+      match /rtcfGoogleHistory/{docId} {
+        allow get: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
+        allow list: if isVerifiedUser() && resource.data.ownerUid == request.auth.uid;
+        allow create, update: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidStudioEntity(incoming());
+        allow delete: if false;
+      }
+
+      match /rtcfMetaHistory/{docId} {
+        allow get: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
+        allow list: if isVerifiedUser() && resource.data.ownerUid == request.auth.uid;
+        allow create, update: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidStudioEntity(incoming());
+        allow delete: if false;
+      }
+
+      // Owner Dashboard AI Chat Agent namespace — strictly read-only, all writes/edits/deletes blocked
+      match /dashboardChatAgent/{docId} {
+        allow get: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
+        allow list: if isVerifiedUser() && resource.data.ownerUid == request.auth.uid;
+        allow create: if false;
+        allow update: if false;
+        allow delete: if false;
+      }
+
+      // Isolated Review Responder collections (never touches existing dashboard data)
+      match /reviewResponderReviews/{docId} {
+        allow get: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
+        allow list: if isVerifiedUser() && resource.data.ownerUid == request.auth.uid;
+        allow create: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId)
+          && isValidReviewResponderReview(incoming());
+        allow update: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId)
+          && isValidReviewResponderReview(incoming())
+          && existing().replyStatus != 'posted'
+          && hasTenantImm()
+          && incoming().dedupeKey == existing().dedupeKey
+          && incoming().createdAt == existing().createdAt
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'replyStatus', 'whatsappAlertStatus', 'whatsappAlertSentAt', 'whatsappAlertPreview', 'updatedAt'
+          ]);
+        allow delete: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
+      }
+
+      match /reviewResponderReplies/{docId} {
+        allow get: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
+        allow list: if isVerifiedUser() && resource.data.ownerUid == request.auth.uid;
+        allow create: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId)
+          && isValidReviewResponderReply(incoming());
+        allow update: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId)
+          && isValidReviewResponderReply(incoming())
+          && existing().status != 'posted'
+          && hasTenantImm()
+          && incoming().reviewId == existing().reviewId
+          && incoming().dedupeKey == existing().dedupeKey
+          && incoming().createdAt == existing().createdAt
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'replyTextTamil', 'replyTextEnglish', 'combinedReplyText', 'status', 'deliveryChannel',
+            'manualCopyRequired', 'whatsappAlertSent', 'approvedByEmail', 'approvedAt',
+            'postedAt', 'rejectedAt', 'rejectionReason', 'updatedAt'
+          ]);
+        allow delete: if false;
+      }
+
+      match /reviewResponderSyncLogs/{docId} {
+        allow get: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
+        allow list: if isVerifiedUser() && resource.data.ownerUid == request.auth.uid;
+        allow create: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId)
+          && isValidReviewResponderSyncLog(incoming());
+        allow update: if false;
+        allow delete: if false;
+      }
+
+      match /reviewResponderTemplates/{docId} {
+        allow get, delete: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
+        allow list: if isVerifiedUser() && resource.data.ownerUid == request.auth.uid;
+        allow create: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId)
+          && isValidReviewResponderTemplate(incoming());
+        allow update: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId)
+          && isValidReviewResponderTemplate(incoming())
+          && hasTenantImm()
+          && incoming().createdAt == existing().createdAt
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'positiveTemplateTamil', 'positiveTemplateEnglish',
+            'neutralTemplateTamil', 'neutralTemplateEnglish',
+            'whatsappLink', 'useTemplatesForAutoReply', 'updatedAt'
+          ]);
+      }
+
+      // Master Upgrade & Ecosystem Federation isolated operational subcollections (owner-only, schema-validated)
+      match /{masterCol}/{docId} {
+        allow get: if isMasterCol(masterCol) && isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
+        allow list: if isMasterCol(masterCol) && isVerifiedUser() && resource.data.ownerUid == request.auth.uid;
+        allow create, update: if isMasterCol(masterCol) && isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidMasterSubdoc(masterCol, incoming());
+        allow delete: if masterCol in ['backupManifests', 'publishingJobs', 'ecosystemRecords', 'customer_feedback_unified'] && isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
+      }
+    }
+  }
+}

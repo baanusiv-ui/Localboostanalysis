@@ -18,6 +18,7 @@ import {
   TrendingUp,
   Utensils,
 } from 'lucide-react';
+import { ResponsiveTableContainer } from '../ResponsiveTableContainer';
 
 const ALL_MENU_BUCKETS: MenuIntelligenceBucket[] = [
   'Best Sellers',
@@ -257,6 +258,7 @@ export function MarketingIntelligenceSection({
               Zero menu items matched in current customer reviews or feedback text.
             </p>
           ) : (
+            <ResponsiveTableContainer>
             <table className="w-full text-left text-xs">
               <thead className="text-[11px] text-slate-500 border-b border-slate-200">
                 <tr>
@@ -277,6 +279,7 @@ export function MarketingIntelligenceSection({
                 ))}
               </tbody>
             </table>
+            </ResponsiveTableContainer>
           )}
         </div>
 
@@ -735,7 +738,7 @@ export function MenuIntelligenceSection({
             No menu items match the selected bucket.
           </div>
         ) : (
-          <div className="overflow-x-auto">
+          <ResponsiveTableContainer>
             <table className="w-full text-left text-xs">
               <thead className="bg-slate-50 text-[11px] text-slate-600 border-b border-slate-200">
                 <tr>
@@ -835,7 +838,7 @@ export function MenuIntelligenceSection({
                 ))}
               </tbody>
             </table>
-          </div>
+          </ResponsiveTableContainer>
         )}
       </div>
 

@@ -426,7 +426,7 @@ const GEMINI_QA_RESPONSE_SCHEMA = {
 };
 
 /**
- * Strictly validates Gemini's JSON response against the mandatory LocalBoost analytical contract
+ * Strictly validates Gemini's JSON response against the mandatory Paanagam Intelligence analytical contract
  * before saving or returning to the frontend. Throws an explicit validation error if malformed.
  */
 export function validateGeminiAnalysisOutput(raw: unknown): GeminiAnalysisOutput {
@@ -522,7 +522,7 @@ function getModuleDirective(module: AnalyticsModuleType): string {
     case 'competitor':
       return 'MODULE FOCUS: Competitor Intelligence. Use ONLY verified competitor records present in the payload. Analyze positioning, rating/review gaps, content strategy, local keyword opportunities, and profile completeness. CRITICAL: NEVER invent competitor statistics.';
     default:
-      return 'MODULE FOCUS: Comprehensive LocalBoost Business Intelligence across Executive, Marketing, Google SEO, Customer Reviews, Restaurant Growth, and Verified Competitor modules.';
+      return 'MODULE FOCUS: Comprehensive Paanagam Intelligence Business Intelligence across Executive, Marketing, Google SEO, Customer Reviews, Restaurant Growth, and Verified Competitor modules.';
   }
 }
 
@@ -783,7 +783,7 @@ export class GeminiDataAnalystService {
   }
 
   /**
-   * Executes Steps 5–8 of the 10-step LocalBoost Data Analysis Workflow:
+   * Executes Steps 5–8 of the 10-step Paanagam Intelligence Data Analysis Workflow:
    * Sends aggregated, PII-scrubbed deterministic data to Gemini, validates strict JSON output,
    * caches by fingerprint, and saves to local store (caller mirrors to Firestore aiAnalysisHistory).
    */
@@ -813,7 +813,7 @@ export class GeminiDataAnalystService {
 
     const compactData = buildCompactAggregatedInput(payload);
     const systemInstruction = [
-      'You are LocalBoost Gemini Data Analyst, a strict evidence-based restaurant business intelligence analyst.',
+      'You are Paanagam Intelligence Gemini Data Analyst, a strict evidence-based restaurant business intelligence analyst.',
       'NON-NEGOTIABLE INTEGRITY RULES:',
       '1. NEVER fabricate, estimate, or invent missing metrics. If a source is disconnected or null, list it under data_quality.missing_data and state clearly that it is unavailable.',
       '2. NEVER claim Google Analytics 4 (GA4) provides Google Search Console keyword impressions or rankings.',
@@ -827,7 +827,7 @@ export class GeminiDataAnalystService {
     ].join('\n');
 
     const prompt = [
-      `Analyze the following verified, deterministic LocalBoost data snapshot for "${payload.restaurantName}".`,
+      `Analyze the following verified, deterministic Paanagam Intelligence data snapshot for "${payload.restaurantName}".`,
       `Reporting period: ${payload.dateWindow.label} (Prior comparison: ${payload.dateWindow.priorLabel}).`,
       `Return ONLY valid JSON matching the required responseSchema. Use analysis_date="${payload.generatedAt}" and period="${payload.dateWindow.label}".`,
       '',
@@ -921,7 +921,7 @@ export class GeminiDataAnalystService {
 
     const compactData = buildCompactAggregatedInput(params.payload);
     const systemInstruction = [
-      'You are LocalBoost Interactive AI Data Analyst.',
+      'You are Paanagam Intelligence Interactive AI Data Analyst.',
       'Answer the restaurant owner\'s question using ONLY the verified deterministic metrics provided in the input JSON.',
       'RULES:',
       '- Never fabricate metrics or guess unavailable numbers.',
@@ -1285,7 +1285,7 @@ export class GeminiDataAnalystService {
     };
 
     const systemInstruction = [
-      'You are the LocalBoost Gemini AI Analyst and restaurant social media strategist.',
+      'You are the Paanagam Intelligence Gemini AI Analyst and restaurant social media strategist.',
       'Generate exactly 3 distinct, engagement-focused, on-brand comment responses tailored to the restaurant post content, platform norms, engagement metrics, and customer sentiment.',
       'Rules:',
       '1. Match the customer language naturally when replying to a specific comment (English, Tamil script, Tanglish, or Tamil+English mixed). For general post-level responses, match the post caption language.',

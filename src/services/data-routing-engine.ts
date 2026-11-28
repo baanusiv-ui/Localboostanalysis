@@ -18,22 +18,50 @@ import {
 } from '../lib/whatsapp.ts';
 
 // ============================================================================
-// 1. Unified 17-Event Contract & Authorization Matrix
+// 1. Unified Canonical 13-Event Standard + Legacy Alias Compatibility Matrix
 // ============================================================================
 
-export const SUPPORTED_ROUTING_EVENT_TYPES = [
-  'payment.completed',
-  'receipt.requested',
-  'order.created',
+export const CANONICAL_ECOSYSTEM_EVENTS = [
+  'order.requested',
   'order.accepted',
+  'order.rejected',
+  'order.status.updated',
+  'catalogue.updated',
+  'inventory.availability.updated',
+  'customer.feedback.received',
+  'campaign.publish.requested',
+  'payment.confirmed',
+  'receipt.requested',
+  'recipe.published',
+  'sop.updated',
+  'pos.analysis.updated',
+] as const;
+
+export type CanonicalEcosystemEventType = (typeof CANONICAL_ECOSYSTEM_EVENTS)[number];
+
+export const LEGACY_TO_CANONICAL_EVENT_MAP: Record<string, CanonicalEcosystemEventType> = {
+  'order.created': 'order.requested',
+  'order.cancelled': 'order.rejected',
+  'order.completed': 'order.status.updated',
+  'menu.updated': 'catalogue.updated',
+  'price.updated': 'catalogue.updated',
+  'stock.updated': 'inventory.availability.updated',
+  'review.received': 'customer.feedback.received',
+  'payment.completed': 'payment.confirmed',
+  'recipe.updated': 'recipe.published',
+  'shift.closed': 'pos.analysis.updated',
+};
+
+export const SUPPORTED_ROUTING_EVENT_TYPES = [
+  ...CANONICAL_ECOSYSTEM_EVENTS,
+  'payment.completed',
+  'order.created',
   'order.completed',
   'order.cancelled',
   'menu.updated',
   'price.updated',
   'stock.updated',
-  'recipe.published',
   'recipe.updated',
-  'sop.updated',
   'customer.consent.updated',
   'reward.issued',
   'reward.redeemed',
@@ -43,11 +71,18 @@ export const SUPPORTED_ROUTING_EVENT_TYPES = [
 
 export type RoutingEventType = (typeof SUPPORTED_ROUTING_EVENT_TYPES)[number];
 
+export function normalizeToCanonicalEventType(eventType: RoutingEventType | string): string {
+  const trimmed = String(eventType || '').trim();
+  return LEGACY_TO_CANONICAL_EVENT_MAP[trimmed] || trimmed;
+}
+
 export interface RoutingEventEnvelope<TPayload = Record<string, unknown>> {
   eventId: string;
   eventType: RoutingEventType;
+  canonicalEventType?: string;
   originApp: EcosystemAppKey;
   destinationApp: EcosystemAppKey;
+  outletId?: string;
   timestamp: string;
   schemaVersion: string;
   idempotencyKey: string;
@@ -61,8 +96,10 @@ export interface RoutingActivityMetadataRecord {
   eventId: string;
   idempotencyKey: string;
   eventType: RoutingEventType;
+  canonicalEventType?: string;
   originApp: EcosystemAppKey;
   destinationApp: EcosystemAppKey;
+  outletId?: string;
   schemaVersion: string;
   status:
     | 'acknowledged'
@@ -103,18 +140,29 @@ const EVENT_AUTHORIZATION_RULES: Record<
   RoutingEventType,
   { allowedOrigins: EcosystemAppKey[]; allowedDestinations: EcosystemAppKey[] }
 > = {
-  'payment.completed': { allowedOrigins: ['pos'], allowedDestinations: ['intelligence'] },
-  'receipt.requested': { allowedOrigins: ['pos', 'intelligence'], allowedDestinations: ['intelligence', 'pos'] },
-  'order.created': { allowedOrigins: ['website', 'intelligence'], allowedDestinations: ['pos'] },
+  // Canonical 13 ecosystem events
+  'order.requested': { allowedOrigins: ['website', 'intelligence'], allowedDestinations: ['pos'] },
   'order.accepted': { allowedOrigins: ['pos'], allowedDestinations: ['website', 'intelligence'] },
+  'order.rejected': { allowedOrigins: ['pos', 'website', 'intelligence'], allowedDestinations: ['pos', 'website', 'intelligence'] },
+  'order.status.updated': { allowedOrigins: ['pos'], allowedDestinations: ['website', 'intelligence'] },
+  'catalogue.updated': { allowedOrigins: ['pos'], allowedDestinations: ['website', 'intelligence'] },
+  'inventory.availability.updated': { allowedOrigins: ['pos'], allowedDestinations: ['website', 'intelligence'] },
+  'customer.feedback.received': { allowedOrigins: ['website', 'intelligence'], allowedDestinations: ['intelligence', 'website'] },
+  'campaign.publish.requested': { allowedOrigins: ['intelligence'], allowedDestinations: ['website', 'pos'] },
+  'payment.confirmed': { allowedOrigins: ['pos'], allowedDestinations: ['intelligence'] },
+  'receipt.requested': { allowedOrigins: ['pos', 'intelligence'], allowedDestinations: ['intelligence', 'pos'] },
+  'recipe.published': { allowedOrigins: ['sop'], allowedDestinations: ['pos', 'intelligence'] },
+  'sop.updated': { allowedOrigins: ['sop'], allowedDestinations: ['pos', 'intelligence'] },
+  'pos.analysis.updated': { allowedOrigins: ['pos'], allowedDestinations: ['intelligence'] },
+  // Legacy alias compatibility rules (mapped deterministically to canonical events without duplicates)
+  'payment.completed': { allowedOrigins: ['pos'], allowedDestinations: ['intelligence'] },
+  'order.created': { allowedOrigins: ['website', 'intelligence'], allowedDestinations: ['pos'] },
   'order.completed': { allowedOrigins: ['pos'], allowedDestinations: ['website', 'intelligence'] },
   'order.cancelled': { allowedOrigins: ['pos', 'website', 'intelligence'], allowedDestinations: ['pos', 'website', 'intelligence'] },
   'menu.updated': { allowedOrigins: ['pos'], allowedDestinations: ['website', 'intelligence'] },
   'price.updated': { allowedOrigins: ['pos'], allowedDestinations: ['website', 'intelligence'] },
   'stock.updated': { allowedOrigins: ['pos'], allowedDestinations: ['website', 'intelligence'] },
-  'recipe.published': { allowedOrigins: ['sop'], allowedDestinations: ['pos', 'intelligence'] },
   'recipe.updated': { allowedOrigins: ['sop'], allowedDestinations: ['pos', 'intelligence'] },
-  'sop.updated': { allowedOrigins: ['sop'], allowedDestinations: ['pos', 'intelligence'] },
   'customer.consent.updated': { allowedOrigins: ['intelligence', 'website', 'pos'], allowedDestinations: ['pos', 'website', 'intelligence'] },
   'reward.issued': { allowedOrigins: ['intelligence'], allowedDestinations: ['pos', 'website'] },
   'reward.redeemed': { allowedOrigins: ['pos', 'website', 'intelligence'], allowedDestinations: ['intelligence', 'pos', 'website'] },
@@ -308,48 +356,106 @@ async function defaultDestinationHttpsTransport(params: {
   headers: Record<string, string>;
   timeoutMs: number;
 }): Promise<{ ok: boolean; statusCode: number; ackId: string | null; error?: string }> {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), params.timeoutMs);
+  const maxAttempts = 3; // Initial attempt + 2 automatic retries for Cloud Run scale-to-zero cold starts
+  const backoffDelaysMs = [750, 1800];
+  let parsedPath = '/api/v1/routing/events';
   try {
-    const res = await fetch(params.url, {
-      method: 'POST',
-      signal: controller.signal,
-      headers: {
-        'Content-Type': 'application/json',
-        ...params.headers,
-      },
-      body: JSON.stringify(params.envelope),
-    });
-    const text = await res.text().catch(() => '');
-    let parsed: any = null;
+    parsedPath = new URL(params.url).pathname || '/api/v1/routing/events';
+  } catch {
+    // Keep canonical fallback path
+  }
+
+  let lastResult: { ok: boolean; statusCode: number; ackId: string | null; error?: string } = {
+    ok: false,
+    statusCode: 503,
+    ackId: null,
+    error: 'Destination endpoint unreachable.',
+  };
+
+  for (let attempt = 0; attempt < maxAttempts; attempt++) {
+    const attemptHeaders =
+      attempt === 0
+        ? params.headers
+        : (signAppRequest({
+            originApp: 'intelligence',
+            method: 'POST',
+            path: parsedPath,
+            body: params.envelope,
+          }) as unknown as Record<string, string>);
+
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), params.timeoutMs);
     try {
-      parsed = text ? JSON.parse(text) : null;
-    } catch {
-      parsed = null;
-    }
-    if (!res.ok) {
-      return {
+      const res = await fetch(params.url, {
+        method: 'POST',
+        redirect: 'manual',
+        signal: controller.signal,
+        headers: {
+          'Content-Type': 'application/json',
+          ...attemptHeaders,
+        },
+        body: JSON.stringify(params.envelope),
+      });
+
+      const redirectLocation = String(res.headers.get('location') || '');
+      if (
+        res.status >= 300 &&
+        res.status < 400 &&
+        /__cookie_check\.html|accounts\.google\.com|\/login/i.test(redirectLocation)
+      ) {
+        return {
+          ok: false,
+          statusCode: 502,
+          ackId: null,
+          error: `Destination redirected to browser cookie authentication (${redirectLocation}). Deploy destination to a public Cloud Run endpoint without preview cookie gating.`,
+        };
+      }
+
+      const text = await res.text().catch(() => '');
+      let parsed: any = null;
+      try {
+        parsed = text ? JSON.parse(text) : null;
+      } catch {
+        parsed = null;
+      }
+
+      if (res.ok) {
+        return {
+          ok: true,
+          statusCode: res.status,
+          ackId: String(parsed?.ackId || parsed?.eventId || `ack_${params.destinationApp}_${Date.now()}`),
+        };
+      }
+
+      lastResult = {
         ok: false,
         statusCode: res.status,
         ackId: null,
         error: redactRoutingError(parsed?.error || parsed?.message || `HTTP ${res.status}`),
       };
+
+      const isTransientColdStart = res.status === 502 || res.status === 503 || res.status === 504 || res.status === 429;
+      if (!isTransientColdStart || attempt === maxAttempts - 1) {
+        return lastResult;
+      }
+    } catch (err: any) {
+      lastResult = {
+        ok: false,
+        statusCode: err?.name === 'AbortError' ? 504 : 503,
+        ackId: null,
+        error: redactRoutingError(err?.message || 'Destination endpoint unreachable.'),
+      };
+      if (attempt === maxAttempts - 1) {
+        return lastResult;
+      }
+    } finally {
+      clearTimeout(timer);
     }
-    return {
-      ok: true,
-      statusCode: res.status,
-      ackId: String(parsed?.ackId || parsed?.eventId || `ack_${params.destinationApp}_${Date.now()}`),
-    };
-  } catch (err: any) {
-    return {
-      ok: false,
-      statusCode: err?.name === 'AbortError' ? 504 : 503,
-      ackId: null,
-      error: redactRoutingError(err?.message || 'Destination endpoint unreachable.'),
-    };
-  } finally {
-    clearTimeout(timer);
+
+    await new Promise((resolve) => setTimeout(resolve, backoffDelaysMs[attempt] ?? 1500));
   }
+
+  return lastResult;
 }
 
 async function defaultWhatsAppCloudTransport(params: {
@@ -505,8 +611,9 @@ export function validateRoutingEnvelope(
   const obj = raw as Record<string, unknown>;
   const eventId = String(obj.eventId || '').trim();
   const eventType = String(obj.eventType || '').trim() as RoutingEventType;
-  const originApp = resolveAppKeyFromIdentifier(String(obj.originApp || ''));
-  const destinationApp = resolveAppKeyFromIdentifier(String(obj.destinationApp || ''));
+  const originApp = resolveAppKeyFromIdentifier(String(obj.originApp || obj.source || ''));
+  const destinationApp = resolveAppKeyFromIdentifier(String(obj.destinationApp || obj.destination || ''));
+  const outletId = String(obj.outletId || obj.outlet || 'paanagam-valayapatty').trim().slice(0, 80);
   const timestamp = String(obj.timestamp || '').trim();
   const schemaVersion = String(obj.schemaVersion || '').trim();
   const idempotencyKey = String(obj.idempotencyKey || '').trim();
@@ -528,7 +635,7 @@ export function validateRoutingEnvelope(
       valid: false,
       statusCode: 400,
       errorCode: 'INVALID_APP_IDENTITY',
-      reason: 'Valid originApp and destinationApp (intelligence, pos, website, sop) are required.',
+      reason: 'Valid originApp/source and destinationApp/destination (intelligence, pos, website, sop) are required.',
     };
   }
   if (authenticatedOrigin && authenticatedOrigin !== originApp) {
@@ -568,13 +675,17 @@ export function validateRoutingEnvelope(
     };
   }
 
+  const canonicalEventType = normalizeToCanonicalEventType(eventType);
+
   return {
     valid: true,
     envelope: {
       eventId,
       eventType,
+      canonicalEventType,
       originApp,
       destinationApp,
+      outletId,
       timestamp,
       schemaVersion,
       idempotencyKey,
@@ -589,8 +700,10 @@ export interface RouteEventResult {
   duplicate: boolean;
   eventId: string;
   eventType: RoutingEventType | string;
+  canonicalEventType?: string;
   originApp: EcosystemAppKey | null;
   destinationApp: EcosystemAppKey | null;
+  outletId?: string;
   destinationAckId: string | null;
   providerMessageId: string | null;
   receiptTracking?: WhatsAppReceiptTrackingRecord | null;
@@ -652,15 +765,19 @@ export async function routeEcosystemEvent(params: {
   }
 
   const meta = loadRoutingMeta();
-  const dedupeKey = `${envelope.originApp}:${envelope.eventType}:${envelope.idempotencyKey}`;
+  const canonicalType = envelope.canonicalEventType || normalizeToCanonicalEventType(envelope.eventType);
+  // Canonical deduplication key ensures legacy alias + canonical event with the same idempotencyKey NEVER double-fire
+  const dedupeKey = `${envelope.originApp}:${canonicalType}:${envelope.idempotencyKey}`;
   const prior = meta.seenIdempotencyKeys[dedupeKey];
   if (prior || meta.seenEventIds[envelope.eventId]) {
     const duplicateMeta: RoutingActivityMetadataRecord = {
       eventId: envelope.eventId,
       idempotencyKey: envelope.idempotencyKey,
       eventType: envelope.eventType,
+      canonicalEventType: canonicalType,
       originApp: envelope.originApp,
       destinationApp: envelope.destinationApp,
+      outletId: envelope.outletId,
       schemaVersion: envelope.schemaVersion,
       status: 'duplicate_blocked',
       destinationAckId: prior?.eventId || envelope.eventId,
@@ -679,8 +796,10 @@ export async function routeEcosystemEvent(params: {
       duplicate: true,
       eventId: envelope.eventId,
       eventType: envelope.eventType,
+      canonicalEventType: canonicalType,
       originApp: envelope.originApp,
       destinationApp: envelope.destinationApp,
+      outletId: envelope.outletId,
       destinationAckId: prior?.eventId || envelope.eventId,
       providerMessageId: prior?.providerMessageId || null,
       errorCode: null,
@@ -692,7 +811,7 @@ export async function routeEcosystemEvent(params: {
 
   // SPECIALIZED IMMEDIATE HANDLER 1: Automatic WhatsApp Receipt on POS Payment Confirmation
   if (
-    (envelope.eventType === 'payment.completed' || envelope.eventType === 'receipt.requested') &&
+    (canonicalType === 'payment.confirmed' || canonicalType === 'receipt.requested') &&
     envelope.destinationApp === 'intelligence'
   ) {
     return handleAutomaticWhatsAppReceipt({ envelope, startedAt, timeoutMs });
@@ -702,19 +821,18 @@ export async function routeEcosystemEvent(params: {
   let outboundPayload: Record<string, unknown> = envelope.payload;
   if (
     envelope.destinationApp === 'website' &&
-    (envelope.eventType === 'menu.updated' ||
-      envelope.eventType === 'price.updated' ||
-      envelope.eventType === 'stock.updated')
+    (canonicalType === 'catalogue.updated' || canonicalType === 'inventory.availability.updated')
   ) {
     outboundPayload = sanitizePublicCatalogPayloadForWebsite(envelope.payload);
   }
 
   const outboundEnvelope: RoutingEventEnvelope = {
     ...envelope,
+    canonicalEventType: canonicalType,
     payload: outboundPayload,
   };
 
-  // If destination is Intelligence itself (e.g. shift.closed, review.received, reward.redeemed, customer.consent.updated)
+  // If destination is Intelligence itself (e.g. pos.analysis.updated, shift.closed, customer.feedback.received, reward.redeemed, customer.consent.updated)
   if (envelope.destinationApp === 'intelligence') {
     const ackId = `ack_intel_${crypto.randomBytes(6).toString('hex')}`;
     const processedAt = new Date().toISOString();
@@ -729,8 +847,10 @@ export async function routeEcosystemEvent(params: {
       eventId: envelope.eventId,
       idempotencyKey: envelope.idempotencyKey,
       eventType: envelope.eventType,
+      canonicalEventType: canonicalType,
       originApp: envelope.originApp,
       destinationApp: envelope.destinationApp,
+      outletId: envelope.outletId,
       schemaVersion: envelope.schemaVersion,
       status: 'acknowledged',
       destinationAckId: ackId,
@@ -749,8 +869,10 @@ export async function routeEcosystemEvent(params: {
       duplicate: false,
       eventId: envelope.eventId,
       eventType: envelope.eventType,
+      canonicalEventType: canonicalType,
       originApp: envelope.originApp,
       destinationApp: envelope.destinationApp,
+      outletId: envelope.outletId,
       destinationAckId: ackId,
       providerMessageId: null,
       payloadRetained: false,
@@ -869,8 +991,10 @@ export async function routeEcosystemEvent(params: {
     eventId: envelope.eventId,
     idempotencyKey: envelope.idempotencyKey,
     eventType: envelope.eventType,
+    canonicalEventType: canonicalType,
     originApp: envelope.originApp,
     destinationApp: envelope.destinationApp,
+    outletId: envelope.outletId,
     schemaVersion: envelope.schemaVersion,
     status: 'acknowledged',
     destinationAckId: delivery.ackId,
@@ -891,8 +1015,10 @@ export async function routeEcosystemEvent(params: {
     duplicate: false,
     eventId: envelope.eventId,
     eventType: envelope.eventType,
+    canonicalEventType: canonicalType,
     originApp: envelope.originApp,
     destinationApp: envelope.destinationApp,
+    outletId: envelope.outletId,
     destinationAckId: delivery.ackId,
     providerMessageId: null,
     payloadRetained: false,
@@ -1036,7 +1162,8 @@ async function handleAutomaticWhatsAppReceipt(params: {
   });
 
   const nowIso = new Date().toISOString();
-  const dedupeKey = `${envelope.originApp}:${envelope.eventType}:${envelope.idempotencyKey}`;
+  const canonicalType = envelope.canonicalEventType || normalizeToCanonicalEventType(envelope.eventType);
+  const dedupeKey = `${envelope.originApp}:${canonicalType}:${envelope.idempotencyKey}`;
 
   if (!dispatch.ok) {
     if (dispatch.uncertain) {
@@ -1214,7 +1341,8 @@ export type WhatsAppRoutedCategory =
   | 'customer_info_enquiry'
   | 'internal_operational_enquiry'
   | 'complaint'
-  | 'receipt_request';
+  | 'receipt_request'
+  | 'loyalty_enquiry';
 
 export interface AuthoritativeMenuItemSnapshot {
   sku: string;
@@ -1227,7 +1355,7 @@ export interface AuthoritativeMenuItemSnapshot {
 
 export interface WhatsAppOrderRoutingOutcome {
   category: WhatsAppRoutedCategory;
-  targetApp: EcosystemAppKey | 'customer_service';
+  targetApp: EcosystemAppKey | 'customer_service' | 'loyalty';
   detectedLanguage: 'ta' | 'en' | 'bilingual';
   confidence: number;
   requiresCustomerConfirmation: boolean;
@@ -1245,7 +1373,11 @@ export interface WhatsAppOrderRoutingOutcome {
   deterministicTotalInr: number;
   replyText: string;
   webhookSafeToAcknowledge: boolean;
+  sensitiveDataBlocked?: boolean;
 }
+
+const SENSITIVE_INTERNAL_QUERY_RE =
+  /(secret recipe|exact recipe|ingredient ratio|bom|batch yield|food cost|profit margin|net profit|daily revenue|total sales|salary|salaries|employee phone|staff salary|payroll|bank account|supplier rate|purchase cost|செய்முறை|லாபம்|சம்பளம்|வருமானம்)/i;
 
 function deterministicClassifyWhatsAppText(text: string): {
   category: WhatsAppRoutedCategory;
@@ -1263,8 +1395,11 @@ function deterministicClassifyWhatsAppText(text: string): {
   if (/(complaint|bad|spoiled|cold|rude|refund|delay|புகார்|சரியில்லை|மிக மோசம்)/i.test(text)) {
     return { category: 'complaint', detectedLanguage };
   }
-  if (/(sop|recipe|bom|batch yield|ccp|ingredient ratio|செய்முறை|பயிற்சி)/i.test(text)) {
+  if (/(sop|recipe|bom|batch yield|ccp|ingredient ratio|profit margin|daily revenue|salary|payroll|செய்முறை|பயிற்சி|லாபம்|சம்பளம்)/i.test(text)) {
     return { category: 'internal_operational_enquiry', detectedLanguage };
+  }
+  if (/(loyalty|points|reward|rewards|vip|offer|coupon|cashback|புள்ளிகள்|வெகுமதி|சலுகை)/i.test(text)) {
+    return { category: 'loyalty_enquiry', detectedLanguage };
   }
   if (/(order|need|want|send|parcel|takeaway|confirm|வேணும்|வேண்டும்|ஆர்டர்|பார்சல்|கொடுங்க|உறுதி)/i.test(text)) {
     return { category: 'food_order', detectedLanguage };
@@ -1330,6 +1465,7 @@ export async function classifyAndRouteWhatsAppMessage(params: {
   customerName?: string | null;
   text: string;
   customerConfirmed?: boolean;
+  isAuthorizedStaff?: boolean;
   authoritativeMenu: AuthoritativeMenuItemSnapshot[];
   rawWebhookBody?: string;
   metaSignatureHeader?: string | null;
@@ -1353,6 +1489,31 @@ export async function classifyAndRouteWhatsAppMessage(params: {
   let detectedLanguage = deterministic.detectedLanguage;
   let confidence = 0.85;
 
+  // Phase 10 Hard Security Guard: Block unauthorized access to internal recipes, financial/profit data, or employee records
+  const isSensitiveInternalAsk =
+    SENSITIVE_INTERNAL_QUERY_RE.test(params.text) || category === 'internal_operational_enquiry';
+  if (isSensitiveInternalAsk && params.isAuthorizedStaff === false) {
+    return {
+      category: 'internal_operational_enquiry',
+      targetApp: 'sop',
+      detectedLanguage,
+      confidence: 0.99,
+      requiresCustomerConfirmation: false,
+      orderPlacedInPos: false,
+      posAckId: null,
+      confirmationMessageId: null,
+      validatedItems: [],
+      unavailableItems: [],
+      deterministicTotalInr: 0,
+      replyText:
+        detectedLanguage === 'ta'
+          ? 'மன்னிக்கவும், சமையல் செய்முறைகள், நிதி விவரங்கள் மற்றும் ஊழியர் தகவல்கள் அங்கீகரிக்கப்பட்ட பணியாளர்களுக்கு மட்டுமே.'
+          : 'Sorry, internal recipes, financial details, and employee records are restricted to authorized Paanagam staff only. I can help you with our menu, orders, or café hours!',
+      webhookSafeToAcknowledge: true,
+      sensitiveDataBlocked: true,
+    };
+  }
+
   // Optional Gemini 4 Hydrogen classification refinement (never overrides deterministic pricing/stock)
   const apiKey = String(process.env.GEMINI_API_KEY || '').trim();
   if (params.useGemini !== false && apiKey) {
@@ -1362,8 +1523,8 @@ export async function classifyAndRouteWhatsAppMessage(params: {
         httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
       });
       const res = await ai.models.generateContent({
-        model: 'gemini-4-hydrogen',
-        contents: `Classify this Paanagam Café WhatsApp message into exactly one JSON object {"category":"food_order"|"menu_availability_enquiry"|"customer_info_enquiry"|"internal_operational_enquiry"|"complaint"|"receipt_request","language":"ta"|"en"|"bilingual","confidence":0.0-1.0}. Message: ${params.text.slice(0, 600)}`,
+        model: (process.env.GEMINI_MODEL || 'gemini-4-hydrogen').trim() || 'gemini-4-hydrogen',
+        contents: `Classify this Paanagam Café WhatsApp message into exactly one JSON object {"category":"food_order"|"menu_availability_enquiry"|"customer_info_enquiry"|"internal_operational_enquiry"|"complaint"|"receipt_request"|"loyalty_enquiry","language":"ta"|"en"|"bilingual","confidence":0.0-1.0}. Message: ${params.text.slice(0, 600)}`,
         config: { responseMimeType: 'application/json' },
       });
       const parsed = JSON.parse(String(res.text || '{}'));
@@ -1374,6 +1535,7 @@ export async function classifyAndRouteWhatsAppMessage(params: {
         'internal_operational_enquiry',
         'complaint',
         'receipt_request',
+        'loyalty_enquiry',
       ];
       if (validCategories.includes(parsed.category)) {
         category = parsed.category;
@@ -1387,13 +1549,14 @@ export async function classifyAndRouteWhatsAppMessage(params: {
     }
   }
 
-  const targetAppMap: Record<WhatsAppRoutedCategory, EcosystemAppKey | 'customer_service'> = {
+  const targetAppMap: Record<WhatsAppRoutedCategory, EcosystemAppKey | 'customer_service' | 'loyalty'> = {
     food_order: 'pos',
     menu_availability_enquiry: 'pos',
     customer_info_enquiry: 'website',
     internal_operational_enquiry: 'sop',
     complaint: 'customer_service',
     receipt_request: 'pos',
+    loyalty_enquiry: 'loyalty',
   };
   const targetApp = targetAppMap[category];
 
@@ -1558,6 +1721,10 @@ export async function classifyAndRouteWhatsAppMessage(params: {
       detectedLanguage === 'ta'
         ? 'உங்கள் ரசீது கோரிக்கை Paanagam POS-க்கு அனுப்பப்பட்டுள்ளது.'
         : 'Your receipt request has been routed to Paanagam POS for verified dispatch.',
+    loyalty_enquiry:
+      detectedLanguage === 'ta'
+        ? 'உங்கள் பானகம் விசுவாசப் புள்ளிகள் மற்றும் தனிப்பயன் வெகுமதிகள் Paanagam Loyalty மூலம் சரிபார்க்கப்படுகின்றன.'
+        : 'Your Paanagam loyalty points and personalized rewards are being checked through Paanagam Loyalty.',
   };
 
   return {
@@ -1581,7 +1748,87 @@ export async function classifyAndRouteWhatsAppMessage(params: {
 // 8. Metadata Inspection & Zero-Payload Verification Helpers
 // ============================================================================
 
+export function acknowledgeRoutedEvent(params: {
+  authenticatedApp: EcosystemAppKey;
+  eventId: string;
+  idempotencyKey?: string;
+  ackStatus: 'acknowledged' | 'failed' | 'rejected';
+  destinationAckId?: string | null;
+  errorMessage?: string | null;
+}): {
+  ok: boolean;
+  statusCode: number;
+  eventId: string;
+  ackId: string;
+  acknowledgedBy: EcosystemAppKey;
+  ackStatus: 'acknowledged' | 'failed' | 'rejected';
+  recordedAt: string;
+  payloadRetained: false;
+} {
+  const meta = loadRoutingMeta();
+  const nowIso = new Date().toISOString();
+  const eventId = String(params.eventId || '').trim();
+  const ackId = String(params.destinationAckId || '').trim() || `ack_${params.authenticatedApp}_${crypto.randomBytes(6).toString('hex')}`;
+  const sanitizedErr = params.errorMessage ? redactRoutingError(params.errorMessage) : null;
+
+  const existing = meta.activity.find((a) => a.eventId === eventId);
+  if (existing) {
+    existing.status =
+      params.ackStatus === 'acknowledged'
+        ? 'acknowledged'
+        : params.ackStatus === 'rejected'
+          ? 'rejected_validation'
+          : 'failed_at_destination';
+    existing.destinationAckId = ackId;
+    existing.sanitizedError = sanitizedErr;
+    existing.processedAt = nowIso;
+  } else {
+    meta.activity.unshift({
+      eventId,
+      idempotencyKey: String(params.idempotencyKey || `ack:${eventId}`).trim().slice(0, 160),
+      eventType: 'order.status.updated',
+      canonicalEventType: 'order.status.updated',
+      originApp: 'intelligence',
+      destinationApp: params.authenticatedApp,
+      schemaVersion: '2.0',
+      status:
+        params.ackStatus === 'acknowledged'
+          ? 'acknowledged'
+          : params.ackStatus === 'rejected'
+            ? 'rejected_validation'
+            : 'failed_at_destination',
+      destinationAckId: ackId,
+      providerMessageId: null,
+      latencyMs: 0,
+      errorCode: params.ackStatus === 'acknowledged' ? null : 'DESTINATION_ACK_FAILURE',
+      sanitizedError: sanitizedErr,
+      payloadRetained: false,
+      processedAt: nowIso,
+    });
+  }
+
+  meta.seenEventIds[eventId] = nowIso;
+  saveRoutingMeta(meta);
+  recordTransferTelemetry({
+    appKey: params.authenticatedApp,
+    success: params.ackStatus === 'acknowledged',
+    errorMessage: sanitizedErr,
+  });
+
+  return {
+    ok: true,
+    statusCode: 200,
+    eventId,
+    ackId,
+    acknowledgedBy: params.authenticatedApp,
+    ackStatus: params.ackStatus,
+    recordedAt: nowIso,
+    payloadRetained: false,
+  };
+}
+
 export function getRoutingMonitorSnapshot(): {
+  canonicalEventTypes: readonly CanonicalEcosystemEventType[];
   supportedEventTypes: readonly RoutingEventType[];
   totalProcessed: number;
   acknowledgedCount: number;
@@ -1598,6 +1845,7 @@ export function getRoutingMonitorSnapshot(): {
   );
 
   return {
+    canonicalEventTypes: CANONICAL_ECOSYSTEM_EVENTS,
     supportedEventTypes: SUPPORTED_ROUTING_EVENT_TYPES,
     totalProcessed: activity.length,
     acknowledgedCount: activity.filter((a) => a.status === 'acknowledged').length,

@@ -1,14 +1,24 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   apiRequest,
   SOCIAL_CAMPAIGN_TYPES,
   type CampaignItem,
+  type InvitableMemberRole,
   type OrgMember,
   type SocialCampaignInsightDraft,
   type SocialCampaignPlannerResponse,
   type SocialCampaignTypeLabel,
   type WorkspaceData,
+  type WorkspaceRole,
 } from '../../lib/api';
+import {
+  INVITABLE_ROLE_OPTIONS,
+  OwnerPermissionError,
+  createOwnerGuardedAction,
+  isOwnerRole,
+  validateInviteMemberInput,
+  type ValidatedInviteMemberPayload,
+} from '../../lib/governance-permissions';
 import { AiAdminPanel } from '../AiAdminPanel';
 import { DeviceAndSyncAdminPanel } from '../DeviceAndSyncAdminPanel';
 import {
@@ -17,6 +27,7 @@ import {
   CheckCircle2,
   Edit3,
   ExternalLink,
+  Lock,
   PauseCircle,
   PlayCircle,
   Plus,
@@ -24,10 +35,12 @@ import {
   ShieldCheck,
   Sparkles,
   Trash2,
+  UserPlus,
   Users,
   X,
   XCircle,
 } from 'lucide-react';
+import { ResponsiveTableContainer } from '../ResponsiveTableContainer';
 
 type CampaignStatusFilter = 'all' | 'active' | 'planned' | 'paused' | 'completed';
 
@@ -1084,7 +1097,7 @@ export function CampaignsPlannerView({
       </div>
 
       <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">
-        <div className="overflow-x-auto">
+        <ResponsiveTableContainer>
           <table className="w-full text-left border-collapse">
             <thead>
               <tr className="border-b border-slate-200 bg-slate-50 text-[11px] font-semibold text-slate-600">
@@ -1288,7 +1301,7 @@ export function CampaignsPlannerView({
               )}
             </tbody>
           </table>
-        </div>
+        </ResponsiveTableContainer>
       </div>
         </>
       )}
@@ -1578,19 +1591,332 @@ export function ApprovalsAndPublishingView({
   );
 }
 
+export interface OwnerPermissionWrapperRenderContext {
+  isOwner: boolean;
+  inviteMember: (
+    payload: ValidatedInviteMemberPayload
+  ) => Promise<{ ok: boolean; member: OrgMember }>;
+  updateMemberRole: (memberId: number, role: WorkspaceRole) => Promise<unknown>;
+}
+
+/**
+ * Permission check wrapper for GovernanceAndAuditView.
+ * Restricts rendering of owner-only controls and guards user addition / role mutation
+ * API triggers so only users with the 'owner' role can successfully execute them.
+ */
+export function OwnerPermissionWrapper({
+  userRole,
+  fallback,
+  children,
+}: {
+  userRole: WorkspaceRole;
+  fallback?: React.ReactNode;
+  children:
+    | React.ReactNode
+    | ((ctx: OwnerPermissionWrapperRenderContext) => React.ReactNode);
+}) {
+  const ownerAllowed = isOwnerRole(userRole);
+
+  const guardedContext = useMemo<OwnerPermissionWrapperRenderContext>(() => {
+    const inviteMember = createOwnerGuardedAction(
+      userRole,
+      async (payload: ValidatedInviteMemberPayload) =>
+        apiRequest<{ ok: boolean; member: OrgMember }>('/api/v1/organisation/members', {
+          method: 'POST',
+          body: JSON.stringify(payload),
+        }),
+      'invite workspace members'
+    );
+
+    const updateMemberRole = createOwnerGuardedAction(
+      userRole,
+      async (memberId: number, role: WorkspaceRole) =>
+        apiRequest(`/api/v1/organisation/members/${memberId}/role`, {
+          method: 'POST',
+          body: JSON.stringify({ role }),
+        }),
+      'update member roles'
+    );
+
+    return {
+      isOwner: ownerAllowed,
+      inviteMember,
+      updateMemberRole,
+    };
+  }, [ownerAllowed, userRole]);
+
+  if (!ownerAllowed) {
+    if (fallback !== undefined) {
+      return <>{fallback}</>;
+    }
+    return (
+      <div
+        role="status"
+        className="flex items-start gap-2.5 rounded-lg border border-amber-200 bg-amber-50/70 px-3.5 py-3 text-xs text-amber-900"
+      >
+        <Lock className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
+        <div>
+          <p className="font-semibold">Owner Permission Required</p>
+          <p className="text-amber-800/90 mt-0.5">
+            Your current role is <span className="font-mono capitalize">{userRole}</span>. Only workspace owners can invite new members or change access roles.
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  return <>{typeof children === 'function' ? children(guardedContext) : children}</>;
+}
+
+/**
+ * Owner-only Add User form component for GovernanceAndAuditView.
+ * Allows workspace owners to invite new members by email and assign manager, operator, or viewer roles.
+ */
+export function AddUserForm({
+  userRole,
+  existingEmails = [],
+  onInviteMember,
+  onSuccess,
+}: {
+  userRole: WorkspaceRole;
+  existingEmails?: string[];
+  onInviteMember: (
+    payload: ValidatedInviteMemberPayload
+  ) => Promise<{ ok: boolean; member: OrgMember }>;
+  onSuccess?: () => Promise<void> | void;
+}) {
+  const [email, setEmail] = useState('');
+  const [displayName, setDisplayName] = useState('');
+  const [role, setRole] = useState<InvitableMemberRole>('viewer');
+  const [submitting, setSubmitting] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
+  const [formSuccess, setFormSuccess] = useState<string | null>(null);
+
+  const guardedSubmitInvite = useMemo(
+    () =>
+      createOwnerGuardedAction(
+        userRole,
+        async (payload: ValidatedInviteMemberPayload) => onInviteMember(payload),
+        'invite workspace members'
+      ),
+    [onInviteMember, userRole]
+  );
+
+  const selectedRoleOption =
+    INVITABLE_ROLE_OPTIONS.find((opt) => opt.value === role) || INVITABLE_ROLE_OPTIONS[2];
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setFormError(null);
+    setFormSuccess(null);
+
+    const validation = validateInviteMemberInput({
+      email,
+      displayName,
+      role,
+      existingEmails,
+    });
+    if (!validation.ok) {
+      setFormError(validation.error);
+      return;
+    }
+
+    setSubmitting(true);
+    try {
+      await guardedSubmitInvite(validation.payload);
+      setFormSuccess(
+        `Invited ${validation.payload.email} as ${validation.payload.role}.`
+      );
+      setEmail('');
+      setDisplayName('');
+      setRole('viewer');
+      if (onSuccess) {
+        await onSuccess();
+      }
+    } catch (err: any) {
+      if (err instanceof OwnerPermissionError) {
+        setFormError(err.message);
+      } else {
+        setFormError(err?.message || 'Failed to invite team member.');
+      }
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <form
+      onSubmit={handleSubmit}
+      className="rounded-lg border border-slate-200 bg-slate-50/70 p-4 space-y-3"
+      aria-label="Add User Form"
+    >
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2">
+          <UserPlus className="w-4 h-4 text-amber-700" />
+          <h3 className="text-xs font-semibold text-slate-900">Invite New Member</h3>
+        </div>
+        <span className="text-[11px] text-slate-500">Owner-only action</span>
+      </div>
+
+      {formError && (
+        <div className="p-2.5 bg-red-50 border border-red-200 rounded-md text-xs text-red-800">
+          {formError}
+        </div>
+      )}
+
+      {formSuccess && (
+        <div className="p-2.5 bg-emerald-50 border border-emerald-200 rounded-md text-xs text-emerald-800 flex items-center gap-2">
+          <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+          <span>{formSuccess}</span>
+        </div>
+      )}
+
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div>
+          <label
+            htmlFor="invite-member-email"
+            className="block text-[11px] font-medium text-slate-700 mb-1"
+          >
+            Member Email *
+          </label>
+          <input
+            id="invite-member-email"
+            type="email"
+            required
+            placeholder="teammate@paanagam.app"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            disabled={submitting}
+            className="w-full px-3 py-2 text-xs border border-slate-300 rounded-md bg-white focus:outline-none focus:ring-2 focus:ring-amber-500"
+          />
+        </div>
+        <div>
+          <label
+            htmlFor="invite-member-name"
+            className="block text-[11px] font-medium text-slate-700 mb-1"
+          >
+            Display Name (optional)
+          </label>
+          <input
+            id="invite-member-name"
+            type="text"
+            placeholder="e.g. Karthik M"
+            maxLength={160}
+            value={displayName}
+            onChange={(e) => setDisplayName(e.target.value)}
+            disabled={submitting}
+            className="w-full px-3 py-2 text-xs border border-slate-300 rounded-md bg-white focus:outline-none focus:ring-2 focus:ring-amber-500"
+          />
+        </div>
+      </div>
+
+      <div className="flex flex-col sm:flex-row sm:items-end gap-3">
+        <div className="flex-1">
+          <label
+            htmlFor="invite-member-role"
+            className="block text-[11px] font-medium text-slate-700 mb-1"
+          >
+            Assigned Role *
+          </label>
+          <select
+            id="invite-member-role"
+            value={role}
+            onChange={(e) => setRole(e.target.value as InvitableMemberRole)}
+            disabled={submitting}
+            className="w-full px-3 py-2 text-xs border border-slate-300 rounded-md bg-white focus:outline-none focus:ring-2 focus:ring-amber-500"
+          >
+            {INVITABLE_ROLE_OPTIONS.map((opt) => (
+              <option key={opt.value} value={opt.value}>
+                {opt.label} — {opt.description}
+              </option>
+            ))}
+          </select>
+          <p className="text-[11px] text-slate-500 mt-1">{selectedRoleOption.description}</p>
+        </div>
+
+        <button
+          type="submit"
+          disabled={submitting}
+          className="px-4 py-2 text-xs font-medium text-white bg-amber-600 hover:bg-amber-700 rounded-md shadow-sm disabled:opacity-50 transition-colors flex items-center justify-center gap-1.5 cursor-pointer shrink-0 sm:mb-5"
+        >
+          <Plus className="w-3.5 h-3.5" />
+          <span>{submitting ? 'Inviting...' : 'Invite Member'}</span>
+        </button>
+      </div>
+    </form>
+  );
+}
+
 export function GovernanceAndAuditView({
   workspace,
   members,
   userRole,
   onRefresh,
+  viewMode = 'all',
 }: {
   workspace: WorkspaceData;
   members: OrgMember[];
-  userRole: 'owner' | 'manager' | 'operator';
+  userRole: WorkspaceRole;
   onRefresh: () => Promise<void>;
+  viewMode?: 'all' | 'users' | 'audit';
 }) {
   const [busyId, setBusyId] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [auditSearch, setAuditSearch] = useState('');
+  const [auditEntityFilter, setAuditEntityFilter] = useState('all');
+
+  const showUsers = viewMode === 'all' || viewMode === 'users';
+  const showAudit = viewMode === 'all' || viewMode === 'audit';
+  const showEmbeddedAdmin = viewMode === 'all';
+  const embeddedPanelRole: 'owner' | 'manager' | 'operator' =
+    userRole === 'owner' || userRole === 'administrator'
+      ? 'owner'
+      : userRole === 'manager'
+        ? 'manager'
+        : 'operator';
+
+  const existingMemberEmails = useMemo(
+    () => members.map((m) => m.email),
+    [members]
+  );
+
+  const auditEntities = Array.from(
+    new Set(workspace.auditLogs.map((l) => String(l.entityType || 'system')))
+  ).sort();
+  const auditQuery = auditSearch.trim().toLowerCase();
+  const filteredAuditLogs = workspace.auditLogs.filter((log) => {
+    if (auditEntityFilter !== 'all' && String(log.entityType || 'system') !== auditEntityFilter) {
+      return false;
+    }
+    if (!auditQuery) return true;
+    return (
+      String(log.action || '').toLowerCase().includes(auditQuery) ||
+      String(log.entityType || '').toLowerCase().includes(auditQuery) ||
+      String(log.entityId || '').toLowerCase().includes(auditQuery)
+    );
+  });
+  const filteredAiRuns = workspace.aiRuns.filter((run) => {
+    if (!auditQuery) return true;
+    return (
+      String(run.agentName || '').toLowerCase().includes(auditQuery) ||
+      String(run.model || '').toLowerCase().includes(auditQuery) ||
+      String(run.status || '').toLowerCase().includes(auditQuery) ||
+      String(run.outputSummary || run.inputSummary || '').toLowerCase().includes(auditQuery)
+    );
+  });
+
+  const headingTitle =
+    viewMode === 'users'
+      ? 'Users, Team Roles & Permissions'
+      : viewMode === 'audit'
+        ? 'Security Audit Logs & AI Run Ledger'
+        : 'Governance, Team Roles & Audit Logs';
+  const headingSubtitle =
+    viewMode === 'users'
+      ? 'Organisation RBAC controls, role assignments, and workspace notifications.'
+      : viewMode === 'audit'
+        ? 'Immutable security audit history and AI agent execution ledger.'
+        : 'Organisation RBAC controls, notification center, AI run ledger, and immutable security audit history.';
 
   const handleMarkRead = async (notifId: number) => {
     setBusyId(notifId);
@@ -1608,14 +1934,25 @@ export function GovernanceAndAuditView({
     }
   };
 
-  const handleRoleChange = async (memberId: number, role: string) => {
+  const guardedRoleUpdate = useMemo(
+    () =>
+      createOwnerGuardedAction(
+        userRole,
+        async (memberId: number, role: WorkspaceRole) =>
+          apiRequest(`/api/v1/organisation/members/${memberId}/role`, {
+            method: 'POST',
+            body: JSON.stringify({ role }),
+          }),
+        'update member roles'
+      ),
+    [userRole]
+  );
+
+  const handleRoleChange = async (memberId: number, role: WorkspaceRole) => {
     setBusyId(memberId);
     setError(null);
     try {
-      await apiRequest(`/api/v1/organisation/members/${memberId}/role`, {
-        method: 'POST',
-        body: JSON.stringify({ role }),
-      });
+      await guardedRoleUpdate(memberId, role);
       await onRefresh();
     } catch (err: any) {
       setError(err?.message || 'Failed to update member role.');
@@ -1628,11 +1965,9 @@ export function GovernanceAndAuditView({
     <div className="space-y-6">
       <div>
         <h1 className="font-display text-2xl font-semibold text-slate-900">
-          Governance, Team Roles &amp; Audit Logs
+          {headingTitle}
         </h1>
-        <p className="text-sm text-slate-600 mt-1">
-          Organisation RBAC controls, notification center, AI run ledger, and immutable security audit history.
-        </p>
+        <p className="text-sm text-slate-600 mt-1">{headingSubtitle}</p>
       </div>
 
       {error && (
@@ -1641,142 +1976,223 @@ export function GovernanceAndAuditView({
         </div>
       )}
 
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        {/* Team Members RBAC */}
-        <div className="bg-white border border-slate-200 rounded-lg p-5 space-y-3">
-          <h2 className="text-sm font-semibold text-slate-900 flex items-center gap-2">
-            <Users className="w-4 h-4 text-slate-500" />
-            <span>Workspace Access &amp; RBAC ({members.length})</span>
-          </h2>
-          <div className="divide-y divide-slate-100 text-xs">
-            {members.map((m) => (
-              <div key={m.id} className="py-2.5 flex items-center justify-between gap-3">
-                <div>
-                  <p className="font-semibold text-slate-900">{m.displayName}</p>
-                  <p className="text-slate-500 font-mono">{m.email}</p>
-                </div>
-                {userRole === 'owner' ? (
-                  <select
-                    disabled={busyId === m.id}
-                    value={m.role}
-                    onChange={(e) => handleRoleChange(m.id, e.target.value)}
-                    className="px-2.5 py-1 text-xs border border-slate-300 rounded-md bg-white capitalize"
+      {showUsers && (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          {/* Team Members RBAC */}
+          <div className="bg-white border border-slate-200 rounded-lg p-5 space-y-4">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="text-sm font-semibold text-slate-900 flex items-center gap-2">
+                <Users className="w-4 h-4 text-slate-500" />
+                <span>Workspace Access &amp; RBAC ({members.length})</span>
+              </h2>
+              <span className="text-[11px] font-mono text-slate-500 capitalize">
+                Role: {userRole}
+              </span>
+            </div>
+
+            <OwnerPermissionWrapper userRole={userRole}>
+              {({ inviteMember }) => (
+                <AddUserForm
+                  userRole={userRole}
+                  existingEmails={existingMemberEmails}
+                  onInviteMember={inviteMember}
+                  onSuccess={onRefresh}
+                />
+              )}
+            </OwnerPermissionWrapper>
+
+            <div className="divide-y divide-slate-100 text-xs">
+              {members.map((m) => (
+                <div key={m.id} className="py-2.5 flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2">
+                      <p className="font-semibold text-slate-900 truncate">{m.displayName}</p>
+                      {m.status && m.status !== 'active' && (
+                        <span className="text-[10px] font-medium uppercase tracking-wide text-amber-800 bg-amber-50 border border-amber-200 rounded px-1.5 py-0.5">
+                          {m.status}
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-slate-500 font-mono truncate">{m.email}</p>
+                  </div>
+                  <OwnerPermissionWrapper
+                    userRole={userRole}
+                    fallback={<span className="capitalize text-slate-700 shrink-0">{m.role}</span>}
                   >
-                    <option value="owner">owner</option>
-                    <option value="manager">manager</option>
-                    <option value="operator">operator</option>
-                  </select>
-                ) : (
-                  <span className="capitalize text-slate-700">{m.role}</span>
-                )}
+                    <select
+                      disabled={busyId === m.id}
+                      value={m.role}
+                      onChange={(e) => handleRoleChange(m.id, e.target.value as WorkspaceRole)}
+                      aria-label={`Role for ${m.email}`}
+                      className="px-2.5 py-1 text-xs border border-slate-300 rounded-md bg-white capitalize shrink-0"
+                    >
+                      <option value="owner">owner</option>
+                      <option value="manager">manager</option>
+                      <option value="operator">operator</option>
+                      <option value="viewer">viewer</option>
+                    </select>
+                  </OwnerPermissionWrapper>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {/* Notifications */}
+          <div className="bg-white border border-slate-200 rounded-lg p-5 space-y-3">
+            <h2 className="text-sm font-semibold text-slate-900 flex items-center gap-2">
+              <Bell className="w-4 h-4 text-slate-500" />
+              <span>Notifications ({workspace.notifications.length})</span>
+            </h2>
+            {workspace.notifications.length === 0 ? (
+              <p className="text-xs text-slate-500 py-4">No notifications recorded.</p>
+            ) : (
+              <div className="divide-y divide-slate-100 max-h-60 overflow-y-auto text-xs">
+                {workspace.notifications.map((n) => (
+                  <div key={n.id} className="py-2.5 flex items-start justify-between gap-3">
+                    <div>
+                      <p className={`font-medium ${n.isRead ? 'text-slate-600' : 'text-slate-900'}`}>
+                        {n.title}
+                      </p>
+                      <p className="text-slate-500">{n.message}</p>
+                    </div>
+                    {!n.isRead && (
+                      <button
+                        type="button"
+                        disabled={busyId === n.id}
+                        onClick={() => handleMarkRead(n.id)}
+                        className="px-2.5 py-1 text-[11px] font-medium text-blue-700 bg-blue-50 hover:bg-blue-100 rounded cursor-pointer shrink-0"
+                      >
+                        Mark Read
+                      </button>
+                    )}
+                  </div>
+                ))}
               </div>
-            ))}
+            )}
           </div>
         </div>
+      )}
 
-        {/* Notifications */}
-        <div className="bg-white border border-slate-200 rounded-lg p-5 space-y-3">
-          <h2 className="text-sm font-semibold text-slate-900 flex items-center gap-2">
-            <Bell className="w-4 h-4 text-slate-500" />
-            <span>Notifications ({workspace.notifications.length})</span>
-          </h2>
-          {workspace.notifications.length === 0 ? (
-            <p className="text-xs text-slate-500 py-4">No notifications recorded.</p>
-          ) : (
-            <div className="divide-y divide-slate-100 max-h-60 overflow-y-auto text-xs">
-              {workspace.notifications.map((n) => (
-                <div key={n.id} className="py-2.5 flex items-start justify-between gap-3">
-                  <div>
-                    <p className={`font-medium ${n.isRead ? 'text-slate-600' : 'text-slate-900'}`}>
-                      {n.title}
-                    </p>
-                    <p className="text-slate-500">{n.message}</p>
-                  </div>
-                  {!n.isRead && (
-                    <button
-                      type="button"
-                      disabled={busyId === n.id}
-                      onClick={() => handleMarkRead(n.id)}
-                      className="px-2.5 py-1 text-[11px] font-medium text-blue-700 bg-blue-50 hover:bg-blue-100 rounded cursor-pointer shrink-0"
-                    >
-                      Mark Read
-                    </button>
-                  )}
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-      </div>
+      {showEmbeddedAdmin && (
+        <>
+          {/* Central AI Provider Administration & Telemetry */}
+          <AiAdminPanel
+            restaurantId={workspace.restaurant.id}
+            userRole={embeddedPanelRole}
+            onUpdated={onRefresh}
+          />
 
-      {/* Central AI Provider Administration & Telemetry */}
-      <AiAdminPanel
-        restaurantId={workspace.restaurant.id}
-        userRole={userRole}
-        onUpdated={onRefresh}
-      />
-
-      {/* Standalone Android & Windows PC Device Management & Two-Way Sync Console */}
-      <DeviceAndSyncAdminPanel
-        restaurantId={workspace.restaurant.id}
-        userRole={userRole}
-        onUpdated={onRefresh}
-      />
+          {/* Standalone Android & Windows PC Device Management & Two-Way Sync Console */}
+          <DeviceAndSyncAdminPanel
+            restaurantId={workspace.restaurant.id}
+            userRole={embeddedPanelRole}
+            onUpdated={onRefresh}
+          />
+        </>
+      )}
 
       {/* AI Execution Runs & Immutable Audit Trail */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <div className="bg-white border border-slate-200 rounded-lg p-5 space-y-3">
-          <h2 className="text-sm font-semibold text-slate-900">
-            AI Run History ({workspace.aiRuns.length})
-          </h2>
-          {workspace.aiRuns.length === 0 ? (
-            <p className="text-xs text-slate-500">No AI agent runs logged yet.</p>
-          ) : (
-            <div className="divide-y divide-slate-100 max-h-72 overflow-y-auto text-xs">
-              {workspace.aiRuns.map((run) => (
-                <div key={run.id} className="py-2.5 flex items-start justify-between gap-3">
-                  <div className="min-w-0">
-                    <p className="font-medium text-slate-900 truncate">
-                      {run.agentName} · <span className="font-mono text-slate-500">{run.model}</span>
-                    </p>
-                    <p className="text-slate-600 truncate">{run.outputSummary || run.inputSummary}</p>
-                  </div>
-                  <div className="text-right font-mono tabular-nums text-[11px] text-slate-500 shrink-0">
-                    <p>{run.durationMs} ms</p>
-                    <p>{run.status}</p>
-                  </div>
-                </div>
+      {showAudit && (
+        <div className="space-y-4">
+          <div className="bg-white border border-slate-200 rounded-lg p-3.5 flex flex-col sm:flex-row sm:items-center gap-3 text-xs">
+            <input
+              type="text"
+              value={auditSearch}
+              onChange={(e) => setAuditSearch(e.target.value)}
+              placeholder="Search audit actions, entities, AI agents, models, or status..."
+              className="flex-1 px-3 py-2 border border-slate-300 rounded-md text-xs"
+            />
+            <select
+              value={auditEntityFilter}
+              onChange={(e) => setAuditEntityFilter(e.target.value)}
+              className="px-3 py-2 border border-slate-300 rounded-md bg-white text-xs"
+            >
+              <option value="all">All Entity Types ({workspace.auditLogs.length})</option>
+              {auditEntities.map((ent) => (
+                <option key={ent} value={ent}>
+                  {ent}
+                </option>
               ))}
-            </div>
-          )}
-        </div>
+            </select>
+            {(auditSearch || auditEntityFilter !== 'all') && (
+              <button
+                type="button"
+                onClick={() => {
+                  setAuditSearch('');
+                  setAuditEntityFilter('all');
+                }}
+                className="px-3 py-2 rounded-md border border-slate-200 text-slate-700 hover:bg-slate-50 cursor-pointer"
+              >
+                Reset Filters
+              </button>
+            )}
+          </div>
 
-        <div className="bg-white border border-slate-200 rounded-lg p-5 space-y-3">
-          <h2 className="text-sm font-semibold text-slate-900 flex items-center gap-2">
-            <ShieldCheck className="w-4 h-4 text-slate-500" />
-            <span>Immutable Security Audit Trail ({workspace.auditLogs.length})</span>
-          </h2>
-          {workspace.auditLogs.length === 0 ? (
-            <p className="text-xs text-slate-500">No audit entries logged yet.</p>
-          ) : (
-            <div className="divide-y divide-slate-100 max-h-72 overflow-y-auto text-xs">
-              {workspace.auditLogs.map((log) => (
-                <div key={log.id} className="py-2.5 flex items-start justify-between gap-3">
-                  <div>
-                    <p className="font-mono font-medium text-slate-900">{log.action}</p>
-                    <p className="text-slate-500">
-                      {log.entityType} #{log.entityId}
-                    </p>
-                  </div>
-                  <span className="font-mono tabular-nums text-[11px] text-slate-500 shrink-0">
-                    {new Date(log.createdAt).toLocaleString()}
-                  </span>
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            <div className="bg-white border border-slate-200 rounded-lg p-5 space-y-3">
+              <h2 className="text-sm font-semibold text-slate-900">
+                AI Run History ({filteredAiRuns.length}/{workspace.aiRuns.length})
+              </h2>
+              {filteredAiRuns.length === 0 ? (
+                <p className="text-xs text-slate-500">
+                  {workspace.aiRuns.length === 0
+                    ? 'No AI agent runs logged yet.'
+                    : 'No AI runs match the current search filter.'}
+                </p>
+              ) : (
+                <div className="divide-y divide-slate-100 max-h-80 overflow-y-auto text-xs">
+                  {filteredAiRuns.map((run) => (
+                    <div key={run.id} className="py-2.5 flex items-start justify-between gap-3">
+                      <div className="min-w-0">
+                        <p className="font-medium text-slate-900 truncate">
+                          {run.agentName} · <span className="font-mono text-slate-500">{run.model}</span>
+                        </p>
+                        <p className="text-slate-600 truncate">{run.outputSummary || run.inputSummary}</p>
+                      </div>
+                      <div className="text-right font-mono tabular-nums text-[11px] text-slate-500 shrink-0">
+                        <p>{run.durationMs} ms</p>
+                        <p>{run.status}</p>
+                      </div>
+                    </div>
+                  ))}
                 </div>
-              ))}
+              )}
             </div>
-          )}
+
+            <div className="bg-white border border-slate-200 rounded-lg p-5 space-y-3">
+              <h2 className="text-sm font-semibold text-slate-900 flex items-center gap-2">
+                <ShieldCheck className="w-4 h-4 text-slate-500" />
+                <span>
+                  Immutable Security Audit Trail ({filteredAuditLogs.length}/{workspace.auditLogs.length})
+                </span>
+              </h2>
+              {filteredAuditLogs.length === 0 ? (
+                <p className="text-xs text-slate-500">
+                  {workspace.auditLogs.length === 0
+                    ? 'No audit entries logged yet.'
+                    : 'No audit entries match the current search/entity filter.'}
+                </p>
+              ) : (
+                <div className="divide-y divide-slate-100 max-h-80 overflow-y-auto text-xs">
+                  {filteredAuditLogs.map((log) => (
+                    <div key={log.id} className="py-2.5 flex items-start justify-between gap-3">
+                      <div>
+                        <p className="font-mono font-medium text-slate-900">{log.action}</p>
+                        <p className="text-slate-500">
+                          {log.entityType} #{log.entityId}
+                        </p>
+                      </div>
+                      <span className="font-mono tabular-nums text-[11px] text-slate-500 shrink-0">
+                        {new Date(log.createdAt).toLocaleString()}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
         </div>
-      </div>
+      )}
     </div>
   );
 }

@@ -24,6 +24,7 @@ import {
   Sparkles,
   XCircle,
 } from 'lucide-react';
+import { ResponsiveTableContainer } from '../ResponsiveTableContainer';
 
 const OBJECTIVES: DailyCampaignObjective[] = [
   'Increase footfall',
@@ -487,7 +488,7 @@ export function CampaignStrategySection({
 
           <div className="bg-white border border-slate-200 rounded-lg p-5 space-y-3">
             <h3 className="text-xs font-semibold text-slate-900">Channel Execution Plan</h3>
-            <div className="overflow-x-auto">
+            <ResponsiveTableContainer>
               <table className="w-full text-left text-xs">
                 <thead className="text-[11px] text-slate-500 border-b border-slate-200">
                   <tr>
@@ -508,7 +509,7 @@ export function CampaignStrategySection({
                   ))}
                 </tbody>
               </table>
-            </div>
+            </ResponsiveTableContainer>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
@@ -2401,7 +2402,7 @@ export function CampaignPerformanceSection({
           {studio.performanceRecords.length === 0 ? (
             <p className="text-xs text-slate-500">Zero performance records logged yet.</p>
           ) : (
-            <div className="overflow-x-auto">
+            <ResponsiveTableContainer>
               <table className="w-full text-left text-xs">
                 <thead className="text-[11px] text-slate-500 border-b border-slate-200">
                   <tr>
@@ -2429,7 +2430,7 @@ export function CampaignPerformanceSection({
                   ))}
                 </tbody>
               </table>
-            </div>
+            </ResponsiveTableContainer>
           )}
         </div>
 

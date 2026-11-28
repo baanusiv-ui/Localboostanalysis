@@ -24,7 +24,7 @@ export async function generateCampaignCaptionAndPrompt(input: {
   tone: string;
   platform: string;
 }) {
-  const systemPrompt = `You are the LocalBoost Content Strategy, Caption Generation, and Image Prompt Agent.
+  const systemPrompt = `You are the Paanagam Intelligence Content Strategy, Caption Generation, and Image Prompt Agent.
 You create authentic restaurant marketing content that strictly matches the approved restaurant profile.
 If language is "ta" (Tamil), write natural, warm, culturally fluent Tamil copy (with Tamil script) suitable for Chennai/Tamil Nadu diners.
 If language is "bilingual", provide natural Tamil headline/lines followed by crisp English copy.

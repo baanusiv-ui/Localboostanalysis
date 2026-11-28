@@ -11,6 +11,7 @@ import {
   ShieldCheck,
 } from 'lucide-react';
 import type { FaloodaBootstrapPayload, FaloodaProduct } from './faloodaTypes';
+import { ResponsiveTableContainer } from '../../ResponsiveTableContainer';
 
 interface Props {
   data: FaloodaBootstrapPayload;
@@ -272,7 +273,7 @@ export function FaloodaSopAndPrintView({
             <h4 className="text-xs font-semibold uppercase tracking-wider text-slate-500">
               Standardized Recipe BOM (1 Serving · {product.servingSizeLabel})
             </h4>
-            <div className="border border-slate-200 rounded-md overflow-hidden">
+            <ResponsiveTableContainer className="border border-slate-200 rounded-md">
               <table className="w-full text-xs">
                 <thead className="bg-slate-50 border-b border-slate-200 text-slate-600">
                   <tr>
@@ -303,7 +304,7 @@ export function FaloodaSopAndPrintView({
                   ))}
                 </tbody>
               </table>
-            </div>
+            </ResponsiveTableContainer>
 
             <div className="bg-slate-50 border border-slate-200 rounded-md p-3 text-xs text-slate-700">
               <p className="font-semibold text-slate-900">Flavour Assembly Notes (English)</p>

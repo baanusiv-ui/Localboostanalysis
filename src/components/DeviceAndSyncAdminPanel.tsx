@@ -16,6 +16,7 @@ import {
   type SyncConflictRecord,
   type SyncStatusSummaryResponse,
 } from '../lib/api';
+import { ResponsiveTableContainer } from './ResponsiveTableContainer';
 
 export function DeviceAndSyncAdminPanel({
   restaurantId,
@@ -323,7 +324,7 @@ export function DeviceAndSyncAdminPanel({
             No standalone Android or Windows PC devices registered yet. Provision a device above or sign in from the native app.
           </p>
         ) : (
-          <div className="overflow-x-auto border border-slate-200 rounded-md">
+          <ResponsiveTableContainer className="border border-slate-200 rounded-md">
             <table className="w-full text-left border-collapse text-xs">
               <thead>
                 <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-semibold text-slate-600">
@@ -400,7 +401,7 @@ export function DeviceAndSyncAdminPanel({
                 ))}
               </tbody>
             </table>
-          </div>
+          </ResponsiveTableContainer>
         )}
       </div>
 

@@ -44,6 +44,7 @@ import type {
   MetaAccountMetricsReport,
   MetaMetricsWindowDays,
 } from '../../services/meta-account-metrics';
+import { ResponsiveTableContainer } from '../ResponsiveTableContainer';
 
 const DEFAULT_META_ID = META_APP_ID;
 const DEV_META_REDIRECT_URI =
@@ -383,6 +384,19 @@ export function MetaConnectionsView({
         return;
       }
 
+      const expectedState = sessionStorage.getItem('paanagam_meta_oauth_state');
+      if (expectedState && data.state && String(data.state) !== expectedState) {
+        setAuthorizing(false);
+        setNotice({
+          type: 'err',
+          text: 'Meta OAuth state verification failed. Please retry connecting from this window.',
+        });
+        return;
+      }
+      if (expectedState) {
+        sessionStorage.removeItem('paanagam_meta_oauth_state');
+      }
+
       try {
         setAuthorizing(true);
         const exchangeRes = await apiRequest<{
@@ -418,12 +432,7 @@ export function MetaConnectionsView({
     };
 
     const handleMessage = (event: MessageEvent) => {
-      const origin = event.origin || '';
-      if (
-        origin !== window.location.origin &&
-        !origin.endsWith('.run.app') &&
-        !origin.includes('localhost')
-      ) {
+      if (event.origin !== window.location.origin) {
         return;
       }
       void processCallbackPayload(event.data);
@@ -467,6 +476,12 @@ export function MetaConnectionsView({
     setAuthorizing(true);
     setNotice(null);
     try {
+      if (typeof window !== 'undefined' && window.crypto?.getRandomValues) {
+        const bytes = new Uint8Array(16);
+        window.crypto.getRandomValues(bytes);
+        const nonce = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+        sessionStorage.setItem('paanagam_meta_oauth_state', nonce);
+      }
       const loginOutcome = await loginWithFacebookSdk(DEFAULT_META_ID);
       if (!loginOutcome.ok) {
         setNotice({
@@ -658,36 +673,59 @@ export function MetaConnectionsView({
     );
   };
 
+  const rawFbPageId = fbInt?.metadata?.facebookPageId
+    ? String(fbInt.metadata.facebookPageId).trim()
+    : '';
+  const rawIgBusinessId = igInt?.metadata?.instagramBusinessId
+    ? String(igInt.metadata.instagramBusinessId).trim()
+    : '';
+  const activeAppId = String(fbInt?.metadata?.metaAppId || metaId || DEFAULT_META_ID).trim();
+  const fbIdMatchesAppId = Boolean(rawFbPageId && rawFbPageId === activeAppId);
+  const igIdMatchesAppId = Boolean(rawIgBusinessId && rawIgBusinessId === activeAppId);
+  const fbAndIgDuplicate = Boolean(rawFbPageId && rawIgBusinessId && rawFbPageId === rawIgBusinessId);
+
   const channels: Array<{
     provider: 'facebook' | 'instagram';
     title: string;
+    brandHex: string;
     icon: typeof Facebook;
     integration: Integration | undefined;
     health: MetaChannelHealthSummary;
     primaryIdLabel: string;
     primaryIdValue: string;
+    idWarning: string | null;
   }> = [
     {
       provider: 'facebook',
       title: 'Facebook Page',
+      brandHex: '#1877F2',
       icon: Facebook,
       integration: fbInt,
       health: fbHealth,
-      primaryIdLabel: 'Page ID',
-      primaryIdValue: fbInt?.metadata?.facebookPageId
-        ? String(fbInt.metadata.facebookPageId)
-        : 'Not discovered',
+      primaryIdLabel: 'Facebook Page ID',
+      primaryIdValue:
+        rawFbPageId && !fbIdMatchesAppId ? rawFbPageId : 'Not discovered (re-authorize OAuth)',
+      idWarning: fbIdMatchesAppId
+        ? `Stored Page ID (${rawFbPageId}) matches Meta App ID (${activeAppId}). Meta App ID cannot be used as a Facebook Page ID.`
+        : null,
     },
     {
       provider: 'instagram',
       title: 'Instagram Business',
+      brandHex: '#E1306C',
       icon: Instagram,
       integration: igInt,
       health: igHealth,
-      primaryIdLabel: 'IG Business ID',
-      primaryIdValue: igInt?.metadata?.instagramBusinessId
-        ? String(igInt.metadata.instagramBusinessId)
-        : 'Not discovered',
+      primaryIdLabel: 'Instagram Business ID',
+      primaryIdValue:
+        rawIgBusinessId && !igIdMatchesAppId && !fbAndIgDuplicate
+          ? rawIgBusinessId
+          : 'Not discovered (link IG to Page)',
+      idWarning: igIdMatchesAppId
+        ? `Stored IG Business ID (${rawIgBusinessId}) matches Meta App ID (${activeAppId}).`
+        : fbAndIgDuplicate
+          ? `Instagram Business ID cannot duplicate Facebook Page ID (${rawIgBusinessId}).`
+          : null,
     },
   ];
 
@@ -773,18 +811,18 @@ export function MetaConnectionsView({
 
       {/* Linked Facebook & Instagram Status Grid (Single-elevation flat panels) */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        {channels.map(({ provider, title, icon: Icon, integration, health, primaryIdLabel, primaryIdValue }) => {
+        {channels.map(({ provider, title, brandHex, icon: Icon, integration, health, primaryIdLabel, primaryIdValue, idWarning }) => {
           const permissions = integration?.permissions || [];
           const isDisconnecting = disconnectingProvider === provider;
           return (
             <div
               key={provider}
-              className="bg-white border border-slate-200 rounded-lg divide-y divide-slate-200 flex flex-col justify-between"
+              className="bg-white border border-slate-200 rounded-lg divide-y divide-slate-200 flex flex-col justify-between overflow-hidden"
             >
-              <div className="p-5 space-y-4">
+              <div className="p-5 space-y-4 border-t-4" style={{ borderTopColor: brandHex }}>
                 <div className="flex items-start justify-between gap-3">
                   <div className="flex items-center gap-2.5 min-w-0">
-                    <Icon className="w-5 h-5 text-slate-700 shrink-0" />
+                    <Icon className="w-5 h-5 shrink-0" style={{ color: brandHex }} />
                     <div className="min-w-0">
                       <h3 className="text-sm font-semibold text-slate-900">{title}</h3>
                       <p className="text-xs text-slate-600 truncate mt-0.5">
@@ -794,6 +832,12 @@ export function MetaConnectionsView({
                   </div>
                   {renderHealthIndicator(health)}
                 </div>
+
+                {idWarning && (
+                  <div className="p-2.5 rounded border border-amber-300 bg-amber-50 text-[11px] text-amber-900">
+                    <strong>ID Mismatch Detected:</strong> {idWarning}
+                  </div>
+                )}
 
                 <p className="text-xs text-slate-600 leading-relaxed">{health.detail}</p>
 
@@ -805,9 +849,15 @@ export function MetaConnectionsView({
                     </dd>
                   </div>
                   <div>
-                    <dt className="text-[11px] text-slate-500">Meta App ID</dt>
-                    <dd className="font-mono tabular-nums text-slate-900 mt-0.5 truncate">
-                      {String(integration?.metadata?.metaId || metaId || DEFAULT_META_ID)}
+                    <dt className="text-[11px] text-slate-500">Meta App ID (Shared App)</dt>
+                    <dd className="font-mono tabular-nums text-slate-700 mt-0.5 truncate">
+                      {activeAppId}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-[11px] text-slate-500">Business Portfolio ID</dt>
+                    <dd className="font-mono tabular-nums text-slate-700 mt-0.5 truncate">
+                      {String(integration?.metadata?.metaBusinessPortfolioId || 'Not linked')}
                     </dd>
                   </div>
                   <div>
@@ -863,10 +913,10 @@ export function MetaConnectionsView({
                 </div>
                 <button
                   type="button"
-                  onClick={() => onNavigate('social_intelligence')}
+                  onClick={() => onNavigate('marketing:meta')}
                   className="inline-flex items-center gap-1 text-xs font-medium text-blue-700 hover:underline cursor-pointer whitespace-nowrap"
                 >
-                  <span>Social Intelligence</span>
+                  <span>Marketing · Meta</span>
                   <ArrowUpRight className="w-3.5 h-3.5" />
                 </button>
               </div>
@@ -1230,7 +1280,7 @@ export function MetaConnectionsView({
             </div>
 
             {/* Per-Account Breakdown Table */}
-            <div className="overflow-x-auto">
+            <ResponsiveTableContainer>
               <table className="w-full text-left border-collapse text-xs">
                 <thead>
                   <tr className="border-b border-slate-200 bg-slate-50/70 text-[11px] font-medium text-slate-500">
@@ -1320,7 +1370,7 @@ export function MetaConnectionsView({
                   ))}
                 </tbody>
               </table>
-            </div>
+            </ResponsiveTableContainer>
 
             {(metricsReport.notice || metricsReport.missingPermissions.length > 0) && (
               <div className="px-5 py-3.5 bg-amber-50/40 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 text-xs">
@@ -1459,7 +1509,7 @@ export function MetaConnectionsView({
             </button>
           </div>
         ) : (
-          <div className="overflow-x-auto">
+          <ResponsiveTableContainer>
             <table className="w-full text-left border-collapse text-xs">
               <thead>
                 <tr className="border-b border-slate-200 bg-slate-50/70 text-[11px] font-medium text-slate-500">
@@ -1529,7 +1579,7 @@ export function MetaConnectionsView({
                 })}
               </tbody>
             </table>
-          </div>
+          </ResponsiveTableContainer>
         )}
       </div>
 

@@ -1,19 +1,29 @@
 import test, { after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import {
   processHubTelemetryUpdate,
   validatePosTelemetryEnvelope,
   getInMemoryHubTelemetryState,
   handleHubExchangeRequest,
+  resetTelemetryStateForTest,
+  setTelemetryIdempotencyPathForTest,
 } from '../src/services/hub-telemetry-service.ts';
 import { signAppRequest } from '../src/lib/pos-handshake.ts';
 
+const TMP_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'paanagam-hub-telemetry-'));
+const IDEM_PATH = path.join(TMP_DIR, 'idem.json');
+
 beforeEach(() => {
-  // Clear any test state if needed
+  setTelemetryIdempotencyPathForTest(IDEM_PATH);
+  resetTelemetryStateForTest();
 });
 
 after(() => {
-  // Cleanup
+  setTelemetryIdempotencyPathForTest(null);
+  fs.rmSync(TMP_DIR, { recursive: true, force: true });
 });
 
 test('1. Validates POS telemetry schema correctly', () => {
@@ -77,7 +87,7 @@ test('2. Authenticates POS signed telemetry request, processes in memory, preven
   // Verify in-memory cache update (zero duplicate payload storage in Intelligence DB)
   const cachedState = getInMemoryHubTelemetryState(1);
   assert.ok(cachedState);
-  assert.equal(cachedState?.latestUpdate.metrics.netSalesInr, 28500);
+  assert.equal(cachedState?.latestUpdate?.metrics.netSalesInr, 28500);
 
   // Second ingestion with same idempotencyKey should be detected as duplicate
   const headers2 = signAppRequest({

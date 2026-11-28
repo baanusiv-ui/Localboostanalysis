@@ -9,9 +9,21 @@ import {
 } from 'lucide-react';
 import { apiRequest } from '../../lib/api';
 import { getGoogleDriveAccessToken } from '../../lib/firebase';
+import {
+  ConnectionStatusBadge,
+  type CanonicalConnectionState,
+} from '../ConnectionStatusBadge';
+
+type OperationalStatus =
+  | 'Healthy'
+  | 'Recovering'
+  | 'Degraded'
+  | 'Action Required'
+  | 'Not Configured'
+  | 'Offline';
 
 interface HealthReport {
-  overallStatus: 'Healthy' | 'Recovering' | 'Degraded' | 'Action Required' | 'Offline';
+  overallStatus: OperationalStatus;
   checkedAt: string;
   timezone: string;
   deadLetterCount: number;
@@ -19,11 +31,15 @@ interface HealthReport {
   subsystems: Array<{
     id: string;
     label: string;
-    status: 'Healthy' | 'Recovering' | 'Degraded' | 'Action Required' | 'Offline';
+    status: OperationalStatus;
+    operationalHealth?: OperationalStatus;
     connectionState: string;
+    canonicalState?: CanonicalConnectionState;
+    authStatus?: string;
     latencyMs: number | null;
     lastCheckedAt: string;
     lastSuccessAt: string | null;
+    lastVerifiedAt?: string | null;
     message: string;
     circuit: {
       state: 'closed' | 'open' | 'half_open';
@@ -96,10 +112,10 @@ export function MasterSystemHealthModule({ restaurantId }: { restaurantId: numbe
         <div>
           <h2 className="font-display text-lg font-semibold text-[#3B261C] dark:text-[#FFF8E7] flex items-center gap-2">
             <Activity className="w-4 h-4 text-[#C66A32] dark:text-[#D6A437]" />
-            <span>System Health &amp; Self-Healing Architecture</span>
+            <span>System Diagnostics &amp; Self-Healing</span>
           </h2>
           <p className="text-xs text-[#6B5142] dark:text-[#D4C2AD] mt-0.5">
-            Live monitoring across Firestore, Meta, Google Business Profile, WhatsApp, Gemini AI, publishing queue, and encrypted backups.
+            Separates Operational Health from Authentication State across Firestore, Google, Meta, WhatsApp, built-in Gemini, and publishing queues.
           </p>
         </div>
 
@@ -144,7 +160,7 @@ export function MasterSystemHealthModule({ restaurantId }: { restaurantId: numbe
         <>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <div className="rounded-xl border border-[#E8DEC8] dark:border-[#3E2B21] bg-white dark:bg-[#221712] p-4">
-              <p className="text-xs text-[#6B5142] dark:text-[#D4C2AD]">Overall Status</p>
+              <p className="text-xs text-[#6B5142] dark:text-[#D4C2AD]">Overall Operational Health</p>
               <p className="mt-1 font-display text-xl font-bold text-[#3B261C] dark:text-[#FFF8E7]">
                 {health.overallStatus}
               </p>
@@ -169,38 +185,58 @@ export function MasterSystemHealthModule({ restaurantId }: { restaurantId: numbe
           </div>
 
           <div className="rounded-xl border border-[#E8DEC8] dark:border-[#3E2B21] bg-white dark:bg-[#221712] overflow-hidden">
-            <div className="px-5 py-3 border-b border-[#E8DEC8] dark:border-[#3E2B21] text-xs font-semibold text-[#3B261C] dark:text-[#FFF8E7]">
-              Monitored Subsystems &amp; Circuit Breakers
+            <div className="px-5 py-3 border-b border-[#E8DEC8] dark:border-[#3E2B21] flex items-center justify-between text-xs font-semibold text-[#3B261C] dark:text-[#FFF8E7]">
+              <span>Monitored Subsystems &amp; Circuit Breakers</span>
+              <span className="font-normal text-[11px] text-[#8E7463]">
+                Operational Health vs Authentication State
+              </span>
             </div>
             <div className="divide-y divide-[#E8DEC8] dark:divide-[#3E2B21]">
-              {health.subsystems.map((sub) => (
-                <div
-                  key={sub.id}
-                  className="px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs"
-                >
-                  <div className="space-y-0.5">
-                    <div className="flex items-center gap-2">
-                      {sub.status === 'Healthy' ? (
-                        <CheckCircle2 className="w-4 h-4 text-emerald-700 dark:text-emerald-400 shrink-0" />
-                      ) : (
-                        <AlertTriangle className="w-4 h-4 text-[#C66A32] dark:text-[#D6A437] shrink-0" />
-                      )}
-                      <span className="font-semibold text-[#3B261C] dark:text-[#FFF8E7]">
-                        {sub.label}
-                      </span>
-                      <span className="text-[11px] font-mono text-[#6B5142] dark:text-[#D4C2AD]">
-                        · {sub.status}
-                      </span>
+              {health.subsystems.map((sub) => {
+                const opHealth = sub.operationalHealth || sub.status;
+                const isHealthy = opHealth === 'Healthy';
+                return (
+                  <div
+                    key={sub.id}
+                    className="px-5 py-3.5 flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 text-xs"
+                  >
+                    <div className="space-y-1 min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        {isHealthy ? (
+                          <CheckCircle2 className="w-4 h-4 text-emerald-700 dark:text-emerald-400 shrink-0" />
+                        ) : (
+                          <AlertTriangle className="w-4 h-4 text-[#C66A32] dark:text-[#D6A437] shrink-0" />
+                        )}
+                        <span className="font-semibold text-[#3B261C] dark:text-[#FFF8E7]">
+                          {sub.label}
+                        </span>
+                        <span className="text-[11px] font-mono text-[#6B5142] dark:text-[#D4C2AD]">
+                          · Health: {opHealth}
+                        </span>
+                        <ConnectionStatusBadge
+                          canonicalState={sub.canonicalState}
+                          legacyState={sub.connectionState}
+                        />
+                      </div>
+                      <p className="text-[#6B5142] dark:text-[#D4C2AD] pl-6">{sub.message}</p>
                     </div>
-                    <p className="text-[#6B5142] dark:text-[#D4C2AD] pl-6">{sub.message}</p>
-                  </div>
 
-                  <div className="pl-6 sm:pl-0 text-[11px] font-mono text-[#8E7463] dark:text-[#B8A590] shrink-0 tabular-nums">
-                    Circuit: {sub.circuit.state} ({sub.circuit.failureCount} err)
-                    {sub.latencyMs !== null ? ` · ${sub.latencyMs}ms` : ''}
+                    <div className="pl-6 lg:pl-0 text-[11px] font-mono text-[#8E7463] dark:text-[#B8A590] shrink-0 tabular-nums space-y-0.5 lg:text-right">
+                      <div>
+                        Circuit: {sub.circuit.state} ({sub.circuit.failureCount} err)
+                        {sub.latencyMs !== null ? ` · ${sub.latencyMs}ms` : ''}
+                      </div>
+                      <div>
+                        {sub.authStatus ? `Auth: ${sub.authStatus.replace(/_/g, ' ')} · ` : ''}
+                        Last Verified:{' '}
+                        {sub.lastVerifiedAt || sub.lastSuccessAt
+                          ? new Date(sub.lastVerifiedAt || sub.lastSuccessAt!).toLocaleString()
+                          : 'Never'}
+                      </div>
+                    </div>
                   </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           </div>
 

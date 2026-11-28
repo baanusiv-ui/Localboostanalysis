@@ -82,7 +82,7 @@ const PERMANENT_FOUR_FALLBACK: Array<{
   {
     logicalProjectId: 'paanagam-sop',
     applicationName: 'Paanagam SOP',
-    firebaseProjectId: 'ai-studio-dd9adc72-1974-4039-826d-4f71518d8031',
+    firebaseProjectId: 'gen-lang-client-0812588564 / (default)',
     role: 'Authoritative Master for Recipes, Ingredients, Allergens, Preparation Steps & Approved Recipe Images',
   },
 ];

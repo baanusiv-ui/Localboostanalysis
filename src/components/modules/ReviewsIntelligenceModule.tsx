@@ -52,6 +52,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
+import { ResponsiveTableContainer } from '../ResponsiveTableContainer';
 
 type ReviewsTab =
   | 'overview'
@@ -1471,7 +1472,7 @@ export function ReviewsIntelligenceView({
                 <h3 className="text-sm font-semibold text-slate-900 mb-3">
                   Platform-Wise Customer Satisfaction
                 </h3>
-                <div className="overflow-x-auto">
+                <ResponsiveTableContainer>
                   <table className="w-full text-left text-xs sm:text-sm">
                     <thead className="border-b border-slate-200 text-slate-500">
                       <tr>
@@ -1517,7 +1518,7 @@ export function ReviewsIntelligenceView({
                       )}
                     </tbody>
                   </table>
-                </div>
+                </ResponsiveTableContainer>
               </div>
             </div>
           )}
@@ -2131,7 +2132,7 @@ export function ReviewsIntelligenceView({
                 <h3 className="text-sm font-semibold text-slate-900 mb-3">
                   Approval &amp; Publish Audit Log
                 </h3>
-                <div className="overflow-x-auto">
+                <ResponsiveTableContainer>
                   <table className="w-full text-left text-xs">
                     <thead className="border-b border-slate-200 text-slate-500">
                       <tr>
@@ -2168,7 +2169,7 @@ export function ReviewsIntelligenceView({
                       )}
                     </tbody>
                   </table>
-                </div>
+                </ResponsiveTableContainer>
               </div>
             </div>
           )}
@@ -2266,7 +2267,7 @@ export function ReviewsIntelligenceView({
                 <h3 className="text-sm font-semibold text-slate-900 mb-3">
                   Paanagam Product-Wise Customer Satisfaction
                 </h3>
-                <div className="overflow-x-auto">
+                <ResponsiveTableContainer>
                   <table className="w-full text-left text-xs sm:text-sm">
                     <thead className="border-b border-slate-200 text-slate-500">
                       <tr>
@@ -2303,7 +2304,7 @@ export function ReviewsIntelligenceView({
                       ))}
                     </tbody>
                   </table>
-                </div>
+                </ResponsiveTableContainer>
               </div>
 
               {/* Campaign Recommendations & Operational Improvements */}
@@ -3138,7 +3139,7 @@ export function ReviewsIntelligenceView({
 
                 {/* Per-Source Language Defaults */}
                 {(data?.sources || []).length > 0 && (
-                  <div className="overflow-x-auto pt-2">
+                  <ResponsiveTableContainer className="pt-2">
                     <table className="w-full text-left text-xs">
                       <thead className="border-b border-slate-200 text-slate-500">
                         <tr>
@@ -3187,14 +3188,14 @@ export function ReviewsIntelligenceView({
                         ))}
                       </tbody>
                     </table>
-                  </div>
+                  </ResponsiveTableContainer>
                 )}
               </div>
 
               {/* Sync History Table */}
               <div className="bg-white border border-slate-200 rounded-xl p-4 sm:p-5">
                 <h3 className="text-sm font-semibold text-slate-900 mb-3">Recent Platform Sync Logs</h3>
-                <div className="overflow-x-auto">
+                <ResponsiveTableContainer>
                   <table className="w-full text-left text-xs">
                     <thead className="border-b border-slate-200 text-slate-500">
                       <tr>
@@ -3240,7 +3241,7 @@ export function ReviewsIntelligenceView({
                       )}
                     </tbody>
                   </table>
-                </div>
+                </ResponsiveTableContainer>
               </div>
             </div>
           )}

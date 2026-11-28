@@ -40,6 +40,7 @@ import type {
 import { FaloodaSopAndPrintView } from './falooda/FaloodaSopAndPrintView';
 import { FaloodaProductionAndInventoryView } from './falooda/FaloodaProductionAndInventoryView';
 import { FaloodaAiAndReportsView } from './falooda/FaloodaAiAndReportsView';
+import { ResponsiveTableContainer } from '../ResponsiveTableContainer';
 
 type SubTabId =
   | 'pos_kot'
@@ -1231,7 +1232,7 @@ export function FaloodaPosModule({ workspace, userRole }: Props) {
                     Suggested Price shown for Admin review only (never auto-applied)
                   </span>
                 </div>
-                <div className="overflow-x-auto">
+                <ResponsiveTableContainer>
                   <table className="w-full text-xs">
                     <thead className="bg-slate-50 border-b border-slate-200 text-slate-600">
                       <tr>
@@ -1372,7 +1373,7 @@ export function FaloodaPosModule({ workspace, userRole }: Props) {
                       })}
                     </tbody>
                   </table>
-                </div>
+                </ResponsiveTableContainer>
               </div>
 
               {/* Supplier Purchase Rates Editor (Admin Only — Never Invented) */}
@@ -1383,7 +1384,7 @@ export function FaloodaPosModule({ workspace, userRole }: Props) {
                       Supplier Purchase Rates (Enter Actual Purchase Rates — Never Auto-Invented)
                     </h4>
                   </div>
-                  <div className="overflow-x-auto max-h-96">
+                  <ResponsiveTableContainer scrollClassName="max-h-96 overflow-y-auto">
                     <table className="w-full text-xs">
                       <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 sticky top-0">
                         <tr>
@@ -1482,7 +1483,7 @@ export function FaloodaPosModule({ workspace, userRole }: Props) {
                           })}
                       </tbody>
                     </table>
-                  </div>
+                  </ResponsiveTableContainer>
                 </div>
               )}
             </div>

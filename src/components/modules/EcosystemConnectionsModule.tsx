@@ -18,6 +18,11 @@ import {
   Wrench,
 } from 'lucide-react';
 import { apiRequest } from '../../lib/api';
+import {
+  ConnectionStatusBadge,
+  type CanonicalConnectionState,
+} from '../ConnectionStatusBadge';
+import { ResponsiveTableContainer } from '../ResponsiveTableContainer';
 
 type TruthfulStatus =
   | 'Verified connected'
@@ -35,10 +40,23 @@ interface EcosystemAppCardData {
   brandColorHex: string;
   brandColorName: string;
   firebaseProjectId: string;
+  firebaseProjectIdVerified?: boolean;
   firestoreDatabaseId: string;
   role: string;
   isCentralGateway: boolean;
   status: TruthfulStatus;
+  displayStatus?: string;
+  dimensions?: {
+    configuration: string;
+    authentication: string;
+    apiPermissions: string;
+    endpointAvailability: string;
+    databaseAccess: string;
+    lastSuccessfulSync: string | null;
+    lastAcknowledgedEvent: string | null;
+    tokenValidity: string;
+    currentError: string | null;
+  };
   verifiedLive: boolean;
   serviceAvailable: boolean;
   hideCredentialsForm: boolean;
@@ -106,9 +124,14 @@ interface ExternalServiceSummary {
   provider: string;
   label: string;
   state: string;
+  canonicalState?: CanonicalConnectionState;
+  authStatus?: string;
+  operationalHealth?: string;
   accountName: string | null;
   lastSyncedAt: string | null;
+  lastVerifiedAt?: string | null;
   healthMessage: string;
+  lastError?: string | null;
   hideCredentialForm: boolean;
   serverConfigured: boolean;
 }
@@ -194,6 +217,7 @@ export type EcosystemViewMode =
 interface EcosystemConnectionsModuleProps {
   restaurantId: number;
   mode: EcosystemViewMode;
+  compact?: boolean;
   onNavigate?: (section: string, subTab?: string) => void;
 }
 
@@ -261,6 +285,8 @@ function formatTs(iso: string | null | undefined): string {
 export function EcosystemConnectionsModule({
   restaurantId,
   mode,
+  compact = false,
+  onNavigate,
 }: EcosystemConnectionsModuleProps) {
   const [overview, setOverview] = useState<RoutingOverviewResponse | null>(null);
   const [externalServices, setExternalServices] = useState<ExternalServiceSummary[]>([]);
@@ -282,7 +308,7 @@ export function EcosystemConnectionsModule({
         apiRequest<RoutingOverviewResponse>(`/api/v1/restaurants/${restaurantId}/routing/overview`),
         mode === 'connections_all'
           ? apiRequest<{ services: ExternalServiceSummary[] }>(
-              `/api/v1/restaurants/${restaurantId}/master/connected-services`
+              `/api/v1/restaurants/${restaurantId}/master/connection-registry`
             ).catch(() => ({ services: [] }))
           : Promise.resolve({ services: [] }),
       ]);
@@ -432,8 +458,6 @@ export function EcosystemConnectionsModule({
       : apps;
 
   const renderAppCard = (app: EcosystemAppCardData) => {
-    const vis = getStatusVisual(app.status);
-    const StatusIcon = vis.icon;
     const isExpanded = Boolean(expandedDiagnostics[app.appKey]);
     const showEndpointForm =
       editingEndpoint[app.appKey] === true ||
@@ -442,7 +466,8 @@ export function EcosystemConnectionsModule({
     return (
       <div
         key={app.appKey}
-        className="rounded-lg border border-[#E8DEC8] dark:border-[#3E2B21] bg-[#FFFBF2] dark:bg-[#221712] p-4 flex flex-col justify-between gap-3"
+        className="rounded-lg border border-[#E8DEC8] dark:border-[#3E2B21] border-l-4 bg-[#FFFBF2] dark:bg-[#221712] p-4 flex flex-col justify-between gap-3"
+        style={{ borderLeftColor: app.brandColorHex }}
       >
         <div>
           <div className="flex items-start justify-between gap-3">
@@ -457,13 +482,16 @@ export function EcosystemConnectionsModule({
                   {app.displayName}
                 </h3>
                 <p className="text-xs text-[#6B5449] dark:text-[#C5B3A4] font-mono truncate">
-                  {app.firebaseProjectId} · {app.firestoreDatabaseId}
+                  {app.firebaseProjectId}
+                  {app.firebaseProjectIdVerified === false ? ' (project unverified)' : ''} · {app.firestoreDatabaseId}
                 </p>
               </div>
             </div>
-            <div className={`flex items-center gap-1.5 text-xs font-semibold shrink-0 ${vis.textColor}`}>
-              <StatusIcon className="w-3.5 h-3.5" />
-              <span>{app.status}</span>
+            <div className="shrink-0">
+              <ConnectionStatusBadge
+                displayStatus={app.displayStatus}
+                legacyState={app.status === 'Verified connected' ? 'CONNECTED' : 'DISCONNECTED'}
+              />
             </div>
           </div>
 
@@ -505,70 +533,87 @@ export function EcosystemConnectionsModule({
           )}
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#EFE5D0] dark:border-[#34241C]">
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => handleProbe(app.appKey)}
-              disabled={probingKey === app.appKey}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold bg-[#3E2723] text-[#FFF8E7] dark:bg-[#D97706] dark:text-white hover:opacity-90 disabled:opacity-50 transition-opacity"
-            >
-              <RefreshCw className={`w-3.5 h-3.5 ${probingKey === app.appKey ? 'animate-spin' : ''}`} />
-              Test Connection
-            </button>
-            <button
-              type="button"
-              onClick={() =>
-                setExpandedDiagnostics((prev) => ({ ...prev, [app.appKey]: !prev[app.appKey] }))
-              }
-              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md text-xs font-medium border border-[#D8CBB3] dark:border-[#4A3529] text-[#3E2723] dark:text-[#FFF8E7] hover:bg-[#F5EBD4] dark:hover:bg-[#2D1F18]"
-            >
-              Diagnostics
-              {isExpanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
-            </button>
-          </div>
-          {!app.isCentralGateway && (
-            <button
-              type="button"
-              onClick={() =>
-                setEditingEndpoint((prev) => ({ ...prev, [app.appKey]: !showEndpointForm }))
-              }
-              className="text-xs font-medium text-[#6B5449] dark:text-[#C5B3A4] hover:underline"
-            >
-              {showEndpointForm ? 'Hide URL config' : 'Configure URL'}
-            </button>
-          )}
-        </div>
+        {!compact && (
+          <>
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#EFE5D0] dark:border-[#34241C]">
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => handleProbe(app.appKey)}
+                  disabled={probingKey === app.appKey}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold bg-[#3E2723] text-[#FFF8E7] dark:bg-[#D97706] dark:text-white hover:opacity-90 disabled:opacity-50 transition-opacity"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${probingKey === app.appKey ? 'animate-spin' : ''}`} />
+                  Test Connection
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setExpandedDiagnostics((prev) => ({ ...prev, [app.appKey]: !prev[app.appKey] }))
+                  }
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md text-xs font-medium border border-[#D8CBB3] dark:border-[#4A3529] text-[#3E2723] dark:text-[#FFF8E7] hover:bg-[#F5EBD4] dark:hover:bg-[#2D1F18]"
+                >
+                  Diagnostics
+                  {isExpanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+                </button>
+              </div>
+              {!app.isCentralGateway && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    setEditingEndpoint((prev) => ({ ...prev, [app.appKey]: !showEndpointForm }))
+                  }
+                  className="text-xs font-medium text-[#6B5449] dark:text-[#C5B3A4] hover:underline"
+                >
+                  {showEndpointForm ? 'Hide URL config' : 'Configure URL'}
+                </button>
+              )}
+            </div>
 
-        {showEndpointForm && !app.isCentralGateway && (
-          <div className="pt-2 border-t border-[#EFE5D0] dark:border-[#34241C] flex flex-col sm:flex-row gap-2">
-            <input
-              type="url"
-              value={endpointDrafts[app.appKey] || ''}
-              onChange={(e) =>
-                setEndpointDrafts((prev) => ({ ...prev, [app.appKey]: e.target.value }))
-              }
-              placeholder={`https://${app.appKey}.paanagam.app`}
-              className="flex-1 rounded-md border border-[#D8CBB3] dark:border-[#4A3529] bg-white dark:bg-[#17100C] px-2.5 py-1.5 text-xs font-mono text-[#3E2723] dark:text-[#FFF8E7]"
-            />
-            <button
-              type="button"
-              onClick={() => handleSaveEndpoint(app.appKey)}
-              className="px-3 py-1.5 rounded-md text-xs font-semibold bg-[#D97706] text-white hover:opacity-90"
-            >
-              Save & Verify
-            </button>
-          </div>
-        )}
+            {showEndpointForm && !app.isCentralGateway && (
+              <div className="pt-2 border-t border-[#EFE5D0] dark:border-[#34241C] flex flex-col sm:flex-row gap-2">
+                <input
+                  type="url"
+                  value={endpointDrafts[app.appKey] || ''}
+                  onChange={(e) =>
+                    setEndpointDrafts((prev) => ({ ...prev, [app.appKey]: e.target.value }))
+                  }
+                  placeholder={`https://${app.appKey}.paanagam.app`}
+                  className="flex-1 rounded-md border border-[#D8CBB3] dark:border-[#4A3529] bg-white dark:bg-[#17100C] px-2.5 py-1.5 text-xs font-mono text-[#3E2723] dark:text-[#FFF8E7]"
+                />
+                <button
+                  type="button"
+                  onClick={() => handleSaveEndpoint(app.appKey)}
+                  className="px-3 py-1.5 rounded-md text-xs font-semibold bg-[#D97706] text-white hover:opacity-90"
+                >
+                  Save & Verify
+                </button>
+              </div>
+            )}
 
-        {isExpanded && (
-          <div className="pt-2 border-t border-[#EFE5D0] dark:border-[#34241C] text-xs font-mono text-[#5C4539] dark:text-[#C5B3A4] space-y-1">
-            <div>Project ID: {app.firebaseProjectId}</div>
-            <div>Database ID: {app.firestoreDatabaseId}</div>
-            <div>Signing Key v{app.keyVersion} · Fingerprint: {app.keyFingerprint}</div>
-            <div>Probe Method: {app.probeMethod} · Latency: {app.latencyMs !== null ? `${app.latencyMs}ms` : 'n/a'}</div>
-            <div>Registered URL: {app.deploymentUrl || 'Not registered yet'}</div>
-          </div>
+            {isExpanded && (
+              <div className="pt-2 border-t border-[#EFE5D0] dark:border-[#34241C] text-xs font-mono text-[#5C4539] dark:text-[#C5B3A4] space-y-1">
+                <div>
+                  Project ID: {app.firebaseProjectId}{' '}
+                  {app.firebaseProjectIdVerified === false ? '(awaiting authenticated discovery)' : '(verified)'}
+                </div>
+                <div>Database ID: {app.firestoreDatabaseId}</div>
+                <div>Signing Key v{app.keyVersion} · Fingerprint: {app.keyFingerprint}</div>
+                <div>Probe Method: {app.probeMethod} · Latency: {app.latencyMs !== null ? `${app.latencyMs}ms` : 'n/a'}</div>
+                <div>Registered URL: {app.deploymentUrl || 'Not registered yet'}</div>
+                {app.dimensions && (
+                  <div className="pt-1.5 mt-1.5 border-t border-[#EFE5D0] dark:border-[#34241C] grid grid-cols-2 gap-1 text-[11px]">
+                    <div>Config: {app.dimensions.configuration}</div>
+                    <div>Auth: {app.dimensions.authentication}</div>
+                    <div>API Perms: {app.dimensions.apiPermissions}</div>
+                    <div>Endpoint: {app.dimensions.endpointAvailability}</div>
+                    <div>DB Access: {app.dimensions.databaseAccess}</div>
+                    <div>Token: {app.dimensions.tokenValidity}</div>
+                  </div>
+                )}
+              </div>
+            )}
+          </>
         )}
       </div>
     );
@@ -619,22 +664,30 @@ export function EcosystemConnectionsModule({
         </section>
       )}
 
-      {/* External Service Compact Cards (WhatsApp, Facebook, Instagram, GBP, Gemini, Drive) */}
+      {/* External Service Compact Cards (WhatsApp, Facebook, Instagram, GBP, Search Console, Gemini, Drive) */}
       {mode === 'connections_all' && externalServices.length > 0 && (
         <section className="space-y-3">
-          <div>
-            <h3 className="text-sm font-bold text-[#3E2723] dark:text-[#FFF8E7]">
-              External Gateways & Services
-            </h3>
-            <p className="text-xs text-[#6B5449] dark:text-[#C5B3A4]">
-              Credential inputs stay hidden whenever a service is Verified connected.
-            </p>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="text-sm font-bold text-[#3E2723] dark:text-[#FFF8E7]">
+                External Gateways &amp; Services
+              </h3>
+              <p className="text-xs text-[#6B5449] dark:text-[#C5B3A4]">
+                Authoritative connection status synced across all modules. Credential forms stay hidden once verified.
+              </p>
+            </div>
+            {compact && onNavigate && (
+              <button
+                type="button"
+                onClick={() => onNavigate('connectivity', 'ecosystem')}
+                className="text-xs font-semibold text-[#D97706] hover:underline cursor-pointer"
+              >
+                Manage in Connectivity →
+              </button>
+            )}
           </div>
           <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
             {externalServices.map((svc) => {
-              const truthful = mapExternalServiceToTruthfulStatus(svc.state, svc.serverConfigured);
-              const vis = getStatusVisual(truthful);
-              const Icon = vis.icon;
               return (
                 <div
                   key={svc.provider}
@@ -644,13 +697,13 @@ export function EcosystemConnectionsModule({
                     <span className="text-xs font-semibold text-[#3E2723] dark:text-[#FFF8E7] truncate">
                       {svc.label}
                     </span>
-                    <span className={`inline-flex items-center gap-1 text-[11px] font-semibold ${vis.textColor}`}>
-                      <Icon className="w-3 h-3" />
-                      {truthful}
-                    </span>
+                    <ConnectionStatusBadge
+                      canonicalState={svc.canonicalState}
+                      legacyState={svc.state}
+                    />
                   </div>
                   <div className="text-[11px] text-[#6B5449] dark:text-[#C5B3A4] truncate">
-                    {svc.accountName || 'No account linked'} · Synced: {formatTs(svc.lastSyncedAt)}
+                    {svc.accountName || 'No account linked'} · Verified: {formatTs(svc.lastVerifiedAt || svc.lastSyncedAt)}
                   </div>
                   <div className="text-[11px] text-[#5C4539] dark:text-[#D5C3B3]">
                     {svc.healthMessage}
@@ -771,7 +824,7 @@ export function EcosystemConnectionsModule({
                 Refresh
               </button>
             </div>
-            <div className="overflow-x-auto">
+            <ResponsiveTableContainer>
               <table className="w-full text-left text-xs">
                 <thead className="border-b border-[#EFE5D0] dark:border-[#34241C] text-[#6B5449] dark:text-[#C5B3A4]">
                   <tr>
@@ -815,7 +868,7 @@ export function EcosystemConnectionsModule({
                   )}
                 </tbody>
               </table>
-            </div>
+            </ResponsiveTableContainer>
           </div>
         </section>
       )}
@@ -841,7 +894,7 @@ export function EcosystemConnectionsModule({
               Refresh Status
             </button>
           </div>
-          <div className="overflow-x-auto">
+          <ResponsiveTableContainer>
             <table className="w-full text-left text-xs">
               <thead className="border-b border-[#EFE5D0] dark:border-[#34241C] text-[#6B5449] dark:text-[#C5B3A4]">
                 <tr>
@@ -882,7 +935,7 @@ export function EcosystemConnectionsModule({
                 )}
               </tbody>
             </table>
-          </div>
+          </ResponsiveTableContainer>
         </section>
       )}
 

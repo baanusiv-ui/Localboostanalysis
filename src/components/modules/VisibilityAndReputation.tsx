@@ -18,7 +18,7 @@ import {
   type GoogleDiagnosticsReport,
   type WorkspaceData,
 } from '../../lib/api';
-import { SmartGmbConnectionPanel } from '../SmartGmbConnectionPanel';
+import { ConnectionStatusBadge } from '../ConnectionStatusBadge';
 import { SeoChecklist } from '../SeoChecklist';
 import { deriveGoogleSeoAuditSummary } from '../GoogleSeoAuditWidget';
 import {
@@ -41,6 +41,7 @@ import {
   Star,
   XCircle,
 } from 'lucide-react';
+import { ResponsiveTableContainer } from '../ResponsiveTableContainer';
 
 const GBP_QUOTA_NOTICE_COPY =
   'Google API request limit reached. Your existing performance data is safe. Paanagam Intelligence will automatically retry at the next permitted sync window.';
@@ -950,16 +951,38 @@ export function GoogleBusinessView({
         )}
       </div>
 
-      {/* Smart Google Business Profile Connection Status (Minimal 💚 when connected & healthy; shows error/OAuth config when failing or disconnected) */}
-      <SmartGmbConnectionPanel
-        restaurantId={workspace.restaurant.id}
-        canManage={canManage}
-        selectedLocationIndex={selectedLocIdx}
-        initialStatus={activeGmbStatus}
-        syncState={syncState}
-        onStatusChange={handleStatusUpdate}
-        onWorkspaceRefresh={onRefresh}
-      />
+      {/* Compact GBP Connection Status Bar (Full OAuth & Google Services management lives in Connectivity > Google services) */}
+      <div className="bg-white border border-slate-200 rounded-lg px-5 py-3.5 flex flex-wrap items-center justify-between gap-3 text-xs">
+        <div className="flex flex-wrap items-center gap-2.5 min-w-0">
+          <span className="font-semibold text-slate-900">Google Business Profile Connection</span>
+          <ConnectionStatusBadge
+            canonicalState={
+              isGmbVerifiedConnected
+                ? 'CONNECTED_VERIFIED'
+                : activeGmbStatus?.state === 'TOKEN_EXPIRED'
+                  ? 'TOKEN_EXPIRED'
+                  : activeGmbStatus?.state === 'API_ERROR'
+                    ? 'DEGRADED'
+                    : activeGmbStatus?.state === 'DISCONNECTED'
+                      ? 'DISCONNECTED'
+                      : 'NOT_CONFIGURED'
+            }
+          />
+          <span className="text-slate-500 truncate">
+            {activeGmbStatus?.accountEmail || activeGmbStatus?.locationTitle || 'Managed in Connectivity > Google services'}
+          </span>
+        </div>
+        {onNavigate && (
+          <button
+            type="button"
+            onClick={() => onNavigate('connectivity:google_services')}
+            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-md border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-800 font-medium cursor-pointer shrink-0"
+          >
+            <span>Manage Google Services</span>
+            <ExternalLink className="w-3.5 h-3.5" />
+          </button>
+        )}
+      </div>
 
       {/* Audit Overview: Google Score alongside Actionable Local SEO Checklist */}
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
@@ -1278,7 +1301,7 @@ export function LocalSeoKeywordsView({
 
       {/* Keywords Table */}
       <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">
-        <div className="overflow-x-auto">
+        <ResponsiveTableContainer>
           <table className="w-full text-left border-collapse">
             <thead>
               <tr className="border-b border-slate-200 bg-slate-50 text-[11px] font-semibold text-slate-600">
@@ -1314,7 +1337,7 @@ export function LocalSeoKeywordsView({
               )}
             </tbody>
           </table>
-        </div>
+        </ResponsiveTableContainer>
       </div>
 
       {/* Manual Keyword Entry */}

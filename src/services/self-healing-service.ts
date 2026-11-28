@@ -1,5 +1,16 @@
 import crypto from 'node:crypto';
 import { getDoc, nextNumericId, queryCollection, setDoc } from '../db/firestore-rest.ts';
+import {
+  getAuthoritativeConnectionRegistry,
+  type AuthStatusKind,
+  type AuthoritativeProviderKey,
+  type AuthoritativeServiceRecord,
+  type CanonicalConnectionState,
+  type OperationalHealthStatus,
+  type PermissionStatusKind,
+  type ProviderGroup,
+  type WebhookStatusKind,
+} from './connection-registry.ts';
 
 export type ConnectionState =
   | 'CONNECTED'
@@ -14,6 +25,7 @@ export type SystemHealthStatus =
   | 'Recovering'
   | 'Degraded'
   | 'Action Required'
+  | 'Not Configured'
   | 'Offline';
 
 export type CircuitState = 'closed' | 'open' | 'half_open';
@@ -33,10 +45,17 @@ export interface SubsystemHealthRecord {
   label: string;
   status: SystemHealthStatus;
   connectionState: ConnectionState;
+  canonicalState?: CanonicalConnectionState;
+  authStatus?: AuthStatusKind;
+  operationalHealth?: OperationalHealthStatus;
+  permissionStatus?: PermissionStatusKind;
+  webhookStatus?: WebhookStatusKind;
   latencyMs: number | null;
   lastCheckedAt: string;
   lastSuccessAt: string | null;
+  lastVerifiedAt?: string | null;
   message: string;
+  lastError?: string | null;
   circuit: CircuitBreakerStatus;
   recoverable: boolean;
 }
@@ -78,25 +97,31 @@ export interface PublishingJobRecord {
 }
 
 export interface ConnectedServiceSummary {
-  provider:
-    | 'meta_facebook'
-    | 'meta_instagram'
-    | 'google_business_profile'
-    | 'whatsapp_cloud_api'
-    | 'google_drive_backup'
-    | 'gemini_ai';
+  provider: AuthoritativeProviderKey;
+  providerGroup?: ProviderGroup;
   label: string;
   state: ConnectionState;
+  canonicalState: CanonicalConnectionState;
+  authStatus: AuthStatusKind;
+  operationalHealth: OperationalHealthStatus;
+  permissionStatus: PermissionStatusKind;
+  apiReachable: boolean | null;
+  configured: boolean;
   accountName: string | null;
   accountId: string | null;
+  lastVerifiedAt: string | null;
   lastSyncedAt: string | null;
+  tokenExpiresAt: string | null;
   tokenExpiryHint: string | null;
+  webhookStatus: WebhookStatusKind;
+  lastError: string | null;
   healthMessage: string;
   hideCredentialForm: boolean;
   canSyncNow: boolean;
   canTestConnection: boolean;
   canDisconnect: boolean;
   serverConfigured: boolean;
+  metadata?: Record<string, unknown>;
 }
 
 /**
@@ -202,6 +227,14 @@ export class ServiceCircuitBreaker {
       }
     }
     return { ...rec };
+  }
+
+  public getAllStatuses(nowMs = Date.now()): Record<string, CircuitBreakerStatus> {
+    const out: Record<string, CircuitBreakerStatus> = {};
+    for (const key of this.records.keys()) {
+      out[key] = this.getStatus(key, nowMs);
+    }
+    return out;
   }
 }
 
@@ -431,186 +464,57 @@ export async function enqueuePublishingJob(params: {
 
 export async function inspectConnectedServices(params: {
   restaurantId: number;
+  organisationId?: number | null;
   idToken: string;
   googleDriveConnected?: boolean;
   googleDriveEmail?: string | null;
 }): Promise<ConnectedServiceSummary[]> {
-  const now = new Date().toISOString();
-  const restaurant = await getDoc<Record<string, any>>(
-    `restaurants/${params.restaurantId}`,
-    params.idToken
-  ).catch(() => null);
+  const circuitBreakers: Record<string, CircuitBreakerStatus> = {
+    google_business_profile: globalCircuitBreaker.getStatus('google_business_profile'),
+    google_search_console: globalCircuitBreaker.getStatus('google_search_console'),
+    google_drive_backup: globalCircuitBreaker.getStatus('google_drive_backup'),
+    meta_facebook: globalCircuitBreaker.getStatus('meta_facebook'),
+    meta_instagram: globalCircuitBreaker.getStatus('meta_instagram'),
+    whatsapp_cloud_api: globalCircuitBreaker.getStatus('whatsapp_cloud_api'),
+    gemini_ai: globalCircuitBreaker.getStatus('gemini_ai'),
+  };
 
-  const gbpCred = await getDoc<Record<string, any>>(
-    `restaurants/${params.restaurantId}/credentials/google_business_profile`,
-    params.idToken
-  ).catch(() => null);
-
-  const metaCred = await getDoc<Record<string, any>>(
-    `restaurants/${params.restaurantId}/credentials/meta_graph`,
-    params.idToken
-  ).catch(() => null);
-
-  const waCred = await getDoc<Record<string, any>>(
-    `restaurants/${params.restaurantId}/credentials/whatsapp_cloud_api`,
-    params.idToken
-  ).catch(() => null);
-
-  const gbpConnected = Boolean(gbpCred && (gbpCred.status === 'connected' || gbpCred.accountName || gbpCred.locationName));
-  const fbConnected = Boolean(metaCred && (metaCred.pageId || metaCred.facebookPageId || metaCred.status === 'connected'));
-  const igConnected = Boolean(metaCred && (metaCred.instagramAccountId || metaCred.igBusinessId));
-  const waConnected = Boolean(
-    (waCred && (waCred.phoneNumberId || waCred.status === 'connected')) ||
-      process.env.WHATSAPP_ACCESS_TOKEN
-  );
-  const geminiConfigured = Boolean(process.env.GEMINI_API_KEY || process.env.API_KEY);
-
-  const gbpState = deriveConnectedServiceState({
-    hasCredentials: Boolean(gbpCred),
-    verifiedLive: gbpConnected,
-    isExpired: gbpCred?.status === 'expired',
-    errorMessage: gbpCred?.lastError || null,
+  const authoritative: AuthoritativeServiceRecord[] = await getAuthoritativeConnectionRegistry({
+    restaurantId: params.restaurantId,
+    organisationId: params.organisationId ?? null,
+    idToken: params.idToken,
+    googleDriveConnected: params.googleDriveConnected,
+    googleDriveEmail: params.googleDriveEmail,
+    circuitBreakers,
   });
 
-  const fbState = deriveConnectedServiceState({
-    hasCredentials: Boolean(metaCred && (metaCred.pageId || metaCred.facebookPageId || metaCred.encryptedPayload)),
-    verifiedLive: fbConnected,
-    isExpired: metaCred?.status === 'expired',
-    errorMessage: metaCred?.lastError || null,
-  });
-
-  const igState = deriveConnectedServiceState({
-    hasCredentials: Boolean(metaCred && (metaCred.instagramAccountId || metaCred.igBusinessId)),
-    verifiedLive: igConnected,
-    isExpired: metaCred?.status === 'expired',
-    errorMessage: metaCred?.lastError || null,
-  });
-
-  const waState = deriveConnectedServiceState({
-    hasCredentials: Boolean(waCred || process.env.WHATSAPP_ACCESS_TOKEN),
-    verifiedLive: waConnected,
-    isExpired: waCred?.status === 'expired',
-    errorMessage: waCred?.lastError || null,
-  });
-
-  const driveState = deriveConnectedServiceState({
-    hasCredentials: Boolean(params.googleDriveConnected),
-    verifiedLive: Boolean(params.googleDriveConnected),
-  });
-
-  const geminiState = deriveConnectedServiceState({
-    hasCredentials: geminiConfigured,
-    verifiedLive: geminiConfigured,
-  });
-
-  return [
-    {
-      provider: 'google_business_profile',
-      label: 'Google Business Profile',
-      state: gbpState.state,
-      accountName: String(gbpCred?.locationName || gbpCred?.accountName || restaurant?.name || '') || null,
-      accountId: gbpCred?.locationId ? String(gbpCred.locationId) : null,
-      lastSyncedAt: gbpCred?.lastSyncedAt || gbpCred?.updatedAt || null,
-      tokenExpiryHint: gbpCred?.tokenExpiresAt || null,
-      healthMessage:
-        gbpState.state === 'CONNECTED'
-          ? 'Connected and syncing reviews and local visibility metrics.'
-          : gbpCred?.lastError || 'Connect Google Business Profile to pull live reviews and Maps metrics.',
-      hideCredentialForm: gbpState.hideCredentialForm,
-      canSyncNow: gbpState.state === 'CONNECTED',
-      canTestConnection: gbpState.state === 'CONNECTED' || gbpState.state === 'DEGRADED',
-      canDisconnect: Boolean(gbpCred),
-      serverConfigured: Boolean(gbpCred),
-    },
-    {
-      provider: 'meta_facebook',
-      label: 'Meta Facebook Page',
-      state: fbState.state,
-      accountName: String(metaCred?.pageName || metaCred?.facebookPageName || '') || null,
-      accountId: metaCred?.pageId || metaCred?.facebookPageId ? String(metaCred.pageId || metaCred.facebookPageId) : null,
-      lastSyncedAt: metaCred?.lastSyncedAt || metaCred?.updatedAt || null,
-      tokenExpiryHint: metaCred?.tokenExpiresAt || null,
-      healthMessage:
-        fbState.state === 'CONNECTED'
-          ? 'Facebook Page linked for insights, reviews, and approved publishing.'
-          : metaCred?.lastError || 'Connect your Paanagam Café Facebook Page via Meta OAuth.',
-      hideCredentialForm: fbState.hideCredentialForm,
-      canSyncNow: fbState.state === 'CONNECTED',
-      canTestConnection: Boolean(metaCred),
-      canDisconnect: Boolean(metaCred),
-      serverConfigured: Boolean(metaCred),
-    },
-    {
-      provider: 'meta_instagram',
-      label: 'Meta Instagram Business',
-      state: igState.state,
-      accountName: String(metaCred?.instagramUsername || metaCred?.igUsername || '') || null,
-      accountId: metaCred?.instagramAccountId || metaCred?.igBusinessId ? String(metaCred.instagramAccountId || metaCred.igBusinessId) : null,
-      lastSyncedAt: metaCred?.lastSyncedAt || metaCred?.updatedAt || null,
-      tokenExpiryHint: metaCred?.tokenExpiresAt || null,
-      healthMessage:
-        igState.state === 'CONNECTED'
-          ? 'Instagram Business account linked for engagement and post analytics.'
-          : 'Pair an Instagram Business profile with your connected Facebook Page.',
-      hideCredentialForm: igState.hideCredentialForm,
-      canSyncNow: igState.state === 'CONNECTED',
-      canTestConnection: igConnected,
-      canDisconnect: igConnected,
-      serverConfigured: igConnected,
-    },
-    {
-      provider: 'whatsapp_cloud_api',
-      label: 'WhatsApp Cloud API',
-      state: waState.state,
-      accountName: String(waCred?.displayPhoneNumber || waCred?.businessName || 'Paanagam WhatsApp') || null,
-      accountId: waCred?.phoneNumberId ? String(waCred.phoneNumberId) : null,
-      lastSyncedAt: waCred?.lastSyncedAt || waCred?.updatedAt || null,
-      tokenExpiryHint: null,
-      healthMessage:
-        waState.state === 'CONNECTED'
-          ? 'WhatsApp Business Cloud API ready for customer inbox and negative-review alerts.'
-          : 'Configure WhatsApp Cloud API phone number ID and token on the server.',
-      hideCredentialForm: waState.hideCredentialForm,
-      canSyncNow: waState.state === 'CONNECTED',
-      canTestConnection: waConnected,
-      canDisconnect: Boolean(waCred),
-      serverConfigured: waConnected,
-    },
-    {
-      provider: 'google_drive_backup',
-      label: 'Google Drive Encrypted Backups',
-      state: driveState.state,
-      accountName: params.googleDriveEmail || (params.googleDriveConnected ? 'Connected Google Drive' : null),
-      accountId: params.googleDriveConnected ? 'Paanagam Intelligence Backups' : null,
-      lastSyncedAt: params.googleDriveConnected ? now : null,
-      tokenExpiryHint: params.googleDriveConnected ? 'Session OAuth token (in-memory only)' : null,
-      healthMessage: params.googleDriveConnected
-        ? 'Drive session active for Paanagam Intelligence Backups folder (AES-256-GCM).'
-        : 'Authorize Google Drive session to upload encrypted backups (local encrypted download is always active).',
-      hideCredentialForm: driveState.hideCredentialForm,
-      canSyncNow: Boolean(params.googleDriveConnected),
-      canTestConnection: Boolean(params.googleDriveConnected),
-      canDisconnect: Boolean(params.googleDriveConnected),
-      serverConfigured: Boolean(params.googleDriveConnected),
-    },
-    {
-      provider: 'gemini_ai',
-      label: 'Built-in Gemini AI Engine',
-      state: geminiState.state,
-      accountName: 'gemini-4-hydrogen · gemini-3.1-flash-lite-image',
-      accountId: 'server-side-proxy',
-      lastSyncedAt: now,
-      tokenExpiryHint: 'Managed server-side secret',
-      healthMessage: geminiConfigured
-        ? 'Built-in server-side Gemini AI active for daily briefings, Tamil/English replies, and Content Studio.'
-        : 'GEMINI_API_KEY is not configured in the server environment.',
-      hideCredentialForm: true,
-      canSyncNow: false,
-      canTestConnection: geminiConfigured,
-      canDisconnect: false,
-      serverConfigured: geminiConfigured,
-    },
-  ];
+  return authoritative.map((rec) => ({
+    provider: rec.provider,
+    providerGroup: rec.providerGroup,
+    label: rec.label,
+    state: rec.state,
+    canonicalState: rec.canonicalState,
+    authStatus: rec.authStatus,
+    operationalHealth: rec.operationalHealth,
+    permissionStatus: rec.permissionStatus,
+    apiReachable: rec.apiReachable,
+    configured: rec.configured,
+    accountName: rec.accountName,
+    accountId: rec.accountId,
+    lastVerifiedAt: rec.lastVerifiedAt,
+    lastSyncedAt: rec.lastSyncedAt,
+    tokenExpiresAt: rec.tokenExpiresAt,
+    tokenExpiryHint: rec.tokenExpiryHint,
+    webhookStatus: rec.webhookStatus,
+    lastError: rec.lastError,
+    healthMessage: rec.healthMessage,
+    hideCredentialForm: rec.hideCredentialForm,
+    canSyncNow: rec.canSyncNow,
+    canTestConnection: rec.canTestConnection,
+    canDisconnect: rec.canDisconnect,
+    serverConfigured: rec.serverConfigured,
+    metadata: rec.metadata,
+  }));
 }
 
 export async function runSystemHealthDiagnostics(params: {
@@ -666,9 +570,10 @@ export async function runSystemHealthDiagnostics(params: {
     });
   }
 
-  // 2. Connected Services Inspection
+  // 2. Authoritative Connected Services Inspection (Never mark disconnected/unconfigured as Healthy)
   const services = await inspectConnectedServices({
     restaurantId: params.restaurantId,
+    organisationId: params.organisationId,
     idToken: params.idToken,
     googleDriveConnected: params.googleDriveConnected,
     googleDriveEmail: params.googleDriveEmail,
@@ -676,40 +581,46 @@ export async function runSystemHealthDiagnostics(params: {
 
   for (const svc of services) {
     const circuit = globalCircuitBreaker.getStatus(svc.provider);
-    let status: SystemHealthStatus = 'Healthy';
-    if (svc.state === 'EXPIRED' || svc.state === 'ACTION_REQUIRED') {
-      status = 'Action Required';
-    } else if (svc.state === 'DEGRADED') {
-      status = 'Degraded';
-    } else if (svc.state === 'SYNCING') {
-      status = 'Recovering';
-    } else if (svc.state === 'DISCONNECTED' && svc.provider === 'gemini_ai') {
-      status = 'Action Required';
-    }
+    const status: SystemHealthStatus = svc.operationalHealth;
 
     subsystems.push({
       id: svc.provider,
       label: svc.label,
       status,
       connectionState: svc.state,
+      canonicalState: svc.canonicalState,
+      authStatus: svc.authStatus,
+      operationalHealth: svc.operationalHealth,
+      permissionStatus: svc.permissionStatus,
+      webhookStatus: svc.webhookStatus,
       latencyMs: null,
       lastCheckedAt: checkedAt,
       lastSuccessAt: svc.lastSyncedAt,
+      lastVerifiedAt: svc.lastVerifiedAt,
       message: svc.healthMessage,
+      lastError: svc.lastError,
       circuit,
-      recoverable: svc.state !== 'CONNECTED',
+      recoverable: svc.canonicalState !== 'CONNECTED_VERIFIED' && svc.canonicalState !== 'NOT_CONFIGURED',
     });
 
-    if (status === 'Action Required' || status === 'Degraded') {
+    if (status === 'Action Required' || status === 'Degraded' || status === 'Offline') {
+      const targetTab =
+        svc.providerGroup === 'google'
+          ? 'Connectivity → Google services'
+          : svc.providerGroup === 'meta'
+            ? 'Connectivity → Meta services'
+            : svc.providerGroup === 'whatsapp'
+              ? 'Connectivity → WhatsApp'
+              : 'Settings → AI preferences';
       activeAlerts.push({
         id: `alert_${svc.provider}`,
-        severity: status === 'Action Required' ? 'critical' : 'warning',
+        severity: status === 'Action Required' || status === 'Offline' ? 'critical' : 'warning',
         service: svc.label,
         message: svc.healthMessage,
         recommendedAction:
           svc.provider === 'google_drive_backup'
-            ? 'Authorize Google Drive session in Settings → Connected Services or download a local encrypted backup.'
-            : `Review ${svc.label} in Settings → Connected Services and run Test Connection.`,
+            ? 'Authorize Google Drive session in Connectivity → Google services or download a local encrypted backup.'
+            : `Review ${svc.label} in ${targetTab} and verify live status.`,
       });
     }
   }
@@ -873,18 +784,84 @@ export async function runSafeSelfRepair(params: {
 
 let masterSchedulerTimer: ReturnType<typeof setInterval> | null = null;
 let lastHeartbeatAt: string | null = null;
+let lastBackgroundMonitorAt: string | null = null;
+let backgroundMonitorCycles = 0;
+let lastBackgroundSummary: Record<string, string> = {};
+
+/**
+ * Runs a single browser-independent backend connection monitor & self-healing cycle.
+ * Probes registered ecosystem endpoints and evaluates half-open circuit breakers.
+ */
+export async function runBackgroundMonitorCycle(): Promise<{
+  checkedAt: string;
+  cycle: number;
+  appStatuses: Record<string, string>;
+  recoveredCircuitBreakers: string[];
+}> {
+  const checkedAt = new Date().toISOString();
+  lastHeartbeatAt = checkedAt;
+  lastBackgroundMonitorAt = checkedAt;
+  backgroundMonitorCycles += 1;
+
+  const appStatuses: Record<string, string> = {};
+  const recoveredCircuitBreakers: string[] = [];
+
+  try {
+    const { probeAllEcosystemApps } = await import('./ecosystem-registry.ts');
+    const results = await probeAllEcosystemApps();
+    for (const r of results) {
+      appStatuses[r.appKey] = r.displayStatus;
+    }
+  } catch {
+    // Keep background monitor resilient on transient probe failures
+  }
+
+  // Check circuit breakers whose cooldown window has elapsed and transition to half_open/closed cleanly
+  const allStatuses = globalCircuitBreaker.getAllStatuses();
+  for (const [serviceKey, st] of Object.entries(allStatuses)) {
+    if (
+      (st.state === 'open' || st.state === 'half_open') &&
+      (!st.cooldownUntil || Date.parse(st.cooldownUntil) <= Date.now())
+    ) {
+      globalCircuitBreaker.reset(serviceKey);
+      recoveredCircuitBreakers.push(serviceKey);
+    }
+  }
+
+  lastBackgroundSummary = appStatuses;
+  return {
+    checkedAt,
+    cycle: backgroundMonitorCycles,
+    appStatuses,
+    recoveredCircuitBreakers,
+  };
+}
 
 export function startMasterUpgradeScheduler(): void {
   if (masterSchedulerTimer) return;
   lastHeartbeatAt = new Date().toISOString();
+  // Execute an initial non-blocking monitor cycle shortly after boot
+  setTimeout(() => {
+    void runBackgroundMonitorCycle();
+  }, 5_000);
+  // Continue automatic background monitoring every 5 minutes without requiring any open browser tab
   masterSchedulerTimer = setInterval(() => {
-    lastHeartbeatAt = new Date().toISOString();
+    void runBackgroundMonitorCycle();
   }, 5 * 60 * 1000);
 }
 
-export function getMasterSchedulerHeartbeat(): { active: boolean; lastHeartbeatAt: string | null } {
+export function getMasterSchedulerHeartbeat(): {
+  active: boolean;
+  lastHeartbeatAt: string | null;
+  lastBackgroundMonitorAt: string | null;
+  backgroundMonitorCycles: number;
+  lastBackgroundSummary: Record<string, string>;
+} {
   return {
     active: Boolean(masterSchedulerTimer),
     lastHeartbeatAt,
+    lastBackgroundMonitorAt,
+    backgroundMonitorCycles,
+    lastBackgroundSummary,
   };
 }

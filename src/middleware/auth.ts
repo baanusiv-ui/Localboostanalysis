@@ -11,11 +11,17 @@ import { ensureUserWorkspace } from '../db/seed.ts';
 import { getOrCreateSqlUser, isSqlConfigured } from '../db/users.ts';
 import { verifyStandaloneDeviceAccess } from '../services/sync-engine.ts';
 
+import type { PbosRole } from '../lib/pbos-rbac.ts';
+
+export type WorkspaceMemberRole = PbosRole;
+
 export interface AuthRequest extends Request {
   user?: DecodedIdToken;
   idToken?: string;
   organisationId?: number;
-  memberRole?: 'owner' | 'manager' | 'operator';
+  memberRole?: WorkspaceMemberRole;
+  outletId?: string;
+  assignedOutletIds?: string[];
   deviceId?: string;
   deviceToken?: string;
 }
@@ -37,11 +43,11 @@ const userProfileSyncCache = new Map<
 const inflightProfileSyncs = new Map<string, Promise<void>>();
 const workspaceAuthCache = new Map<
   string,
-  { organisationId: number; memberRole: 'owner' | 'manager' | 'operator'; expiresAtMs: number }
+  { organisationId: number; memberRole: WorkspaceMemberRole; expiresAtMs: number }
 >();
 const orgHeaderAccessCache = new Map<
   string,
-  { organisationId: number; memberRole: 'owner' | 'manager' | 'operator'; expiresAtMs: number }
+  { organisationId: number; memberRole: WorkspaceMemberRole; expiresAtMs: number }
 >();
 const restaurantTenantCache = new Map<
   string,
@@ -205,7 +211,7 @@ export const requireAuth = async (
           token
         );
         const selfMember = members.find((m) => m.userUid === decoded.uid);
-        const resolvedRole = (selfMember?.role || 'owner') as 'owner' | 'manager' | 'operator';
+        const resolvedRole = (selfMember?.role || 'owner') as WorkspaceMemberRole;
 
         orgHeaderAccessCache.set(orgCacheKey, {
           organisationId: org.id,
@@ -233,7 +239,7 @@ export const requireAuth = async (
     } else {
       try {
         const workspace = await ensureUserWorkspace(decoded.uid, email, displayName, token);
-        const resolvedRole = workspace.role as 'owner' | 'manager' | 'operator';
+        const resolvedRole = workspace.role as WorkspaceMemberRole;
         workspaceAuthCache.set(decoded.uid, {
           organisationId: workspace.organisationId,
           memberRole: resolvedRole,
@@ -329,9 +335,9 @@ export async function verifyRestaurantTenant(
   }
 }
 
-export function requireRole(allowedRoles: Array<'owner' | 'manager' | 'operator'>) {
+export function requireRole(allowedRoles: WorkspaceMemberRole[]) {
   return (req: AuthRequest, res: Response, next: NextFunction) => {
-    const role = req.memberRole || 'operator';
+    const role: WorkspaceMemberRole = req.memberRole || 'viewer';
     if (!allowedRoles.includes(role)) {
       return res.status(403).json({
         error: `Forbidden: Role '${role}' is not permitted to perform this action. Required: ${allowedRoles.join(', ')}.`,

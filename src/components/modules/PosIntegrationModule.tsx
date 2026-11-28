@@ -31,6 +31,7 @@ import {
   Unlink,
   XCircle,
 } from 'lucide-react';
+import { ResponsiveTableContainer } from '../ResponsiveTableContainer';
 
 interface PosPreset {
   id: string;
@@ -1159,7 +1160,7 @@ export function PosIntegrationView({
                   : 'Connect your read-only POS REST endpoint above to preview live catalog items.'}
               </div>
             ) : (
-              <div className="overflow-x-auto">
+              <ResponsiveTableContainer>
                 <table className="w-full text-left border-collapse text-xs">
                   <thead>
                     <tr className="border-b border-slate-200 bg-slate-50 text-slate-500">
@@ -1196,7 +1197,7 @@ export function PosIntegrationView({
                     })}
                   </tbody>
                 </table>
-              </div>
+              </ResponsiveTableContainer>
             )}
           </div>
         </div>
@@ -1509,7 +1510,7 @@ export function PosIntegrationView({
                     System of Record: {contracts.systemOfRecord} · Mode: {contracts.accessMode}
                   </p>
                 </div>
-                <div className="overflow-x-auto">
+                <ResponsiveTableContainer>
                   <table className="w-full text-left border-collapse text-xs">
                     <thead>
                       <tr className="border-b border-slate-200 bg-slate-50 text-slate-500">
@@ -1532,7 +1533,7 @@ export function PosIntegrationView({
                       ))}
                     </tbody>
                   </table>
-                </div>
+                </ResponsiveTableContainer>
               </div>
 
               <div className="bg-white border border-slate-200 rounded-lg p-6 space-y-4">
@@ -1627,7 +1628,7 @@ export function PosIntegrationView({
                   </ResponsiveContainer>
                 </div>
 
-                <div className="overflow-x-auto">
+                <ResponsiveTableContainer>
                   <table className="w-full text-left border-collapse text-xs">
                     <thead>
                       <tr className="border-b border-slate-200 bg-slate-50 text-slate-500">
@@ -1668,7 +1669,7 @@ export function PosIntegrationView({
                       ))}
                     </tbody>
                   </table>
-                </div>
+                </ResponsiveTableContainer>
               </>
             )}
           </div>
@@ -1693,7 +1694,7 @@ export function PosIntegrationView({
                 No POS sync events recorded yet.
               </div>
             ) : (
-              <div className="overflow-x-auto">
+              <ResponsiveTableContainer>
                 <table className="w-full text-left border-collapse text-xs">
                   <thead>
                     <tr className="border-b border-slate-200 bg-slate-50 text-slate-500">
@@ -1740,7 +1741,7 @@ export function PosIntegrationView({
                     ))}
                   </tbody>
                 </table>
-              </div>
+              </ResponsiveTableContainer>
             )}
           </div>
 
@@ -1755,7 +1756,7 @@ export function PosIntegrationView({
                 No POS audit events recorded yet.
               </div>
             ) : (
-              <div className="overflow-x-auto">
+              <ResponsiveTableContainer>
                 <table className="w-full text-left border-collapse text-xs">
                   <thead>
                     <tr className="border-b border-slate-200 bg-slate-50 text-slate-500">
@@ -1782,7 +1783,7 @@ export function PosIntegrationView({
                     ))}
                   </tbody>
                 </table>
-              </div>
+              </ResponsiveTableContainer>
             )}
           </div>
         </div>

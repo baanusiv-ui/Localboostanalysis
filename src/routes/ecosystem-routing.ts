@@ -8,19 +8,25 @@ import {
 import { queryCollection } from '../db/firestore-rest.ts';
 import { verifyAppRequest } from '../lib/pos-handshake.ts';
 import {
+  deriveEcosystemDisplayStatusAndDimensions,
   ECOSYSTEM_APP_ORDER,
   getEcosystemRegistrySnapshot,
+  isPreviewCookieGatedUrl,
   PERMANENT_ECOSYSTEM_APPS,
   probeAllEcosystemApps,
   probeEcosystemAppConnection,
+  recordAppHeartbeat,
   registerDynamicAppEndpoint,
   resolveAppKeyFromIdentifier,
   type EcosystemAppKey,
 } from '../services/ecosystem-registry.ts';
 import {
+  acknowledgeRoutedEvent,
   applyWhatsAppReceiptWebhookStatus,
+  CANONICAL_ECOSYSTEM_EVENTS,
   classifyAndRouteWhatsAppMessage,
   getRoutingMonitorSnapshot,
+  LEGACY_TO_CANONICAL_EVENT_MAP,
   routeEcosystemEvent,
   SUPPORTED_ROUTING_EVENT_TYPES,
 } from '../services/data-routing-engine.ts';
@@ -41,8 +47,11 @@ import type {
   LoyaltyTransactionRecord,
 } from '../lib/api.ts';
 import {
-  handleHubExchangeRequest,
+  buildIntelligenceDataDownload,
   getInMemoryHubTelemetryState,
+  getPaginatedPosTelemetryDataset,
+  handleHubExchangeRequest,
+  handleIntelligenceSyncRequest,
   processHubTelemetryUpdate,
 } from '../services/hub-telemetry-service.ts';
 
@@ -92,7 +101,7 @@ ecosystemRoutingRouter.post('/routing/events', async (req: Request, res: Respons
   const auth = verifyAppRequest({
     headers: req.headers,
     method: 'POST',
-    path: '/api/v1/routing/events',
+    path: req.originalUrl ? req.originalUrl.split('?')[0] : '/api/v1/routing/events',
     body: req.body,
   });
   if (!auth.valid) {
@@ -113,36 +122,273 @@ ecosystemRoutingRouter.post('/routing/events', async (req: Request, res: Respons
 
 /**
  * POST /api/v1/routing/endpoints/register
- * Authenticated dynamic hosting URL registration so connections survive Cloud Run URL changes.
+ * POST /api/intelligence/register (standardized canonical registration endpoint)
+ * Authenticated dynamic hosting URL + metadata registration so connections survive Cloud Run URL changes.
  */
-ecosystemRoutingRouter.post('/routing/endpoints/register', (req: Request, res: Response) => {
+const handleEndpointRegistration = (req: Request, res: Response) => {
   const auth = verifyAppRequest({
     headers: req.headers,
     method: 'POST',
-    path: '/api/v1/routing/endpoints/register',
+    path: req.originalUrl ? req.originalUrl.split('?')[0] : req.path,
     body: req.body,
   });
   if (!auth.valid) {
     return res.status(auth.statusCode).json({ ok: false, error: auth.reason });
   }
 
-  const deploymentUrl = String(req.body?.deploymentUrl || '').trim();
+  const deploymentUrl = String(
+    req.body?.deploymentUrl || req.body?.endpointUrl || req.body?.baseUrl || ''
+  ).trim();
   const webhookUrl = req.body?.webhookUrl ? String(req.body.webhookUrl).trim() : undefined;
+  const firebaseProjectId =
+    typeof req.body?.firebaseProjectId === 'string'
+      ? req.body.firebaseProjectId.trim()
+      : typeof req.body?.projectId === 'string'
+        ? req.body.projectId.trim()
+        : undefined;
+  const capabilities = Array.isArray(req.body?.capabilities)
+    ? req.body.capabilities.map((c: unknown) => String(c).trim()).filter(Boolean)
+    : undefined;
+  const eventSchemaVersion =
+    typeof req.body?.eventSchemaVersion === 'string'
+      ? req.body.eventSchemaVersion.trim()
+      : typeof req.body?.schemaVersion === 'string'
+        ? req.body.schemaVersion.trim()
+        : undefined;
+  const authIdentity =
+    typeof req.body?.authIdentity === 'string'
+      ? req.body.authIdentity.trim()
+      : typeof req.body?.identity === 'string'
+        ? req.body.identity.trim()
+        : undefined;
+
   const reg = registerDynamicAppEndpoint({
     appKey: auth.originApp,
     deploymentUrl,
     webhookUrl,
+    firebaseProjectId,
+    capabilities,
+    eventSchemaVersion,
+    authIdentity,
     allowLoopback: process.env.NODE_ENV === 'test',
   });
   if (!reg.ok) {
     return res.status(400).json({ ok: false, error: reg.error });
   }
+
+  const spec = PERMANENT_ECOSYSTEM_APPS[auth.originApp];
   return res.json({
     ok: true,
     appKey: auth.originApp,
+    identity: spec.logicalProjectId,
+    authMode: auth.authMode,
+    firebaseProjectId: reg.record.discoveredFirebaseProjectId || spec.firebaseProjectId,
+    firestoreDatabaseId: spec.firestoreDatabaseId,
+    previewCookieGateWarning: reg.record.isPreviewEndpoint
+      ? 'Registered URL is an AI Studio preview host (ais-dev/ais-pre) which enforces browser cookie checks for server-to-server requests. Deploy to a public Cloud Run URL for live production automation.'
+      : null,
     record: reg.record,
   });
-});
+};
+
+ecosystemRoutingRouter.post('/routing/endpoints/register', handleEndpointRegistration);
+ecosystemRoutingRouter.post('/intelligence/register', handleEndpointRegistration);
+ecosystemRoutingRouter.post('/v1/intelligence/register', handleEndpointRegistration);
+
+/**
+ * POST /api/intelligence/heartbeat (and /api/v1/intelligence/heartbeat)
+ * Authenticated periodic or on-deploy heartbeat that keeps liveness current and auto-updates changed URLs.
+ */
+const handleAppHeartbeat = (req: Request, res: Response) => {
+  const auth = verifyAppRequest({
+    headers: req.headers,
+    method: 'POST',
+    path: req.originalUrl ? req.originalUrl.split('?')[0] : req.path,
+    body: req.body,
+  });
+  if (!auth.valid) {
+    return res.status(auth.statusCode).json({ ok: false, error: auth.reason });
+  }
+
+  const deploymentUrl = String(
+    req.body?.deploymentUrl || req.body?.endpointUrl || req.body?.baseUrl || ''
+  ).trim() || undefined;
+  const webhookUrl = req.body?.webhookUrl ? String(req.body.webhookUrl).trim() : undefined;
+  const capabilities = Array.isArray(req.body?.capabilities)
+    ? req.body.capabilities.map((c: unknown) => String(c).trim()).filter(Boolean)
+    : undefined;
+  const eventSchemaVersion =
+    typeof req.body?.eventSchemaVersion === 'string'
+      ? req.body.eventSchemaVersion.trim()
+      : typeof req.body?.schemaVersion === 'string'
+        ? req.body.schemaVersion.trim()
+        : undefined;
+
+  const hb = recordAppHeartbeat({
+    appKey: auth.originApp,
+    deploymentUrl,
+    webhookUrl,
+    capabilities,
+    eventSchemaVersion,
+    allowLoopback: process.env.NODE_ENV === 'test',
+  });
+  if (!hb.ok) {
+    return res.status(400).json({ ok: false, error: hb.error });
+  }
+
+  return res.json({
+    ok: true,
+    appKey: auth.originApp,
+    identity: PERMANENT_ECOSYSTEM_APPS[auth.originApp].logicalProjectId,
+    authMode: auth.authMode,
+    endpointUpdated: hb.endpointUpdated,
+    lastHeartbeatAt: hb.record.lastHeartbeatAt,
+    previewCookieGateWarning: hb.record.isPreviewEndpoint
+      ? 'Heartbeat URL is a cookie-gated preview host; publish a production Cloud Run URL.'
+      : null,
+  });
+};
+
+ecosystemRoutingRouter.post('/intelligence/heartbeat', handleAppHeartbeat);
+ecosystemRoutingRouter.post('/v1/intelligence/heartbeat', handleAppHeartbeat);
+
+/**
+ * POST /api/intelligence/events/acknowledge
+ * POST /api/integration/v1/events/ack
+ * Authenticated destination acknowledgment for routed events (metadata only; zero payload storage).
+ */
+const handleEventAcknowledge = (req: Request, res: Response) => {
+  const auth = verifyAppRequest({
+    headers: req.headers,
+    method: 'POST',
+    path: req.originalUrl ? req.originalUrl.split('?')[0] : req.path,
+    body: req.body,
+  });
+  if (!auth.valid) {
+    return res.status(auth.statusCode).json({ ok: false, error: auth.reason, payloadRetained: false });
+  }
+
+  const eventId = String(req.body?.eventId || req.body?.id || '').trim();
+  if (!eventId || eventId.length > 128) {
+    return res.status(400).json({ ok: false, error: 'Valid eventId is required.', payloadRetained: false });
+  }
+  const rawStatus = String(req.body?.status || req.body?.ackStatus || 'acknowledged').trim().toLowerCase();
+  const ackStatus: 'acknowledged' | 'failed' | 'rejected' =
+    rawStatus === 'failed' || rawStatus === 'error'
+      ? 'failed'
+      : rawStatus === 'rejected'
+        ? 'rejected'
+        : 'acknowledged';
+
+  const result = acknowledgeRoutedEvent({
+    authenticatedApp: auth.originApp,
+    eventId,
+    idempotencyKey: typeof req.body?.idempotencyKey === 'string' ? req.body.idempotencyKey : undefined,
+    ackStatus,
+    destinationAckId: typeof req.body?.destinationAckId === 'string' ? req.body.destinationAckId : null,
+    errorMessage: typeof req.body?.errorMessage === 'string' ? req.body.errorMessage : null,
+  });
+  return res.status(result.statusCode).json(result);
+};
+
+ecosystemRoutingRouter.post('/intelligence/events/acknowledge', handleEventAcknowledge);
+ecosystemRoutingRouter.post('/v1/intelligence/events/acknowledge', handleEventAcknowledge);
+ecosystemRoutingRouter.post('/integration/v1/events/ack', handleEventAcknowledge);
+
+/**
+ * GET /api/integration/v1/manifest (and /api/intelligence/manifest)
+ * Public-safe machine-readable integration contract manifest (ZERO secrets or keys exposed).
+ */
+const handleIntegrationManifest = (_req: Request, res: Response) => {
+  const intelligenceUrl = (
+    process.env.PRODUCTION_APP_URL ||
+    process.env.PAANAGAM_INTELLIGENCE_URL ||
+    process.env.APP_URL ||
+    ''
+  )
+    .trim()
+    .replace(/\/+$/, '');
+
+  return res.json({
+    ok: true,
+    contractVersion: '2.0',
+    generatedAt: new Date().toISOString(),
+    hub: {
+      identity: PERMANENT_ECOSYSTEM_APPS.intelligence.logicalProjectId,
+      firebaseProjectId: PERMANENT_ECOSYSTEM_APPS.intelligence.firebaseProjectId,
+      firestoreDatabaseId: PERMANENT_ECOSYSTEM_APPS.intelligence.firestoreDatabaseId,
+      reportedUrl: intelligenceUrl || null,
+      isPreviewCookieGated: isPreviewCookieGatedUrl(intelligenceUrl),
+      statelessRoutingGateway: true,
+      payloadRetained: false,
+    },
+    applications: ECOSYSTEM_APP_ORDER.map((appKey) => {
+      const spec = PERMANENT_ECOSYSTEM_APPS[appKey];
+      return {
+        appKey: spec.appKey,
+        identity: spec.logicalProjectId,
+        legacyAliases: spec.legacyAliases || [],
+        displayName: spec.displayName,
+        firebaseProjectId: spec.firebaseProjectId,
+        firestoreDatabaseId: spec.firestoreDatabaseId,
+        authoritativeDatasets: spec.authoritativeDatasets,
+        isCentralGateway: spec.isCentralGateway,
+      };
+    }),
+    authentication: {
+      modes: [
+        {
+          name: 'hmac_sha256',
+          headers: ['x-paanagam-app', 'x-paanagam-timestamp', 'x-paanagam-nonce', 'x-paanagam-signature'],
+          canonicalFormat: '<appKey>|<METHOD>|<PATH>|<ISO_TIMESTAMP>|<NONCE>|<SHA256_HEX_BODY>',
+          timestampSkewWindowSeconds: 300,
+          replayProtectionWindowSeconds: 600,
+          keyRotationSupported: true,
+        },
+        {
+          name: 'website_token_hmac',
+          headers: [
+            'x-paanagam-token',
+            'x-paanagam-timestamp',
+            'x-paanagam-nonce',
+            'x-paanagam-signature',
+          ],
+          notes: 'Scoped per-app X-Paanagam-Token verified alongside HMAC-SHA256 X-Paanagam-Signature.',
+        },
+      ],
+      secretsExposedInManifest: false,
+    },
+    endpoints: {
+      register: '/api/intelligence/register',
+      heartbeat: '/api/intelligence/heartbeat',
+      routeEvent: '/api/v1/routing/events',
+      acknowledgeEvent: '/api/intelligence/events/acknowledge',
+      acknowledgeEventCompat: '/api/integration/v1/events/ack',
+      manifest: '/api/integration/v1/manifest',
+      telemetry: '/api/hub/telemetry',
+      exchange: '/api/hub/exchange',
+    },
+    events: {
+      schemaVersion: '2.0',
+      canonical: CANONICAL_ECOSYSTEM_EVENTS,
+      legacyToCanonicalMap: LEGACY_TO_CANONICAL_EVENT_MAP,
+      envelopeFields: [
+        'eventId',
+        'eventType',
+        'originApp (or source)',
+        'destinationApp (or destination)',
+        'outletId (or outlet)',
+        'timestamp',
+        'schemaVersion',
+        'idempotencyKey',
+        'payload',
+      ],
+    },
+  });
+};
+
+ecosystemRoutingRouter.get('/integration/v1/manifest', handleIntegrationManifest);
+ecosystemRoutingRouter.get('/intelligence/manifest', handleIntegrationManifest);
 
 /**
  * POST /api/v1/routing/whatsapp/receipt-status
@@ -204,6 +450,24 @@ ecosystemRoutingRouter.get(
       const cards = registry.map(({ spec, runtime }) => {
         const probed = probes?.find((p) => p.appKey === spec.appKey);
         const status = probed?.status || runtime.lastStatus;
+        const effectiveProjectId =
+          probed?.firebaseProjectId || runtime.discoveredFirebaseProjectId || spec.firebaseProjectId;
+        const projectVerified =
+          probed?.firebaseProjectIdVerified ??
+          Boolean(runtime.firebaseProjectIdVerified || spec.firebaseProjectIdVerifiedBySpec);
+        const derivedMeta =
+          probed
+            ? { displayStatus: probed.displayStatus, dimensions: probed.dimensions }
+            : deriveEcosystemDisplayStatusAndDimensions({
+                appKey: spec.appKey,
+                status,
+                deploymentUrl: runtime.deploymentUrl,
+                lastHeartbeatAt: runtime.lastHeartbeatAt,
+                lastSuccessfulTransferAt: runtime.lastSuccessfulTransferAt,
+                errorCode: null,
+                errorMessage: runtime.lastError,
+                probeMethod: runtime.lastProbeMethod,
+              });
         return {
           appKey: spec.appKey,
           logicalProjectId: spec.logicalProjectId,
@@ -211,11 +475,14 @@ ecosystemRoutingRouter.get(
           displayName: spec.displayName,
           brandColorHex: spec.brandColorHex,
           brandColorName: spec.brandColorName,
-          firebaseProjectId: spec.firebaseProjectId,
+          firebaseProjectId: effectiveProjectId,
+          firebaseProjectIdVerified: projectVerified,
           firestoreDatabaseId: spec.firestoreDatabaseId,
           role: spec.role,
           isCentralGateway: spec.isCentralGateway,
           status,
+          displayStatus: derivedMeta.displayStatus,
+          dimensions: derivedMeta.dimensions,
           verifiedLive: status === 'Verified connected',
           serviceAvailable: status === 'Verified connected',
           hideCredentialsForm: status === 'Verified connected',
@@ -497,9 +764,10 @@ ecosystemRoutingRouter.post(
 
 /**
  * POST /api/hub/telemetry (and /api/v1/hub/telemetry)
+ * POST /api/intelligence/telemetry/push (and /api/v1/intelligence/telemetry/push)
  * Receives automatic versioned POS analysis updates from baanusiv-ui/paanagam-ai-pos.
- * Authenticates POS, validates schema, prevents duplicates, processes in memory (zero DB duplication),
- * and acknowledges successfully processed updates.
+ * Authenticates POS, validates schema, prevents duplicates via metadata-only idempotency,
+ * processes in memory (zero DB duplication), and returns durable acknowledgment.
  */
 const handleTelemetryPost = async (req: Request, res: Response) => {
   const result = await processHubTelemetryUpdate({
@@ -514,6 +782,93 @@ const handleTelemetryPost = async (req: Request, res: Response) => {
 
 ecosystemRoutingRouter.post('/hub/telemetry', handleTelemetryPost);
 ecosystemRoutingRouter.post('/v1/hub/telemetry', handleTelemetryPost);
+ecosystemRoutingRouter.post('/intelligence/telemetry/push', handleTelemetryPost);
+ecosystemRoutingRouter.post('/v1/intelligence/telemetry/push', handleTelemetryPost);
+
+/**
+ * GET /api/intelligence/telemetry/:dataset (and /api/v1/intelligence/telemetry/:dataset)
+ * Paginated retrieval for all 18 POS datasets without silent truncation.
+ * Accepts either signed app handshake headers OR authenticated owner/manager session token.
+ */
+const handleTelemetryDatasetGet = async (req: Request, res: Response) => {
+  const appAuth = verifyAppRequest({
+    headers: req.headers as Record<string, string | string[] | undefined>,
+    method: req.method,
+    path: req.path,
+    body: '',
+  });
+  if (!appAuth.valid) {
+    // Allow authenticated browser owner/manager sessions as well
+    return requireAuth(req as AuthRequest, res, () => {
+      const restaurantId = Number(req.query.restaurantId || 1);
+      const result = getPaginatedPosTelemetryDataset({
+        restaurantId,
+        dataset: String(req.params.dataset || ''),
+        page: Number(req.query.page || 1),
+        limit: Number(req.query.limit || 50),
+        since: typeof req.query.since === 'string' ? req.query.since : null,
+      });
+      return res.status(result.statusCode).json(result);
+    });
+  }
+
+  const restaurantId = Number(req.query.restaurantId || 1);
+  const result = getPaginatedPosTelemetryDataset({
+    restaurantId,
+    dataset: String(req.params.dataset || ''),
+    page: Number(req.query.page || 1),
+    limit: Number(req.query.limit || 50),
+    since: typeof req.query.since === 'string' ? req.query.since : null,
+  });
+  return res.status(result.statusCode).json(result);
+};
+
+ecosystemRoutingRouter.get('/intelligence/telemetry/:dataset', handleTelemetryDatasetGet);
+ecosystemRoutingRouter.get('/v1/intelligence/telemetry/:dataset', handleTelemetryDatasetGet);
+
+/**
+ * POST /api/intelligence/sync (and /api/v1/intelligence/sync)
+ * Batch incremental synchronization & cursor exchange with baanusiv-ui/paanagam-ai-pos.
+ */
+const handleIntelligenceSync = async (req: Request, res: Response) => {
+  const result = await handleIntelligenceSyncRequest({
+    rawBody: req.body,
+    headers: req.headers as Record<string, string | string[] | undefined>,
+    method: req.method,
+    path: req.path,
+    useGemini: req.query.useGemini !== 'false',
+  });
+  return res.status(result.statusCode).json(result.data);
+};
+
+ecosystemRoutingRouter.post('/intelligence/sync', handleIntelligenceSync);
+ecosystemRoutingRouter.post('/v1/intelligence/sync', handleIntelligenceSync);
+
+/**
+ * GET /api/intelligence/data/download (and /api/v1/intelligence/data/download)
+ * Authenticated on-demand download of live in-memory POS telemetry datasets (no permanent DB duplication).
+ */
+const handleIntelligenceDownload = async (req: Request, res: Response) => {
+  const appAuth = verifyAppRequest({
+    headers: req.headers as Record<string, string | string[] | undefined>,
+    method: req.method,
+    path: req.path,
+    body: '',
+  });
+  const respondDownload = () => {
+    const restaurantId = Number(req.query.restaurantId || 1);
+    const dataset = typeof req.query.dataset === 'string' ? req.query.dataset : null;
+    const payload = buildIntelligenceDataDownload({ restaurantId, dataset });
+    return res.json(payload);
+  };
+  if (!appAuth.valid) {
+    return requireAuth(req as AuthRequest, res, respondDownload);
+  }
+  return respondDownload();
+};
+
+ecosystemRoutingRouter.get('/intelligence/data/download', handleIntelligenceDownload);
+ecosystemRoutingRouter.get('/v1/intelligence/data/download', handleIntelligenceDownload);
 
 /**
  * POST /api/hub/exchange (and /api/v1/hub/exchange)

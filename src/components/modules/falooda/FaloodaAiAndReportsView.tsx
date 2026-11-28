@@ -14,6 +14,7 @@ import type {
   FaloodaBootstrapPayload,
   FaloodaBusinessAiAnalysis,
 } from './faloodaTypes';
+import { ResponsiveTableContainer } from '../../ResponsiveTableContainer';
 
 interface Props {
   data: FaloodaBootstrapPayload;
@@ -574,7 +575,7 @@ export function FaloodaAiAndReportsView({
         <div className="px-5 py-3 border-b border-slate-200">
           <h4 className="text-sm font-semibold text-slate-900">SKU-Wise Sales, Costing &amp; Margin</h4>
         </div>
-        <div className="overflow-x-auto">
+        <ResponsiveTableContainer>
           <table className="w-full text-xs">
             <thead className="bg-slate-50 border-b border-slate-200 text-slate-600">
               <tr>
@@ -609,7 +610,7 @@ export function FaloodaAiAndReportsView({
               ))}
             </tbody>
           </table>
-        </div>
+        </ResponsiveTableContainer>
       </div>
 
       {/* Actual vs Expected Consumption + Outlet-wise Performance */}
@@ -623,7 +624,7 @@ export function FaloodaAiAndReportsView({
           {report.actualVsExpectedConsumption.length === 0 ? (
             <p className="p-5 text-xs text-slate-500">No consumption movements recorded yet.</p>
           ) : (
-            <div className="overflow-x-auto max-h-64">
+            <ResponsiveTableContainer scrollClassName="max-h-64 overflow-y-auto">
               <table className="w-full text-xs">
                 <thead className="bg-slate-50 border-b border-slate-200 text-slate-600">
                   <tr>
@@ -654,7 +655,7 @@ export function FaloodaAiAndReportsView({
                   ))}
                 </tbody>
               </table>
-            </div>
+            </ResponsiveTableContainer>
           )}
         </div>
 
@@ -662,7 +663,7 @@ export function FaloodaAiAndReportsView({
           <div className="px-5 py-3 border-b border-slate-200">
             <h4 className="text-sm font-semibold text-slate-900">Outlet-Wise Performance</h4>
           </div>
-          <div className="overflow-x-auto">
+          <ResponsiveTableContainer>
             <table className="w-full text-xs">
               <thead className="bg-slate-50 border-b border-slate-200 text-slate-600">
                 <tr>
@@ -687,7 +688,7 @@ export function FaloodaAiAndReportsView({
                 ))}
               </tbody>
             </table>
-          </div>
+          </ResponsiveTableContainer>
         </div>
       </div>
     </div>

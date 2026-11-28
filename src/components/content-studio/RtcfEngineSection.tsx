@@ -26,6 +26,7 @@ import {
   Sparkles,
   XCircle,
 } from 'lucide-react';
+import { ResponsiveTableContainer } from '../ResponsiveTableContainer';
 
 const STATUS_STYLES: Record<
   RtcfHistoryRecord['status'],
@@ -1834,7 +1835,7 @@ export function RtcfEngineSection({
           </div>
         </div>
         {activeHistory.length > 0 ? (
-          <div className="overflow-x-auto">
+          <ResponsiveTableContainer>
             <table className="w-full text-left text-xs">
               <thead className="bg-slate-50 text-[11px] text-slate-500 border-b border-slate-200">
                 <tr>
@@ -1894,7 +1895,7 @@ export function RtcfEngineSection({
                 })}
               </tbody>
             </table>
-          </div>
+          </ResponsiveTableContainer>
         ) : (
           <div className="p-6 text-xs text-slate-500 text-center">
             No historical records logged for this channel yet.
@@ -1958,7 +1959,7 @@ export function RtcfEngineSection({
         </div>
 
         {recentUsageEvents.length > 0 && (
-          <div className="overflow-x-auto border border-slate-200 rounded-md">
+          <ResponsiveTableContainer className="border border-slate-200 rounded-md">
             <table className="w-full text-left text-xs">
               <thead className="bg-slate-50 text-[11px] text-slate-500 border-b border-slate-200">
                 <tr>
@@ -2008,7 +2009,7 @@ export function RtcfEngineSection({
                 ))}
               </tbody>
             </table>
-          </div>
+          </ResponsiveTableContainer>
         )}
       </div>
     </div>

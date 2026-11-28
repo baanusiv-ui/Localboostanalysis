@@ -8,6 +8,7 @@ import {
   type SocialPostRecord,
   type SocialPostType,
 } from './social-intelligence-types.ts';
+import { validateDistinctMetaIdentities } from './meta-identity-guard.ts';
 
 export type FetchFn = typeof fetch;
 
@@ -371,28 +372,40 @@ export async function syncFacebookPagePostsAndComments(params: {
   const maxPosts = Math.min(Math.max(params.maxPosts || 25, 1), 50);
 
   const effectiveMetaToken = metaVault.accessToken || metaVault.pageAccessToken || null;
+  const idValidation = validateDistinctMetaIdentities({
+    metaAppId: metaVault.metaId,
+    facebookPageId: metaVault.pageId,
+    facebookPageName: metaVault.pageName,
+    instagramBusinessId: metaVault.instagramBusinessId,
+    instagramUsername: metaVault.instagramHandle,
+  });
+
   if (!effectiveMetaToken) {
-    const hasConfiguredMetaId = Boolean(metaVault.metaId || metaVault.pageId);
-    const msg = hasConfiguredMetaId
-      ? 'Facebook Page Meta ID is linked, but a live Meta Graph token is not authorized yet in Channel Connections.'
-      : 'Facebook Page is not authorized. Connect Meta OAuth or a Graph Access Token in Channel Connections to sync live post metrics.';
+    const msg =
+      idValidation.issues[0] ||
+      'Facebook Page is not authorized with a live Meta Graph token. Connect Meta OAuth in Marketing → Meta to sync live posts and metrics.';
     return {
       platform: 'facebook',
-      status: hasConfiguredMetaId ? 'partial' : 'error',
+      status: 'error',
       account: {
         restaurantId,
         ownerUid,
         platform: 'facebook',
-        externalAccountId: metaVault.pageId || metaVault.metaId || 'facebook_unlinked',
+        externalAccountId: idValidation.sanitized.facebookPageId || 'facebook_unlinked',
         accountName: metaVault.pageName || 'Facebook Page',
         username: null,
-        connectionStatus: hasConfiguredMetaId ? 'connected' : 'disconnected',
+        connectionStatus: 'disconnected',
         reconnectWarning: null,
         tokenExpiresAt: null,
         permissions: [],
         lastSyncedAt: null,
         lastError: msg,
-        metadata: { metaId: metaVault.metaId || null, oauthTokenPending: hasConfiguredMetaId },
+        metadata: {
+          metaAppId: idValidation.sanitized.metaAppId,
+          oauthTokenPending: true,
+          zeroPostsConfirmed: false,
+          identityValidationIssues: idValidation.issues,
+        },
       },
       posts: [],
       comments: [],
@@ -403,7 +416,55 @@ export async function syncFacebookPagePostsAndComments(params: {
     };
   }
 
-  const identity = await discoverMetaIdentitiesFromToken(metaVault, fetchImpl);
+  const identity = await discoverMetaIdentitiesFromToken(
+    {
+      ...metaVault,
+      pageId: idValidation.sanitized.facebookPageId || undefined,
+      instagramBusinessId: idValidation.sanitized.instagramBusinessId || undefined,
+    },
+    fetchImpl
+  );
+  const resolvedIdCheck = validateDistinctMetaIdentities({
+    metaAppId: metaVault.metaId,
+    facebookPageId: identity.pageId,
+    facebookPageName: identity.pageName,
+    instagramBusinessId: identity.instagramBusinessId,
+    instagramUsername: identity.instagramHandle,
+  });
+  if (identity.pageId && !resolvedIdCheck.fbIdValid) {
+    const mismatchMsg =
+      resolvedIdCheck.issues[0] ||
+      'Resolved Facebook Page ID is invalid or matches Meta App ID. Re-authorize via Meta OAuth (/me/accounts).';
+    return {
+      platform: 'facebook',
+      status: 'error',
+      account: {
+        restaurantId,
+        ownerUid,
+        platform: 'facebook',
+        externalAccountId: 'facebook_id_mismatch',
+        accountName: identity.pageName || 'Facebook Page',
+        username: null,
+        connectionStatus: 'error',
+        reconnectWarning: mismatchMsg,
+        tokenExpiresAt: metaVault.expiresAt || null,
+        permissions: [],
+        lastSyncedAt: null,
+        lastError: mismatchMsg,
+        metadata: {
+          metaAppId: resolvedIdCheck.sanitized.metaAppId,
+          zeroPostsConfirmed: false,
+          identityValidationIssues: resolvedIdCheck.issues,
+        },
+      },
+      posts: [],
+      comments: [],
+      rateLimited: false,
+      tokenExpired: false,
+      errorMessage: mismatchMsg,
+      durationMs: Date.now() - start,
+    };
+  }
   if (identity.tokenExpired) {
     return {
       platform: 'facebook',
@@ -422,7 +483,7 @@ export async function syncFacebookPagePostsAndComments(params: {
         permissions: [],
         lastSyncedAt: null,
         lastError: identity.errorMessage || 'OAuth token expired',
-        metadata: {},
+        metadata: { zeroPostsConfirmed: false },
       },
       posts: [],
       comments: [],
@@ -635,7 +696,10 @@ export async function syncFacebookPagePostsAndComments(params: {
       permissions: ['pages_show_list', 'pages_read_engagement', 'pages_manage_posts'],
       lastSyncedAt: nowIso,
       lastError: partialError,
-      metadata: { pageId },
+      metadata: {
+        pageId,
+        zeroPostsConfirmed: postsOut.length === 0 && !partialError,
+      },
     },
     posts: postsOut,
     comments: commentsOut,
@@ -664,28 +728,40 @@ export async function syncInstagramPostsAndComments(params: {
   const maxPosts = Math.min(Math.max(params.maxPosts || 25, 1), 50);
 
   const effectiveMetaToken = metaVault.accessToken || metaVault.pageAccessToken || null;
+  const idValidation = validateDistinctMetaIdentities({
+    metaAppId: metaVault.metaId,
+    facebookPageId: metaVault.pageId,
+    facebookPageName: metaVault.pageName,
+    instagramBusinessId: metaVault.instagramBusinessId,
+    instagramUsername: metaVault.instagramHandle,
+  });
+
   if (!effectiveMetaToken) {
-    const hasConfiguredMetaId = Boolean(metaVault.metaId || metaVault.instagramBusinessId);
-    const msg = hasConfiguredMetaId
-      ? 'Instagram Meta ID is linked, but a live Meta Graph token is not authorized yet in Channel Connections.'
-      : 'Instagram Business is not authorized. Connect Meta OAuth or a Graph Access Token in Channel Connections to sync live media metrics.';
+    const msg =
+      idValidation.issues[0] ||
+      'Instagram Business is not authorized with a live Meta Graph token. Connect Meta OAuth in Marketing → Meta to sync live media metrics.';
     return {
       platform: 'instagram',
-      status: hasConfiguredMetaId ? 'partial' : 'error',
+      status: 'error',
       account: {
         restaurantId,
         ownerUid,
         platform: 'instagram',
-        externalAccountId: metaVault.instagramBusinessId || metaVault.metaId || 'instagram_unlinked',
+        externalAccountId: idValidation.sanitized.instagramBusinessId || 'instagram_unlinked',
         accountName: metaVault.instagramHandle || 'Instagram Business',
         username: metaVault.instagramHandle || null,
-        connectionStatus: hasConfiguredMetaId ? 'connected' : 'disconnected',
+        connectionStatus: 'disconnected',
         reconnectWarning: null,
         tokenExpiresAt: null,
         permissions: [],
         lastSyncedAt: null,
         lastError: msg,
-        metadata: { metaId: metaVault.metaId || null, oauthTokenPending: hasConfiguredMetaId },
+        metadata: {
+          metaAppId: idValidation.sanitized.metaAppId,
+          oauthTokenPending: true,
+          zeroPostsConfirmed: false,
+          identityValidationIssues: idValidation.issues,
+        },
       },
       posts: [],
       comments: [],

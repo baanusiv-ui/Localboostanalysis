@@ -37,7 +37,8 @@
         "userUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "email": { "type": "string", "maxLength": 254 },
         "displayName": { "type": "string", "maxLength": 160 },
-        "role": { "type": "string", "enum": ["owner", "manager", "operator"] },
+        "role": { "type": "string", "enum": ["owner", "administrator", "manager", "cashier", "kitchen_staff", "marketing_staff", "customer", "operator", "viewer"] },
+        "outletId": { "type": "string", "maxLength": 64 },
         "status": { "type": "string", "enum": ["active", "invited", "suspended"] },
         "createdAt": { "type": "string", "format": "date-time" }
       },
@@ -1994,6 +1995,13 @@
     "/restaurants/{restaurantId}/systemHealthSnapshots/{docId}": { "schema": "SystemHealthSnapshot", "description": "Latest self-healing diagnostics snapshot" },
     "/restaurants/{restaurantId}/publishingJobs/{docId}": { "schema": "PublishingJob", "description": "Durable Asia/Kolkata scheduled publishing queue with idempotency keys" },
     "/restaurants/{restaurantId}/ecosystemRecords/{docId}": { "schema": "EcosystemRecord", "description": "Independent Firebase ecosystem registry, remote connections, event queues, SOP/POS imports, recipe image proposals, and audit logs" },
-    "/restaurants/{restaurantId}/customer_feedback_unified/{docId}": { "schema": "CustomerFeedbackUnified", "description": "Unified deduplicated customer feedback, reviews, and social comments across GBP, Facebook Page, Instagram, Website, and WhatsApp with bilingual Gemini sentiment and owner-approved replies" }
+    "/restaurants/{restaurantId}/customer_feedback_unified/{docId}": { "schema": "CustomerFeedbackUnified", "description": "Unified deduplicated customer feedback, reviews, and social comments across GBP, Facebook Page, Instagram, Website, and WhatsApp with bilingual Gemini sentiment and owner-approved replies" },
+    "/restaurants/{restaurantId}/pbosBills/{docId}": { "schema": "EcosystemRecord", "description": "Consolidated PBOS GST bills, Bill QR tokens, and offline POS synced transactions" },
+    "/restaurants/{restaurantId}/pbosOrders/{docId}": { "schema": "EcosystemRecord", "description": "Consolidated PBOS Website, POS, and WhatsApp orders with live KDS status history" },
+    "/restaurants/{restaurantId}/pbosInventory/{docId}": { "schema": "EcosystemRecord", "description": "Consolidated PBOS FIFO inventory batches and expiry lots linked to live Website availability" },
+    "/restaurants/{restaurantId}/pbosRecipes/{docId}": { "schema": "EcosystemRecord", "description": "Consolidated PBOS approved recipes, BOM costing versions, and bilingual SOP training steps" },
+    "/restaurants/{restaurantId}/pbosShiftClosings/{docId}": { "schema": "EcosystemRecord", "description": "PBOS staff shift closing submissions and management cash reconciliation ledger" },
+    "/restaurants/{restaurantId}/pbosMigrationRuns/{docId}": { "schema": "EcosystemRecord", "description": "PBOS cross-project Firebase consolidation backup, migration, reconciliation, and rollback ledger" },
+    "/restaurants/{restaurantId}/pbosInternalEvents/{docId}": { "schema": "EcosystemRecord", "description": "PBOS internal workflow execution, idempotency, and retry log across all 9 automatic flows" }
   }
 }

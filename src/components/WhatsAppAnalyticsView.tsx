@@ -31,6 +31,7 @@ import {
   type WhatsappMessageStatus,
   type WhatsappMessageType,
 } from '../lib/whatsapp';
+import { ResponsiveTableContainer } from './ResponsiveTableContainer';
 
 export interface WhatsAppAnalyticsInboxMessage {
   id: number;
@@ -695,7 +696,7 @@ export function WhatsAppAnalyticsView({
               </p>
             </div>
           ) : (
-            <div className="overflow-x-auto">
+            <ResponsiveTableContainer>
               <table className="w-full text-left text-xs">
                 <thead className="text-[11px] text-slate-500 border-b border-slate-200">
                   <tr>
@@ -751,7 +752,7 @@ export function WhatsAppAnalyticsView({
                   })}
                 </tbody>
               </table>
-            </div>
+            </ResponsiveTableContainer>
           )}
         </section>
 
@@ -789,7 +790,7 @@ export function WhatsAppAnalyticsView({
               </p>
             </div>
           ) : (
-            <div className="overflow-x-auto">
+            <ResponsiveTableContainer>
               <table className="w-full text-left text-xs">
                 <thead className="text-[11px] text-slate-500 border-b border-slate-200">
                   <tr>
@@ -842,7 +843,7 @@ export function WhatsAppAnalyticsView({
                   })}
                 </tbody>
               </table>
-            </div>
+            </ResponsiveTableContainer>
           )}
         </section>
       </div>
@@ -882,7 +883,7 @@ export function WhatsAppAnalyticsView({
             </p>
           </div>
         ) : (
-          <div className="overflow-x-auto">
+          <ResponsiveTableContainer>
             <table className="w-full text-left text-xs">
               <thead className="text-[11px] text-slate-500 border-b border-slate-200">
                 <tr>
@@ -917,7 +918,7 @@ export function WhatsAppAnalyticsView({
                 ))}
               </tbody>
             </table>
-          </div>
+          </ResponsiveTableContainer>
         )}
       </section>
     </div>

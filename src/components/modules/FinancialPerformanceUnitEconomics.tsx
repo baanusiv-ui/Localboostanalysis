@@ -34,6 +34,7 @@ import {
   type PosRecipeBomAnalysisResponse,
   type WorkspaceData,
 } from '../../lib/api';
+import { ResponsiveTableContainer } from '../ResponsiveTableContainer';
 
 const DAYPART_COLORS: Record<DaypartName, string> = {
   Breakfast: '#f59e0b', // Amber-500
@@ -378,7 +379,7 @@ export function MenuEngineeringBomAnalysisModal({
                     </p>
                   </div>
                 ) : (
-                  <div className="border border-slate-200 rounded-md overflow-x-auto">
+                  <ResponsiveTableContainer className="border border-slate-200 rounded-md">
                     <table className="w-full text-left border-collapse text-xs">
                       <thead>
                         <tr className="border-b border-slate-200 bg-slate-50 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
@@ -443,7 +444,7 @@ export function MenuEngineeringBomAnalysisModal({
                         </tr>
                       </tfoot>
                     </table>
-                  </div>
+                  </ResponsiveTableContainer>
                 )}
               </div>
 
@@ -1370,7 +1371,7 @@ export function FinancialPerformanceUnitEconomics({
           </div>
         </div>
 
-        <div className="overflow-x-auto">
+        <ResponsiveTableContainer>
           <table className="w-full text-left border-collapse text-xs">
             <thead>
               <tr className="border-b border-slate-200 text-[11px] font-semibold uppercase tracking-wider text-slate-500 bg-slate-50">
@@ -1498,7 +1499,7 @@ export function FinancialPerformanceUnitEconomics({
               )}
             </tbody>
           </table>
-        </div>
+        </ResponsiveTableContainer>
 
         {/* Table Footer */}
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pt-3 border-t border-slate-100 text-xs text-slate-600">
@@ -1603,7 +1604,7 @@ export function FinancialPerformanceUnitEconomics({
                 </div>
               </div>
 
-              <div className="border border-slate-200 rounded-md overflow-x-auto">
+              <ResponsiveTableContainer className="border border-slate-200 rounded-md">
                 <table className="w-full text-left border-collapse text-xs">
                   <thead>
                     <tr className="border-b border-slate-200 bg-slate-50 text-[11px] font-semibold uppercase text-slate-500">
@@ -1654,7 +1655,7 @@ export function FinancialPerformanceUnitEconomics({
                     })}
                   </tbody>
                 </table>
-              </div>
+              </ResponsiveTableContainer>
             </div>
 
             <div className="px-6 py-3.5 border-t border-slate-200 bg-slate-50 flex items-center justify-between">

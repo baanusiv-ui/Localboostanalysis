@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { apiRequest } from '../../lib/api';
 import { connectGoogleDriveOAuth, getGoogleDriveAccessToken } from '../../lib/firebase';
+import { ResponsiveTableContainer } from '../ResponsiveTableContainer';
 
 interface BackupManifest {
   id: string;
@@ -543,7 +544,7 @@ export function MasterBackupRestoreModule({ restaurantId }: { restaurantId: numb
               </span>
             </div>
 
-            <div className="overflow-x-auto">
+            <ResponsiveTableContainer>
               <table className="w-full text-left text-xs tabular-nums">
                 <thead className="border-b border-[#E8DEC8] dark:border-[#3E2B21] text-[#6B5142] dark:text-[#D4C2AD]">
                   <tr>
@@ -570,7 +571,7 @@ export function MasterBackupRestoreModule({ restaurantId }: { restaurantId: numb
                     ))}
                 </tbody>
               </table>
-            </div>
+            </ResponsiveTableContainer>
 
             <div className="space-y-2 pt-2 border-t border-[#E8DEC8] dark:border-[#3E2B21]">
               <div className="flex flex-wrap items-center gap-4 text-xs">
