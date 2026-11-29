@@ -115,7 +115,7 @@ export function buildJournalEntriesForSale(sale: Sale): JournalEntry[] {
     saleLines[0].debitPaise -= d - c;
   }
 
-  entries.push(
+  if (sale.totalPaise > 0) entries.push(
     createBalancedJournalEntry({
       id: `je_sale_${sale.id}`,
       branchId: sale.branchId,
@@ -284,7 +284,7 @@ export function buildJournalEntriesForSaleCancellation(params: {
     creditPaise: sale.totalPaise,
   });
 
-  entries.push(
+  if (sale.totalPaise > 0) entries.push(
     createBalancedJournalEntry({
       id: `je_cancel_${sale.id}_${Date.now()}`,
       branchId: sale.branchId,

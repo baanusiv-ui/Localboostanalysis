@@ -206,7 +206,7 @@
       "canonicalFirestoreCollection": "pbosJournalEntries; pbosGstRegisters; pbosBills; pbosCreditNotes",
       "permissions": "Owner/administrator/manager + assigned outlet",
       "wiringStatus": "PARTIAL",
-      "testCoverage": "Sale/refund/settlement debit-credit balance; pending-to-confirmed idempotency; actual Firestore UI checkout journal commit",
+      "testCoverage": "Sale/refund/settlement debit-credit balance; pending-to-confirmed idempotency; actual Firestore UI checkout journal commit; zero-total promotion COGS, restoration and wastage across immediate/later confirmation",
       "missingFunctionality": "Commercial sale/COGS, refund, clearing, petty expense, replenishment and blind-count variance journals are atomic. Full daily-expense entry, capital, fixed assets, payroll and original finance views remain Batch B work.",
       "implementationPriority": "P0",
       "classification": "PARTIAL"

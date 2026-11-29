@@ -97,11 +97,11 @@ export async function refundCommercialBill(adapter: PbosPersistenceAdapter, outl
       batch.totalQuantity = batch.lots.filter((l) => !l.expiryDate || l.expiryDate.slice(0,10) >= now.slice(0,10)).reduce((sum, l) => sum + l.quantity, 0); batch.updatedAt = now; inventory.set(id, batch);
     }
     for (const [id, batch] of inventory) tx.set(C.inventory, id, batch);
-    const entries = sale.totalPaise ? buildJournalEntriesForSaleCancellation({ sale, stockRestored: restored, postedBy: uid }) : [];
+    const entries = buildJournalEntriesForSaleCancellation({ sale, stockRestored: restored, postedBy: uid });
     for (const [index, entry] of entries.entries()) {
       const id = `credit_${bill.billId}_${index}`;
       // Original cancellation assumes one tender. Match the actual authorized refund method.
-      if (index === 0) for (const line of entry.lines) if (line.creditPaise === sale.totalPaise) {
+      if (sale.totalPaise > 0 && index === 0) for (const line of entry.lines) if (line.creditPaise === sale.totalPaise) {
         line.accountCode = input.refundMethod === 'CASH' ? '1010' : '1040';
         line.accountName = input.refundMethod === 'CASH' ? 'Cash in Hand (Sales Drawer)' : 'UPI & Card Clearing Receivable';
       }

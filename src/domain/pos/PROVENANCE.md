@@ -9,3 +9,6 @@ API binding in place of the global context. Business-record persistence uses the
 Phase 2 shift accounting extends the chart with verified cash overages (4900) and administrative
 expenses (6700); the original arithmetic engines remain unchanged. Blind counts and imprest math
 use the original shift engine with canonical transaction and permission boundaries.
+Zero-total promotion invoices post inventory COGS independently of monetary revenue; their returns
+restore inventory or move cost to wastage. Positive-price arithmetic continues through the original
+pricing engine and the integrated exact-money corrections.

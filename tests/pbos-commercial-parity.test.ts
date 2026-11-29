@@ -117,3 +117,42 @@ test('original receipt PDF adapter paginates long committed invoices rather than
   assert.ok(pdf.getNumberOfPages() >= 3);
   assert.ok(pdf.output('arraybuffer').byteLength > 1000);
 });
+
+for (const paymentStatus of ['confirmed', 'pending'] as const) for (const prepared of [false, true]) {
+  test(`fully discounted ${paymentStatus} sale posts consumed stock cost and ${prepared ? 'wastage' : 'restored stock'} without a fictitious cash refund`, async () => {
+    const adapter = await fixture();
+    const recipe = (await adapter.queryDocs<any>(C.recipes)).find(r => r.data.sku === 'PG-001')!;
+    const ingredient = recipe.data.bomIngredients[0];
+    await adapter.setDoc(C.recipes, recipe.id, { ...recipe.data, bomIngredients: [{ ...ingredient, qtyPerUnit: 1 }] });
+    const inventoryId = `valayapatty-main__${ingredient.ingredientCode}`;
+    const inventory = (await adapter.getDoc<any>(C.inventory, inventoryId))!;
+    await adapter.setDoc(C.inventory, inventoryId, { ...inventory, totalQuantity: 2, lots: [
+      { lotId: 'promotion-lot', quantity: 2, remainingValuePaise: 2000, unitCostInr: 10, purchasedAt: '2025-01-01', expiryDate: '2099-01-01' },
+    ] });
+    const args = bill(`promotion-${paymentStatus}-${prepared}`);
+    const result = await recordBillAndRunWorkflows({ ...args, paymentMode: 'cash', paymentStatus,
+      commercial: { ...args.commercial, discountPercent: 100, tenders: [] }, adapter });
+    assert.equal(result.bill.commercialSale!.totalPaise, 0);
+    assert.equal(result.bill.commercialSale!.cogsPaise, 1000);
+    if (paymentStatus === 'pending') {
+      assert.equal((await adapter.queryDocs(C.journalEntries)).length, 0);
+      await confirmBillPayment({ billId: result.bill.billId, outletId: 'valayapatty-main', adapter });
+    }
+    const paid = (await adapter.getDoc<any>(C.bills, result.bill.billId))!;
+    if (prepared) await adapter.setDoc(C.bills, paid.billId, { ...paid, commercialSale: { ...paid.commercialSale, kdsStatus: 'PREPARING' } });
+    const posted = await adapter.queryDocs<any>(C.journalEntries);
+    assert.equal(posted.length, 1); assert.equal(posted[0].data.totalDebitPaise, 1000);
+    assert.equal(posted[0].data.lines[0].accountCode, '5000');
+    await refundCommercialBill(adapter, 'valayapatty-main', 'manager', { billId: paid.billId, reason: 'Fixture promotion return', refundMethod: 'CASH' });
+    const journals = await adapter.queryDocs<any>(C.journalEntries);
+    assert.equal(journals.length, 2);
+    for (const row of journals) {
+      assert.equal(row.data.totalDebitPaise, row.data.totalCreditPaise);
+      assert.equal(row.data.lines.some((line: any) => ['1010','1040'].includes(line.accountCode)), false);
+    }
+    const restored = await adapter.getDoc<any>(C.inventory, inventoryId);
+    assert.equal(restored.totalQuantity, prepared ? 1 : 2);
+    assert.equal(restored.lots[0].remainingValuePaise, prepared ? 1000 : 2000);
+    assert.equal(journals[1].data.lines[0].accountCode, prepared ? '5100' : '1200');
+  });
+}

@@ -1323,7 +1323,7 @@ export async function recordBillAndRunWorkflows(params: {
       }
       sale.items = sale.items.map((item, index) => ({ ...item, fifoCostPaise: lineCosts.get(index) || 0 }));
       if (paymentStatus === 'confirmed') {
-        for (const entry of sale.totalPaise > 0 ? buildJournalEntriesForSale(sale) : []) {
+        for (const entry of buildJournalEntriesForSale(sale)) {
           tx.create(C.journalEntries, entry.id, { ...entry, outletId });
         }
         tx.create(C.gstRegisters, billId, { outletId, billId, billNumber, netPaise: sale.totalPaise - sale.taxPaise,
@@ -1578,7 +1578,7 @@ export async function confirmBillPayment(params: {
         throw new PbosPersistenceError('INVALID_PAYMENT_TENDERS', 'Verified applied tenders must match the pending bill total.', 422);
       }
       confirmedBill.commercialSale = { ...sale, paymentSplits: tenders, paymentMethod: validation.paymentMethod, paymentStatus: 'PAID' };
-      if (sale.totalPaise > 0) for (const entry of buildJournalEntriesForSale(confirmedBill.commercialSale)) tx.create(C.journalEntries, entry.id, { ...entry, outletId: existingBill.outletId });
+      for (const entry of buildJournalEntriesForSale(confirmedBill.commercialSale)) tx.create(C.journalEntries, entry.id, { ...entry, outletId: existingBill.outletId });
       tx.create(C.gstRegisters, sale.id, { outletId: existingBill.outletId, billId: sale.id, billNumber: sale.billNumber,
         netPaise: sale.totalPaise - sale.taxPaise, taxPaise: sale.taxPaise, ...splitGstPaise(sale.taxPaise), totalPaise: sale.totalPaise, kind: 'invoice', createdAt: nowIso });
     }

@@ -59,7 +59,7 @@
     "existingMasterImplementation": "src/domain/pos/engines/accountingEngine.ts; src/services/pbos-internal-workflows.ts; src/services/pbos-pos-service.ts; src/services/pbos-bank-reconciliation.ts",
     "canonicalFirestoreCollection": "pbosJournalEntries; pbosGstRegisters; pbosBills; pbosCreditNotes",
     "wiringStatus": "PARTIAL", "classification": "PARTIAL",
-    "testCoverage": "Sale/refund/settlement debit-credit balance; pending-to-confirmed idempotency; actual Firestore UI checkout journal commit",
+    "testCoverage": "Sale/refund/settlement debit-credit balance; pending-to-confirmed idempotency; actual Firestore UI checkout journal commit; zero-total promotion COGS, restoration and wastage across immediate/later confirmation",
     "missingFunctionality": "Commercial sale/COGS, refund, clearing, petty expense, replenishment and blind-count variance journals are atomic. Full daily-expense entry, capital, fixed assets, payroll and original finance views remain Batch B work."
   },
   "FIFO / FEFO": {

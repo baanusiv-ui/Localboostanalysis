@@ -97,6 +97,15 @@ its duplicate acknowledgment after shift closing; it cannot create a new sale ou
 The original bank matching component sends the scoped tender/fee batch contract and accepts canonical
 invoice numbers. The new integration tests cover these paths; they do not certify all legacy tenant data.
 
+A further accounting checkpoint fixes fully discounted invoices. Their original paise pricing result
+can be zero while their consumed inventory still has a real cost. The sale and later-confirmation paths
+now post that COGS journal independently of monetary revenue. A pre-preparation return restores the
+historical lot value and reverses COGS; a prepared return transfers COGS to wastage. The zero-value refund
+creates its credit note and inventory/accounting disposition without introducing a cash payment leg.
+Four new lifecycle cases exercise both confirmation timings and both stock dispositions. The expanded
+targeted suite passes 47 tests, existing PBOS regression passes 31, and type checking passes; full broad
+regression and remaining feature acceptance remain unfinished.
+
 Batch B still needs all channel-ledger consolidation, full finance views, general expense entry, capital,
 assets, complete shift handover/reopening/report consumers and historical source compatibility. Batches C–K are not complete. Workforce,
 facilities, governance, full SOP/Website restoration, migration archives/UI and Intelligence projections
