@@ -117,10 +117,12 @@ test('1. PBOS 7-role RBAC & outlet isolation block cashiers from finance and cus
   assert.equal(canAccessPbosSection('marketing_staff', 'finance'), false);
 
   // Owner & Administrator have full access including finance & migration
-  const ownerRes = invokeMiddleware(financeMw, { memberRole: 'owner' });
+  const ownerRes = invokeMiddleware(financeMw, { memberRole: 'owner', organisationId: 101, authorizedOutletIds: ['valayapatty-main'] });
   assert.equal(ownerRes.nextCalled, true);
   const adminRes = invokeMiddleware(requirePbosPermission('migration:manage'), {
     memberRole: 'administrator',
+    organisationId: 101,
+    authorizedOutletIds: ['valayapatty-main'],
   });
   assert.equal(adminRes.nextCalled, true);
 
@@ -135,8 +137,11 @@ test('1. PBOS 7-role RBAC & outlet isolation block cashiers from finance and cus
     role: 'owner',
     requestedOutletId: 'salem-branch-2',
     assignedOutletIds: ['valayapatty-main'],
+    authorizedOutletIds: ['valayapatty-main', 'salem-branch-2'],
   });
   assert.equal(allowedOwnerOutlet.allowed, true);
+  assert.equal(verifyOutletAccess({ role: 'owner', requestedOutletId: 'salem-branch-2', authorizedOutletIds: [] }).allowed, false);
+  assert.equal(verifyOutletAccess({ role: 'owner', requestedOutletId: 'salem-branch-2', authorizedOutletIds: ['valayapatty-main'] }).allowed, false);
 });
 
 test('2. PBOS Internal Workflows #1, #2, #7 & Offline POS Sync with strict duplicate prevention', async () => {
