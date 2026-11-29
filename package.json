@@ -15,7 +15,8 @@
     "test:batch-a": "tsx --test tests/pbos-commercial-parity.test.ts tests/pbos-receipt-outbox.test.ts",
     "test:ui": "firebase emulators:exec --config firebase.emulator.json --project demo-pbos-parity --only firestore \"vitest run --config vitest.ui.config.ts\"",
     "test:original-pos": "vitest run --config vitest.original.config.ts",
-    "test:emulator": "firebase emulators:exec --config firebase.emulator.json --project demo-pbos-parity --only firestore \"tsx --test tests/emulator/pbos-firestore.test.ts\""
+    "test:emulator": "firebase emulators:exec --config firebase.emulator.json --project demo-pbos-parity --only firestore \"tsx --test tests/emulator/pbos-firestore.test.ts\"",
+    "test": "npm run test:pbos && npm run test:offline && npm run test:batch-a && npm run test:original-pos && tsx --test tests/emulator/pbos-firestore.test.ts"
   },
   "dependencies": {
     "@google/genai": "^3.4.0",
