@@ -24,6 +24,7 @@ export const PBOS_ROLES = [
   'manager',
   'cashier',
   'kitchen_staff',
+  'accountant',
   'marketing_staff',
   'customer',
   // Legacy compatibility roles preserved from prior releases
@@ -38,6 +39,7 @@ export const INVITABLE_PBOS_ROLES: readonly Exclude<PbosRole, 'owner'>[] = [
   'manager',
   'cashier',
   'kitchen_staff',
+  'accountant',
   'marketing_staff',
   'customer',
   'operator',
@@ -176,6 +178,10 @@ export const PBOS_ROLE_PERMISSIONS: Record<PbosRole, ReadonlySet<PbosPermission>
     'public:storefront',
     'public:self_order',
     'public:qr_receipt',
+  ]),
+  accountant: new Set<PbosPermission>([
+    'orders:read', 'staff_operations:read', 'finance:read',
+    'finance:cash_balances', 'finance:reconcile',
   ]),
   // Cashiers: billing, order confirmation, blind shift close, SOP read — NEVER financial dashboards or cash balances
   cashier: new Set<PbosPermission>([
@@ -377,7 +383,6 @@ export function verifyOutletAccess(params: {
 
   if (normalizedRole === 'owner' || normalizedRole === 'administrator') {
     if (
-      normalizedAuthorizedOrgOutlets.length > 0 &&
       !normalizedAuthorizedOrgOutlets.includes(requested)
     ) {
       return {
@@ -410,7 +415,6 @@ export function verifyOutletAccess(params: {
   }
 
   if (
-    normalizedAuthorizedOrgOutlets.length > 0 &&
     !normalizedAuthorizedOrgOutlets.includes(requested)
   ) {
     return {
