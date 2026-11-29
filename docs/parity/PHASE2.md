@@ -62,8 +62,43 @@ because its backend or component exists. Original held-bill behavior has unit/co
 UI-to-API-to-Firestore evidence. Commercial checkout, refunds, accounting, bank reconciliation, receipt
 hardware, offline migration and durable receipts remain partial at the broader feature level.
 
-Batch B still needs all channel-ledger consolidation, full finance views, petty cash, expenses, capital,
-assets, shift accounting and historical source compatibility. Batches C–K are not complete. Workforce,
+Batch B now adds durable cashier-bound shifts, voucher submission/approval, approved petty expense
+journals, fixed-float replenishment transfers, immutable daily-expense projections and blind cash
+variance journals. Its interface is under the existing Staff / Shift Closing route. Cashier responses
+omit opening floats and expected totals; only that cashier can submit a blind count. Assigning another
+cashier requires verified active organisation/outlet membership. Pending vouchers/payments block closing.
+Closing and checkout share an explicit write to the shift ledger revision, and configured cashiers
+cannot collect outside an open shift. The real emulator race test exposed a query-phantom defect when
+both operations only read the active pointer; sale, voucher, approval and open-shift refund writes now
+serialize against the closing record. Native Firestore shift updates also use explicit update-time
+preconditions with bounded transactional re-read on failed preconditions. Both actual UI/emulator
+cases pass, including simultaneous checkout/closing. No fake terminal or cashier identity is created.
+
+Firebase documents that emulator transaction behavior differs from production:
+https://firebase.google.com/docs/emulator-suite/connect_firestore#how_the_cloud_firestore_emulator_differs_from_production
+This evidence is local operational acceptance, not production transaction certification.
+
+Wiring: `CanonicalShiftModule` → `/api/v1/pbos/pos/shifts` / `petty-expenses` →
+`pbos-shift-accounting.ts` → canonical `pbos_cashier_shifts` (including the existing organisation-scoped
+active pointer), `pbosPettyExpenses`, `pbos_petty_cash_entries`, `pbosDailyExpenses`, `pbosJournalEntries`
+and durable `pbosInternalEvents`. Expense approval is a debit
+to administrative expense and credit to petty cash; replenishment is debit petty / credit drawer.
+Shortages debit variance expense; overages credit verified overage income. No second expense is posted
+when an approved voucher enters the daily-expense projection at close.
+
+Remote commits through `c2013c4` were integrated rather than overwritten. Their exact-money engine,
+scaled inventory value conservation, tenant guards, accountant permissions and scoped finance APIs
+are retained. Both shift APIs now adapt the same physical collection and pointer, with compatibility
+projections for existing records. Direct finance transfers/expenses reconcile with original-engine
+voucher arithmetic; vouchers link to posted petty entries without duplicate expense journals.
+New encrypted captures include the organisation supplied by the verified workspace API. Existing
+cross-tenant or unverified captures remain rejected and retained. A committed capture can still receive
+its duplicate acknowledgment after shift closing; it cannot create a new sale outside the open shift.
+The original bank matching component sends the scoped tender/fee batch contract and accepts canonical
+invoice numbers. The new integration tests cover these paths; they do not certify all legacy tenant data.
+
+Batch B still needs all channel-ledger consolidation, full finance views, general expense entry, capital,
+assets, complete shift handover/reopening/report consumers and historical source compatibility. Batches C–K are not complete. Workforce,
 facilities, governance, full SOP/Website restoration, migration archives/UI and Intelligence projections
 remain implementation work rather than external blockers.
 

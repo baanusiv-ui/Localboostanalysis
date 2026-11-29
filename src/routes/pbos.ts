@@ -17,7 +17,7 @@ import { reconcileBankBatch } from '../services/pbos-bank-reconciliation.ts';
  */
 
 import { Router, type Request, type Response, type NextFunction } from 'express';
-import { requireAuth, type AuthRequest } from '../middleware/auth.ts';
+import { requireAuth, resolveVerifiedMemberFromBackend, type AuthRequest } from '../middleware/auth.ts';
 import {
   canViewRestrictedFinancials,
   DEFAULT_PBOS_OUTLET_ID,
@@ -30,6 +30,8 @@ import {
 import { PbosPersistenceError, resolvePbosPersistenceAdapter } from '../services/pbos-firestore-store.ts';
 import { posWorkspace, holdCart, cancelHeldCart, refundCommercialBill, savePrinter, redactBillCosts } from '../services/pbos-pos-service.ts';
 import { importBankStatement } from '../services/pbos-bank-reconciliation.ts';
+
+import { openCanonicalShift, submitPettyExpense, decidePettyExpense, closeCanonicalShift, blindShiftView, normalizeCanonicalShift } from '../services/pbos-shift-accounting.ts';
 import {
   adjustInventoryAndSyncWebsite,
   confirmBillPayment,
@@ -148,10 +150,50 @@ pbosProtectedRouter.post('/cashier-shifts/:id/close',requirePbosPermission('staf
 pbosProtectedRouter.post('/finance/petty-cash',requirePbosPermission('finance:reconcile'),async(req:AuthRequest,res)=>{try{res.status(201).json(await recordPettyCashEntry(resolvePbosPersistenceAdapter(req.idToken),financeContext(req),req.body));}catch(e:any){res.status(resolveRouteErrorStatus(e)).json({error:e.message});}});
 pbosProtectedRouter.post('/finance/bank-settlements',requirePbosPermission('finance:reconcile'),requireBankApprover,async(req:AuthRequest,res)=>{try{res.json(await reconcileBankBatch(resolvePbosPersistenceAdapter(req.idToken),financeContext(req),req.body));}catch(e:any){res.status(resolveRouteErrorStatus(e)).json({error:e.message});}});
 
+pbosProtectedRouter.get('/pos/shifts', requirePbosPermission('staff_operations:shift_close'), async (req: AuthRequest, res) => {
+  try {
+    const adapter = resolvePbosPersistenceAdapter(req.idToken);
+    const restricted = canViewRestrictedFinancials(req.memberRole!);
+    const shifts = (await adapter.queryDocs<any>('pbos_cashier_shifts', { field: 'outletId', value: req.outletId! }))
+      .map(r => r.data).filter(s => s.orgId === req.organisationId && ['OPEN','CLOSED'].includes(s.status)).map(normalizeCanonicalShift)
+      .filter(s => restricted || s.cashierUid === req.user!.uid);
+    const expenses = (await adapter.queryDocs<any>('pbosPettyExpenses', { field: 'outletId', value: req.outletId! }))
+      .map(r => r.data).filter(e => e.orgId === req.organisationId && (restricted || e.createdByUid === req.user!.uid));
+    res.json({ shifts: restricted ? shifts : shifts.map(blindShiftView), expenses });
+  } catch (err: any) { res.status(resolveRouteErrorStatus(err, 503)).json({ error: err.message }); }
+});
+pbosProtectedRouter.post('/pos/shifts', requirePbosPermission('finance:reconcile'), async (req: AuthRequest, res) => {
+  try {
+    const targetUid = String(req.body?.cashierUid || '');
+    if (targetUid !== req.user!.uid) {
+      const assignee = await resolveVerifiedMemberFromBackend({ uid: targetUid, email: '', requestedOrganisationId: req.organisationId, idToken: req.idToken! });
+      const scope = assignee && verifyOutletAccess({ role: assignee.role, requestedOutletId: req.outletId!, assignedOutletIds: assignee.assignedOutletIds, authorizedOutletIds: assignee.authorizedOutletIds });
+      if (!assignee || assignee.status !== 'active' || assignee.organisationId !== req.organisationId || !hasPbosPermission(assignee.role, 'staff_operations:shift_close') || !scope?.allowed) {
+        return res.status(403).json({ error: 'Assigned cashier must be an active authorized member at this outlet.', code: 'SHIFT_ASSIGNEE_DENIED' });
+      }
+    }
+    res.status(201).json(await openCanonicalShift(resolvePbosPersistenceAdapter(req.idToken), req.outletId!, req.user!.uid, req.body, req.organisationId));
+  }
+  catch (err: any) { res.status(resolveRouteErrorStatus(err)).json({ error: err.message, code: err.code }); }
+});
+pbosProtectedRouter.post('/pos/shifts/close', requirePbosPermission('staff_operations:shift_close'), async (req: AuthRequest, res) => {
+  try { res.json(await closeCanonicalShift(resolvePbosPersistenceAdapter(req.idToken), req.outletId!, req.user!.uid, req.body, req.organisationId)); }
+  catch (err: any) { res.status(resolveRouteErrorStatus(err)).json({ error: err.message, code: err.code }); }
+});
+pbosProtectedRouter.post('/pos/petty-expenses', requirePbosPermission('staff_operations:shift_close'), async (req: AuthRequest, res) => {
+  try { res.status(201).json(await submitPettyExpense(resolvePbosPersistenceAdapter(req.idToken), req.outletId!, req.user!.uid, req.body, req.organisationId)); }
+  catch (err: any) { res.status(resolveRouteErrorStatus(err)).json({ error: err.message, code: err.code }); }
+});
+pbosProtectedRouter.post('/pos/petty-expenses/:id/decision', requirePbosPermission('finance:reconcile'), async (req: AuthRequest, res) => {
+  try {
+    if (typeof req.body?.approve !== 'boolean') return res.status(422).json({ error: 'Explicit boolean approval required.' });
+    res.json(await decidePettyExpense(resolvePbosPersistenceAdapter(req.idToken), req.outletId!, req.user!.uid, String(req.params.id), req.body.approve, req.organisationId));
+  } catch (err: any) { res.status(resolveRouteErrorStatus(err)).json({ error: err.message, code: err.code }); }
+});
 pbosProtectedRouter.get('/pos/bank-reconciliation', requirePbosPermission('finance:reconcile'), async (req: AuthRequest, res) => {
   try { const adapter = resolvePbosPersistenceAdapter(req.idToken); res.json({
-    transactions: (await adapter.queryDocs('pbosBankTransactions', { field: 'outletId', value: req.outletId! })).map((row) => row.data),
-    accounts: (await adapter.queryDocs('pbosBankAccounts', { field: 'outletId', value: req.outletId! })).map((row) => row.data),
+    transactions: (await adapter.queryDocs('pbosBankTransactions', { field: 'outletId', value: req.outletId! })).map((row) => row.data).filter(row => row.orgId === req.organisationId),
+    accounts: (await adapter.queryDocs('pbosBankAccounts', { field: 'outletId', value: req.outletId! })).map((row) => row.data).filter(row => row.orgId === req.organisationId),
   }); } catch (err: any) { res.status(resolveRouteErrorStatus(err, 503)).json({ error: err.message }); }
 });
 pbosProtectedRouter.post('/pos/bank-statement', requirePbosPermission('finance:reconcile'), requireBankApprover, async (req: AuthRequest, res) => {
@@ -164,7 +206,7 @@ pbosProtectedRouter.post('/pos/bank-match', requirePbosPermission('finance:recon
 });
 
 pbosProtectedRouter.get('/pos/workspace', requirePbosPermission('billing:read'), async (req: AuthRequest, res) => {
-  try { res.json(await posWorkspace(resolvePbosPersistenceAdapter(req.idToken), req.outletId!)); }
+  try { res.json({ ...await posWorkspace(resolvePbosPersistenceAdapter(req.idToken), req.outletId!), orgId: req.organisationId }); }
   catch (err: any) { res.status(resolveRouteErrorStatus(err, 503)).json({ error: err.message, code: err.code }); }
 });
 pbosProtectedRouter.post('/pos/held', requirePbosPermission('billing:create'), async (req: AuthRequest, res) => {

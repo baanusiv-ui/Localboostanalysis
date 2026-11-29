@@ -1,4 +1,5 @@
 import { quantityToScaled, scaledToQuantity, calculateBatchCostPaise, calculateRemainingBatchValue, requirePaise, safeInteger, sumPaise, calculateExactGst, splitGstPaise } from './pbos-exact-money.ts';
+import { cashierShiftKey, normalizeCanonicalShift } from './pbos-shift-accounting.ts';
 /**
  * Paanagam Business OS (PBOS) — Unified Internal Event & Workflow Engine
  *
@@ -1053,18 +1054,6 @@ export async function recordBillAndRunWorkflows(params: {
 
   // Step 2: Single Atomic Firestore Transaction
   const txOutcome = await adapter.runTransaction(async (tx: PbosTransactionContext) => {
-    let verifiedShiftId = '';
-    if (params.orgId !== undefined && params.createdByUid) {
-      const lock = crypto.createHash('sha256').update(JSON.stringify([params.orgId,outletId,params.createdByUid])).digest('hex');
-      const active = await tx.get<any>(C.cashierShifts,'active_'+lock);
-      if (active) {
-        const shift = await tx.get<any>(C.cashierShifts,active.shiftId);
-        if (!shift || shift.orgId!==params.orgId || shift.outletId!==outletId || shift.cashierId!==params.createdByUid || shift.status!=='OPEN') throw new PbosPersistenceError('SHIFT_SCOPE_DENIED','Invalid active shift',403);
-        if(params.sourceChannel==='pos_offline' && (!params.offlineCreatedAt || !Number.isFinite(Date.parse(params.offlineCreatedAt)) || Date.parse(params.offlineCreatedAt)<Date.parse(shift.openedAt) || Date.parse(params.offlineCreatedAt)>Date.parse(nowIso))) throw new PbosPersistenceError('OFFLINE_SHIFT_MISMATCH','Capture outside active shift; reconcile manually.',409);
-        verifiedShiftId=active.shiftId;
-      }
-    }
-    if(params.orgId!==undefined && params.sourceChannel==='pos_offline' && !verifiedShiftId) throw new PbosPersistenceError('OFFLINE_SHIFT_REQUIRED','Verified active shift required for queued capture.',409);
     const existingIdem = await tx.get<{ entityId: string }>(C.idempotency, idempotencyKey);
     if (existingIdem?.entityId) {
       const existingBill = await tx.get<PbosBillRecord>(C.bills, existingIdem.entityId);
@@ -1111,6 +1100,25 @@ export async function recordBillAndRunWorkflows(params: {
       }
     }
 
+    // Both workflows also write the shift below: a query alone does not protect against new sale phantoms.
+    const shiftKey = cashierShiftKey(outletId, params.createdByUid || '', params.orgId || 0);
+    const cashierShiftPointer = params.createdByUid ? await tx.get<{ shiftId: string }>(C.activeShifts, shiftKey) : null;
+    const shiftRequirement = params.createdByUid ? await tx.get<{ shiftRequired: boolean }>(C.posSettings,
+      `${shiftKey}__shiftRequired`) : null;
+    const rawShift = cashierShiftPointer ? await tx.get<any>(C.shifts, cashierShiftPointer.shiftId) : null;
+    const activeShift = rawShift && normalizeCanonicalShift(rawShift);
+    if (cashierShiftPointer && (!activeShift || (params.orgId !== undefined && activeShift.orgId !== params.orgId) || activeShift.outletId !== outletId || activeShift.cashierUid !== params.createdByUid || activeShift.status !== 'OPEN')) {
+      throw new PbosPersistenceError('SHIFT_STATE_CONFLICT', 'Active cashier shift requires reconciliation before checkout.', 409);
+    }
+    if (params.commercial && shiftRequirement?.shiftRequired && !cashierShiftPointer) {
+      throw new PbosPersistenceError('OPEN_SHIFT_REQUIRED', 'Your shift is closed. Have an authorized manager open the next shift before collecting payment.', 409);
+    }
+    if (params.orgId !== undefined && params.sourceChannel === 'pos_offline') {
+      if (!activeShift) throw new PbosPersistenceError('OFFLINE_SHIFT_REQUIRED', 'Verified active shift required for queued capture.', 409);
+      if (!params.offlineCreatedAt || !Number.isFinite(Date.parse(params.offlineCreatedAt)) || Date.parse(params.offlineCreatedAt) < Date.parse(activeShift.openedAt) || Date.parse(params.offlineCreatedAt) > Date.parse(nowIso)) {
+        throw new PbosPersistenceError('OFFLINE_SHIFT_MISMATCH', 'Capture outside active shift; reconcile manually.', 409);
+      }
+    }
     const catalogDocs = await tx.list<PbosMenuProductCatalogEntry>(C.menuCatalog);
     const pricingCatalog = scopedCatalog(catalogDocs.map((d) => d.data), outletId);
     const catalogIdBySku = new Map(catalogDocs.filter((d) => pricingCatalog.includes(d.data)).map((d) => [d.data.sku, d.id]));
@@ -1302,14 +1310,17 @@ export async function recordBillAndRunWorkflows(params: {
     };
     if (commercial) {
       const sale: Sale = {
-        id: billId, txId: idempotencyKey, billNumber, branchId: outletId, shiftId: verifiedShiftId,
-        cashierUid: params.createdByUid || '', cashierName: params.createdByRole || '',
+        id: billId, txId: idempotencyKey, billNumber, branchId: outletId, shiftId: cashierShiftPointer?.shiftId || '',
+        cashierUid: params.createdByUid || '', cashierName: activeShift?.cashierName || params.createdByUid || params.createdByRole || '',
         orderType: params.commercial!.orderType, tableNumber: params.commercial!.tableNumber || '',
         ...commercial.totals, cogsPaise: sumPaise(allocations.map(lot=>lot.consumedValuePaise ?? calculateBatchCostPaise(lot.quantity,lot.unitCostInr))), paymentMethod: commercial.payment.paymentMethod,
         paymentSplits: commercial.tenders, paymentStatus: paymentStatus === 'confirmed' ? 'PAID' : 'CREDIT',
         kdsStatus: 'NEW', createdAt: nowIso,
       };
       bill.commercialSale = sale;
+      if (activeShift && cashierShiftPointer) {
+        tx.set(C.shifts, cashierShiftPointer.shiftId, { ...activeShift, ledgerRevision: (activeShift.ledgerRevision || 0) + 1, lastBillId: billId });
+      }
       sale.items = sale.items.map((item, index) => ({ ...item, fifoCostPaise: lineCosts.get(index) || 0 }));
       if (paymentStatus === 'confirmed') {
         for (const entry of sale.totalPaise > 0 ? buildJournalEntriesForSale(sale) : []) {

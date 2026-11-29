@@ -5,6 +5,8 @@ import { OriginalBankReconciliation, type BankBindings } from './OriginalBankRec
 export function CanonicalBankReconciliationModule({ outletId = 'valayapatty-main' }: { outletId?: string }) {
   const [data, setData] = useState<Pick<BankBindings, 'bankAccounts' | 'bankTransactions'>>({ bankAccounts: [], bankTransactions: [] });
   const [loading, setLoading] = useState(true); const [error, setError] = useState(''); const [notice, setNotice] = useState('');
+  const [settlementMode, setSettlementMode] = useState<'UPI' | 'CARD'>('UPI');
+  const [gatewayFeePaise, setGatewayFeePaise] = useState(0);
   const refresh = useCallback(async () => {
     setLoading(true);
     try { const result = await apiRequest<any>(`/api/v1/pbos/pos/bank-reconciliation?outletId=${encodeURIComponent(outletId)}`);
@@ -31,9 +33,16 @@ export function CanonicalBankReconciliationModule({ outletId = 'valayapatty-main
       <button className="border rounded p-3">Record statement credit</button>
     </form>
     {!data.bankTransactions.length && !loading && <p>No statement rows have been imported for this outlet.</p>}
-    <p className="text-sm">Ledger Match accepts comma-separated invoice numbers. Amount mismatches, fees and partial settlements require review. Bank balances are shown only when imported.</p>
+    <p className="text-sm">Ledger Match accepts comma-separated invoice numbers. Owner or accountant approval is required. Net bank credit plus the declared gateway fee must equal the selected tender total. Bank balances are shown only when imported.</p>
+    <div className="flex flex-wrap gap-3">
+      <label>Settlement tender<select className="block border p-2" value={settlementMode} onChange={e => setSettlementMode(e.target.value as 'UPI' | 'CARD')}><option>UPI</option><option>CARD</option></select></label>
+      <label>Gateway fee (integer paise)<input className="block border p-2" type="number" min="0" step="1" value={gatewayFeePaise} onChange={e => setGatewayFeePaise(Number(e.target.value))} /></label>
+    </div>
     <OriginalBankReconciliation bindings={{ ...data, matchBankTransaction: async (id, references) => {
-      try { setError(''); await post('bank-match', { statementId: id, billIds: references.split(',').map((ref) => ref.trim()).filter(Boolean) });
+      try { setError(''); const statement = data.bankTransactions.find(row => row.id === id);
+        if (!statement) throw new Error('Refresh the statement before matching.');
+        await post('bank-match', { statementId: id, batchRef: statement.utr, mode: settlementMode, gatewayFeePaise,
+          billIds: references.split(',').map((ref) => ref.trim()).filter(Boolean) });
         setNotice('Bank settlement matched and balanced clearing journal committed.'); await refresh(); }
       catch (err: any) { setError(err.message); }
     } }} />

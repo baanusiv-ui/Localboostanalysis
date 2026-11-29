@@ -123,7 +123,7 @@ function extractAssignedOutletsFromMemberDoc(member: Record<string, any> | undef
   return [];
 }
 
-async function resolveVerifiedMemberFromBackend(params: {
+export async function resolveVerifiedMemberFromBackend(params: {
   uid: string;
   email: string;
   requestedOrganisationId?: number;

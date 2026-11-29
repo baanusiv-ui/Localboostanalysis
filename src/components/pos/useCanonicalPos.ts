@@ -7,7 +7,7 @@ import type { CartLineInput } from '../../domain/pos/engines/posEngine';
 import type { HeldBill, OrderType, PaymentSplit, ReceiptPrinterConfig, Sale, ReturnRefundRecord } from '../../domain/pos/types/domain';
 import type { posWorkspace } from '../../services/pbos-pos-service';
 
-export type PosWorkspaceView = Awaited<ReturnType<typeof posWorkspace>>;
+export type PosWorkspaceView = Awaited<ReturnType<typeof posWorkspace>> & { orgId: number };
 export function useCanonicalPos(outletId: string, role: WorkspaceRole) {
   const [snapshot, setSnapshot] = useState<PosWorkspaceView | null>(null);
   const [error, setError] = useState(''); const [notice, setNotice] = useState('');
@@ -42,11 +42,12 @@ export function useCanonicalPos(outletId: string, role: WorkspaceRole) {
   };
   const completePosSale = async (input: { lines: CartLineInput[]; orderType: OrderType; tableNumber?: string; discountPercent: number; splits: PaymentSplit[]; txId: string; heldBillId?: string }) => {
     if (!vault) return { ok: false, error: 'Sign in before capturing a bill.' };
+    if (!Number.isSafeInteger(snapshot?.orgId) || snapshot!.orgId <= 0) return { ok: false, error: 'Load the verified organisation workspace before capturing a bill.' };
     if (captureInFlight.current) return { ok: false, error: 'This checkout is already being captured.' };
     captureInFlight.current = true;
     const lines = input.lines.map((line) => ({ sku: line.product.sku, qty: line.qty, sizeVariant: line.sizeVariant,
       modifierIds: line.selectedModifiers.map((m) => m.id), substitutionOverrides: line.substitutionOverrides }));
-    const payload = { outletId, actorUid: uid, idempotencyKey: input.txId, sourceChannel: navigator.onLine ? 'pos_counter' : 'pos_offline',
+    const payload = { orgId: snapshot!.orgId, outletId, actorUid: uid, idempotencyKey: input.txId, sourceChannel: navigator.onLine ? 'pos_counter' : 'pos_offline',
       paymentMode: input.splits.length > 1 ? 'split' as const : input.splits[0]?.method === 'CASH' ? 'cash' as const : input.splits[0]?.method === 'CARD' ? 'card' as const : 'upi' as const,
       paymentStatus: 'confirmed' as const, offlineCreatedAt: new Date().toISOString(), items: lines.map(({ sku, qty }) => ({ sku, qty })),
       whatsappOptIn: false, commercial: { lines, orderType: input.orderType, tableNumber: input.tableNumber,
@@ -69,7 +70,7 @@ export function useCanonicalPos(outletId: string, role: WorkspaceRole) {
       return { ...fail(err), queued: captured };
     } finally { captureInFlight.current = false; }
   };
-  return { snapshot, loading, error, notice, pendingCount, refresh, sync, completePosSale, actorKey: `${uid}:${outletId}`,
+  return { snapshot, loading, error, notice, pendingCount, refresh, sync, completePosSale, actorKey: `${uid}:${snapshot?.orgId}:${outletId}`,
     canRefund: hasPbosPermission(role, 'finance:reconcile'), selectedBranchId: outletId, language, setLanguage,
     ...(snapshot || {}), customers: [] as Array<{ id: string; phone: string; name: string; whatsappConsent: boolean }>,
     whatsappConfig: { enabled: snapshot?.receiptConfigured === true },

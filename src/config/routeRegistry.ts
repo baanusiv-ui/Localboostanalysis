@@ -132,7 +132,7 @@ export const ROUTE_REGISTRY: Record<string, RouteRegistryEntry> = {
     section: 'staff_operations',
     subTab: 'shift_closing',
     label: 'Shift Closing & Handover',
-    mappedComponents: ['PbosOperationsHubModule'],
+    mappedComponents: ['CanonicalShiftModule'],
   },
   'staff_operations:launch_ops': {
     routeId: 'staff_operations:launch_ops',

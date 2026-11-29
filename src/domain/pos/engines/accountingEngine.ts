@@ -23,6 +23,7 @@ export const DEFAULT_CHART_OF_ACCOUNTS: Account[] = [
   { code: '3000', name: 'Owner & Partner Capital', type: 'EQUITY' },
   { code: '3100', name: 'Retained Earnings', type: 'EQUITY' },
   { code: '4000', name: 'Cafe & Online Food Sales', type: 'REVENUE' },
+  { code: '4900', name: 'Verified Cash Overages', type: 'REVENUE' },
   { code: '5000', name: 'Cost of Goods Sold (FIFO)', type: 'COGS' },
   { code: '5100', name: 'Inventory Wastage & Variance Loss', type: 'COGS' },
   { code: '6100', name: 'Salaries & Wages', type: 'EXPENSE' },
@@ -32,6 +33,7 @@ export const DEFAULT_CHART_OF_ACCOUNTS: Account[] = [
   { code: '6400', name: 'Housekeeping & Maintenance', type: 'EXPENSE' },
   { code: '6500', name: 'Marketing & Delivery Commissions', type: 'EXPENSE' },
   { code: '6600', name: 'Depreciation Expense', type: 'EXPENSE' },
+  { code: '6700', name: 'Administrative Expenses', type: 'EXPENSE' },
   { code: '6900', name: 'Cash Shortage / Variance', type: 'EXPENSE' },
 ];
 

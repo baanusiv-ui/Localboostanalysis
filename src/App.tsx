@@ -217,6 +217,7 @@ const PbosOperationsHubModule = lazy(() =>
 );
 const CanonicalPosBillingModule = lazy(() => import('./components/pos/CanonicalPosBillingModule').then((module) => ({ default: module.CanonicalPosBillingModule })));
 const CanonicalBankReconciliationModule = lazy(() => import('./components/pos/CanonicalBankReconciliationModule').then((module) => ({ default: module.CanonicalBankReconciliationModule })));
+const CanonicalShiftModule = lazy(() => import('./components/pos/CanonicalShiftModule').then((module) => ({ default: module.CanonicalShiftModule })));
 const PublicWebsitePage = lazy(() =>
   import('./components/PublicWebsitePage').then((m) => ({
     default: m.PublicWebsitePage,
@@ -869,7 +870,7 @@ function AuthenticatedApp() {
 
       // 7. STAFF AND OPERATIONS (2 sub-tabs)
       case 'staff_operations:shift_closing':
-        return <PbosOperationsHubModule mode="staff_shifts" userRole={role} />;
+        return <CanonicalShiftModule userRole={role} />;
       case 'staff_operations:launch_ops':
         return (
           <LaunchPlannerView

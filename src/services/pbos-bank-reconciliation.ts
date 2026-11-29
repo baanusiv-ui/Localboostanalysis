@@ -80,8 +80,11 @@ export async function reconcileBankBatch(adapter:PbosPersistenceAdapter,c:Financ
  const statement=await tx.get<any>(C.bankTransactions,input.statementId);
  if(!sameScope(statement,c)||statement.direction!=='CREDIT'||statement.status!=='UNMATCHED')throw new PbosPersistenceError('INVALID_STATEMENT','Unmatched scoped statement required',409);
  if(await tx.get(C.bankSettlements,id))throw new PbosPersistenceError('DUPLICATE_BATCH','Batch already reconciled',409);
- const amounts:number[]=[];const locks:string[]=[];
- for(const billId of input.billIds){const bill=await tx.get<any>(C.bills,billId);if(!sameScope(bill,c)||bill.paymentStatus!=='confirmed'||!bill.commercialSale)throw new PbosPersistenceError('INVALID_BILL','Scoped paid bill required',409);
+ const amounts:number[]=[];const locks:string[]=[];const resolved = new Set<string>();
+ for(const reference of input.billIds){let bill=await tx.get<any>(C.bills,reference);
+ if(!bill){const candidates=(await tx.list<any>(C.bills,{field:'billNumber',value:reference})).map(r=>r.data).filter(r=>sameScope(r,c));if(candidates.length===1)bill=candidates[0];}
+ if(!sameScope(bill,c)||bill.paymentStatus!=='confirmed'||!bill.commercialSale||!bill.billId)throw new PbosPersistenceError('INVALID_BILL','Scoped paid bill required',409);
+ const billId=bill.billId;if(resolved.has(billId))throw new PbosPersistenceError('DUPLICATE_BILL','Same invoice selected twice',422);resolved.add(billId);
  const amount=sumPaise(bill.commercialSale.paymentSplits.filter((t:any)=>t.method===input.mode).map((t:any)=>t.amountPaise));if(!amount)throw new PbosPersistenceError('INVALID_TENDER','Missing batch tender',422);
  const lock=crypto.createHash('sha256').update(JSON.stringify([c.orgId,c.outletId,billId,input.mode])).digest('hex');if(await tx.get(C.bankMatches,lock)||await tx.get(C.bankMatches,billId))throw new PbosPersistenceError('ALREADY_SETTLED','Tender already settled',409);locks.push(lock);amounts.push(amount);}
  const grossPaise=sumPaise(amounts),netPaise=statement.amountPaise;if(sumPaise([netPaise,input.gatewayFeePaise])!==grossPaise)throw new PbosPersistenceError('SETTLEMENT_MISMATCH','Net plus fee must equal gross',422);

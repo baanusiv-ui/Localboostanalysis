@@ -79,6 +79,8 @@ export async function refundCommercialBill(adapter: PbosPersistenceAdapter, outl
     if (prior) return prior;
     const sale = bill.commercialSale;
     if (!sale || bill.paymentStatus !== 'confirmed') throw new PbosPersistenceError('REFUND_STATE_CONFLICT', 'Only a paid canonical commercial bill can be refunded.', 409);
+    const shift = sale.shiftId ? await tx.get<any>(C.shifts, sale.shiftId) : null;
+    if (shift && shift.outletId !== outletId) throw new PbosPersistenceError('REFUND_SHIFT_SCOPE_CONFLICT', 'Sale shift requires reconciliation.', 409);
     const restored = sale.kdsStatus === 'NEW' || sale.preparationStateAtCancel === 'NEW';
     const allBills = await tx.list<PbosBillRecord>(C.bills, { field: 'outletId', value: outletId });
     const allOrders = await tx.list<PbosOrderRecord>(C.orders, { field: 'outletId', value: outletId });
@@ -114,6 +116,7 @@ export async function refundCommercialBill(adapter: PbosPersistenceAdapter, outl
     const refundedBill: PbosBillRecord = { ...bill, paymentStatus: 'refunded', commercialSale: { ...sale,
       paymentStatus: 'REFUNDED', kdsStatus: 'CANCELLED', refundedAt: now, cancellationReason: record.reason, stockReversalApplied: record.stockAction } };
     tx.set(C.bills, bill.billId, refundedBill);
+    if (shift?.status === 'OPEN') tx.set(C.shifts, sale.shiftId, { ...shift, ledgerRevision: (shift.ledgerRevision || 0) + 1 });
     tx.set(C.analytics, outletId, computeAnalyticsSnapshot(outletId, allBills.map((row) => row.id === bill.billId ? refundedBill : row.data), allOrders.map((row) => row.data)));
     tx.create(C.stockMovements, `return_${bill.billId}`, { outletId, billId: bill.billId, kind: record.stockAction,
       allocations: bill.inventoryAllocations || [], createdAt: now, recordedByUid: uid });

@@ -160,7 +160,7 @@ export const NAV_SECTIONS: NavSectionConfig[] = [
     accentHex: PAANAGAM_BRAND_COLORS.pos,
     icon: IndianRupee,
     defaultSubTab: 'gst_reconciliation',
-    allowedRoles: ['owner', 'administrator', 'manager'],
+    allowedRoles: ['owner', 'administrator', 'manager', 'accountant'],
     subTabs: [
       { id: 'bank_reconciliation', label: 'Bank Reconciliation', description: 'Original UTR matching backed by canonical paise tenders and settlement journals' },
       {
