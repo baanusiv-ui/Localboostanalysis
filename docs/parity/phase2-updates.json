@@ -93,7 +93,7 @@
     "missingFunctionality": "Durable intents, automatic known-safe recovery, worker claims and webhook evidence are implemented. Ambiguous acceptance without a provider ID remains uncertain pending trustworthy correlation evidence; approved utility-template mapping and live provider acceptance tests remain. Exactly-once external delivery is not claimed."
   },
   "Role permissions and outlet isolation": {
-    "testCoverage": "Actual cashier UI/API flow plus cross-outlet/finance 403; existing middleware tests; canonical direct-client deny emulator tests; scoped catalog and order-status service checks",
+    "testCoverage": "Actual cashier UI/API flow plus cross-outlet/finance 403; existing middleware tests; canonical direct-client deny emulator tests; scoped catalog and order-status service checks; production-readiness tenant-binding tests; native immutable WhatsApp evidence and deletion denial; network-isolated production finance 401",
     "missingFunctionality": "Restored POS/bank routes enforce verified outlet/role scope and redact costs. Complete legacy route certification and organisation ownership migration remain."
   },
   "Investment and capital": {

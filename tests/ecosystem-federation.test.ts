@@ -660,22 +660,22 @@ test('8. Independent backup includes ecosystemRecords metadata and strips plaint
 // ============================================================================
 // 9. Permanent Firebase Project ID Connections & POS WhatsApp Central Hub Routing
 // ============================================================================
-test('9. Permanently connects all four Firebase projects by Firebase Project ID without manual endpoint URLs and routes POS WhatsApp exclusively via Central Hub', async () => {
+test('9. Permanent project identities stay distinct from database IDs and cannot claim connected without a verified handshake', async () => {
   assert.equal(
     PARTICIPATING_APPLICATIONS['paanagam-intelligence'].permanentFirebaseProjectId,
-    'ai-studio-7386f56b-34d5-4005-a1a8-985829db20a7'
+    'gen-lang-client-0958063085'
   );
   assert.equal(
     PARTICIPATING_APPLICATIONS['paanagam-ai-pos'].permanentFirebaseProjectId,
-    'ai-studio-fe1fa3f9-6c42-491a-9794-17c6c0726ae3'
+    'cryptic-form-279508'
   );
   assert.equal(
     PARTICIPATING_APPLICATIONS['paanagam-website'].permanentFirebaseProjectId,
-    'ai-studio-cf7da1e1-7700-40d2-bc10-3afa6ecc57e6'
+    'gen-lang-client-0158762190'
   );
   assert.equal(
     PARTICIPATING_APPLICATIONS['paanagam-sop'].permanentFirebaseProjectId,
-    'ai-studio-dd9adc72-1974-4039-826d-4f71518d8031'
+    'gen-lang-client-0812588564'
   );
   assert.equal(
     PARTICIPATING_APPLICATIONS['paanagam-ai-pos'].whatsappRoutingMode,
@@ -684,14 +684,17 @@ test('9. Permanently connects all four Firebase projects by Firebase Project ID 
 
   for (const pid of ['paanagam-ai-pos', 'paanagam-website', 'paanagam-sop'] as const) {
     const conn = buildDefaultRemoteConnection(1, 'owner-1', pid);
-    assert.equal(conn.status, 'connected');
-    assert.equal(conn.healthStatus, 'healthy');
+    assert.equal(conn.status, 'disconnected');
+    assert.equal(conn.healthStatus, 'unverified');
     assert.equal(conn.remoteFirebaseProjectId, PARTICIPATING_APPLICATIONS[pid].permanentFirebaseProjectId);
     assert.equal(conn.authorizedBackendEndpoint, '');
 
     const hs = await executeDistributedHandshake({ connection: conn });
-    assert.equal(hs.ok, true);
-    assert.equal(hs.status, 'connected');
+    assert.equal(hs.ok, false);
+    assert.equal(hs.status, 'disconnected');
+    assert.equal(hs.handshakeAt, null);
+    assert.equal(hs.sessionExpiresAt, null);
+    assert.deepEqual(hs.grantedPermissions, []);
     assert.equal(hs.remoteFirebaseProjectId, PARTICIPATING_APPLICATIONS[pid].permanentFirebaseProjectId);
   }
 });

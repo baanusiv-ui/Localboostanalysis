@@ -13,6 +13,7 @@ import {
   enqueuePendingWebhookMessages,
   parseMetaWebhookPayload,
   resolveEffectiveWhatsappPhoneNumberId,
+  registerRuntimeWhatsappWebhookConfig,
 } from '../src/lib/whatsapp.ts';
 import {
   buildWhatsappInboxPayload,
@@ -355,6 +356,8 @@ test('queued webhook messages drain for Phone ID 779454168588200 and outbound Cl
 
   const queuedCount = enqueuePendingWebhookMessages(parsed.messages);
   assert.equal(queuedCount, 1);
+  assert.equal(drainPendingWebhookMessages({restaurantId:999401,phoneNumberId:'779454168588200'}).length,0);
+  registerRuntimeWhatsappWebhookConfig({restaurantId:999401,phoneNumberId:'779454168588200'});
 
   const drained = drainPendingWebhookMessages({
     restaurantId: 999401,

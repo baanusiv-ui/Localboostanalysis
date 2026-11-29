@@ -1,7 +1,7 @@
 import fs from 'fs';
 import assert from 'assert';
 
-const rulesText = fs.readFileSync('./firestore.rules', 'utf8');
+const rulesText = fs.readFileSync('./firestore.rules', 'utf8').replace(/\r\n/g,'\n');
 const blueprint = JSON.parse(fs.readFileSync('./firebase-blueprint.json', 'utf8'));
 
 export function runFirestoreRulesAuditTests() {
@@ -78,7 +78,7 @@ export function runFirestoreRulesAuditTests() {
     );
   }
 
-  // 4. Immutable ledgers forbid update and delete
+  // 4. Immutable ledgers forbid updates; WhatsApp preserves content while allowing delivery/read metadata.
   for (const immutableBlock of [
     'auditLogs',
     'posSyncLogs',
@@ -96,8 +96,15 @@ export function runFirestoreRulesAuditTests() {
   ]) {
     const idx = rulesText.indexOf(`match /${immutableBlock}/`);
     assert(idx !== -1, `Block ${immutableBlock} missing`);
-    const snippet = rulesText.slice(idx, idx + 450);
-    assert(snippet.includes('allow update: if false;'), `${immutableBlock} must forbid update`);
+    const next = rulesText.indexOf('match /',idx+7);
+    const snippet = rulesText.slice(idx,next===-1?rulesText.length:next);
+    if(immutableBlock==='whatsappMessages'){
+      const allowed=snippet.match(/incoming\(\)\.diff\(existing\(\)\)\.affectedKeys\(\)\.hasOnly\(\[([\s\S]*?)\]\)/);
+      assert(allowed,'WhatsApp updates must use an explicit metadata-only allowlist');
+      assert.deepStrictEqual([...allowed[1].matchAll(/'([^']+)'/g)].map(match=>match[1]),['status','statusError','statusUpdatedAt','readByOperator','customerId','aiSuggestion','intent','escalated','repliedAt']);
+      assert(snippet.includes('hasTenantImm()'),'WhatsApp update must preserve tenant and message identity');
+      for(const field of ['direction','customerPhone','createdAt'])assert(snippet.includes(`incoming().${field} == existing().${field}`),`WhatsApp ${field} must be immutable`);
+    }else assert(snippet.includes('allow update: if false;'), `${immutableBlock} must forbid update`);
     assert(snippet.includes('allow delete: if false;'), `${immutableBlock} must forbid delete`);
   }
 

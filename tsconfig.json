@@ -25,5 +25,5 @@
     "allowImportingTsExtensions": true,
     "noEmit": true
   },
-  "exclude": ["dist", "tests/original-pos"]
+  "exclude": ["dist", "tests/original-pos", ".pbos-test-runs"]
 }

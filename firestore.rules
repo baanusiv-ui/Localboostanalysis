@@ -2303,7 +2303,7 @@ service cloud.firestore {
             'status', 'statusError', 'statusUpdatedAt', 'readByOperator',
             'customerId', 'aiSuggestion', 'intent', 'escalated', 'repliedAt'
           ]);
-        allow delete: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
+        allow delete: if false;
       }
 
       match /whatsappAutoReplies/{docId} {

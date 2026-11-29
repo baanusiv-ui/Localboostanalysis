@@ -691,6 +691,7 @@ export async function runContentStudioAcceptanceTests() {
     dailyCampaign: withStrategy,
     visualPreset: 'Product-focused food visual',
     aspectRatio: '1:1',
+    imageProvider: 'gemini',
   });
   assert.ok(
     imageGen.asset.dataUrl.startsWith('data:image/') || imageGen.asset.dataUrl.startsWith('/api/media/'),

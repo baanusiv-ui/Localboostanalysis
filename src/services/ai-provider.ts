@@ -687,9 +687,10 @@ export function getEnvDefaultAiConfig(): Omit<
   AiRestaurantConfig,
   'id' | 'restaurantId' | 'ownerUid' | 'updatedByUid' | 'updatedAt'
 > {
-  // Standardized exclusively on built-in server-side Gemini for Paanagam Intelligence.
-  const primaryProvider: AiProviderName = 'gemini';
-  const alternateProvider: AiFallbackProviderName = 'none';
+  // Honor explicit configuration without enabling fallback or paid providers by default.
+  const primaryProvider = normalizeProvider(process.env.AI_PRIMARY_PROVIDER, 'gemini');
+  const alternateProvider = normalizeAlternateProvider(process.env.AI_FALLBACK_PROVIDER, primaryProvider, 'none');
+  const openrouterModel = DEFAULT_OPENROUTER_FREE_MODEL;
   const geminiModel = (process.env.GEMINI_MODEL || 'gemini-4-hydrogen').trim() || 'gemini-4-hydrogen';
   const geminiImageModel =
     (process.env.GEMINI_IMAGE_MODEL || 'gemini-3.1-flash-lite-image').trim() ||
@@ -698,17 +699,17 @@ export function getEnvDefaultAiConfig(): Omit<
   return {
     primaryProvider,
     alternateProvider,
-    openrouterModel: geminiModel,
+    openrouterModel,
     geminiModel,
     geminiImageModel,
-    openaiModel: geminiModel,
-    fallbackEnabled: false,
+    openaiModel: (process.env.OPENAI_MODEL || 'gpt-4o-mini').trim() || 'gpt-4o-mini',
+    fallbackEnabled: process.env.AI_FALLBACK_ENABLED === 'true' && alternateProvider !== 'none',
     approvePaidFallback: false,
     defaultImageProvider: 'gemini',
     defaultImageModel: geminiImageModel,
     imageFallbackEnabled: false,
     imageFallbackProvider: 'none',
-    taskRouting: buildDefaultTaskRouting(geminiModel),
+    taskRouting: buildDefaultTaskRouting(openrouterModel),
     environment: detectAiEnvironmentProfile(),
   };
 }
@@ -2690,7 +2691,7 @@ function resolvePromptMetadata(opts: UnifiedTextOptions): { version: string; age
 }
 
 export function getModelForProvider(
-  config: AiRestaurantConfig,
+  config: Pick<AiRestaurantConfig, 'taskRouting' | 'openrouterModel' | 'openaiModel' | 'geminiModel'>,
   provider: AiProviderName,
   taskType?: AiTaskType
 ): string {
@@ -3771,12 +3772,12 @@ export function validateAiConfigAtStartup(): {
 
   return {
     environment: defaults.environment,
-    primaryProvider: 'gemini',
-    alternateProvider: 'none',
-    openrouterKeyConfigured: false,
+    primaryProvider: defaults.primaryProvider,
+    alternateProvider: defaults.alternateProvider,
+    openrouterKeyConfigured: Boolean(activeAdapters.openrouter?.isConfigured()),
     geminiKeyConfigured,
-    openaiKeyConfigured: false,
-    fallbackEnabled: false,
+    openaiKeyConfigured: Boolean(activeAdapters.openai?.isConfigured()),
+    fallbackEnabled: defaults.fallbackEnabled,
   };
 }
 
@@ -3797,39 +3798,39 @@ export function getActiveAiProviderSummary(restaurantId?: number): {
   openrouterBaseUrl: string;
   openrouterSiteUrl: string;
   openrouterAppName: string;
-  architecture: 'builtin-gemini-gateway';
+  architecture: 'builtin-gemini-gateway' | 'configurable-provider-gateway';
 } {
   const cached = restaurantId ? runtimeAiConfigCache.get(restaurantId) : undefined;
   const cfg = cached || getEnvDefaultAiConfig();
-  const primaryModel = cfg.geminiModel || 'gemini-4-hydrogen';
+  const primaryModel = getModelForProvider(cfg,cfg.primaryProvider);
   const geminiConfigured = Boolean(activeAdapters.gemini?.isConfigured());
   const freeModelStatus = computeFreeModelStatus({
     restaurantId,
-    primaryProvider: 'gemini',
-    openrouterModel: primaryModel,
-    alternateProvider: 'none',
-    fallbackEnabled: false,
-    openrouterConfigured: false,
+    primaryProvider: cfg.primaryProvider,
+    openrouterModel: cfg.openrouterModel,
+    alternateProvider: cfg.alternateProvider,
+    fallbackEnabled: cfg.fallbackEnabled,
+    openrouterConfigured: Boolean(activeAdapters.openrouter?.isConfigured()),
   });
 
   return {
     environment: detectAiEnvironmentProfile(),
-    provider: 'gemini',
+    provider: cfg.primaryProvider,
     model: primaryModel,
-    isFreeModel: true,
+    isFreeModel: cfg.primaryProvider==='openrouter' && isFreeOpenRouterModel(primaryModel),
     freeModelStatus,
-    alternateProvider: 'none',
-    alternateModel: 'none',
-    openrouterConfigured: false,
+    alternateProvider: cfg.alternateProvider,
+    alternateModel: cfg.alternateProvider==='none'?'none':getModelForProvider(cfg,cfg.alternateProvider),
+    openrouterConfigured: Boolean(activeAdapters.openrouter?.isConfigured()),
     geminiConfigured,
-    openaiConfigured: false,
-    maskedPrimaryKey: getMaskedKeyForProvider('gemini', restaurantId),
-    fallbackEnabled: false,
-    paidFallbackBlocked: true,
-    openrouterBaseUrl: '',
-    openrouterSiteUrl: '',
-    openrouterAppName: 'Paanagam Intelligence',
-    architecture: 'builtin-gemini-gateway',
+    openaiConfigured: Boolean(activeAdapters.openai?.isConfigured()),
+    maskedPrimaryKey: getMaskedKeyForProvider(cfg.primaryProvider, restaurantId),
+    fallbackEnabled: cfg.fallbackEnabled,
+    paidFallbackBlocked: !cfg.approvePaidFallback,
+    openrouterBaseUrl: (process.env.OPENROUTER_BASE_URL || 'https://openrouter.ai/api/v1').replace(/\/+$/, ''),
+    openrouterSiteUrl: resolveOpenRouterSiteUrl(),
+    openrouterAppName: (process.env.OPENROUTER_APP_NAME || 'LocalBoost AI').trim() || 'LocalBoost AI',
+    architecture: cfg.primaryProvider==='gemini'?'builtin-gemini-gateway':'configurable-provider-gateway',
   };
 }
 

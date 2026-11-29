@@ -881,7 +881,7 @@
       "canonicalFirestoreCollection": "Canonical operational collections",
       "permissions": "Authenticated API role + assigned outlet",
       "wiringStatus": "PARTIAL",
-      "testCoverage": "Actual cashier UI/API flow plus cross-outlet/finance 403; existing middleware tests; canonical direct-client deny emulator tests; scoped catalog and order-status service checks",
+      "testCoverage": "Actual cashier UI/API flow plus cross-outlet/finance 403; existing middleware tests; canonical direct-client deny emulator tests; scoped catalog and order-status service checks; production-readiness tenant-binding tests; native immutable WhatsApp evidence and deletion denial; network-isolated production finance 401",
       "missingFunctionality": "Restored POS/bank routes enforce verified outlet/role scope and redact costs. Complete legacy route certification and organisation ownership migration remain.",
       "implementationPriority": "P0",
       "classification": "PARTIAL"

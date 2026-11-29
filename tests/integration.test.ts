@@ -294,8 +294,8 @@ async function runAllTests() {
   // 7. Complete Module Suite Audit (Restored Modules + 5 Growth/POS Modules + Reviews Intelligence & CRM)
   await record('Module Suite Audit: All 11 UI module bundles + multi-platform artifacts verified', () => {
     const modulesDir = path.resolve('./src/components/modules');
-    const files = fs.readdirSync(modulesDir).sort();
-    assert.deepStrictEqual(files, [
+    const files = fs.readdirSync(modulesDir, {recursive:true,withFileTypes:true}).filter(entry=>entry.isFile()&&entry.name.endsWith('.tsx')).map(entry=>path.relative(modulesDir,path.join(entry.parentPath,entry.name))).sort();
+    const requiredModules = [
       'CampaignsAndGovernance.tsx',
       'ContentStudioModule.tsx',
       'CrmModule.tsx',
@@ -307,7 +307,8 @@ async function runAllTests() {
       'PosIntegrationModule.tsx',
       'ReviewsIntelligenceModule.tsx',
       'VisibilityAndReputation.tsx',
-    ]);
+    ];
+    for(const file of requiredModules)assert(files.includes(file),`Required original module missing: ${file}`);
 
     for (const file of files) {
       const content = fs.readFileSync(path.join(modulesDir, file), 'utf8');
@@ -412,7 +413,7 @@ async function runAllTests() {
     const indexRes = await fetch('http://localhost:3000/');
     assert.strictEqual(indexRes.status, 200);
     const html = await indexRes.text();
-    assert(html.includes('LocalBoost'), 'index.html must include LocalBoost title');
+    assert(html.includes('Paanagam'), 'index.html must include official Paanagam branding');
 
     return 'Verified /api/health 200 OK, Meta ID 29188659877407279 & /auth/meta/callback popup bridge, 401 auth lock across all APIs, and SPA HTML';
   });

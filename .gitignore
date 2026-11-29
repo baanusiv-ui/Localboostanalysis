@@ -8,3 +8,4 @@ coverage/
 !.env.example
 .vault_key
 .data/
+.pbos-test-runs/

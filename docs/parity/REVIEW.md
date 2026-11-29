@@ -166,3 +166,5 @@ single sales-ledger integration, double-entry and money semantics, receipt outbo
 complete migration UI/adapters/rollback, and UI-to-Firestore acceptance tests. Hardware connections and
 production administrator approval are external prerequisites; most missing modules are unfinished
 implementation, not external blockers. No additional paid service was enabled.
+
+Production hardening evidence (2026-11-29): see [readiness-results.json](readiness-results.json), [baseline failure investigation](readiness-baseline-investigation.json), and [full regression phases](full-regression/results.json). All 408 checks passed locally; Node 24 network-isolated image smoke passed. Parity remains 2/59 complete; production readiness is not established.

@@ -266,6 +266,7 @@ app.get('/api/health', (_req, res) => {
   res.json({
     status: 'ok',
     service: 'paanagam-intelligence-api',
+    ...(process.env.NODE_ENV==='test'&&process.env.PBOS_TEST_HARNESS==='1'?{testHarnessInstance:process.env.PBOS_TEST_INSTANCE}:{}),
     identity: 'paanagam-intelligence',
     version: 'v2',
     database: 'firestore',
@@ -277,12 +278,12 @@ app.get('/api/health', (_req, res) => {
     productionUrlConfigured: Boolean(configuredProdUrl),
     timestamp: new Date().toISOString(),
     aiGateway: {
-      provider: 'gemini',
+      provider: aiSummary.provider,
       model: aiSummary.model,
       environment: aiSummary.environment,
-      connectionStatus: aiSummary.geminiConfigured ? 'configured' : 'missing',
+      connectionStatus: (aiSummary.provider==='openrouter'?aiSummary.openrouterConfigured:aiSummary.provider==='openai'?aiSummary.openaiConfigured:aiSummary.geminiConfigured) ? 'configured' : 'missing',
       maskedKey: aiSummary.maskedPrimaryKey,
-      architecture: 'builtin-gemini-gateway',
+      architecture: aiSummary.architecture,
     },
   });
 });
@@ -11391,17 +11392,22 @@ async function startServer() {
   }
 
   // Start centralized server-side 1-hour Google Business Profile sync scheduler (survives restarts)
-  gbpSyncManager.start();
-  geminiDataAnalyst.startSchedulerHeartbeat();
-  startReviewResponderScheduler();
-  startMasterUpgradeScheduler();
+  if (!(process.env.NODE_ENV === 'test' && process.env.PBOS_TEST_HARNESS === '1')) {
+    gbpSyncManager.start();
+    geminiDataAnalyst.startSchedulerHeartbeat();
+    startReviewResponderScheduler();
+    startMasterUpgradeScheduler();
+  }
 
   // Never serve SPA index.html for unmatched backend API routes
   app.use('/api', (_req, res) => {
     res.status(404).json({ ok: false, error: 'API endpoint not found.' });
   });
 
-  if (process.env.NODE_ENV !== 'production') {
+  if (process.env.NODE_ENV === 'test' && process.env.PBOS_TEST_HARNESS === '1') {
+    // HTTP contract tests exercise the real API; UI behavior has its own acceptance runner.
+    app.get('*', (_req, res) => res.sendFile(path.resolve(__dirname, 'index.html')));
+  } else if (process.env.NODE_ENV !== 'production') {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
       server: { middlewareMode: true, hmr: false, ws: false, allowedHosts: true },
@@ -11416,7 +11422,7 @@ async function startServer() {
     });
   }
 
-  const server = app.listen(PORT, '0.0.0.0', () => {
+  const server = app.listen(PORT, process.env.NODE_ENV === 'test' ? '127.0.0.1' : '0.0.0.0', () => {
     console.log(
       `Paanagam Intelligence API & Owner Dashboard listening on port ${PORT} (NODE_ENV=${process.env.NODE_ENV || 'development'})`
     );

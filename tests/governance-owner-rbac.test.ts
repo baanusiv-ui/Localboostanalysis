@@ -118,7 +118,7 @@ test('4. Firestore rules, blueprint, and GovernanceAndAuditView wire OwnerPermis
   const rules = fs.readFileSync(path.resolve('firestore.rules'), 'utf8');
   assert.match(
     rules,
-    /data\.role in \['owner', 'administrator', 'manager', 'cashier', 'kitchen_staff', 'marketing_staff', 'customer', 'operator', 'viewer'\]/
+    /data\.role in \['owner', 'administrator', 'manager', 'cashier', 'kitchen_staff', 'accountant', 'marketing_staff', 'customer', 'operator', 'viewer'\]/
   );
 
   const blueprint = JSON.parse(fs.readFileSync(path.resolve('firebase-blueprint.json'), 'utf8'));
@@ -128,6 +128,7 @@ test('4. Firestore rules, blueprint, and GovernanceAndAuditView wire OwnerPermis
     'manager',
     'cashier',
     'kitchen_staff',
+    'accountant',
     'marketing_staff',
     'customer',
     'operator',

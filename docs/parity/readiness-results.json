@@ -1,0 +1,161 @@
+{
+  "checkpoint": "Production hardening and complete regression runner",
+  "completedAt": "2026-11-29T11:16:40.627Z",
+  "productionReady": false,
+  "parity": {
+    "total": 59,
+    "complete": 2,
+    "incomplete": 57
+  },
+  "fullRegression": {
+    "command": "npm test",
+    "allPassed": true,
+    "testedSourceSha256": "dfc1a5706c1fcfff96454b07df094ccc3f2e727fae215f7cbaf1e505567b5821",
+    "sourceHashScope": "Copied non-documentation source/configuration/assets at run start",
+    "phases": [
+      {
+        "name": "node",
+        "exitCode": 0,
+        "signal": null,
+        "counts": {
+          "tests": 345,
+          "pass": 345,
+          "fail": 0,
+          "cancelled": 0,
+          "skipped": 0
+        },
+        "durationMs": 158577,
+        "log": "docs/parity/full-regression/node.log"
+      },
+      {
+        "name": "vitest",
+        "exitCode": 0,
+        "signal": null,
+        "counts": {
+          "pass": 45,
+          "fail": 0,
+          "skipped": 0,
+          "tests": 45
+        },
+        "durationMs": 4831,
+        "log": "docs/parity/full-regression/vitest.log"
+      },
+      {
+        "name": "firestore",
+        "exitCode": 0,
+        "signal": null,
+        "counts": {
+          "tests": 5,
+          "pass": 5,
+          "fail": 0,
+          "cancelled": 0,
+          "skipped": 0
+        },
+        "durationMs": 23821,
+        "log": "docs/parity/full-regression/firestore.log"
+      },
+      {
+        "name": "ui",
+        "exitCode": 0,
+        "signal": null,
+        "counts": {
+          "pass": 10,
+          "fail": 0,
+          "skipped": 0,
+          "tests": 10
+        },
+        "durationMs": 46552,
+        "log": "docs/parity/full-regression/ui.log"
+      },
+      {
+        "name": "build",
+        "exitCode": 0,
+        "signal": null,
+        "counts": {
+          "pass": 0,
+          "fail": 0,
+          "skipped": 0,
+          "tests": 0
+        },
+        "durationMs": 219923,
+        "log": "docs/parity/full-regression/build.log"
+      },
+      {
+        "name": "startup",
+        "exitCode": 0,
+        "signal": null,
+        "counts": {
+          "tests": 3,
+          "pass": 3,
+          "fail": 0,
+          "skipped": 0
+        },
+        "durationMs": 11902,
+        "log": "docs/parity/full-regression/startup.log"
+      }
+    ],
+    "tests": 408,
+    "failures": 0,
+    "skipped": 0
+  },
+  "namedChecks": {
+    "pbos": {
+      "passed": 31,
+      "log": "readiness-pbos.log"
+    },
+    "offline": {
+      "passed": 6,
+      "log": "readiness-offline.log"
+    },
+    "originalPos": {
+      "passed": 37,
+      "log": "readiness-original.log"
+    },
+    "emulator": {
+      "passed": 5,
+      "log": "readiness-emulator.log"
+    },
+    "lint": "passed",
+    "build": "passed"
+  },
+  "securityChanges": [
+    "Material SOP changes always require destination approval; remote prices/costs/stock and forged approver metadata cannot replace local fields.",
+    "Phone IDs or public tenant hints cannot claim another tenant message; unbound real phones wait for integration binding.",
+    "WhatsApp evidence deletion denied; native tests reject edits to message identity/body/recipient/provider ID and permit required receipt/read metadata.",
+    "Configured project identity cannot manufacture live connectivity, permission grants or sessions.",
+    "Provider summaries reflect actual configuration; secondary model defaults match provider family and paid fallback remains unapproved by default.",
+    "Membership schema includes accountant while retaining existing roles and restrictions."
+  ],
+  "compatibility": "Legacy /integration/localboost/v1 remains contract 1.0 until consumers have verified canonical replacements.",
+  "testIntegrity": [
+    "No tests deleted or skipped.",
+    "Original module presence checks retain all required modules and cover added TSX modules.",
+    "Official Paanagam branding replaces the obsolete LocalBoost title assertion.",
+    "Blanket WhatsApp-update audit replaced by an exact metadata allowlist and native immutable-evidence/deletion tests, preserving actual delivery/read behavior.",
+    "Fixtures use explicit provider selection/paid-model approval with mocked transports; no paid provider was called."
+  ],
+  "remainingImplementation": [
+    "57 incomplete original feature rows; current suite is not a full original-feature acceptance certification.",
+    "Unified all-channel ledger and remaining finance/payroll/asset operations.",
+    "Original inventory/procurement, workforce/facilities, governance, SOP, website, Intelligence and migration/cutover acceptance.",
+    "Durable verified channel-to-tenant membership, complete consent/retention and operational hardware adapters remain part of incomplete modules.",
+    "Credential vault fallback can be ephemeral when no configured secret and the local key file cannot be written; production secret provisioning and fail-closed validation remain required."
+  ],
+  "externalAcceptance": [
+    "Authorized physical printer/camera/device acceptance.",
+    "Approved provider identities/templates and authorized live acceptance; missing adapter/template code remains implementation work."
+  ],
+  "operations": "No production deployment, live migration, real messages, actual bank transfers or additional paid services.",
+  "containerValidation": {
+    "image": "pbos-readiness-local:phase2",
+    "runtime": "node:24-alpine",
+    "localBuild": "passed",
+    "network": "none",
+    "healthStatus": 200,
+    "frontendStatus": 200,
+    "officialBranding": true,
+    "unauthenticatedFinanceStatus": 401,
+    "deployed": false,
+    "limits": "Smoke verifies startup and access denial, not authorized live Firestore connectivity or hardware. No port publishing or live credentials."
+  }
+}

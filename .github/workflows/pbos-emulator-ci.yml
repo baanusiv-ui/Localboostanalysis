@@ -27,9 +27,19 @@ jobs:
         id: regression
         run: |
           set -o pipefail
-          npx --no-install firebase emulators:exec --config firebase.emulator.json --only auth,firestore --project demo-pbos-parity "npm test" 2>&1 | tee pbos-test.log
+          npm test 2>&1 | tee pbos-test.log
       - run: npm run lint
+        if: always()
       - run: npm run build
+        if: always()
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pbos-regression-evidence
+          path: |
+            pbos-test.log
+            docs/parity/full-regression/*.log
+            docs/parity/full-regression/results.json
       - name: Record evidence
         if: always()
         run: |

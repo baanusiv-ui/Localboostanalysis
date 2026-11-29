@@ -37,7 +37,7 @@
         "userUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "email": { "type": "string", "maxLength": 254 },
         "displayName": { "type": "string", "maxLength": 160 },
-        "role": { "type": "string", "enum": ["owner", "administrator", "manager", "cashier", "kitchen_staff", "marketing_staff", "customer", "operator", "viewer"] },
+        "role": { "type": "string", "enum": ["owner", "administrator", "manager", "cashier", "kitchen_staff", "accountant", "marketing_staff", "customer", "operator", "viewer"] },
         "outletId": { "type": "string", "maxLength": 64 },
         "assignedOutletIds": { "type": "array" },
         "status": { "type": "string", "enum": ["active", "invited", "suspended"] },

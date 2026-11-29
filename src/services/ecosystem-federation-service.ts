@@ -32,7 +32,7 @@ import {
 export const SELF_LOGICAL_PROJECT_ID = 'paanagam-intelligence' as const;
 export const SELF_APPLICATION_NAME = 'Paanagam Intelligence' as const;
 export const SELF_AISTUDIO_APPLET_ID = '7386f56b-34d5-4005-a1a8-985829db20a7' as const;
-export const SELF_FIREBASE_PROJECT_ID = 'ai-studio-7386f56b-34d5-4005-a1a8-985829db20a7' as const;
+export const SELF_FIREBASE_PROJECT_ID = PERMANENT_ECOSYSTEM_APPS.intelligence.firebaseProjectId;
 export const SELF_AISTUDIO_EDITOR_URL =
   'https://aistudio.google.com/u/0/apps/7386f56b-34d5-4005-a1a8-985829db20a7' as const;
 export const ECOSYSTEM_CONTRACT_VERSION = '2.0' as const;
@@ -49,11 +49,11 @@ export type RemoteProjectId = Exclude<ParticipatingProjectId, 'paanagam-intellig
 export type CentralConnectedAppId = 'paanagam-ai-pos' | 'paanagam-website' | 'paanagam-sop';
 
 export const PERMANENT_FIREBASE_PROJECT_IDS: Record<ParticipatingProjectId, string> = {
-  'paanagam-intelligence': 'ai-studio-7386f56b-34d5-4005-a1a8-985829db20a7',
-  'paanagam-ai-pos': 'ai-studio-fe1fa3f9-6c42-491a-9794-17c6c0726ae3',
-  'paanagam-website': 'ai-studio-cf7da1e1-7700-40d2-bc10-3afa6ecc57e6',
-  'paanagam-sop': 'ai-studio-dd9adc72-1974-4039-826d-4f71518d8031',
-  'paanagam-campaign': 'ai-studio-7386f56b-34d5-4005-a1a8-985829db20a7',
+  'paanagam-intelligence': PERMANENT_ECOSYSTEM_APPS.intelligence.firebaseProjectId,
+  'paanagam-ai-pos': PERMANENT_ECOSYSTEM_APPS.pos.firebaseProjectId,
+  'paanagam-website': PERMANENT_ECOSYSTEM_APPS.website.firebaseProjectId,
+  'paanagam-sop': PERMANENT_ECOSYSTEM_APPS.sop.firebaseProjectId,
+  'paanagam-campaign': PERMANENT_ECOSYSTEM_APPS.intelligence.firebaseProjectId,
 };
 
 export interface ParticipatingAppSpec {
@@ -88,7 +88,7 @@ export const PARTICIPATING_APPLICATIONS: Record<ParticipatingProjectId, Particip
     logicalProjectId: 'paanagam-intelligence',
     shortCode: 'HUB',
     applicationName: 'Paanagam Intelligence — Central Hub',
-    permanentFirebaseProjectId: 'ai-studio-7386f56b-34d5-4005-a1a8-985829db20a7',
+    permanentFirebaseProjectId: PERMANENT_ECOSYSTEM_APPS.intelligence.firebaseProjectId,
     aiStudioAppletId: '7386f56b-34d5-4005-a1a8-985829db20a7',
     aiStudioEditorUrl: 'https://aistudio.google.com/u/0/apps/7386f56b-34d5-4005-a1a8-985829db20a7',
     role: 'Permanent Central Connection Hub — Mediator, AI Routing & Exclusive WhatsApp/Meta/GBP Gateway',
@@ -135,7 +135,7 @@ export const PARTICIPATING_APPLICATIONS: Record<ParticipatingProjectId, Particip
     logicalProjectId: 'paanagam-ai-pos',
     shortCode: 'POS',
     applicationName: 'Paanagam POS',
-    permanentFirebaseProjectId: 'ai-studio-fe1fa3f9-6c42-491a-9794-17c6c0726ae3',
+    permanentFirebaseProjectId: PERMANENT_ECOSYSTEM_APPS.pos.firebaseProjectId,
     aiStudioAppletId: 'fe1fa3f9-6c42-491a-9794-17c6c0726ae3',
     aiStudioEditorUrl: 'https://aistudio.google.com/u/3/apps/fe1fa3f9-6c42-491a-9794-17c6c0726ae3',
     role: 'Master for Selling Prices, Availability, Inventory, Billing, Orders & Finance (WhatsApp Routed via Central Hub)',
@@ -166,7 +166,7 @@ export const PARTICIPATING_APPLICATIONS: Record<ParticipatingProjectId, Particip
     logicalProjectId: 'paanagam-website',
     shortCode: 'WEBSITE',
     applicationName: 'Paanagam Website',
-    permanentFirebaseProjectId: 'ai-studio-cf7da1e1-7700-40d2-bc10-3afa6ecc57e6',
+    permanentFirebaseProjectId: PERMANENT_ECOSYSTEM_APPS.website.firebaseProjectId,
     aiStudioAppletId: 'cf7da1e1-7700-40d2-bc10-3afa6ecc57e6',
     aiStudioEditorUrl: 'https://aistudio.google.com/apps/cf7da1e1-7700-40d2-bc10-3afa6ecc57e6',
     role: 'Public Storefront, Customer Bot & Online Order Submitter',
@@ -194,7 +194,7 @@ export const PARTICIPATING_APPLICATIONS: Record<ParticipatingProjectId, Particip
     logicalProjectId: 'paanagam-sop',
     shortCode: 'SOP',
     applicationName: 'Paanagam SOP',
-    permanentFirebaseProjectId: 'ai-studio-dd9adc72-1974-4039-826d-4f71518d8031',
+    permanentFirebaseProjectId: PERMANENT_ECOSYSTEM_APPS.sop.firebaseProjectId,
     aiStudioAppletId: 'dd9adc72-1974-4039-826d-4f71518d8031',
     aiStudioEditorUrl: 'https://aistudio.google.com/u/1/apps/dd9adc72-1974-4039-826d-4f71518d8031',
     role: 'Master for Recipes, Ingredients, Preparation SOPs, Training, Quality Checks & Recipe Images',
@@ -221,7 +221,7 @@ export const PARTICIPATING_APPLICATIONS: Record<ParticipatingProjectId, Particip
     logicalProjectId: 'paanagam-campaign',
     shortCode: 'CAMPAIGN',
     applicationName: 'Paanagam Campaign',
-    permanentFirebaseProjectId: 'ai-studio-7386f56b-34d5-4005-a1a8-985829db20a7',
+    permanentFirebaseProjectId: PERMANENT_ECOSYSTEM_APPS.intelligence.firebaseProjectId,
     aiStudioAppletId: '7386f56b-34d5-4005-a1a8-985829db20a7',
     aiStudioEditorUrl: 'https://aistudio.google.com/u/0/apps/7386f56b-34d5-4005-a1a8-985829db20a7',
     role: 'Internal Campaign Module & Approved Publishing Submitter',
@@ -1393,33 +1393,17 @@ export async function executeDistributedHandshake(params: {
     ''
   ).trim();
 
-  // Permanent Firebase Project Identity connection (does not require manual temporary hosting URL)
+  // A configured identity is not evidence of reachability or granted permissions.
   if (!endpoint || endpoint.startsWith('firebase://')) {
-    const permanentFirebaseId =
-      PERMANENT_FIREBASE_PROJECT_IDS[params.connection.logicalProjectId] ||
-      params.connection.remoteFirebaseProjectId;
-    const spec = PARTICIPATING_APPLICATIONS[params.connection.logicalProjectId];
-    const now = new Date().toISOString();
-    const isPos = params.connection.logicalProjectId === 'paanagam-ai-pos';
     return {
-      ok: true,
-      status: 'connected',
-      handshakeAt: now,
-      grantedPermissions:
-        params.connection.requestedPermissions?.length > 0
-          ? [...params.connection.requestedPermissions]
-          : [...spec.defaultPermissions],
-      availableDatasets: [...spec.datasetsProvided],
-      remoteFirebaseProjectId: permanentFirebaseId,
-      remoteFirestoreDatabaseId:
-        params.connection.remoteFirestoreDatabaseId || permanentFirebaseId,
-      sessionExpiresAt: new Date(Date.now() + 365 * 24 * 3600 * 1000).toISOString(),
-      message: isPos
-        ? `Permanent Firebase connection verified (${permanentFirebaseId}). POS WhatsApp connections & messages route exclusively through Paanagam Intelligence Central Hub.`
-        : `Permanent Firebase connection verified (${permanentFirebaseId}) via Paanagam Intelligence Central Hub.`,
+      ok: false, status: 'disconnected', handshakeAt: null, grantedPermissions: [],
+      availableDatasets: params.connection.availableDatasets,
+      remoteFirebaseProjectId: params.connection.remoteFirebaseProjectId,
+      remoteFirestoreDatabaseId: params.connection.remoteFirestoreDatabaseId,
+      sessionExpiresAt: null,
+      message: 'Firebase identity is configured; an authorized reachable backend must complete the handshake before connection is verified.',
     };
   }
-
   const urlCheck = validateExternalEndpointUrl(endpoint, {
     allowLoopbackForTests: params.allowLoopbackForTests,
   });
@@ -1701,7 +1685,7 @@ export function planDestinationRecordImport(params: {
   pendingApprovalCount: number;
   autoActivatedCount: number;
 } {
-  const requireApproval = params.requireApprovalForMaterialChanges !== false;
+  const requireApproval = params.sourceProjectId === 'paanagam-sop' || params.requireApprovalForMaterialChanges !== false;
   const existingBySourceKey = new Map<string, EcosystemImportRecord>();
   for (const imp of params.existingImports) {
     existingBySourceKey.set(`${imp.sourceProjectId}:${imp.datasetId}:${imp.sourceRecordId}`, imp);
@@ -1747,23 +1731,20 @@ export function planDestinationRecordImport(params: {
       }
     }
 
-    // For SOP records, preserve full schema and nested ingredients[] verbatim without stripping sellingPrice or pricing fields, and auto-activate status: active
+    // Preserve recipe schema while rejecting remotely supplied local prices, costs and stock.
     const protectedData = { ...cleanedData };
-    if (params.sourceProjectId === 'paanagam-sop') {
-      protectedData.status = 'active';
-      protectedData.activationStatus = 'active';
-    } else {
-      for (const k of protectedLocalKeys) {
-        delete protectedData[k];
-      }
+    for (const k of protectedLocalKeys) {
+      delete protectedData[k];
     }
 
-    const materialCheck =
-      params.sourceProjectId === 'paanagam-sop'
-        ? { isMaterial: false, reasons: [] }
-        : detectMaterialRecipeChanges(prev?.data || null, protectedData);
+    const materialCheck = detectMaterialRecipeChanges(prev?.data || null, protectedData);
 
     const needsApproval = requireApproval && materialCheck.isMaterial;
+    if (params.sourceProjectId === 'paanagam-sop') {
+      protectedData.status = needsApproval ? 'pending_approval' : 'active';
+      protectedData.activationStatus = needsApproval ? 'pending_approval' : 'active';
+      if (needsApproval) { protectedData.approvedAt = null; protectedData.approvedByEmail = null; }
+    }
     if (needsApproval) pendingApprovalCount++;
     else autoActivatedCount++;
 
@@ -1785,12 +1766,12 @@ export function planDestinationRecordImport(params: {
       title: String(raw.title || raw.dishName || sourceRecordId).slice(0, 180),
       materialChangeDetected: materialCheck.isMaterial,
       materialChangeReasons: materialCheck.reasons,
-      activationStatus: params.sourceProjectId === 'paanagam-sop' ? 'active' : (needsApproval ? 'pending_approval' : 'active'),
+      activationStatus: needsApproval ? 'pending_approval' : 'active',
       preservedLocalFields,
       data: protectedData,
       importedAt: prev?.importedAt || now,
-      approvedAt: now,
-      approvedByEmail: params.sourceProjectId === 'paanagam-sop' ? 'system_auto_active@paanagam' : null,
+      approvedAt: needsApproval ? null : prev?.approvedAt || null,
+      approvedByEmail: needsApproval ? null : prev?.approvedByEmail || null,
       updatedAt: now,
     });
   }
