@@ -21,6 +21,19 @@ export default function GrowthOverview({restaurantId}:{restaurantId:number}) {
  {loading?<p role="status">Loading analytics…</p>:error?<p role="alert">Analytics unavailable. Check existing connections and permissions.</p>:<p>Data quality: {d?.dataQuality.status ?? 'Unknown'} · {d?.dataQuality.freshnessSummary}</p>}
  <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">{metrics.map(([label,value])=><article key={label} className="rounded-xl border p-4"><h3>{label}</h3><p className="text-xl font-semibold">{value==null?'Unavailable':value.toLocaleString('en-IN')}</p></article>)}</div>
  {d?.dataQuality.missingData.length ? <details><summary>Missing analytics data</summary><ul>{d.dataQuality.missingData.map((item,i)=><li key={i}>{item}</li>)}</ul></details>:null}
+ <section className="rounded-xl border p-4 space-y-3" aria-label="Performance comparisons">
+ <h3 className="font-semibold">Change versus previous reporting period</h3>
+ {([['Website users',d?.kpis.websiteTrafficDeltaPct],['Meta reach',d?.kpis.metaReachDeltaPct],['GBP interactions',d?.gbp.deltas.interactionsPct]] as const).map(([label,value])=><div key={label}><div className="flex justify-between gap-2"><span>{label}</span><span>{value==null||!Number.isFinite(value)?'Unavailable':(value>0?'+':'')+value.toFixed(1)+'%'}</span></div>{value!=null&&Number.isFinite(value)?<div className="relative h-3 rounded bg-gray-200" aria-hidden="true"><div className="absolute left-1/2 h-full w-px bg-gray-500"/><div className={value<0?'absolute h-full rounded bg-red-600':'absolute h-full rounded bg-emerald-600'} style={{width:Math.min(Math.abs(value),100)/2+'%',left:(value<0?50-Math.min(Math.abs(value),100)/2:50)+'%'}}/></div>:null}</div>)}
+ <p className="text-xs">Bars are capped at ±100%; labels retain actual reported change.</p>
+ </section>
+ <section className="rounded-xl border p-4 space-y-2"><h3 className="font-semibold">Recommended next actions</h3>
+ {!d?<p>Awaiting analytics evidence.</p>:<ul className="list-disc pl-5">
+ {!d.ga4.connected&&<li>Connect the authorized GA4 property to measure website traffic and conversions.</li>}
+ {!d.gbp.connected&&<li>Connect the verified Google Business Profile to measure local visibility.</li>}
+ {d.gbp.missingAuditChecks.map((check,i)=><li key={i}>Review GBP audit finding: {check}</li>)}
+ {!d.ga4.searchConsoleConnected&&<li>Search Console data is not available in this service; verify indexing and search performance separately.</li>}
+ </ul>}
+ </section>
  <p>Analytics above use the existing Data Intelligence service. Individual discipline readiness requires separate verified audit evidence.</p>
  <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
  {GROWTH_DISCIPLINES.map(([name,group])=><article key={name} className="rounded-xl border p-4"><h3 className="font-semibold">{name}</h3><p className="text-sm capitalize">{group}</p><p className="mt-2 text-sm">Discipline audit evidence not yet available</p></article>)}
