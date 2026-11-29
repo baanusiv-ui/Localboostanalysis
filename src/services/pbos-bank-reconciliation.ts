@@ -38,7 +38,7 @@ export async function matchBankSettlement(adapter: PbosPersistenceAdapter, outle
       if (statement.matchedLedgerRef !== [...billIds].sort().join(',')) throw new PbosPersistenceError('SETTLEMENT_CONFLICT', 'Statement already matched to other bills.', 409);
       return statement;
     }
-    let clearingPaise = 0;
+    let clearingPaise = 0n;
     const resolvedIds: string[] = [];
     for (const reference of billIds) {
       let bill = await tx.get<PbosBillRecord>(C.bills, reference);
@@ -51,13 +51,16 @@ export async function matchBankSettlement(adapter: PbosPersistenceAdapter, outle
       if (previous) throw new PbosPersistenceError('SETTLEMENT_ALREADY_MATCHED', 'Bill clearing amount already settled.', 409);
       if (resolvedIds.includes(bill.billId)) throw new PbosPersistenceError('INVALID_SETTLEMENT', 'Same invoice selected twice.', 422);
       resolvedIds.push(bill.billId);
-      clearingPaise += bill.commercialSale.paymentSplits.filter((t) => ['UPI','CARD','ONLINE'].includes(t.method)).reduce((sum,t) => sum + t.amountPaise, 0);
+      for (const tender of bill.commercialSale.paymentSplits.filter((t) => ['UPI','CARD','ONLINE'].includes(t.method))) {
+        if (!Number.isSafeInteger(tender.amountPaise) || tender.amountPaise <= 0) throw new PbosPersistenceError('INVALID_SETTLEMENT_TENDER', 'Invalid recorded tender paise.', 422);
+        clearingPaise += BigInt(tender.amountPaise);
+      }
     }
-    if (clearingPaise !== statement.amountPaise) throw new PbosPersistenceError('SETTLEMENT_AMOUNT_MISMATCH', 'Statement amount must equal actual recorded electronic tenders. Review fees/partial settlements separately.', 422);
+    if (!Number.isSafeInteger(statement.amountPaise) || statement.amountPaise <= 0 || clearingPaise !== BigInt(statement.amountPaise)) throw new PbosPersistenceError('SETTLEMENT_AMOUNT_MISMATCH', 'Statement amount must equal actual recorded electronic tenders. Review fees/partial settlements separately.', 422);
     const journal = createBalancedJournalEntry({ id: `settle_${statementId}`, branchId: outletId, referenceId: statement.utr,
       narration: 'Verified bank settlement', postedBy: uid, lines: [
-        { accountCode: '1030', accountName: 'Business Bank Account', debitPaise: clearingPaise, creditPaise: 0 },
-        { accountCode: '1040', accountName: 'UPI & Card Clearing Receivable', debitPaise: 0, creditPaise: clearingPaise },
+        { accountCode: '1030', accountName: 'Business Bank Account', debitPaise: Number(clearingPaise), creditPaise: 0 },
+        { accountCode: '1040', accountName: 'UPI & Card Clearing Receivable', debitPaise: 0, creditPaise: Number(clearingPaise) },
       ] });
     tx.create(C.journalEntries, journal.id, { ...journal, outletId });
     for (const billId of resolvedIds) tx.create(C.bankMatches, billId, { outletId, billId, statementId, matchedByUid: uid, createdAt: new Date().toISOString() });
