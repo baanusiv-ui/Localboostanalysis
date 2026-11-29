@@ -494,7 +494,7 @@ test('5. PBOS 14-section navigation, Warm Ivory / Dark Walnut palette, and publi
       'Customers and Loyalty',
       'Marketing',
       'WhatsApp and Communications',
-      'SEO and GEO',
+      'Digital Growth',
       'Automations',
       'Settings',
     ]
