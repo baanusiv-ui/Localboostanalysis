@@ -1,3 +1,6 @@
+import { openCashierShift, getCashierShift, closeCashierShift } from '../services/pbos-shift-service.ts';
+import { recordPettyCashEntry } from '../services/pbos-finance-service.ts';
+import { reconcileBankBatch } from '../services/pbos-bank-reconciliation.ts';
 /**
  * Paanagam Business OS (PBOS) — Unified Operational & Public Storefront Routes
  *
@@ -139,6 +142,13 @@ function requireBankApprover(req: AuthRequest, res: Response, next: NextFunction
   if (!['owner', 'accountant'].includes(String(req.memberRole || '').toLowerCase())) return res.status(403).json({ code: 'BANK_APPROVAL_DENIED' });
   next();
 }
+function financeContext(req:AuthRequest) { return {orgId:req.organisationId!,outletId:req.outletId!,uid:req.user!.uid,role:req.memberRole!,assignedOutletIds:req.assignedOutletIds,authorizedOutletIds:req.authorizedOutletIds}; }
+pbosProtectedRouter.post('/cashier-shifts/open',requirePbosPermission('staff_operations:shift_close'),async(req:AuthRequest,res)=>{try{res.status(201).json(await openCashierShift(resolvePbosPersistenceAdapter(req.idToken),financeContext(req),req.body?.openingFloatPaise));}catch(e:any){res.status(resolveRouteErrorStatus(e)).json({error:e.message});}});
+pbosProtectedRouter.get('/cashier-shifts/:id',requirePbosPermission('staff_operations:shift_close'),async(req:AuthRequest,res)=>{try{res.json(await getCashierShift(resolvePbosPersistenceAdapter(req.idToken),financeContext(req),req.params.id));}catch(e:any){res.status(resolveRouteErrorStatus(e)).json({error:e.message});}});
+pbosProtectedRouter.post('/cashier-shifts/:id/close',requirePbosPermission('staff_operations:shift_close'),async(req:AuthRequest,res)=>{try{res.json(await closeCashierShift(resolvePbosPersistenceAdapter(req.idToken),financeContext(req),req.params.id,req.body?.countedCashPaise));}catch(e:any){res.status(resolveRouteErrorStatus(e)).json({error:e.message});}});
+pbosProtectedRouter.post('/finance/petty-cash',requirePbosPermission('finance:reconcile'),async(req:AuthRequest,res)=>{try{res.status(201).json(await recordPettyCashEntry(resolvePbosPersistenceAdapter(req.idToken),financeContext(req),req.body));}catch(e:any){res.status(resolveRouteErrorStatus(e)).json({error:e.message});}});
+pbosProtectedRouter.post('/finance/bank-settlements',requirePbosPermission('finance:reconcile'),requireBankApprover,async(req:AuthRequest,res)=>{try{res.json(await reconcileBankBatch(resolvePbosPersistenceAdapter(req.idToken),financeContext(req),req.body));}catch(e:any){res.status(resolveRouteErrorStatus(e)).json({error:e.message});}});
+
 pbosProtectedRouter.get('/pos/bank-reconciliation', requirePbosPermission('finance:reconcile'), async (req: AuthRequest, res) => {
   try { const adapter = resolvePbosPersistenceAdapter(req.idToken); res.json({
     transactions: (await adapter.queryDocs('pbosBankTransactions', { field: 'outletId', value: req.outletId! })).map((row) => row.data),
