@@ -209,9 +209,33 @@ test('native capital action races prevent principal over-recovery and duplicate 
   const charge={kind:'DEPRECIATION',recordId:asset.body.record.id,amountPaise:1000,businessDate:'2003-02-01',period:'2003-02',reason:'Concurrent monthly fixture'};
   const charges=await Promise.all(['a','b'].map(id=>post('/actions',{...charge,idempotencyKey:`native-charge-${id}`})));
   expect(charges.map(p=>p.status).sort()).toEqual([201,409]);expect((await adapter.getDoc<any>(C.fixedAssets,asset.body.record.id)).accumulatedDepreciationPaise).toBe(1000);
+  const schedules=await Promise.all(['a','b'].map(id=>post('/schedules',{idempotencyKey:`native-schedule-${id}`,recordId:asset.body.record.id,effectiveMonth:'2003-03',residualValuePaise:0})));
+  expect(schedules.map(p=>p.status).sort()).toEqual([201,409]);
+  const scheduledAsset=await adapter.getDoc<any>(C.fixedAssets,asset.body.record.id);expect(scheduledAsset.accumulatedDepreciationPaise).toBe(1000);expect(scheduledAsset.depreciationSchedule.effectiveMonth).toBe('2003-03');
   const rows=(await adapter.queryDocs<any>(C.capitalActions)).filter(r=>[loan.body.record.id,asset.body.record.id].includes(r.data.recordId));expect(rows).toHaveLength(2);
   for(const r of rows){const j=await adapter.getDoc<any>(C.journalEntries,r.data.journalId);expect(j.totalDebitPaise).toBe(j.totalCreditPaise);}
   const denied=await fetch('/api/v1/pbos/finance/capital/actions',{method:'POST',headers:{...headers,Authorization:'Bearer controlled-fixture-token'},body:JSON.stringify({...payment,idempotencyKey:'forged-cashier-payment'})});expect(denied.status).toBe(403);
+});
+
+test('approved schedule UI calculates and posts its next exact charge through native Firestore without posting on schedule approval',async()=>{
+  cleanup();setAuthToken('finance-fixture-token');
+  const bank=(await adapter.queryDocs<any>(C.bankAccounts)).find(r=>r.data.reference==='ui-finance-bank')!;
+  const response=await fetch('/api/v1/pbos/finance/capital',{method:'POST',headers:{Authorization:'Bearer finance-fixture-token','Content-Type':'application/json'},body:JSON.stringify({idempotencyKey:'ui-scheduled-asset',kind:'ASSET_PURCHASE',name:'UI scheduled machine',amountPaise:100001,businessDate:'2004-01-15',bankAccountId:bank.id,category:'Machine',usefulLifeYears:5,depreciationMethod:'SLM'})});expect(response.status).toBe(201);
+  const {record}=await response.json();const before=(await adapter.queryDocs(C.journalEntries)).length;
+  render(<CanonicalCapitalModule organisationId={500} userRole="accountant"/>);
+  await screen.findByText('Investments, Capital & Fixed Assets Register');
+  fireEvent.change(screen.getByLabelText('Schedule asset'),{target:{value:record.id}});
+  fireEvent.change(screen.getByLabelText('Effective month'),{target:{value:'2004-01'}});
+  fireEvent.change(screen.getByLabelText('Residual value in rupees'),{target:{value:'0'}});
+  fireEvent.click(screen.getByRole('button',{name:'Approve schedule'}));
+  await screen.findByText('Depreciation schedule approved. Charges require a separate posting approval.');
+  expect((await adapter.queryDocs(C.journalEntries)).length).toBe(before);
+  fireEvent.click(await screen.findByRole('button',{name:'Approve scheduled charge for UI scheduled machine 2004-01'}));
+  await screen.findByText('Scheduled depreciation and balanced journal posted.');
+  await waitFor(async()=>expect((await adapter.getDoc<any>(C.fixedAssets,record.id)).accumulatedDepreciationPaise).toBe(1667));
+  const action=(await adapter.queryDocs<any>(C.capitalActions)).find(r=>r.data.recordId===record.id)!;expect(action.data.period).toBe('2004-01');expect(action.data.businessDate).toBe('2004-01-15');
+  const journal=await adapter.getDoc<any>(C.journalEntries,action.data.journalId);expect(journal.totalDebitPaise).toBe(1667);expect(journal.totalCreditPaise).toBe(1667);
+  await screen.findByRole('button',{name:'Approve scheduled charge for UI scheduled machine 2004-02'});
 });
 
 test('original accounting UI shows reconciled posted profit for the selected period, including actual other income and depreciation',async()=>{

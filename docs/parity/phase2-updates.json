@@ -75,12 +75,12 @@
   "Double-entry accounting": {
     "existingMasterImplementation": "src/domain/pos/engines/accountingEngine.ts; src/services/pbos-ledger-service.ts; src/components/pos/OriginalFinanceAccounting.tsx; src/components/pos/CanonicalAccountingModule.tsx; src/services/pbos-internal-workflows.ts; src/services/pbos-pos-service.ts; src/services/pbos-bank-reconciliation.ts",
     "frontendRoute": "finance / accounting_ledger; finance / daily_expenses",
-    "backendApi": "GET /api/v1/pbos/finance/ledger; POST /api/v1/pbos/finance/expenses; POST /api/v1/pbos/bills; POST /api/v1/pbos/pos/refunds",
-    "canonicalFirestoreCollection": "pbosJournalEntries; pbosGstRegisters; pbosBills; pbosCreditNotes; pbosDailyExpenses; pbosBankAccounts",
+    "backendApi": "GET /api/v1/pbos/finance/ledger; POST /api/v1/pbos/finance/expenses; POST /api/v1/pbos/bills; POST /api/v1/pbos/pos/refunds; POST /api/v1/pbos/finance/capital; POST /api/v1/pbos/finance/capital/actions; POST /api/v1/pbos/finance/capital/schedules",
+    "canonicalFirestoreCollection": "pbosJournalEntries; pbosGstRegisters; pbosBills; pbosCreditNotes; pbosDailyExpenses; pbosBankAccounts; pbosInvestments; pbosFixedAssets; pbosCapitalActions",
     "wiringStatus": "PARTIAL",
     "classification": "PARTIAL",
     "testCoverage": "Posted ledger/trial/P&L and GST invariants; original finance UI/native Firestore report period; unknown/missing costs and unposted sales withhold profit; IST boundaries; prepared returns retain stock loss; original expense UI/native Firestore commit; exact money and prior sale/refund/bank regressions",
-    "missingFunctionality": "Original ledger/trial/COA views, posted-only period P&L, protected CSV exports and daily expenses are wired. Capital/investment records, fixed-asset QR administration, approved payroll, full channel posting, historical migration and comprehensive operational certification remain."
+    "missingFunctionality": "Original ledger/trial/COA views, posted-only period P&L, protected CSV, daily expenses, capital/loan receipts and principal recovery, asset acquisition, approved depreciation schedules/postings and zero-proceeds retirement are wired. Interest/rental deposits/contractual terms, taxable disposals, approved payroll, full channel posting, historical migration and comprehensive operational certification remain."
   },
   "FIFO / FEFO": {
     "testCoverage": "Different receipt-date FIFO versus expiry-date FEFO allocations; expired lots quarantined; historical quantity/cost retained and exact pre-preparation restoration",
@@ -108,14 +108,14 @@
     "backendApi": "GET and POST /api/v1/pbos/finance/capital; POST /api/v1/pbos/finance/capital/actions"
   },
   "Fixed asset QR register": {
-    "existingMasterImplementation": "src/services/pbos-capital-service.ts; src/components/pos/OriginalInvestmentAssets.tsx; src/components/pos/CanonicalCapitalModule.tsx",
-    "missingFunctionality": "Bank-funded acquisitions, QR labels, explicit monthly depreciation approval and zero-proceeds retirement are wired. Approved automated SLM/WDV schedules, taxable disposal, custody/maintenance integration, scanner workflow, physical label acceptance and historical migration remain.",
+    "existingMasterImplementation": "src/services/pbos-capital-service.ts; src/components/pos/OriginalInvestmentAssets.tsx; src/components/pos/CanonicalCapitalModule.tsx; src/domain/pos/utils/assetDepreciation.ts",
+    "missingFunctionality": "Acquisitions, QR labels, approved SLM/WDV schedules with separately approved deterministic monthly postings and zero-proceeds retirement are wired. Schedule supersession, taxable disposal, custody/maintenance integration, scanner workflow, physical label acceptance and historical migration remain.",
     "permissions": "Owner/accountant writes; scoped finance roles read; cashiers denied",
     "frontendRoute": "finance / capital_assets",
     "canonicalFirestoreCollection": "pbosFixedAssets; pbosCapitalActions; pbosBankAccounts; pbosJournalEntries; pbosIdempotency; pbosInternalEvents",
     "wiringStatus": "PARTIAL",
-    "testCoverage": "Actual QR SVG and original register UI/API/native Firestore; explicit approved depreciation and monthly duplicate/carrying-value checks; native same-month race; zero-proceeds retirement reverses cost and accumulated depreciation with balanced book loss",
+    "testCoverage": "Original SLM/WDV annual-then-monthly arithmetic parity; integer paise/residual/final-life conservation; explicit WDV rate; schedule approval without journal; future/altered/skipped charges denied; native concurrent approval/monthly posting; actual schedule and QR UI/API/native Firestore",
     "classification": "PARTIAL",
-    "backendApi": "GET and POST /api/v1/pbos/finance/capital; POST /api/v1/pbos/finance/capital/actions"
+    "backendApi": "GET and POST /api/v1/pbos/finance/capital; POST /api/v1/pbos/finance/capital/actions; POST /api/v1/pbos/finance/capital/schedules"
   }
 }

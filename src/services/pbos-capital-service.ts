@@ -3,10 +3,12 @@ import { PBOS_FIRESTORE_COLLECTIONS as C, PbosPersistenceError, type PbosPersist
 import { assertFinanceScope, sameScope, type FinanceContext } from './pbos-finance-scope.ts';
 import { createBalancedJournalEntry } from '../domain/pos/engines/accountingEngine.ts';
 import type { FixedAsset, InvestmentRecord } from '../domain/pos/types/domain.ts';
+import { quoteAssetDepreciation, monthIndex, type ApprovedAssetSchedule } from '../domain/pos/utils/assetDepreciation.ts';
+import { istBusinessDateKey } from '../domain/pos/utils/formatters.ts';
 
 type Scoped = { orgId:number; outletId:string; journalId:string; bankAccountId:string; fingerprint:string };
 export type CapitalRecord = Omit<InvestmentRecord,'ownershipPercent'|'interestRatePercent'> & Scoped & { businessDate:string; ownershipPercent:null; interestRatePercent:null; lastActionDate?:string };
-export type AssetRecord = FixedAsset & Scoped & { createdAt:string; createdBy:string; qrPayload:string; retiredAt?:string; lastActionDate?:string; depreciationPeriods?:string[] };
+export type AssetRecord = FixedAsset & Scoped & { createdAt:string; createdBy:string; qrPayload:string; retiredAt?:string; lastActionDate?:string; depreciationPeriods?:string[]; depreciationSchedule?:ApprovedAssetSchedule };
 export interface CapitalPostingInput {
   idempotencyKey:string; kind:'OWNER_CAPITAL'|'PARTNER_CAPITAL'|'BUSINESS_LOAN'|'ASSET_PURCHASE';
   name:string; amountPaise:number; businessDate:string; bankAccountId:string;
@@ -57,7 +59,7 @@ export async function getCapitalRegister(a:PbosPersistenceAdapter,c:FinanceConte
   assertFinanceScope(c,['owner','accountant','administrator','manager']);
   return a.runTransaction(async tx=>({scope:{orgId:c.orgId,outletId:c.outletId},
     investments:(await tx.list<CapitalRecord>(C.investments,{field:'outletId',value:c.outletId})).map(r=>r.data).filter(r=>sameScope(r,c)),
-    assets:(await tx.list<AssetRecord>(C.fixedAssets,{field:'outletId',value:c.outletId})).map(r=>r.data).filter(r=>sameScope(r,c)),
+    assets:(await tx.list<AssetRecord>(C.fixedAssets,{field:'outletId',value:c.outletId})).map(r=>r.data).filter(r=>sameScope(r,c)).map(r=>({...r,nextDepreciation:quoteAssetDepreciation(r)})),
     actions:(await tx.list<CapitalAction>(C.capitalActions,{field:'outletId',value:c.outletId})).map(r=>r.data).filter(r=>sameScope(r,c)).sort((a,b)=>a.businessDate.localeCompare(b.businessDate)||a.id.localeCompare(b.id)),
     banks:(await tx.list<any>(C.bankAccounts,{field:'outletId',value:c.outletId})).map(r=>r.data).filter(r=>sameScope(r,c)).map(r=>({id:r.id,bankName:r.bankName,accountMasked:r.accountMasked}))}));
 }
@@ -107,6 +109,11 @@ export async function postCapitalAction(a:PbosPersistenceAdapter,c:FinanceContex
       if(!Number.isSafeInteger(record.purchaseCostPaise)||!Number.isSafeInteger(record.accumulatedDepreciationPaise)||record.purchaseCostPaise<=0||record.accumulatedDepreciationPaise<0||record.accumulatedDepreciationPaise>record.purchaseCostPaise)fail('ASSET_RECONCILIATION_REQUIRED','Asset book value requires reconciliation.',409);
       const book=record.purchaseCostPaise-record.accumulatedDepreciationPaise;
       if(input.kind==='DEPRECIATION'){
+        if(record.depreciationSchedule){
+          const quote=quoteAssetDepreciation(record);
+          if(!quote||quote.period!==input.period||quote.amountPaise!==input.amountPaise)fail('SCHEDULE_CHARGE_MISMATCH','Charge must match the next approved schedule period and amount.',409);
+          if(quote.period>istBusinessDateKey(new Date()).slice(0,7))fail('SCHEDULE_NOT_DUE','The scheduled charge period has not started.',409);
+        }
         if((record.depreciationPeriods||[]).includes(input.period))fail('DEPRECIATION_ALREADY_POSTED','This month already has an approved depreciation posting.',409);
         if(input.amountPaise>book)fail('DEPRECIATION_EXCEEDS_BOOK','Depreciation cannot exceed the remaining book value.',409);
         updated={...updated,accumulatedDepreciationPaise:record.accumulatedDepreciationPaise+input.amountPaise,depreciationPeriods:[...(record.depreciationPeriods||[]),input.period]};
@@ -123,5 +130,31 @@ export async function postCapitalAction(a:PbosPersistenceAdapter,c:FinanceContex
     tx.create(C.journalEntries,journalId,{...journal,date:businessDate,orgId:c.orgId,outletId:c.outletId});
     tx.create(C.internalEvents,journalId,{executionId:journalId,orgId:c.orgId,outletId:c.outletId,eventType:'capital_action_posted',workflow:'capital_to_accounting',idempotencyKey:input.idempotencyKey,status:'completed',attempts:1,summary:'Approved capital action and balanced journal committed.',relatedEntityId:input.recordId,executedAt:createdAt,actorUid:c.uid,journalId,createdAt});
     return row;
+  });
+}
+
+export interface AssetScheduleInput { idempotencyKey:string; recordId:string; effectiveMonth:string; residualValuePaise:number; wdvRateBasisPoints?:number }
+export async function approveAssetSchedule(a:PbosPersistenceAdapter,c:FinanceContext,input:AssetScheduleInput) {
+  assertFinanceScope(c,['owner','accountant']);
+  if(!input||typeof input.recordId!=='string'||!/^[a-f0-9]{64}$/.test(input.recordId)||typeof input.idempotencyKey!=='string'||!/^[a-zA-Z0-9_.:-]{1,128}$/.test(input.idempotencyKey)||typeof input.effectiveMonth!=='string'||!/^\d{4}-(0[1-9]|1[0-2])$/.test(input.effectiveMonth)||!Number.isSafeInteger(input.residualValuePaise)||input.residualValuePaise<0)fail('INVALID_ASSET_SCHEDULE','Provide the asset, effective month, operation key and nonnegative residual paise.');
+  return a.runTransaction(async tx=>{
+    const asset=await tx.get<AssetRecord>(C.fixedAssets,input.recordId);
+    if(!sameScope(asset,c)||asset!.id!==input.recordId)fail('CAPITAL_RECORD_NOT_FOUND','Asset is not registered at this outlet.',404);
+    const row=asset!;
+    const id=crypto.createHash('sha256').update(JSON.stringify([c.orgId,c.outletId,'schedule',input.idempotencyKey])).digest('hex');
+    const rate=row.depreciationMethod==='WDV'?input.wdvRateBasisPoints??null:null;
+    const existing=row.depreciationSchedule;
+    if(existing){if(existing.id===id&&existing.effectiveMonth===input.effectiveMonth&&existing.residualValuePaise===input.residualValuePaise&&existing.wdvRateBasisPoints===rate)return existing;fail('ASSET_SCHEDULE_CONFLICT','This asset already has an approved schedule; amendments require a reviewed supersession workflow.',409);}
+    const acquisition=monthIndex(row.purchaseDate.slice(0,7));const start=monthIndex(input.effectiveMonth);
+    if(row.retiredAt||start<acquisition||start>=acquisition+row.usefulLifeYears*12||(row.depreciationPeriods||[]).some(p=>monthIndex(p)>=start)||!Number.isSafeInteger(row.purchaseCostPaise)||!Number.isSafeInteger(row.accumulatedDepreciationPaise)||input.residualValuePaise>row.purchaseCostPaise-row.accumulatedDepreciationPaise||row.accumulatedDepreciationPaise<0)fail('INVALID_ASSET_SCHEDULE','Schedule must follow recorded depreciation, fall within useful life and preserve a valid residual value.');
+    if(row.depreciationMethod==='WDV'&&(!Number.isInteger(rate)||rate!<1||rate!>10000))fail('INVALID_ASSET_SCHEDULE','Approve an explicit WDV annual rate between 1 and 10000 basis points.');
+    const schedule:ApprovedAssetSchedule={id,effectiveMonth:input.effectiveMonth,residualValuePaise:input.residualValuePaise,wdvRateBasisPoints:rate,method:row.depreciationMethod,usefulLifeYears:row.usefulLifeYears,approvedBy:c.uid,approvedAt:new Date().toISOString(),rule:'ORIGINAL_ANNUAL_THEN_MONTHLY_HALF_UP_V1'};
+    quoteAssetDepreciation({...row,depreciationSchedule:schedule});
+    const marker=`asset_schedule_${id}`;const used=await tx.get<any>(C.idempotency,marker);
+    if(used)fail('ASSET_SCHEDULE_CONFLICT','Schedule operation key was already used for another asset.',409);
+    tx.set(C.fixedAssets,row.id,{...row,depreciationSchedule:schedule});
+    tx.create(C.idempotency,marker,{id,orgId:c.orgId,outletId:c.outletId,recordId:row.id,idempotencyKey:input.idempotencyKey});
+    tx.create(C.internalEvents,marker,{executionId:marker,orgId:c.orgId,outletId:c.outletId,eventType:'asset_schedule_approved',workflow:'asset_depreciation_approval',idempotencyKey:input.idempotencyKey,status:'completed',attempts:1,summary:'Depreciation schedule approved; no financial charge posted.',relatedEntityId:row.id,executedAt:schedule.approvedAt,actorUid:c.uid,createdAt:schedule.approvedAt,schedule});
+    return schedule;
   });
 }

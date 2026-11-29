@@ -23,3 +23,6 @@ periods use the original POS IST calendar while retaining recorded timestamps.
 # Canonical capital actions
 
 `pbos-capital-service.ts::postCapitalAction` adds explicit authorized principal recovery, monthly depreciation and zero-proceeds retirement adapters to the restored register. These are new durable canonical accounting operations, not copied global-context mutations or source profit estimates. The original acquisition and QR identity are preserved; action history and journals are appended atomically. Source SLM/WDV forecast calculations remain separate from approved posted charges.
+# Approved schedule arithmetic
+
+`src/domain/pos/utils/assetDepreciation.ts` adapts original `src/engines/accountingEngine.ts::buildProfitAndLoss` annual-then-monthly SLM/WDV rounding. Tests import the preserved actual original engine, with no seed-data import into production. Integer BigInt arithmetic, an explicit approved WDV rate/residual, carrying-value limits and final-life true-up make the rule durable and reviewable. An approved schedule produces a quote; only a separately authorized charge creates a journal.

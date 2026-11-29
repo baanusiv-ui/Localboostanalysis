@@ -1,0 +1,64 @@
+{
+  "checkpoint": "Batch B approved deterministic asset schedules",
+  "date": "2026-11-29",
+  "productionReady": false,
+  "parity": {
+    "incomplete": 57,
+    "total": 59,
+    "complete": 2
+  },
+  "source": "baanusiv-ui/paanagam-ai-pos@c29e923a4c6134b9fddd0bfacb7490b06ecf0606:src/engines/accountingEngine.ts::buildProfitAndLoss",
+  "implementation": [
+    "src/domain/pos/utils/assetDepreciation.ts",
+    "src/services/pbos-capital-service.ts",
+    "src/components/pos/CanonicalCapitalModule.tsx"
+  ],
+  "apis": [
+    "POST /api/v1/pbos/finance/capital/schedules",
+    "GET /api/v1/pbos/finance/capital",
+    "POST /api/v1/pbos/finance/capital/actions"
+  ],
+  "collections": [
+    "pbosFixedAssets",
+    "pbosCapitalActions",
+    "pbosJournalEntries",
+    "pbosIdempotency",
+    "pbosInternalEvents"
+  ],
+  "verification": {
+    "uiApiNativeFirestore": {
+      "passed": 8,
+      "log": "phase2-asset-schedule-ui.log",
+      "project": "demo-pbos-ui-acceptance",
+      "failed": 0
+    },
+    "build": "passed",
+    "targetedAndNavigation": {
+      "passed": 72,
+      "log": "phase2-asset-schedule-services.log",
+      "failed": 0
+    },
+    "lint": "passed",
+    "existingPbos": {
+      "passed": 31,
+      "log": "phase2-asset-schedule-existing.log",
+      "failed": 0
+    }
+  },
+  "integrity": [
+    "Parity comparison with actual preserved original SLM and 15 percent WDV source arithmetic",
+    "BigInt paise, explicit WDV rate, protected residual and final-life true-up",
+    "Schedule approval creates metadata/audit only; separate authorized charge required",
+    "Next-period and exact-amount checks prevent schedule bypass",
+    "Future scheduled charges blocked using IST current month",
+    "Native concurrent schedule approvals cannot overwrite one another",
+    "No source seed imports into production, forecast journals or duplicate raw analytics"
+  ],
+  "remaining": [
+    "Reviewed schedule supersession",
+    "Taxable asset disposal, custody/scanner/maintenance integration and physical label acceptance",
+    "Interest, rental deposits and contractual investment terms",
+    "Remaining B-K implementation, historical migration and complete baseline regression investigation"
+  ],
+  "productionOperations": "No live migration, deployment, production records, real messages or paid services"
+}
