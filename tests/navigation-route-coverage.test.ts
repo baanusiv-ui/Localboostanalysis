@@ -48,12 +48,15 @@ function runNavigationRouteCoverageTests() {
       'Customers and Loyalty',
       'Marketing',
       'WhatsApp and Communications',
-      'SEO and GEO',
+      'Digital Growth',
       'Automations',
       'Settings',
     ],
     'NAV_SECTIONS labels must match exact PBOS specification'
   );
+
+  assert.equal(NAV_SECTIONS.find(s => s.id === 'seo_geo')?.defaultSubTab, 'growth_overview');
+  assert.ok(ROUTE_REGISTRY['seo_geo:growth_overview']);
 
   // Verify official Paanagam colour tokens
   assert.equal(PAANAGAM_BRAND_COLORS.intelligence, '#D97706');
