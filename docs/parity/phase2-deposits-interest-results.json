@@ -1,0 +1,64 @@
+{
+  "checkpoint": "Batch B refundable rental deposits and actual loan interest",
+  "date": "2026-11-29",
+  "productionReady": false,
+  "parity": {
+    "incomplete": 57,
+    "complete": 2,
+    "total": 59
+  },
+  "implementation": [
+    "src/services/pbos-capital-service.ts",
+    "src/components/pos/CanonicalCapitalModule.tsx",
+    "src/components/pos/OriginalInvestmentAssets.tsx",
+    "src/domain/pos/engines/accountingEngine.ts"
+  ],
+  "apis": [
+    "POST /api/v1/pbos/finance/capital",
+    "POST /api/v1/pbos/finance/capital/actions",
+    "GET /api/v1/pbos/finance/capital"
+  ],
+  "collections": [
+    "pbosInvestments",
+    "pbosCapitalActions",
+    "pbosBankAccounts",
+    "pbosJournalEntries",
+    "pbosIdempotency",
+    "pbosInternalEvents"
+  ],
+  "verification": {
+    "build": "passed",
+    "uiApiNativeFirestore": {
+      "passed": 9,
+      "testCorrection": "Initial new case interacted during refresh; changed it to await the actual form, without removing or weakening assertions.",
+      "project": "demo-pbos-ui-acceptance",
+      "failed": 0,
+      "log": "phase2-deposits-interest-ui.log"
+    },
+    "targetedAndNavigation": {
+      "passed": 74,
+      "failed": 0,
+      "log": "phase2-deposits-interest-services.log"
+    },
+    "existingPbos": {
+      "passed": 31,
+      "failed": 0,
+      "log": "phase2-deposits-interest-existing.log"
+    },
+    "lint": "passed"
+  },
+  "integrity": [
+    "Refundable deposit debits asset 1400 rather than expenses; refunds reverse bank/asset only",
+    "Native concurrent refunds cannot exceed outstanding deposit",
+    "Referenced interest debits expense 6750 without changing principal recovery",
+    "Native different-key duplicate interest references yield one posting and one conflict",
+    "Existing action fingerprints remain byte-compatible",
+    "Owner/accountant and verified organisation/outlet checks remain enforced"
+  ],
+  "remaining": [
+    "Contractual ownership and interest terms; verified investment performance",
+    "Deposit forfeiture/deduction workflow",
+    "Remaining B-K implementation and full baseline regression investigation"
+  ],
+  "productionOperations": "No production records, live migration, deployment, actual transfers, real messages or paid services"
+}

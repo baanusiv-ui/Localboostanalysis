@@ -6,6 +6,29 @@ import { registerBusinessBankAccount, getFinanceLedger } from '../src/services/p
 const c={orgId:11,outletId:'main',uid:'accountant',role:'accountant',assignedOutletIds:['main'],authorizedOutletIds:['main']};
 const body={kind:'OWNER_CAPITAL' as const,idempotencyKey:'capital-1',name:'Recorded owner',amountPaise:100001,businessDate:'2026-11-29',bankAccountId:''};
 async function setup(){const a=createInMemoryPbosAdapter();const bank=await registerBusinessBankAccount(a,c,{reference:'bank',bankName:'Recorded bank',accountMasked:'****1234'});return {a,input:{...body,bankAccountId:bank.id}};}
+
+test('refundable rental deposits post as assets and bounded refunds restore bank without revenue or expense',async()=>{
+ const {a,input}=await setup();const deposit=await postCapitalRecord(a,c,{...input,kind:'RENTAL_DEPOSIT'});
+ const initial=await a.getDoc<any>(C.journalEntries,deposit.journalId);assert.deepEqual(initial.lines.map((l:any)=>[l.accountCode,l.debitPaise,l.creditPaise]),[['1400',100001,0],['1030',0,100001]]);
+ const action={idempotencyKey:'deposit-refund',recordId:deposit.id,kind:'DEPOSIT_REFUND' as const,amountPaise:60001,businessDate:'2026-11-29',reason:'Actual deposit refund received',bankAccountId:input.bankAccountId};
+ const results=await Promise.allSettled([postCapitalAction(a,c,action),postCapitalAction(a,c,{...action,idempotencyKey:'other-refund'})]);assert.equal(results.filter(r=>r.status==='fulfilled').length,1);
+ const row=(results.find(r=>r.status==='fulfilled') as PromiseFulfilledResult<any>).value;const j=await a.getDoc<any>(C.journalEntries,row.journalId);assert.deepEqual(j.lines.map((l:any)=>[l.accountCode,l.debitPaise,l.creditPaise]),[['1030',60001,0],['1400',0,60001]]);
+ assert.equal((await getCapitalRegister(a,c)).investments[0].recoveredPaise,60001);assert.equal((await getFinanceLedger(a,c)).pnl?.netProfitPaise,0);
+ await assert.rejects(postCapitalAction(a,c,{...action,idempotencyKey:'wrong-action',kind:'CAPITAL_DRAWING'}),(e:any)=>e.code==='CAPITAL_ACTION_MISMATCH');
+});
+
+test('interest is a separately referenced expense, never principal recovery; duplicate references and changed retries cannot post twice',async()=>{
+ const {a,input}=await setup();const loan=await postCapitalRecord(a,c,{...input,kind:'BUSINESS_LOAN'});
+ const action={idempotencyKey:'interest',recordId:loan.id,kind:'LOAN_INTEREST_PAYMENT' as const,amountPaise:1234,businessDate:'2026-11-29',reason:'Actual loan interest paid',bankAccountId:input.bankAccountId,paymentReference:' bank-voucher-01 '};
+ const [one,two]=await Promise.all([postCapitalAction(a,c,action),postCapitalAction(a,c,action)]);assert.equal(one.id,two.id);assert.equal(one.paymentReference,'BANK-VOUCHER-01');
+ await assert.rejects(postCapitalAction(a,c,{...action,idempotencyKey:'duplicate-reference',paymentReference:'BANK-VOUCHER-01'}),(e:any)=>e.code==='INTEREST_REFERENCE_CONFLICT');
+ await assert.rejects(postCapitalAction(a,c,{...action,amountPaise:1235}),(e:any)=>e.code==='CAPITAL_CONFLICT');
+ await assert.rejects(postCapitalAction(a,c,{...action,idempotencyKey:'missing-reference',paymentReference:''}),(e:any)=>e.code==='INTEREST_REFERENCE_REQUIRED');
+ const j=await a.getDoc<any>(C.journalEntries,one.journalId);assert.equal(j.lines[0].accountCode,'6750');assert.equal(j.totalDebitPaise,1234);
+ const reg=await getCapitalRegister(a,c);assert.equal(reg.investments[0].recoveredPaise,0);assert.equal(reg.investments[0].principalPaise,100001);assert.equal(reg.actions.length,1);assert.equal((await getFinanceLedger(a,c)).pnl?.netProfitPaise,-1234);
+ await assert.rejects(postCapitalAction(a,{...c,role:'cashier'},{...action,idempotencyKey:'cashier'}),(e:any)=>e.statusCode===403);
+ await assert.rejects(postCapitalAction(a,{...c,orgId:12},{...action,idempotencyKey:'foreign'}),(e:any)=>e.code==='CAPITAL_RECORD_NOT_FOUND');
+});
 test('concurrent capital receipt posts once with balanced non-revenue entries and rejects changed-kind retry',async()=>{
  const {a,input}=await setup();const [one,two]=await Promise.all([postCapitalRecord(a,c,input),postCapitalRecord(a,c,input)]);assert.equal(one.id,two.id);
  await assert.rejects(postCapitalRecord(a,c,{...input,kind:'BUSINESS_LOAN'}),(e:any)=>e.code==='CAPITAL_CONFLICT');
@@ -67,7 +90,7 @@ test('capital financial writes deny administrators/cashiers, cross-outlet fundin
  await assert.rejects(getCapitalRegister(a,{...c,role:'cashier'}),(e:any)=>e.statusCode===403);
  await assert.rejects(postCapitalRecord(a,{...c,orgId:12},input),(e:any)=>e.code==='BANK_ACCOUNT_NOT_FOUND');
  await assert.rejects(postCapitalRecord(a,{...c,outletId:'other'},input),(e:any)=>e.statusCode===403);
- for(const patch of [{amountPaise:0},{amountPaise:1.1},{amountPaise:Number.MAX_SAFE_INTEGER+1},{businessDate:'2026-02-30'},{kind:'RENTAL_DEPOSIT'},{name:''}])await assert.rejects(postCapitalRecord(a,c,{...input,...patch} as any));
+ for(const patch of [{amountPaise:0},{amountPaise:1.1},{amountPaise:Number.MAX_SAFE_INTEGER+1},{businessDate:'2026-02-30'},{kind:'UNKNOWN_FUNDING_KIND'},{name:''}])await assert.rejects(postCapitalRecord(a,c,{...input,...patch} as any));
  await assert.rejects(postCapitalRecord(a,c,{...input,kind:'ASSET_PURCHASE',category:'Machine',usefulLifeYears:0,depreciationMethod:'SLM'}));
  assert.equal((await a.queryDocs(C.journalEntries)).length,0);assert.equal((await a.queryDocs(C.investments)).length,0);
 });

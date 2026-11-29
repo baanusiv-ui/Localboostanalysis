@@ -207,7 +207,7 @@
       "permissions": "Owner/administrator/manager + assigned outlet",
       "wiringStatus": "PARTIAL",
       "testCoverage": "Posted ledger/trial/P&L and GST invariants; original finance UI/native Firestore report period; unknown/missing costs and unposted sales withhold profit; IST boundaries; prepared returns retain stock loss; original expense UI/native Firestore commit; exact money and prior sale/refund/bank regressions",
-      "missingFunctionality": "Original ledger/trial/COA views, posted-only period P&L, protected CSV, daily expenses, capital/loan receipts and principal recovery, asset acquisition, approved depreciation schedules/postings and zero-proceeds retirement are wired. Interest/rental deposits/contractual terms, taxable disposals, approved payroll, full channel posting, historical migration and comprehensive operational certification remain.",
+      "missingFunctionality": "Original ledger/trial/COA, posted-only P&L/CSV, daily expenses, capital/loan principal recovery, refundable deposits/refunds, referenced interest, asset acquisition, approved depreciation and zero-proceeds retirement are wired. Contractual terms, taxable disposals, approved payroll, full channel posting, historical migration and comprehensive operational certification remain.",
       "implementationPriority": "P0",
       "classification": "PARTIAL"
     },
@@ -221,8 +221,8 @@
       "canonicalFirestoreCollection": "pbosInvestments; pbosCapitalActions; pbosBankAccounts; pbosJournalEntries; pbosIdempotency; pbosInternalEvents",
       "permissions": "Owner/accountant writes; scoped finance roles read; cashiers denied",
       "wiringStatus": "PARTIAL",
-      "testCoverage": "Integer paise and balanced postings; retry and changed-kind conflicts; native concurrent principal repayments cannot exceed principal; role/outlet denial; immutable acquisition and action history",
-      "missingFunctionality": "Bank-funded owner/partner capital and loans, principal repayments and returns of capital are wired. Interest payments, contractual ownership/interest terms, rental deposits, verified ROI/ROE/payback reporting and historical migration remain implementation work.",
+      "testCoverage": "Balanced capital, loan and refundable deposit postings; concurrent bounded principal/deposit recovery; separately referenced interest expense does not change principal; native duplicate interest-reference and refund races; verified UI/API/Firestore and outlet/role denial",
+      "missingFunctionality": "Bank-funded capital/loan receipts, principal repayments/capital returns, refundable rental deposits and refunds, and actual referenced interest payments are wired. Contractual ownership/interest terms, verified ROI/ROE/payback reporting and historical migration remain implementation work.",
       "implementationPriority": "P1",
       "classification": "PARTIAL"
     },

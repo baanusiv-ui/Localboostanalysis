@@ -26,3 +26,6 @@ periods use the original POS IST calendar while retaining recorded timestamps.
 # Approved schedule arithmetic
 
 `src/domain/pos/utils/assetDepreciation.ts` adapts original `src/engines/accountingEngine.ts::buildProfitAndLoss` annual-then-monthly SLM/WDV rounding. Tests import the preserved actual original engine, with no seed-data import into production. Integer BigInt arithmetic, an explicit approved WDV rate/residual, carrying-value limits and final-life true-up make the rule durable and reviewable. An approved schedule produces a quote; only a separately authorized charge creates a journal.
+# Rental deposits and referenced interest
+
+The original `InvestmentRecord::RENTAL_DEPOSIT` type is wired to canonical bank-funded deposit assets and actual refunds through the restored register. Canonical loan-interest actions are explicit referenced expenses; the source's interest-rate metadata is not used to fabricate payments. New chart accounts 1400/6750 support these postings. Existing source repositories and archived original tests remain unchanged.

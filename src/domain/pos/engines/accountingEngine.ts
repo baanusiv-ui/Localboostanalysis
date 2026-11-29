@@ -16,6 +16,7 @@ export const DEFAULT_CHART_OF_ACCOUNTS: Account[] = [
   { code: '1200', name: 'Inventory (FIFO Stock)', type: 'ASSET' },
   { code: '1210', name: 'Semi-Finished Production Inventory', type: 'ASSET' },
   { code: '1500', name: 'Fixed Assets & Equipment', type: 'ASSET' },
+  { code: '1400', name: 'Refundable Rental Deposits', type: 'ASSET' },
   { code: '1590', name: 'Accumulated Depreciation', type: 'ASSET' },
   { code: '2100', name: 'GST Output Tax Payable', type: 'LIABILITY' },
   { code: '2200', name: 'Accounts Payable (Suppliers)', type: 'LIABILITY' },
@@ -35,6 +36,7 @@ export const DEFAULT_CHART_OF_ACCOUNTS: Account[] = [
   { code: '6600', name: 'Depreciation Expense', type: 'EXPENSE' },
   { code: '6700', name: 'Administrative Expenses', type: 'EXPENSE' },
   { code: '6800', name: 'Asset Retirement Loss', type: 'EXPENSE' },
+  { code: '6750', name: 'Loan Interest Expense', type: 'EXPENSE' },
   { code: '6900', name: 'Cash Shortage / Variance', type: 'EXPENSE' },
 ];
 

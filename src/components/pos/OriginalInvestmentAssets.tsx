@@ -17,7 +17,7 @@ export const OriginalInvestmentAssets = ({ investments, assets }: Pick<CapitalRe
             <div key={inv.id} className="p-3 rounded-lg bg-[#FAF6F0] dark:bg-[#261E1D] flex justify-between text-xs">
               <div>
                 <p className="font-semibold">{inv.investorName}</p>
-                <p className="text-[#6B5D57]">{inv.type} · Ownership terms not recorded</p>
+                <p className="text-[#6B5D57]">{inv.type}{['OWNER_CAPITAL','PARTNER_CAPITAL'].includes(inv.type)?' · Ownership terms not recorded':inv.type==='BUSINESS_LOAN'?' · Interest terms not recorded':''}</p>
               </div>
               <div className="text-right font-mono-tabular">
                 <p className="font-semibold">{formatINR(inv.principalPaise)}</p>

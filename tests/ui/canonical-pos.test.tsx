@@ -238,6 +238,51 @@ test('approved schedule UI calculates and posts its next exact charge through na
   await screen.findByRole('button',{name:'Approve scheduled charge for UI scheduled machine 2004-02'});
 });
 
+test('deposit and interest forms post distinct accounting through native Firestore with bounded refunds and unique interest references',async()=>{
+  cleanup();setAuthToken('finance-fixture-token');
+  const bank=(await adapter.queryDocs<any>(C.bankAccounts)).find(r=>r.data.reference==='ui-finance-bank')!;
+  const loan=(await adapter.queryDocs<any>(C.investments)).find(r=>r.data.investorName==='Native concurrent loan')!;
+  render(<CanonicalCapitalModule organisationId={500} userRole="accountant"/>);
+  await screen.findByText('Investments, Capital & Fixed Assets Register');
+  fireEvent.change(screen.getByLabelText('Posting type'),{target:{value:'RENTAL_DEPOSIT'}});
+  fireEvent.change(screen.getByLabelText('Name'),{target:{value:'UI rental deposit'}});
+  fireEvent.change(screen.getByLabelText('Amount in rupees'),{target:{value:'1000.01'}});
+  fireEvent.change(screen.getByLabelText('Business date'),{target:{value:'2005-01-01'}});
+  fireEvent.change(screen.getByLabelText('Bank account'),{target:{value:bank.id}});
+  fireEvent.click(screen.getByRole('button',{name:'Post capital or asset entry'}));
+  await screen.findByText('Register and balanced journal posted.');
+  const deposit=(await adapter.queryDocs<any>(C.investments)).find(r=>r.data.investorName==='UI rental deposit')!;
+  const journal=await adapter.getDoc<any>(C.journalEntries,deposit.data.journalId);expect(journal.lines[0].accountCode).toBe('1400');expect(journal.totalDebitPaise).toBe(100001);
+  fireEvent.change(await screen.findByLabelText('Action type'),{target:{value:'DEPOSIT_REFUND'}});
+  fireEvent.change(screen.getByLabelText('Action record'),{target:{value:deposit.id}});
+  fireEvent.change(screen.getByLabelText('Posting date'),{target:{value:'2005-01-02'}});
+  fireEvent.change(screen.getByLabelText('Approval reason'),{target:{value:'UI actual partial refund'}});
+  fireEvent.change(screen.getByLabelText('Approved amount in rupees'),{target:{value:'400.00'}});
+  fireEvent.change(screen.getByLabelText('Payment bank account'),{target:{value:bank.id}});
+  fireEvent.click(screen.getByRole('button',{name:'Approve and post action'}));
+  await screen.findByText('Approved action and balanced journal posted.');
+  await waitFor(async()=>expect((await adapter.getDoc<any>(C.investments,deposit.id)).recoveredPaise).toBe(40000));
+  const post=async(body:unknown)=>{const response=await fetch('/api/v1/pbos/finance/capital/actions',{method:'POST',headers:{Authorization:'Bearer finance-fixture-token','Content-Type':'application/json'},body:JSON.stringify(body)});return response.status;};
+  const refund={kind:'DEPOSIT_REFUND',recordId:deposit.id,amountPaise:60001,businessDate:'2005-01-02',reason:'Native refund race',bankAccountId:bank.id};
+  expect((await Promise.all(['a','b'].map(id=>post({...refund,idempotencyKey:`native-deposit-${id}`})))).sort()).toEqual([201,409]);
+  expect((await adapter.getDoc<any>(C.investments,deposit.id)).recoveredPaise).toBe(100001);
+  fireEvent.change(await screen.findByLabelText('Action type'),{target:{value:'LOAN_INTEREST_PAYMENT'}});
+  fireEvent.change(screen.getByLabelText('Action record'),{target:{value:loan.id}});
+  fireEvent.change(screen.getByLabelText('Posting date'),{target:{value:'2005-01-03'}});
+  fireEvent.change(screen.getByLabelText('Approval reason'),{target:{value:'UI actual loan interest'}});
+  fireEvent.change(screen.getByLabelText('Interest payment reference'),{target:{value:'ui-interest-01'}});
+  fireEvent.change(screen.getByLabelText('Approved amount in rupees'),{target:{value:'12.34'}});
+  fireEvent.change(screen.getByLabelText('Payment bank account'),{target:{value:bank.id}});
+  fireEvent.click(screen.getByRole('button',{name:'Approve and post action'}));
+  await screen.findByText(/UI actual loan interest · Approved by fixture-accountant/);
+  const interest=(await adapter.queryDocs<any>(C.capitalActions)).find(r=>r.data.paymentReference==='UI-INTEREST-01')!;
+  expect((await adapter.getDoc<any>(C.journalEntries,interest.data.journalId)).lines[0].accountCode).toBe('6750');expect(interest.data.amountPaise).toBe(1234);
+  const payment={kind:'LOAN_INTEREST_PAYMENT',recordId:loan.id,amountPaise:123,businessDate:'2005-01-04',reason:'Native reference race',bankAccountId:bank.id,paymentReference:'native-interest-voucher'};
+  expect((await Promise.all(['a','b'].map(id=>post({...payment,idempotencyKey:`native-interest-${id}`})))).sort()).toEqual([201,409]);
+  expect((await adapter.getDoc<any>(C.investments,loan.id)).recoveredPaise).toBe(loan.data.recoveredPaise);
+  expect((await adapter.queryDocs<any>(C.capitalActions)).filter(r=>r.data.paymentReference==='NATIVE-INTEREST-VOUCHER')).toHaveLength(1);
+});
+
 test('original accounting UI shows reconciled posted profit for the selected period, including actual other income and depreciation',async()=>{
   cleanup();setAuthToken('finance-fixture-token');
   // Controlled reporting fixtures in the demo emulator. Real sale producer/credit-note costing is
