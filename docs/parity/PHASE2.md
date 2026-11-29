@@ -74,3 +74,12 @@ The full suite with local sockets was rerun in test mode: 265 passed and 9 faile
 failures correspond to existing AI/federation/integration defects; one imported-table regression was found
 and fixed without weakening its test. Focused navigation/responsiveness now passes. Full final regression
 and each remaining baseline defect remain tracked; this checkpoint is not production-ready acceptance.
+
+## G0/G1 cloud verification checkpoint
+
+| Gate | Status | GitHub Actions Run URL / Commit SHA |
+|---|---|---|
+| G0 | PARTIAL — source comparison complete, branch reconciliation pending | [PR #2](https://github.com/baanusiv-ui/Localboostanalysis/pull/2) |
+| G1 | PARTIAL — pricing patch and CI committed; RBAC, bank and shift integration outstanding | [Actions](https://github.com/baanusiv-ui/Localboostanalysis/actions) / 813954c62b70e16429433f688429ef300cba69af |
+
+No fresh passing CI evidence has been verified. No production deployment authorized.
