@@ -127,17 +127,29 @@ export function requirePbosPermission(permission: PbosPermission) {
 
 export const pbosProtectedRouter = Router();
 pbosProtectedRouter.use(requireAuth);
+pbosProtectedRouter.use((req: AuthRequest, res, next) => {
+  const requested = [req.headers['x-organisation-id'], req.headers['x-org-id'], req.query?.organisationId, req.query?.orgId, req.body?.organisationId, req.body?.orgId];
+  if (!verifyOrganisationScope({ verifiedOrganisationId: req.organisationId }).allowed ||
+      requested.some(value => value !== undefined && !verifyOrganisationScope({ requestedOrganisationId: String(value), verifiedOrganisationId: req.organisationId }).allowed)) {
+    return res.status(403).json({ code: 'ORGANISATION_SCOPE_DENIED', error: 'Verified organisation scope required.' });
+  }
+  next();
+});
+function requireBankApprover(req: AuthRequest, res: Response, next: NextFunction) {
+  if (!['owner', 'accountant'].includes(String(req.memberRole || '').toLowerCase())) return res.status(403).json({ code: 'BANK_APPROVAL_DENIED' });
+  next();
+}
 pbosProtectedRouter.get('/pos/bank-reconciliation', requirePbosPermission('finance:reconcile'), async (req: AuthRequest, res) => {
   try { const adapter = resolvePbosPersistenceAdapter(req.idToken); res.json({
     transactions: (await adapter.queryDocs('pbosBankTransactions', { field: 'outletId', value: req.outletId! })).map((row) => row.data),
     accounts: (await adapter.queryDocs('pbosBankAccounts', { field: 'outletId', value: req.outletId! })).map((row) => row.data),
   }); } catch (err: any) { res.status(resolveRouteErrorStatus(err, 503)).json({ error: err.message }); }
 });
-pbosProtectedRouter.post('/pos/bank-statement', requirePbosPermission('finance:reconcile'), async (req: AuthRequest, res) => {
+pbosProtectedRouter.post('/pos/bank-statement', requirePbosPermission('finance:reconcile'), requireBankApprover, async (req: AuthRequest, res) => {
   try { res.json(await importBankStatement(resolvePbosPersistenceAdapter(req.idToken), req.outletId!, req.user!.uid, req.body?.rows)); }
   catch (err: any) { res.status(resolveRouteErrorStatus(err, 400)).json({ error: err.message, code: err.code }); }
 });
-pbosProtectedRouter.post('/pos/bank-match', requirePbosPermission('finance:reconcile'), async (req: AuthRequest, res) => {
+pbosProtectedRouter.post('/pos/bank-match', requirePbosPermission('finance:reconcile'), requireBankApprover, async (req: AuthRequest, res) => {
   try { res.json(await matchBankSettlement(resolvePbosPersistenceAdapter(req.idToken), req.outletId!, req.user!.uid, req.body?.statementId, req.body?.billIds)); }
   catch (err: any) { res.status(resolveRouteErrorStatus(err, 400)).json({ error: err.message, code: err.code }); }
 });
