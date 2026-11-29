@@ -1,6 +1,6 @@
 {
   "checkpoint": "Production hardening and complete regression runner",
-  "completedAt": "2026-11-29T11:16:40.627Z",
+  "completedAt": "2026-11-29T11:32:52.988Z",
   "productionReady": false,
   "parity": {
     "total": 59,
@@ -10,7 +10,7 @@
   "fullRegression": {
     "command": "npm test",
     "allPassed": true,
-    "testedSourceSha256": "dfc1a5706c1fcfff96454b07df094ccc3f2e727fae215f7cbaf1e505567b5821",
+    "testedSourceSha256": "4164afdfbbff92bba03d0a565433a0fe5ef7bffa6f31711ae7f2ab9029d26b0d",
     "sourceHashScope": "Copied non-documentation source/configuration/assets at run start",
     "phases": [
       {
@@ -18,13 +18,13 @@
         "exitCode": 0,
         "signal": null,
         "counts": {
-          "tests": 345,
-          "pass": 345,
+          "tests": 348,
+          "pass": 348,
           "fail": 0,
           "cancelled": 0,
           "skipped": 0
         },
-        "durationMs": 158577,
+        "durationMs": 188424,
         "log": "docs/parity/full-regression/node.log"
       },
       {
@@ -37,7 +37,7 @@
           "skipped": 0,
           "tests": 45
         },
-        "durationMs": 4831,
+        "durationMs": 4860,
         "log": "docs/parity/full-regression/vitest.log"
       },
       {
@@ -51,7 +51,7 @@
           "cancelled": 0,
           "skipped": 0
         },
-        "durationMs": 23821,
+        "durationMs": 26169,
         "log": "docs/parity/full-regression/firestore.log"
       },
       {
@@ -64,7 +64,7 @@
           "skipped": 0,
           "tests": 10
         },
-        "durationMs": 46552,
+        "durationMs": 27327,
         "log": "docs/parity/full-regression/ui.log"
       },
       {
@@ -77,7 +77,7 @@
           "skipped": 0,
           "tests": 0
         },
-        "durationMs": 219923,
+        "durationMs": 138413,
         "log": "docs/parity/full-regression/build.log"
       },
       {
@@ -90,11 +90,11 @@
           "fail": 0,
           "skipped": 0
         },
-        "durationMs": 11902,
+        "durationMs": 8137,
         "log": "docs/parity/full-regression/startup.log"
       }
     ],
-    "tests": 408,
+    "tests": 411,
     "failures": 0,
     "skipped": 0
   },
@@ -124,7 +124,8 @@
     "WhatsApp evidence deletion denied; native tests reject edits to message identity/body/recipient/provider ID and permit required receipt/read metadata.",
     "Configured project identity cannot manufacture live connectivity, permission grants or sessions.",
     "Provider summaries reflect actual configuration; secondary model defaults match provider family and paid fallback remains unapproved by default.",
-    "Membership schema includes accountant while retaining existing roles and restrictions."
+    "Membership schema includes accountant while retaining existing roles and restrictions.",
+    "Production credential encryption/decryption fails closed without configured durable secret; independent-process recovery tests preserve the same secret across restarts."
   ],
   "compatibility": "Legacy /integration/localboost/v1 remains contract 1.0 until consumers have verified canonical replacements.",
   "testIntegrity": [
@@ -139,7 +140,7 @@
     "Unified all-channel ledger and remaining finance/payroll/asset operations.",
     "Original inventory/procurement, workforce/facilities, governance, SOP, website, Intelligence and migration/cutover acceptance.",
     "Durable verified channel-to-tenant membership, complete consent/retention and operational hardware adapters remain part of incomplete modules.",
-    "Credential vault fallback can be ephemeral when no configured secret and the local key file cannot be written; production secret provisioning and fail-closed validation remain required."
+    "Production durable credential secret must be securely provisioned with existing key continuity; fail-closed code and independent-process recovery tests are now implemented."
   ],
   "externalAcceptance": [
     "Authorized physical printer/camera/device acceptance.",
@@ -157,5 +158,40 @@
     "unauthenticatedFinanceStatus": 401,
     "deployed": false,
     "limits": "Smoke verifies startup and access denial, not authorized live Firestore connectivity or hardware. No port publishing or live credentials."
+  },
+  "wiringMap": [
+    {
+      "implementation": "src/services/ecosystem-federation-service.ts",
+      "behavior": "Destination import approval and protected local fields; identity-only handshakes disconnected",
+      "tests": "tests/production-readiness.test.ts; tests/ecosystem-federation.test.ts",
+      "scope": "Legacy federation import planner; not proof of complete canonical SOP publishing"
+    },
+    {
+      "implementation": "src/lib/whatsapp.ts; firestore.rules",
+      "behavior": "Registered phone tenant binding and immutable message evidence",
+      "tests": "tests/production-readiness.test.ts; tests/emulator/pbos-firestore.test.ts",
+      "scope": "Legacy in-memory queue and direct-client rules; durable channel ownership remains incomplete"
+    },
+    {
+      "implementation": "src/services/ai-provider.ts; server.ts",
+      "behavior": "Provider-family defaults and truthful configuration/health metadata",
+      "tests": "tests/production-readiness.test.ts; full regression legacy provider fixtures",
+      "scope": "Configuration status is not live authorization or connectivity"
+    },
+    {
+      "implementation": "src/lib/crypto.ts",
+      "behavior": "Production vault requires configured durable key; refuses temporary fallback",
+      "tests": "tests/credential-vault-production.test.ts",
+      "scope": "No production secret provisioned or credential migration executed"
+    }
+  ],
+  "node24AdditionalChecks": {
+    "network": "none",
+    "readOnlyTestMounts": true,
+    "financialTestsPassed": 73,
+    "credentialRecoveryTestsPassed": 3,
+    "failures": 0,
+    "skipped": 0,
+    "scope": "Local image financial tests; credential tests used read-only mount of updated crypto source. No final updated image rebuild or deployment claimed."
   }
 }

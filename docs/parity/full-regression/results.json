@@ -1,8 +1,8 @@
 {
-  "startedAt": "2026-11-29T11:08:48.086Z",
+  "startedAt": "2026-11-29T11:26:06.455Z",
   "node": "v26.13.1",
-  "testedSourceSha256": "dfc1a5706c1fcfff96454b07df094ccc3f2e727fae215f7cbaf1e505567b5821",
-  "isolatedWorkspace": "E:\\AI_Projects\\Localboostanalysis\\.pbos-test-runs\\run-3XQ1RX",
+  "testedSourceSha256": "4164afdfbbff92bba03d0a565433a0fe5ef7bffa6f31711ae7f2ab9029d26b0d",
+  "isolatedWorkspace": "E:\\AI_Projects\\Localboostanalysis\\.pbos-test-runs\\run-J6MkcF",
   "inventory": {
     "node": [
       "tests/activity-heatmap.test.ts",
@@ -11,6 +11,7 @@
       "tests/competitor-insights-agent.test.ts",
       "tests/complete-audit-rectification.test.ts",
       "tests/content-studio-intelligence.test.ts",
+      "tests/credential-vault-production.test.ts",
       "tests/customer-sentiment-upgrade.test.ts",
       "tests/daily-sales-trend.test.ts",
       "tests/demand-forecast.test.ts",
@@ -94,13 +95,13 @@
       "exitCode": 0,
       "signal": null,
       "counts": {
-        "tests": 345,
-        "pass": 345,
+        "tests": 348,
+        "pass": 348,
         "fail": 0,
         "cancelled": 0,
         "skipped": 0
       },
-      "durationMs": 158577,
+      "durationMs": 188424,
       "log": "docs/parity/full-regression/node.log"
     },
     {
@@ -113,7 +114,7 @@
         "skipped": 0,
         "tests": 45
       },
-      "durationMs": 4831,
+      "durationMs": 4860,
       "log": "docs/parity/full-regression/vitest.log"
     },
     {
@@ -127,7 +128,7 @@
         "cancelled": 0,
         "skipped": 0
       },
-      "durationMs": 23821,
+      "durationMs": 26169,
       "log": "docs/parity/full-regression/firestore.log"
     },
     {
@@ -140,7 +141,7 @@
         "skipped": 0,
         "tests": 10
       },
-      "durationMs": 46552,
+      "durationMs": 27327,
       "log": "docs/parity/full-regression/ui.log"
     },
     {
@@ -153,7 +154,7 @@
         "skipped": 0,
         "tests": 0
       },
-      "durationMs": 219923,
+      "durationMs": 138413,
       "log": "docs/parity/full-regression/build.log"
     },
     {
@@ -166,11 +167,11 @@
         "fail": 0,
         "skipped": 0
       },
-      "durationMs": 11902,
+      "durationMs": 8137,
       "log": "docs/parity/full-regression/startup.log"
     }
   ],
   "productionReady": false,
-  "completedAt": "2026-11-29T11:16:40.627Z",
+  "completedAt": "2026-11-29T11:32:52.988Z",
   "allPassed": true
 }

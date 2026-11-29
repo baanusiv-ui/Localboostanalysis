@@ -168,3 +168,5 @@ production administrator approval are external prerequisites; most missing modul
 implementation, not external blockers. No additional paid service was enabled.
 
 Production hardening evidence (2026-11-29): see [readiness-results.json](readiness-results.json), [baseline failure investigation](readiness-baseline-investigation.json), and [full regression phases](full-regression/results.json). All 408 checks passed locally; Node 24 network-isolated image smoke passed. Parity remains 2/59 complete; production readiness is not established.
+
+Final credential-safety follow-up: all 411 discovered tests/startup checks passed locally, with zero failures or skips; lint and production build passed. Production vault operations now require a durable configured key. Additional network-isolated Node 24 checks passed: 73 financial and 3 credential recovery tests. See readiness-results.json for exact scope.
