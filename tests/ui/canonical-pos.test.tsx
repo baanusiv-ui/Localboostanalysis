@@ -10,7 +10,9 @@ import { getFirestore } from 'firebase-admin/firestore';
 vi.mock('../../src/lib/firebase', () => ({ auth: { currentUser: { uid: 'fixture-cashier' } } }));
 import { CanonicalPosBillingModule } from '../../src/components/pos/CanonicalPosBillingModule';
 import { CanonicalShiftModule } from '../../src/components/pos/CanonicalShiftModule';
+import { CanonicalAccountingModule } from '../../src/components/pos/CanonicalAccountingModule';
 import { openCanonicalShift } from '../../src/services/pbos-shift-accounting';
+import { createBalancedJournalEntry } from '../../src/domain/pos/engines/accountingEngine';
 import { pbosProtectedRouter } from '../../src/routes/pbos';
 import { setAuthMemberResolverForTests } from '../../src/middleware/auth';
 import { adminAuth } from '../../src/lib/firebase-admin';
@@ -27,8 +29,8 @@ const nodeFetch = globalThis.fetch;
 beforeAll(async () => {
   Object.defineProperty(globalThis, 'crypto', { configurable: true, value: webcrypto });
   setPbosPersistenceAdapterForTests(adapter);
-  vi.spyOn(adminAuth, 'verifyIdToken').mockImplementation(async () => ({ uid: 'fixture-cashier', email: 'cashier@fixture.test', email_verified: true } as any));
-  setAuthMemberResolverForTests(async () => ({ organisationId: 500, role: 'cashier', assignedOutletIds: ['valayapatty-main'],
+  vi.spyOn(adminAuth, 'verifyIdToken').mockImplementation(async token => ({ uid: token === 'finance-fixture-token' ? 'fixture-accountant' : 'fixture-cashier', email: 'staff@fixture.test', email_verified: true } as any));
+  setAuthMemberResolverForTests(async ({uid}) => ({ organisationId: 500, role: uid === 'fixture-accountant' ? 'accountant' : 'cashier', assignedOutletIds: ['valayapatty-main'],
     authorizedOutletIds: ['valayapatty-main'], status: 'active' }));
   await db.recursiveDelete(db.collection(C.bills));
   const product = { id: 'UI-COFFEE', sku: 'UI-COFFEE', barcode: '', name: 'Acceptance coffee', tamilName: 'காபி', category: 'coffee',
@@ -121,4 +123,103 @@ test('emulator transactions serialize concurrent checkout and shift closing with
     expect(sales).toHaveLength(0); expect(closed.expectedSalesCashPaise).toBe(0);
   }
   for (const row of await adapter.queryDocs<any>(C.journalEntries)) expect(row.data.totalDebitPaise).toBe(row.data.totalCreditPaise);
+});
+
+test('original expense and accounting UI registers scoped bank metadata and commits a balanced Firestore expense through authenticated HTTP',async()=>{
+  cleanup();setAuthToken('finance-fixture-token');
+  render(<CanonicalAccountingModule organisationId={500} userRole="accountant" view="expenses" />);
+  await screen.findByText('Daily Operating Expenses');
+  fireEvent.change(screen.getByLabelText('Internal bank reference'),{target:{value:'ui-finance-bank'}});
+  fireEvent.change(screen.getByLabelText('Bank name'),{target:{value:'Fixture Bank'}});
+  fireEvent.change(screen.getByLabelText('Masked account suffix'),{target:{value:'****1234'}});
+  fireEvent.click(screen.getByRole('button',{name:'Register bank reference'}));
+  await screen.findByText('Bank reference registered. Statement balances require an actual import.');
+  const bank=(await adapter.queryDocs<any>(C.bankAccounts)).find(r=>r.data.reference==='ui-finance-bank')!;
+  expect(bank.data.orgId).toBe(500);expect(bank.data.balancePaise).toBeUndefined();
+  fireEvent.change(screen.getByLabelText('Registered bank account'),{target:{value:bank.id}});
+  fireEvent.change(screen.getByLabelText('Expense category'),{target:{value:'RENT'}});
+  fireEvent.change(screen.getByLabelText('Expense payee'),{target:{value:'Fixture landlord'}});
+  fireEvent.change(screen.getByLabelText('Expense description'),{target:{value:'UI fixture rent'}});
+  fireEvent.change(screen.getByLabelText('Expense amount in rupees'),{target:{value:'10.25'}});
+  fireEvent.click(screen.getByRole('button',{name:'Post Expense'}));
+  await screen.findByText('Expense and balanced journal committed.');
+  const expense=(await adapter.queryDocs<any>(C.dailyExpenses)).find(r=>r.data.description==='UI fixture rent')!;
+  expect(expense.data.orgId).toBe(500);expect(expense.data.amountPaise).toBe(1025);
+  const journal=await adapter.getDoc<any>(C.journalEntries,expense.data.journalId);
+  expect(journal.totalDebitPaise).toBe(1025);expect(journal.totalCreditPaise).toBe(1025);expect(journal.orgId).toBe(500);
+  cleanup();render(<CanonicalAccountingModule organisationId={500} userRole="accountant" />);
+  fireEvent.click(await screen.findByRole('button',{name:'General Ledger'}));
+  await screen.findByText(/UI fixture rent/);
+  expect((screen.getByRole('button',{name:'Export ledger CSV'}) as HTMLButtonElement).disabled).toBe(false);
+  const denied=await fetch('/api/v1/pbos/finance/ledger',{headers:{Authorization:'Bearer controlled-fixture-token'}});
+  expect(denied.status).toBe(403);
+  const expenseCountBefore=(await adapter.queryDocs(C.dailyExpenses)).length;
+  const deniedWrite=await fetch('/api/v1/pbos/finance/expenses',{method:'POST',headers:{Authorization:'Bearer controlled-fixture-token','Content-Type':'application/json'},
+    body:JSON.stringify({idempotencyKey:'cashier-forged-expense',category:'RENT',payee:'Fixture landlord',description:'Unauthorised fixture',amountPaise:1,
+      businessDate:new Date().toISOString().slice(0,10),funding:'BANK',bankAccountId:bank.id})});
+  expect(deniedWrite.status).toBe(403);expect((await adapter.queryDocs(C.dailyExpenses)).length).toBe(expenseCountBefore);
+  const other=await fetch('/api/v1/pbos/finance/ledger?outletId=other-outlet',{headers:{Authorization:'Bearer finance-fixture-token'}});
+  expect(other.status).toBe(403);
+});
+
+test('original accounting UI shows reconciled posted profit for the selected period, including actual other income and depreciation',async()=>{
+  cleanup();setAuthToken('finance-fixture-token');
+  // Controlled reporting fixtures in the demo emulator. Real sale producer/credit-note costing is
+  // independently exercised in pbos-ledger.test.ts; no production records are used here.
+  const scope={orgId:500,outletId:'valayapatty-main'};const date='2001-01-01';
+  const post=async(id:string,lines:any[])=>{
+    const row=createBalancedJournalEntry({id,branchId:scope.outletId,referenceId:'report-fixture',narration:'Controlled report fixture',postedBy:'fixture-accountant',lines});
+    await adapter.setDoc(C.journalEntries,id,{...row,...scope,date});
+  };
+  await post('report-invoice',[
+    {accountCode:'1010',accountName:'Cash',debitPaise:10500,creditPaise:0},
+    {accountCode:'4000',accountName:'Sales',debitPaise:0,creditPaise:10000},
+    {accountCode:'2100',accountName:'GST',debitPaise:0,creditPaise:500},
+  ]);
+  await post('report-cost',[
+    {accountCode:'5000',accountName:'COGS',debitPaise:4000,creditPaise:0},
+    {accountCode:'1200',accountName:'Inventory',debitPaise:0,creditPaise:4000},
+  ]);
+  await post('report-depreciation',[
+    {accountCode:'6600',accountName:'Depreciation',debitPaise:1000,creditPaise:0},
+    {accountCode:'1590',accountName:'Accumulated depreciation',debitPaise:0,creditPaise:1000},
+  ]);
+  await post('report-other-income',[
+    {accountCode:'1010',accountName:'Cash',debitPaise:100,creditPaise:0},
+    {accountCode:'4900',accountName:'Other income',debitPaise:0,creditPaise:100},
+  ]);
+  await adapter.setDoc(C.bills,'report-fixture',{...scope,billId:'report-fixture',createdAt:`${date}T12:00:00.000Z`,paymentStatus:'confirmed',costingStatus:'complete',
+    commercialSale:{discountPaise:0,cogsPaise:4000}});
+  await adapter.setDoc(C.gstRegisters,'report-fixture',{...scope,billId:'report-fixture',kind:'invoice',createdAt:`${date}T12:00:00.000Z`,netPaise:10000,taxPaise:500,totalPaise:10500});
+  render(<CanonicalAccountingModule organisationId={500} userRole="accountant" />);
+  fireEvent.change(screen.getByLabelText('From'),{target:{value:date}});
+  fireEvent.change(screen.getByLabelText('Through'),{target:{value:date}});
+  const result=await screen.findByText(/Posted Net Result/);
+  expect(result.nextElementSibling?.textContent?.replace(/\s/g,'')).toBe('₹51.00');
+  expect(screen.getByText('Other Recorded Income').nextElementSibling?.textContent?.replace(/\s/g,'')).toBe('₹1.00');
+  expect(screen.getByText('Less: Posted Depreciation').nextElementSibling?.textContent?.replace(/\s/g,'')).toBe('-₹10.00');
+});
+
+test('cash expense and blind close serialize on the same native Firestore drawer without partial expense journals',async()=>{
+  cleanup();const shift=await openCanonicalShift(adapter,'valayapatty-main','fixture-accountant',{cashierUid:'fixture-cashier',cashierName:'Fixture cashier',
+    deviceId:'fixture-terminal',openingCashPaise:10000,openingPettyCashPaise:0,configuredPettyFloatPaise:0},500);
+  const [expenseResponse,closeResponse]=await Promise.all([
+    fetch('/api/v1/pbos/finance/expenses',{method:'POST',headers:{Authorization:'Bearer finance-fixture-token','Content-Type':'application/json','X-Organisation-Id':'500'},
+      body:JSON.stringify({idempotencyKey:'native-cash-expense-race',category:'RENT',payee:'Fixture vendor',description:'Native drawer expense fixture',amountPaise:1500,
+        businessDate:new Date().toISOString().slice(0,10),funding:'CASH',shiftId:shift.id})}),
+    fetch(`/api/v1/pbos/cashier-shifts/${shift.id}/close`,{method:'POST',headers:{Authorization:'Bearer controlled-fixture-token','Content-Type':'application/json','X-Organisation-Id':'500'},
+      body:JSON.stringify({countedCashPaise:8500})}),
+  ]);
+  expect(closeResponse.status).toBe(200);
+  expect([201,409]).toContain(expenseResponse.status);
+  const closed=await adapter.getDoc<any>(C.shifts,shift.id);expect(closed.status).toBe('CLOSED');
+  const expenses=(await adapter.queryDocs<any>(C.dailyExpenses)).filter(r=>r.data.description==='Native drawer expense fixture');
+  const expenseJournals=(await adapter.queryDocs<any>(C.journalEntries)).filter(r=>r.data.narration==='Native drawer expense fixture');
+  if(expenseResponse.status===201){
+    expect(expenses).toHaveLength(1);expect(expenseJournals).toHaveLength(1);expect(closed.expectedSalesCashPaise).toBe(8500);expect(closed.cashVariancePaise).toBe(0);
+    expect(await adapter.getDoc(C.journalEntries,expenses[0].data.journalId)).not.toBeNull();
+  }else{
+    expect(expenses).toHaveLength(0);expect(expenseJournals).toHaveLength(0);expect(closed.expectedSalesCashPaise).toBe(10000);expect(closed.cashVariancePaise).toBe(-1500);
+  }
+  for(const row of await adapter.queryDocs<any>(C.journalEntries))expect(row.data.totalDebitPaise).toBe(row.data.totalCreditPaise);
 });

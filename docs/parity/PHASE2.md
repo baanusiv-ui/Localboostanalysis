@@ -106,13 +106,45 @@ Four new lifecycle cases exercise both confirmation timings and both stock dispo
 targeted suite passes 47 tests, existing PBOS regression passes 31, and type checking passes; full broad
 regression and remaining feature acceptance remain unfinished.
 
-Batch B still needs all channel-ledger consolidation, full finance views, general expense entry, capital,
+The next Batch B checkpoint restores the actual original accounting and daily expense components.
+Finance now exposes `accounting_ledger` and `daily_expenses` within the existing 14 sections (45 configured
+routes). `CanonicalAccountingModule` binds them to protected `/api/v1/pbos/finance/ledger`, `/expenses`
+and `/bank-accounts` APIs through `pbos-ledger-service.ts` and the existing canonical Firestore adapter.
+No source global context or test seed is imported.
+
+Wiring: original expense form → verified organisation/role/outlet → atomic `pbosDailyExpenses` +
+`pbosJournalEntries` + audit event. Drawer-funded expenses also write the shared shift revision and
+reduce its closing expectation; bank expenses require an existing scoped account reference. Masked
+bank registration creates metadata, with no fabricated balance or connectivity indicator. Normal retries
+reuse the same expense key, conflicting retries fail, and insufficient drawer funds are rejected.
+
+The original ledger, trial balance, chart layout and P&L presentation now read actual scoped postings.
+P&L is null when costing, invoice/register matching, unposted sales/returns or COGS reconciliation is
+incomplete. Malformed monetary journals or GST records fail reconciliation. Prepared returns retain
+their recorded stock loss. Depreciation is read from posted entries. CSV retains integer paise, escapes
+spreadsheet formulas and includes IST business dates alongside original journal dates. Historical
+unscoped records remain outside the report pending verified migration. Sale/confirmation/refund journal
+dates share the corresponding durable invoice/credit-note timestamp.
+
+Manual expense records and petty projections link to their posting journals; projection dates do not
+overwrite original voucher timestamps or count replenishment as an operating expense. Timestamp period
+filters use the original POS IST calendar, including records crossing midnight UTC/IST.
+
+Acceptance includes the original expense UI and original accounting UI through verified HTTP and the
+demo Firestore emulator, period-specific posted profit, cashier denial, and concurrent drawer expense/
+closing without partial expense journals. Bank approval policy is preserved; the controlled positive
+UI fixture is an accountant. Daily expense functional parity is complete; historical migration and
+payroll-generated postings remain separate acceptance work. The matrix now has 2 COMPLETE features
+and 57 incomplete features, not production readiness.
+
+Batch B still needs all channel-ledger consolidation, capital,
 assets, complete shift handover/reopening/report consumers and historical source compatibility. Batches C–K are not complete. Workforce,
 facilities, governance, full SOP/Website restoration, migration archives/UI and Intelligence projections
 remain implementation work rather than external blockers.
 
-Actual hardware, approved WhatsApp template mappings and controlled live provider acceptance are genuine
-external prerequisites. No fictitious readings, employees, camera events or bank balances are introduced.
+Actual hardware and any provider template approval or authorised live acceptance are genuine external
+prerequisites. Missing template-mapping code and device adapters remain implementation work. No fictitious
+readings, employees, camera events or bank balances are introduced.
 
 The full suite with local sockets was rerun in test mode: 265 passed and 9 failed in that run. Eight
 failures correspond to existing AI/federation/integration defects; one imported-table regression was found

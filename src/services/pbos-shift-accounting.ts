@@ -140,7 +140,9 @@ export async function closeCanonicalShift(adapter: PbosPersistenceAdapter, outle
     const drawerTransfers = sumPaise(transfers.filter(e => e.sourceAccount === '1010').map(e => e.amountPaise));
     const pettyTransfers = sumPaise(transfers.map(e => e.amountPaise));
     const directExpenses = sumPaise(posted.filter(e => e.type === 'PETTY_EXPENSE').map(e => e.amountPaise));
-    const expectedCash = BigInt(result.closedShift.expectedSalesCashPaise!) - requirePaise(drawerTransfers);
+    const drawerExpenses = (await tx.list<any>(C.dailyExpenses,{field:'shiftId',value:shift.id})).map(r=>r.data)
+      .filter(e=>e.orgId===org && e.outletId===outletId && e.fundingAccountCode==='1010');
+    const expectedCash = BigInt(result.closedShift.expectedSalesCashPaise!) - requirePaise(drawerTransfers) - requirePaise(sumPaise(drawerExpenses.map(e=>e.amountPaise)));
     const expectedPetty = BigInt(result.closedShift.expectedPettyCashPaise!) + requirePaise(pettyTransfers) - requirePaise(directExpenses);
     if (expectedCash < 0n || expectedPetty < 0n) reject('SHIFT_RECONCILIATION_REQUIRED', 'Posted transfers or expenses exceed the recorded shift funds.');
     result.closedShift.expectedSalesCashPaise = safeInteger(expectedCash);
@@ -184,7 +186,7 @@ export async function closeCanonicalShift(adapter: PbosPersistenceAdapter, outle
     }
     for (const expense of result.eligiblePettyExpenses) {
       tx.set(C.pettyExpenses, expense.id, { ...expense, postedToDailyExpense: true });
-      tx.create(C.dailyExpenses, `petty_${expense.id}`, { ...expense, id: `petty_${expense.id}`, category: 'ADMIN', sourceRef: expense.voucherNumber, approvedBy: uid, orgId: org, outletId });
+      tx.create(C.dailyExpenses, `petty_${expense.id}`, { ...expense, id: `petty_${expense.id}`, journalId: `petty_${expense.id}`, category: 'ADMIN', sourceRef: expense.voucherNumber, approvedBy: uid, orgId: org, outletId });
     }
     const closed = { ...result.closedShift, orgId: org, shiftId: shift.id, cashierId: shift.cashierUid, openingFloatPaise: shift.openingCashPaise, countedCashPaise: result.closedShift.countedSalesCashPaise,
       expectedCashPaise: result.closedShift.expectedSalesCashPaise, variancePaise: result.cashVariancePaise, outletId, configuredPettyFloatPaise: shift.configuredPettyFloatPaise };

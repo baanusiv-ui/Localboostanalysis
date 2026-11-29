@@ -12,3 +12,8 @@ use the original shift engine with canonical transaction and permission boundari
 Zero-total promotion invoices post inventory COGS independently of monetary revenue; their returns
 restore inventory or move cost to wastage. Positive-price arithmetic continues through the original
 pricing engine and the integrated exact-money corrections.
+`OriginalFinanceAccounting.tsx` adapts `src/components/FinanceModules.tsx`; `OriginalDailyExpenses.tsx`
+adapts `src/components/OperationsModules.tsx`. Typed API bindings replace the global context. The P&L
+uses scoped posted journals, recorded GST and immutable costing evidence; depreciation comes from posted
+entries. Source investment forecast defaults are outside these adapted components. Exports and report
+periods use the original POS IST calendar while retaining recorded timestamps.

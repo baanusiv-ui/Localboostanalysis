@@ -218,6 +218,7 @@ const PbosOperationsHubModule = lazy(() =>
 const CanonicalPosBillingModule = lazy(() => import('./components/pos/CanonicalPosBillingModule').then((module) => ({ default: module.CanonicalPosBillingModule })));
 const CanonicalBankReconciliationModule = lazy(() => import('./components/pos/CanonicalBankReconciliationModule').then((module) => ({ default: module.CanonicalBankReconciliationModule })));
 const CanonicalShiftModule = lazy(() => import('./components/pos/CanonicalShiftModule').then((module) => ({ default: module.CanonicalShiftModule })));
+const CanonicalAccountingModule = lazy(() => import('./components/pos/CanonicalAccountingModule').then((module) => ({ default: module.CanonicalAccountingModule })));
 const PublicWebsitePage = lazy(() =>
   import('./components/PublicWebsitePage').then((m) => ({
     default: m.PublicWebsitePage,
@@ -831,11 +832,15 @@ function AuthenticatedApp() {
       case 'inventory_purchases:fifo_stock':
         return <PbosOperationsHubModule mode="inventory_fifo" userRole={role} />;
 
-      // 5. FINANCE (2 sub-tabs — strictly blocked on backend & UI for cashiers/customers)
+      // 5. FINANCE (5 sub-tabs — strictly blocked on backend & UI for cashiers/customers)
       case 'finance:gst_reconciliation':
         return <PbosOperationsHubModule mode="finance_gst" userRole={role} />;
       case 'finance:bank_reconciliation':
         return <CanonicalBankReconciliationModule />;
+      case 'finance:accounting_ledger':
+        return <CanonicalAccountingModule key={`${me?.user.uid}:${me?.organisation.id}:${role}:ledger`} organisationId={me?.organisation.id} userRole={role} />;
+      case 'finance:daily_expenses':
+        return <CanonicalAccountingModule key={`${me?.user.uid}:${me?.organisation.id}:${role}:expenses`} organisationId={me?.organisation.id} userRole={role} view="expenses" />;
       case 'finance:financial_economics':
         return (
           <FinancialPerformanceUnitEconomics

@@ -86,7 +86,9 @@ export const ROUTE_REGISTRY: Record<string, RouteRegistryEntry> = {
     mappedComponents: ['PbosOperationsHubModule'],
   },
 
-  // 5. Finance (2)
+  // 5. Finance (5)
+  'finance:accounting_ledger': { routeId: 'finance:accounting_ledger', section: 'finance', subTab: 'accounting_ledger', label: 'Accounting & General Ledger', mappedComponents: ['CanonicalAccountingModule'] },
+  'finance:daily_expenses': { routeId: 'finance:daily_expenses', section: 'finance', subTab: 'daily_expenses', label: 'Daily Operating Expenses', mappedComponents: ['CanonicalAccountingModule'] },
   'finance:bank_reconciliation': { routeId: 'finance:bank_reconciliation', section: 'finance', subTab: 'bank_reconciliation', label: 'Bank Reconciliation', mappedComponents: ['CanonicalBankReconciliationModule'] },
   'finance:gst_reconciliation': {
     routeId: 'finance:gst_reconciliation',

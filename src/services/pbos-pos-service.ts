@@ -70,11 +70,12 @@ export async function cancelHeldCart(adapter: PbosPersistenceAdapter, outletId: 
 }
 export async function refundCommercialBill(adapter: PbosPersistenceAdapter, outletId: string, uid: string, input: {
   billId: string; reason: string; refundMethod: ReturnRefundRecord['refundMethod'];
-}) {
+}, orgId?: number) {
   if (!input.reason?.trim() || !['CASH','UPI','CARD','ONLINE'].includes(input.refundMethod)) throw new PbosPersistenceError('INVALID_REFUND', 'Provide refund method and reason.', 422);
   return adapter.runTransaction(async (tx) => {
     const bill = await tx.get<PbosBillRecord>(C.bills, input.billId);
     if (!bill || bill.outletId !== outletId) throw new PbosPersistenceError('BILL_NOT_FOUND', 'Bill not found.', 404);
+    if (orgId !== undefined && bill.orgId !== orgId) throw new PbosPersistenceError('ORGANISATION_SCOPE_DENIED', 'Bill does not belong to the verified organisation.', 403);
     const prior = await tx.get<ReturnRefundRecord>(C.creditNotes, bill.billId);
     if (prior) return prior;
     const sale = bill.commercialSale;
@@ -105,13 +106,13 @@ export async function refundCommercialBill(adapter: PbosPersistenceAdapter, outl
         line.accountCode = input.refundMethod === 'CASH' ? '1010' : '1040';
         line.accountName = input.refundMethod === 'CASH' ? 'Cash in Hand (Sales Drawer)' : 'UPI & Card Clearing Receivable';
       }
-      tx.create(C.journalEntries, id, { ...entry, id, outletId });
+      tx.create(C.journalEntries, id, { ...entry, id, date: now, outletId, ...(bill.orgId !== undefined ? { orgId: bill.orgId } : {}) });
     }
     const record: ReturnRefundRecord = { id: bill.billId, saleId: bill.billId, billNumber: bill.billNumber, branchId: outletId,
       reason: input.reason.trim().slice(0,500), refundMethod: input.refundMethod, amountPaise: sale.totalPaise,
       stockAction: restored ? 'STOCK_RESTORED' : 'WASTAGE_LOGGED', processedByUid: uid, processedByName: uid, createdAt: now };
-    tx.create(C.creditNotes, bill.billId, { ...record, outletId, creditNoteNumber: `CN-${bill.billNumber}` });
-    tx.create(C.gstRegisters, `credit_${bill.billId}`, { outletId, billId: bill.billId, kind: 'credit_note',
+    tx.create(C.creditNotes, bill.billId, { ...record, outletId, ...(bill.orgId !== undefined ? { orgId: bill.orgId } : {}), creditNoteNumber: `CN-${bill.billNumber}` });
+    tx.create(C.gstRegisters, `credit_${bill.billId}`, { outletId, ...(bill.orgId !== undefined ? { orgId: bill.orgId } : {}), billId: bill.billId, kind: 'credit_note',
       taxPaise: -sale.taxPaise, totalTaxPaise: -sale.taxPaise, cgstPaise: -splitGstPaise(sale.taxPaise).cgstPaise, sgstPaise: -splitGstPaise(sale.taxPaise).sgstPaise, netPaise: -(sale.totalPaise - sale.taxPaise), totalPaise: -sale.totalPaise, createdAt: now });
     const refundedBill: PbosBillRecord = { ...bill, paymentStatus: 'refunded', commercialSale: { ...sale,
       paymentStatus: 'REFUNDED', kdsStatus: 'CANCELLED', refundedAt: now, cancellationReason: record.reason, stockReversalApplied: record.stockAction } };

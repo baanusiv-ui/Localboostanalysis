@@ -162,6 +162,8 @@ export const NAV_SECTIONS: NavSectionConfig[] = [
     defaultSubTab: 'gst_reconciliation',
     allowedRoles: ['owner', 'administrator', 'manager', 'accountant'],
     subTabs: [
+      { id: 'accounting_ledger', label: 'Accounting & General Ledger', description: 'Posted journals, trial balance, reconciled profitability and CSV exports' },
+      { id: 'daily_expenses', label: 'Daily Operating Expenses', description: 'Approved expenses with durable funding and accounting entries' },
       { id: 'bank_reconciliation', label: 'Bank Reconciliation', description: 'Original UTR matching backed by canonical paise tenders and settlement journals' },
       {
         id: 'gst_reconciliation',

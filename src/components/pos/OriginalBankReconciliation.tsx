@@ -20,7 +20,7 @@ export const OriginalBankReconciliation: React.FC<{ bindings: BankBindings }> = 
         {bankAccounts.map((b) => (
           <div key={b.id} className="p-4 rounded-xl bg-white dark:bg-[#1D1716] border border-[#E6DDD0] dark:border-[#2E2422]">
             <p className="text-xs text-[#6B5D57]">{b.bankName} ({b.accountMasked})</p>
-            <p className="text-2xl font-bold font-mono-tabular mt-1">{formatINR(b.balancePaise)}</p>
+            <p className="text-2xl font-bold font-mono-tabular mt-1">{Number.isSafeInteger(b.balancePaise) ? formatINR(b.balancePaise) : 'Statement balance not imported'}</p>
           </div>
         ))}
       </div>

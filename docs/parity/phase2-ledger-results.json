@@ -1,0 +1,68 @@
+{
+  "checkpoint": "Batch B original ledger and daily expenses",
+  "date": "2026-11-29",
+  "productionReady": false,
+  "parity": {
+    "incomplete": 57,
+    "complete": 2,
+    "total": 59
+  },
+  "source": "baanusiv-ui/paanagam-ai-pos@c29e923a4c6134b9fddd0bfacb7490b06ecf0606",
+  "originalFiles": [
+    "src/components/FinanceModules.tsx",
+    "src/components/OperationsModules.tsx"
+  ],
+  "implementation": [
+    "src/services/pbos-ledger-service.ts",
+    "src/components/pos/OriginalFinanceAccounting.tsx",
+    "src/components/pos/OriginalDailyExpenses.tsx",
+    "src/components/pos/CanonicalAccountingModule.tsx",
+    "src/domain/pos/utils/ledgerExport.ts"
+  ],
+  "apis": [
+    "GET /api/v1/pbos/finance/ledger",
+    "POST /api/v1/pbos/finance/expenses",
+    "POST /api/v1/pbos/finance/bank-accounts"
+  ],
+  "verification": {
+    "navigationResponsive": {
+      "failed": 0,
+      "passed": 4
+    },
+    "build": "passed",
+    "uiApiFirestore": {
+      "environment": "demo-pbos-ui-acceptance Firestore emulator only",
+      "failed": 0,
+      "passed": 5,
+      "log": "phase2-ledger-final-acceptance.log"
+    },
+    "lint": "passed",
+    "targetedServices": {
+      "failed": 0,
+      "passed": 57,
+      "log": "phase2-ledger-final-services.log"
+    },
+    "existingPbos": {
+      "failed": 0,
+      "passed": 31,
+      "log": "phase2-ledger-final-existing.log"
+    }
+  },
+  "integrity": [
+    "Atomic expense and balanced journal with idempotency conflict detection",
+    "Cash expense versus blind close native transaction race",
+    "Verified organisation and outlet isolation; cashier finance access denied",
+    "Bank metadata creation retains owner/accountant restriction; no invented balance",
+    "Profit withheld for unposted sales, incomplete costing or GST/COGS variance",
+    "IST business dates and original timestamps retained in formula-safe CSV",
+    "No source seed data or global context copied"
+  ],
+  "remaining": [
+    "Full Batch B channel consolidation, capital/assets and payroll",
+    "Batches C through K and full baseline failure investigation",
+    "Full regression and CI certification pending; prior separate suite results are historical",
+    "Historical unscoped financial records require reviewed migration",
+    "Hardware/provider acceptance requires authorization; missing adapter/template code remains implementation work"
+  ],
+  "productionOperations": "No deployment, live migration, real messages or paid services"
+}

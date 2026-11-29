@@ -1324,9 +1324,9 @@ export async function recordBillAndRunWorkflows(params: {
       sale.items = sale.items.map((item, index) => ({ ...item, fifoCostPaise: lineCosts.get(index) || 0 }));
       if (paymentStatus === 'confirmed') {
         for (const entry of buildJournalEntriesForSale(sale)) {
-          tx.create(C.journalEntries, entry.id, { ...entry, outletId });
+          tx.create(C.journalEntries, entry.id, { ...entry, date: nowIso, outletId, ...(params.orgId !== undefined ? { orgId: params.orgId } : {}) });
         }
-        tx.create(C.gstRegisters, billId, { outletId, billId, billNumber, netPaise: sale.totalPaise - sale.taxPaise,
+        tx.create(C.gstRegisters, billId, { outletId, ...(params.orgId !== undefined ? { orgId: params.orgId } : {}), billId, billNumber, netPaise: sale.totalPaise - sale.taxPaise,
           taxPaise: sale.taxPaise, ...splitGstPaise(sale.taxPaise), totalPaise: sale.totalPaise, createdAt: nowIso, kind: 'invoice' });
       }
     }
@@ -1502,6 +1502,7 @@ async function executePostCommitWhatsappDispatch(params: {
  * Transitions a pending bill to confirmed payment atomically in Firestore and triggers receipt/loyalty.
  */
 export async function confirmBillPayment(params: {
+  orgId?: number;
   tenders?: PaymentSplit[];
   billId: string;
   outletId?: string;
@@ -1531,6 +1532,7 @@ export async function confirmBillPayment(params: {
     if (params.outletId && existingBill.outletId !== params.outletId) {
       throw new PbosPersistenceError('OUTLET_MISMATCH', 'Bill belongs to another outlet.', 403);
     }
+    if (params.orgId !== undefined && existingBill.orgId !== params.orgId) throw new PbosPersistenceError('ORGANISATION_SCOPE_DENIED', 'Bill does not belong to the verified organisation.', 403);
     if (existingBill.paymentStatus === 'refunded') {
       throw new PbosPersistenceError('PAYMENT_STATE_CONFLICT', 'A refunded bill cannot be confirmed again.', 409);
     }
@@ -1578,8 +1580,8 @@ export async function confirmBillPayment(params: {
         throw new PbosPersistenceError('INVALID_PAYMENT_TENDERS', 'Verified applied tenders must match the pending bill total.', 422);
       }
       confirmedBill.commercialSale = { ...sale, paymentSplits: tenders, paymentMethod: validation.paymentMethod, paymentStatus: 'PAID' };
-      for (const entry of buildJournalEntriesForSale(confirmedBill.commercialSale)) tx.create(C.journalEntries, entry.id, { ...entry, outletId: existingBill.outletId });
-      tx.create(C.gstRegisters, sale.id, { outletId: existingBill.outletId, billId: sale.id, billNumber: sale.billNumber,
+      for (const entry of buildJournalEntriesForSale(confirmedBill.commercialSale)) tx.create(C.journalEntries, entry.id, { ...entry, date: nowIso, outletId: existingBill.outletId, ...(existingBill.orgId !== undefined ? { orgId: existingBill.orgId } : {}) });
+      tx.create(C.gstRegisters, sale.id, { outletId: existingBill.outletId, ...(existingBill.orgId !== undefined ? { orgId: existingBill.orgId } : {}), billId: sale.id, billNumber: sale.billNumber,
         netPaise: sale.totalPaise - sale.taxPaise, taxPaise: sale.taxPaise, ...splitGstPaise(sale.taxPaise), totalPaise: sale.totalPaise, kind: 'invoice', createdAt: nowIso });
     }
 
