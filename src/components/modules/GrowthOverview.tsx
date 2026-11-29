@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { localProfileReadiness } from '../../config/growthProfileEvidence';
 import { GROWTH_DISCIPLINES } from '../../config/growthDisciplines';
 import { apiRequest, type DataIntelligenceOverviewResponse } from '../../lib/api';
 export default function GrowthOverview({restaurantId}:{restaurantId:number}) {
@@ -14,6 +15,7 @@ export default function GrowthOverview({restaurantId}:{restaurantId:number}) {
  return ()=>{active=false;};
  },[restaurantId,preset]);
  const d=data?.deterministic;
+ const local=localProfileReadiness(d?.gbp);
  const metrics=[['Website users',d?.kpis.websiteTrafficUsers],['GBP interactions',d?.kpis.gbpTotalInteractions],['Meta reach',d?.kpis.metaTotalReach],['Average customer rating',d?.kpis.customerAverageRating]] as const;
  return <section className="space-y-4" aria-labelledby="growth-heading">
  <h2 id="growth-heading" className="text-xl font-semibold">Digital Growth Intelligence</h2>
@@ -36,6 +38,6 @@ export default function GrowthOverview({restaurantId}:{restaurantId:number}) {
  </section>
  <p>Analytics above use the existing Data Intelligence service. Individual discipline readiness requires separate verified audit evidence.</p>
  <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
- {GROWTH_DISCIPLINES.map(([name,group])=><article key={name} className="rounded-xl border p-4"><h3 className="font-semibold">{name}</h3><p className="text-sm capitalize">{group}</p><p className="mt-2 text-sm">Discipline audit evidence not yet available</p></article>)}
+ {GROWTH_DISCIPLINES.map(([name,group])=><article key={name} className="rounded-xl border p-4"><h3 className="font-semibold">{name}</h3><p className="text-sm capitalize">{group}</p><p className="mt-2 text-sm">{name==='LSEO'&&local?`GBP completeness: ${local.completeness}% · Full-completeness check: ${local.score===100?'Passed':'Not passed'} · ${local.observedAt.slice(0,10)}`:'Discipline audit evidence not yet available'}</p>{name==='LSEO'&&local&&<p className="text-xs">One profile check only; not an overall local SEO score.</p>}</article>)}
  </div></section>;
 }
