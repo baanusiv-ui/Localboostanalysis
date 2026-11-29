@@ -1,3 +1,4 @@
+import { splitGstPaise } from './pbos-exact-money.ts';
 import crypto from 'node:crypto';
 import { PbosPosRepository } from './pbos-pos-repository.ts';
 import type { HeldBill, ReceiptPrinterConfig, ReturnRefundRecord, Sale, Recipe } from '../domain/pos/types/domain.ts';
@@ -108,7 +109,7 @@ export async function refundCommercialBill(adapter: PbosPersistenceAdapter, outl
       stockAction: restored ? 'STOCK_RESTORED' : 'WASTAGE_LOGGED', processedByUid: uid, processedByName: uid, createdAt: now };
     tx.create(C.creditNotes, bill.billId, { ...record, outletId, creditNoteNumber: `CN-${bill.billNumber}` });
     tx.create(C.gstRegisters, `credit_${bill.billId}`, { outletId, billId: bill.billId, kind: 'credit_note',
-      taxPaise: -sale.taxPaise, netPaise: -(sale.totalPaise - sale.taxPaise), totalPaise: -sale.totalPaise, createdAt: now });
+      taxPaise: -sale.taxPaise, totalTaxPaise: -sale.taxPaise, cgstPaise: -splitGstPaise(sale.taxPaise).cgstPaise, sgstPaise: -splitGstPaise(sale.taxPaise).sgstPaise, netPaise: -(sale.totalPaise - sale.taxPaise), totalPaise: -sale.totalPaise, createdAt: now });
     const refundedBill: PbosBillRecord = { ...bill, paymentStatus: 'refunded', commercialSale: { ...sale,
       paymentStatus: 'REFUNDED', kdsStatus: 'CANCELLED', refundedAt: now, cancellationReason: record.reason, stockReversalApplied: record.stockAction } };
     tx.set(C.bills, bill.billId, refundedBill);

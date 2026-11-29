@@ -1,3 +1,4 @@
+import { splitGstPaise } from './pbos-exact-money.ts';
 /**
  * Paanagam Business OS (PBOS) — Unified Internal Event & Workflow Engine
  *
@@ -1293,7 +1294,7 @@ export async function recordBillAndRunWorkflows(params: {
           tx.create(C.journalEntries, entry.id, { ...entry, outletId });
         }
         tx.create(C.gstRegisters, billId, { outletId, billId, billNumber, netPaise: sale.totalPaise - sale.taxPaise,
-          taxPaise: sale.taxPaise, totalPaise: sale.totalPaise, createdAt: nowIso, kind: 'invoice' });
+          taxPaise: sale.taxPaise, ...splitGstPaise(sale.taxPaise), totalPaise: sale.totalPaise, createdAt: nowIso, kind: 'invoice' });
       }
     }
     if (commercial && !params.orderId) {
@@ -1546,7 +1547,7 @@ export async function confirmBillPayment(params: {
       confirmedBill.commercialSale = { ...sale, paymentSplits: tenders, paymentMethod: validation.paymentMethod, paymentStatus: 'PAID' };
       if (sale.totalPaise > 0) for (const entry of buildJournalEntriesForSale(confirmedBill.commercialSale)) tx.create(C.journalEntries, entry.id, { ...entry, outletId: existingBill.outletId });
       tx.create(C.gstRegisters, sale.id, { outletId: existingBill.outletId, billId: sale.id, billNumber: sale.billNumber,
-        netPaise: sale.totalPaise - sale.taxPaise, taxPaise: sale.taxPaise, totalPaise: sale.totalPaise, kind: 'invoice', createdAt: nowIso });
+        netPaise: sale.totalPaise - sale.taxPaise, taxPaise: sale.taxPaise, ...splitGstPaise(sale.taxPaise), totalPaise: sale.totalPaise, kind: 'invoice', createdAt: nowIso });
     }
 
     tx.set(C.bills, confirmedBill.billId, confirmedBill);
