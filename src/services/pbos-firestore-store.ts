@@ -43,6 +43,7 @@ export const PBOS_FIRESTORE_COLLECTIONS = {
   investments: 'pbosInvestments',
   fixedAssets: 'pbosFixedAssets',
   capitalActions: 'pbosCapitalActions',
+  capitalTerms: 'pbosCapitalTerms',
   receiptIntents: 'pbosReceiptIntents',
   receiptProviderEvents: 'pbosReceiptProviderEvents',
   heldBills: 'pbosHeldBills',

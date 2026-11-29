@@ -29,3 +29,6 @@ periods use the original POS IST calendar while retaining recorded timestamps.
 # Rental deposits and referenced interest
 
 The original `InvestmentRecord::RENTAL_DEPOSIT` type is wired to canonical bank-funded deposit assets and actual refunds through the restored register. Canonical loan-interest actions are explicit referenced expenses; the source's interest-rate metadata is not used to fabricate payments. New chart accounts 1400/6750 support these postings. Existing source repositories and archived original tests remain unchanged.
+# Agreement field restoration
+
+Original `InvestmentRecord::ownershipPercent` and `interestRatePercent` now receive explicit authorized agreement values from `pbos-capital-terms-service.ts`. Missing values remain null; immutable `pbosCapitalTerms` revisions retain the reference and approver. Source display fields are restored without reinstating estimated ROI floors or synthesizing interest payments. Approval changes metadata only; canonical journals are unaffected.

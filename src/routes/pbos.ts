@@ -32,6 +32,7 @@ import { posWorkspace, holdCart, cancelHeldCart, refundCommercialBill, savePrint
 import { importBankStatement } from '../services/pbos-bank-reconciliation.ts';
 import { getFinanceLedger, recordDailyOperatingExpense, registerBusinessBankAccount } from '../services/pbos-ledger-service.ts';
 import { getCapitalRegister, postCapitalRecord, postCapitalAction, approveAssetSchedule } from '../services/pbos-capital-service.ts';
+import { approveCapitalTerms } from '../services/pbos-capital-terms-service.ts';
 
 import { openCanonicalShift, submitPettyExpense, decidePettyExpense, closeCanonicalShift, blindShiftView, normalizeCanonicalShift } from '../services/pbos-shift-accounting.ts';
 import {
@@ -146,6 +147,10 @@ function requireBankApprover(req: AuthRequest, res: Response, next: NextFunction
   next();
 }
 function financeContext(req:AuthRequest) { return {orgId:req.organisationId!,outletId:req.outletId!,uid:req.user!.uid,role:req.memberRole!,assignedOutletIds:req.assignedOutletIds,authorizedOutletIds:req.authorizedOutletIds}; }
+pbosProtectedRouter.post('/finance/capital/terms',requirePbosPermission('finance:reconcile'),requireBankApprover,async(req:AuthRequest,res)=>{
+  try{res.status(201).json({terms:await approveCapitalTerms(resolvePbosPersistenceAdapter(req.idToken),financeContext(req),req.body)});}
+  catch(e:any){res.status(resolveRouteErrorStatus(e)).json({error:e.message,code:e.code});}
+});
 pbosProtectedRouter.get('/finance/capital',requirePbosPermission('finance:read'),async(req:AuthRequest,res)=>{
   try{res.json(await getCapitalRegister(resolvePbosPersistenceAdapter(req.idToken),financeContext(req)));}
   catch(e:any){res.status(resolveRouteErrorStatus(e)).json({error:e.message,code:e.code});}

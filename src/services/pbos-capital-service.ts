@@ -5,9 +5,10 @@ import { createBalancedJournalEntry } from '../domain/pos/engines/accountingEngi
 import type { FixedAsset, InvestmentRecord } from '../domain/pos/types/domain.ts';
 import { quoteAssetDepreciation, monthIndex, type ApprovedAssetSchedule } from '../domain/pos/utils/assetDepreciation.ts';
 import { istBusinessDateKey } from '../domain/pos/utils/formatters.ts';
+import type { CapitalTermsRevision } from './pbos-capital-terms-service.ts';
 
 type Scoped = { orgId:number; outletId:string; journalId:string; bankAccountId:string; fingerprint:string };
-export type CapitalRecord = Omit<InvestmentRecord,'ownershipPercent'|'interestRatePercent'> & Scoped & { businessDate:string; ownershipPercent:null; interestRatePercent:null; lastActionDate?:string };
+export type CapitalRecord = Omit<InvestmentRecord,'ownershipPercent'|'interestRatePercent'> & Scoped & { businessDate:string; ownershipPercent:number|null; interestRatePercent:number|null; lastActionDate?:string; termsRevision?:number; agreementReference?:string };
 export type AssetRecord = FixedAsset & Scoped & { createdAt:string; createdBy:string; qrPayload:string; retiredAt?:string; lastActionDate?:string; depreciationPeriods?:string[]; depreciationSchedule?:ApprovedAssetSchedule };
 export interface CapitalPostingInput {
   idempotencyKey:string; kind:'OWNER_CAPITAL'|'PARTNER_CAPITAL'|'BUSINESS_LOAN'|'RENTAL_DEPOSIT'|'ASSET_PURCHASE';
@@ -62,6 +63,7 @@ export async function getCapitalRegister(a:PbosPersistenceAdapter,c:FinanceConte
     investments:(await tx.list<CapitalRecord>(C.investments,{field:'outletId',value:c.outletId})).map(r=>r.data).filter(r=>sameScope(r,c)),
     assets:(await tx.list<AssetRecord>(C.fixedAssets,{field:'outletId',value:c.outletId})).map(r=>r.data).filter(r=>sameScope(r,c)).map(r=>({...r,nextDepreciation:quoteAssetDepreciation(r)})),
     actions:(await tx.list<CapitalAction>(C.capitalActions,{field:'outletId',value:c.outletId})).map(r=>r.data).filter(r=>sameScope(r,c)).sort((a,b)=>a.businessDate.localeCompare(b.businessDate)||a.id.localeCompare(b.id)),
+    terms:(await tx.list<CapitalTermsRevision>(C.capitalTerms,{field:'outletId',value:c.outletId})).map(r=>r.data).filter(r=>sameScope(r,c)).sort((a,b)=>a.recordId.localeCompare(b.recordId)||a.revision-b.revision),
     banks:(await tx.list<any>(C.bankAccounts,{field:'outletId',value:c.outletId})).map(r=>r.data).filter(r=>sameScope(r,c)).map(r=>({id:r.id,bankName:r.bankName,accountMasked:r.accountMasked}))}));
 }
 export type CapitalRegister=Awaited<ReturnType<typeof getCapitalRegister>>;

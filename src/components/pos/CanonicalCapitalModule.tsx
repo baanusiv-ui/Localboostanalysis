@@ -10,6 +10,7 @@ export function CanonicalCapitalModule({organisationId,outletId='valayapatty-mai
   const [data,setData]=useState<CapitalRegister|null>(null);const [error,setError]=useState('');const [notice,setNotice]=useState('');
   const [loading,setLoading]=useState(true);const [busy,setBusy]=useState(false);const [qr,setQr]=useState<Record<string,string>>({});
   const [actionKind,setActionKind]=useState<CapitalActionInput['kind']>('LOAN_REPAYMENT');
+  const [termsRecordId,setTermsRecordId]=useState('');
   const attempt=useRef<{fingerprint:string;key:string}|null>(null);const lock=useRef(false);const generation=useRef(0);
   const headers={'X-Organisation-Id':String(organisationId),'X-Outlet-Id':outletId};
   const refresh=useCallback(async()=>{
@@ -50,6 +51,28 @@ export function CanonicalCapitalModule({organisationId,outletId='valayapatty-mai
           <button type="submit" disabled={!data.banks.length}>{busy?'Posting…':'Post capital or asset entry'}</button>
         </fieldset>
       </form>}
+      {['owner','accountant'].includes(userRole.toLowerCase())&&<form className="grid gap-3" onSubmit={async e=>{
+        e.preventDefault();if(lock.current)return;const form=e.currentTarget;const f=new FormData(form);setError('');setNotice('');
+        try{const record=data.investments.find(i=>i.id===termsRecordId);if(!record)throw new Error('Choose the actual funding record.');
+          const equity=['OWNER_CAPITAL','PARTNER_CAPITAL'].includes(record.type);
+          const body={recordId:record.id,expectedRevision:record.termsRevision??0,agreementReference:String(f.get('agreementReference')),
+            ownershipBasisPoints:equity?Number(f.get('ownershipBps')):null,interestBasisPoints:record.type==='BUSINESS_LOAN'?Number(f.get('interestBps')):null};
+          const fingerprint=`terms:${JSON.stringify(body)}`;if(attempt.current?.fingerprint!==fingerprint)attempt.current={fingerprint,key:crypto.randomUUID()};
+          lock.current=true;setBusy(true);await apiRequest('/api/v1/pbos/finance/capital/terms',{method:'POST',headers,body:JSON.stringify({...body,idempotencyKey:attempt.current.key})});
+          attempt.current=null;form.reset();setTermsRecordId('');setNotice('Agreement revision recorded. No financial charge generated.');await refresh();
+        }catch(ex:any){setError(ex.message);}finally{lock.current=false;setBusy(false);}
+      }}>
+        <h2>Record approved agreement terms</h2>
+        <p>Record the signed agreement reference. Shares belong to this agreement record and are not a consolidated ownership table. A nominal rate does not calculate interest due or create payments.</p>
+        <fieldset disabled={busy||loading} className="grid gap-3">
+          <label>Agreement funding record<select value={termsRecordId} onChange={e=>setTermsRecordId(e.target.value)} required><option value="">Choose funding record</option>{data.investments.map(i=><option key={i.id} value={i.id}>{i.investorName} · Revision {i.termsRevision??0}</option>)}</select></label>
+          <label>Agreement reference<input name="agreementReference" required maxLength={200}/></label>
+          {data.investments.some(i=>i.id===termsRecordId&&['OWNER_CAPITAL','PARTNER_CAPITAL'].includes(i.type))&&<label>Agreement ownership in basis points<input key={termsRecordId} name="ownershipBps" type="number" min="0" max="10000" step="1" required/></label>}
+          {data.investments.some(i=>i.id===termsRecordId&&i.type==='BUSINESS_LOAN')&&<label>Nominal loan interest in basis points<input key={termsRecordId} name="interestBps" type="number" min="0" max="10000" step="1" required/></label>}
+          <button type="submit">Approve agreement revision</button>
+        </fieldset>
+      </form>}
+      <section aria-label="Agreement version history"><h2>Agreement version history</h2>{!data.terms.length&&<p>No agreement revisions recorded.</p>}{data.terms.map(t=><p key={t.id}>{t.agreementReference} · Revision {t.revision} · Approved by {t.approvedBy}</p>)}</section>
       {['owner','accountant'].includes(userRole.toLowerCase())&&<form className="grid gap-3" onSubmit={async e=>{
         e.preventDefault();if(lock.current)return;const form=e.currentTarget;const f=new FormData(form);setError('');setNotice('');
         try{const rate=String(f.get('wdvRate')).trim();const body={recordId:String(f.get('scheduleAsset')),effectiveMonth:String(f.get('effectiveMonth')),residualValuePaise:rupeesToPaise(String(f.get('residual'))),...(rate?{wdvRateBasisPoints:Number(rate)}:{})};

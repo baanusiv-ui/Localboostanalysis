@@ -76,11 +76,11 @@
     "existingMasterImplementation": "src/domain/pos/engines/accountingEngine.ts; src/services/pbos-ledger-service.ts; src/components/pos/OriginalFinanceAccounting.tsx; src/components/pos/CanonicalAccountingModule.tsx; src/services/pbos-internal-workflows.ts; src/services/pbos-pos-service.ts; src/services/pbos-bank-reconciliation.ts",
     "frontendRoute": "finance / accounting_ledger; finance / daily_expenses",
     "backendApi": "GET /api/v1/pbos/finance/ledger; POST /api/v1/pbos/finance/expenses; POST /api/v1/pbos/bills; POST /api/v1/pbos/pos/refunds; POST /api/v1/pbos/finance/capital; POST /api/v1/pbos/finance/capital/actions; POST /api/v1/pbos/finance/capital/schedules",
-    "canonicalFirestoreCollection": "pbosJournalEntries; pbosGstRegisters; pbosBills; pbosCreditNotes; pbosDailyExpenses; pbosBankAccounts; pbosInvestments; pbosFixedAssets; pbosCapitalActions",
+    "canonicalFirestoreCollection": "pbosJournalEntries; pbosGstRegisters; pbosBills; pbosCreditNotes; pbosDailyExpenses; pbosBankAccounts; pbosInvestments; pbosFixedAssets; pbosCapitalActions; pbosCapitalTerms",
     "wiringStatus": "PARTIAL",
     "classification": "PARTIAL",
     "testCoverage": "Posted ledger/trial/P&L and GST invariants; original finance UI/native Firestore report period; unknown/missing costs and unposted sales withhold profit; IST boundaries; prepared returns retain stock loss; original expense UI/native Firestore commit; exact money and prior sale/refund/bank regressions",
-    "missingFunctionality": "Original ledger/trial/COA, posted-only P&L/CSV, daily expenses, capital/loan principal recovery, refundable deposits/refunds, referenced interest, asset acquisition, approved depreciation and zero-proceeds retirement are wired. Contractual terms, taxable disposals, approved payroll, full channel posting, historical migration and comprehensive operational certification remain."
+    "missingFunctionality": "Original ledger/trial/COA, posted-only P&L/CSV, daily expenses, capital/loan principal recovery, refundable deposits/refunds, referenced interest, versioned agreement metadata, assets and approved depreciation/retirement are wired. Taxable disposals, approved payroll, full channel posting, historical migration and comprehensive operational certification remain."
   },
   "FIFO / FEFO": {
     "testCoverage": "Different receipt-date FIFO versus expiry-date FEFO allocations; expired lots quarantined; historical quantity/cost retained and exact pre-preparation restoration",
@@ -97,15 +97,15 @@
     "missingFunctionality": "Restored POS/bank routes enforce verified outlet/role scope and redact costs. Complete legacy route certification and organisation ownership migration remain."
   },
   "Investment and capital": {
-    "existingMasterImplementation": "src/services/pbos-capital-service.ts; src/components/pos/OriginalInvestmentAssets.tsx; src/components/pos/CanonicalCapitalModule.tsx",
-    "missingFunctionality": "Bank-funded capital/loan receipts, principal repayments/capital returns, refundable rental deposits and refunds, and actual referenced interest payments are wired. Contractual ownership/interest terms, verified ROI/ROE/payback reporting and historical migration remain implementation work.",
+    "existingMasterImplementation": "src/services/pbos-capital-service.ts; src/components/pos/OriginalInvestmentAssets.tsx; src/components/pos/CanonicalCapitalModule.tsx; src/services/pbos-capital-terms-service.ts",
+    "missingFunctionality": "Capital/loan receipts, principal recovery, refundable deposits/refunds, referenced interest payments and versioned agreement ownership/nominal-rate fields are wired. Verified ROI/ROE/payback reports, consolidated ownership administration, deposit forfeitures and historical migration remain.",
     "permissions": "Owner/accountant writes; scoped finance roles read; cashiers denied",
     "frontendRoute": "finance / capital_assets",
-    "canonicalFirestoreCollection": "pbosInvestments; pbosCapitalActions; pbosBankAccounts; pbosJournalEntries; pbosIdempotency; pbosInternalEvents",
+    "canonicalFirestoreCollection": "pbosInvestments; pbosCapitalActions; pbosBankAccounts; pbosJournalEntries; pbosIdempotency; pbosInternalEvents; pbosCapitalTerms",
     "wiringStatus": "PARTIAL",
-    "testCoverage": "Balanced capital, loan and refundable deposit postings; concurrent bounded principal/deposit recovery; separately referenced interest expense does not change principal; native duplicate interest-reference and refund races; verified UI/API/Firestore and outlet/role denial",
+    "testCoverage": "Balanced capital, loan and refundable deposit postings; concurrent bounded principal/deposit recovery; separately referenced interest expense does not change principal; native duplicate interest-reference and refund races; verified UI/API/Firestore and outlet/role denial; versioned agreement fields preserve funding and journal count; native concurrent agreement edits reject stale revisions and preserve principal recovery",
     "classification": "PARTIAL",
-    "backendApi": "GET and POST /api/v1/pbos/finance/capital; POST /api/v1/pbos/finance/capital/actions"
+    "backendApi": "GET and POST /api/v1/pbos/finance/capital; POST /api/v1/pbos/finance/capital/actions; POST /api/v1/pbos/finance/capital/terms"
   },
   "Fixed asset QR register": {
     "existingMasterImplementation": "src/services/pbos-capital-service.ts; src/components/pos/OriginalInvestmentAssets.tsx; src/components/pos/CanonicalCapitalModule.tsx; src/domain/pos/utils/assetDepreciation.ts",

@@ -283,6 +283,33 @@ test('deposit and interest forms post distinct accounting through native Firesto
   expect((await adapter.queryDocs<any>(C.capitalActions)).filter(r=>r.data.paymentReference==='NATIVE-INTEREST-VOUCHER')).toHaveLength(1);
 });
 
+test('agreement form versions source fields without a journal and native concurrent edits preserve principal recovery',async()=>{
+  cleanup();setAuthToken('finance-fixture-token');
+  const loan=(await adapter.queryDocs<any>(C.investments)).find(r=>r.data.investorName==='Native concurrent loan')!;
+  const bank=(await adapter.queryDocs<any>(C.bankAccounts)).find(r=>r.data.reference==='ui-finance-bank')!;
+  const before=(await adapter.queryDocs(C.journalEntries)).length;
+  render(<CanonicalCapitalModule organisationId={500} userRole="accountant"/>);
+  await screen.findByText('Investments, Capital & Fixed Assets Register');
+  fireEvent.change(screen.getByLabelText('Agreement funding record'),{target:{value:loan.id}});
+  fireEvent.change(screen.getByLabelText('Agreement reference'),{target:{value:'UI loan agreement'}});
+  fireEvent.change(screen.getByLabelText('Nominal loan interest in basis points'),{target:{value:'1250'}});
+  fireEvent.click(screen.getByRole('button',{name:'Approve agreement revision'}));
+  await screen.findByText('Agreement revision recorded. No financial charge generated.');
+  await screen.findByText(/UI loan agreement · Revision 1 · Approved by fixture-accountant/);
+  await screen.findByText(/Nominal agreement interest 12.5%/);
+  expect((await adapter.queryDocs(C.journalEntries)).length).toBe(before);
+  const headers={Authorization:'Bearer finance-fixture-token','Content-Type':'application/json'};
+  const post=async(path:string,body:unknown)=>{const response=await fetch(`/api/v1/pbos/finance/capital/${path}`,{method:'POST',headers,body:JSON.stringify(body)});return response.status;};
+  const terms={recordId:loan.id,expectedRevision:1,agreementReference:'Native signed amendment',ownershipBasisPoints:null,interestBasisPoints:1000};
+  const results=await Promise.all([post('terms',{...terms,idempotencyKey:'native-terms-amendment'}),post('actions',{kind:'LOAN_REPAYMENT',recordId:loan.id,idempotencyKey:'native-terms-repayment',amountPaise:1000,businessDate:'2005-01-05',reason:'Principal concurrent with agreement',bankAccountId:bank.id})]);
+  expect(results).toEqual([201,201]);
+  const current=await adapter.getDoc<any>(C.investments,loan.id);expect(current.termsRevision).toBe(2);expect(current.recoveredPaise).toBe(loan.data.recoveredPaise+1000);expect(current.interestRatePercent).toBe(10);
+  const edits=await Promise.all(['a','b'].map((key,i)=>post('terms',{...terms,idempotencyKey:`native-terms-editor-${key}`,expectedRevision:2,interestBasisPoints:800+i*100})));
+  expect(edits.sort()).toEqual([201,409]);
+  const history=(await adapter.queryDocs<any>(C.capitalTerms)).filter(r=>r.data.recordId===loan.id);expect(history).toHaveLength(3);expect(history.find(r=>r.data.revision===1)!.data.interestBasisPoints).toBe(1250);
+  const denied=await fetch('/api/v1/pbos/finance/capital/terms',{method:'POST',headers:{...headers,Authorization:'Bearer controlled-fixture-token'},body:JSON.stringify({...terms,idempotencyKey:'forged-cashier-terms'})});expect(denied.status).toBe(403);
+});
+
 test('original accounting UI shows reconciled posted profit for the selected period, including actual other income and depreciation',async()=>{
   cleanup();setAuthToken('finance-fixture-token');
   // Controlled reporting fixtures in the demo emulator. Real sale producer/credit-note costing is
