@@ -1,6 +1,6 @@
 {
   "checkpoint": "Production hardening and complete regression runner",
-  "completedAt": "2026-11-29T11:32:52.988Z",
+  "completedAt": "2026-11-29T14:55:16.937Z",
   "productionReady": false,
   "parity": {
     "total": 59,
@@ -10,7 +10,7 @@
   "fullRegression": {
     "command": "npm test",
     "allPassed": true,
-    "testedSourceSha256": "4164afdfbbff92bba03d0a565433a0fe5ef7bffa6f31711ae7f2ab9029d26b0d",
+    "testedSourceSha256": "86ed5db5835dff8a0899a03401b0ed77eb7edddb1ba26fba913e88e9ba637cb8",
     "sourceHashScope": "Copied non-documentation source/configuration/assets at run start",
     "phases": [
       {
@@ -18,13 +18,13 @@
         "exitCode": 0,
         "signal": null,
         "counts": {
-          "tests": 348,
-          "pass": 348,
+          "tests": 357,
+          "pass": 357,
           "fail": 0,
           "cancelled": 0,
           "skipped": 0
         },
-        "durationMs": 188424,
+        "durationMs": 192668,
         "log": "docs/parity/full-regression/node.log"
       },
       {
@@ -37,7 +37,7 @@
           "skipped": 0,
           "tests": 45
         },
-        "durationMs": 4860,
+        "durationMs": 4850,
         "log": "docs/parity/full-regression/vitest.log"
       },
       {
@@ -51,7 +51,7 @@
           "cancelled": 0,
           "skipped": 0
         },
-        "durationMs": 26169,
+        "durationMs": 24214,
         "log": "docs/parity/full-regression/firestore.log"
       },
       {
@@ -59,12 +59,12 @@
         "exitCode": 0,
         "signal": null,
         "counts": {
-          "pass": 10,
+          "pass": 12,
           "fail": 0,
           "skipped": 0,
-          "tests": 10
+          "tests": 12
         },
-        "durationMs": 27327,
+        "durationMs": 38895,
         "log": "docs/parity/full-regression/ui.log"
       },
       {
@@ -72,13 +72,14 @@
         "exitCode": 0,
         "signal": null,
         "counts": {
+          "tests": 0,
           "pass": 0,
           "fail": 0,
-          "skipped": 0,
-          "tests": 0
+          "skipped": 0
         },
-        "durationMs": 138413,
-        "log": "docs/parity/full-regression/build.log"
+        "durationMs": 205623,
+        "log": "docs/parity/full-regression/build.log",
+        "frozenSourcePackagingRetry": true
       },
       {
         "name": "startup",
@@ -90,13 +91,48 @@
           "fail": 0,
           "skipped": 0
         },
-        "durationMs": 8137,
-        "log": "docs/parity/full-regression/startup.log"
+        "durationMs": 15972,
+        "log": "docs/parity/full-regression/startup.log",
+        "frozenSourcePackagingRetry": true
       }
     ],
-    "tests": 411,
+    "tests": 422,
     "failures": 0,
-    "skipped": 0
+    "skipped": 0,
+    "packagingRetryHistory": [
+      {
+        "recordedAt": "2026-11-29T14:51:35.252Z",
+        "reason": "Frozen functional suites passed; build exceeded initial 240-second budget. Retry packaging without replacing the tested source.",
+        "phases": [
+          {
+            "name": "build",
+            "exitCode": 1,
+            "error": "Test phase exceeded its bounded execution deadline.",
+            "counts": {
+              "pass": 0,
+              "fail": 0,
+              "skipped": 0,
+              "tests": 0
+            },
+            "durationMs": 240268,
+            "log": "docs/parity/full-regression/build.log"
+          },
+          {
+            "name": "startup",
+            "exitCode": 1,
+            "signal": null,
+            "counts": {
+              "tests": 3,
+              "pass": 1,
+              "fail": 2,
+              "skipped": 0
+            },
+            "durationMs": 36355,
+            "log": "docs/parity/full-regression/startup.log"
+          }
+        ]
+      }
+    ]
   },
   "namedChecks": {
     "pbos": {
@@ -157,7 +193,8 @@
     "officialBranding": true,
     "unauthenticatedFinanceStatus": 401,
     "deployed": false,
-    "limits": "Smoke verifies startup and access denial, not authorized live Firestore connectivity or hardware. No port publishing or live credentials."
+    "limits": "Smoke verifies startup and access denial, not authorized live Firestore connectivity or hardware. No port publishing or live credentials.",
+    "sourceScope": "Prior a595395 image; current refund source separately tested with read-only mounts, not a newly built deployment image."
   },
   "wiringMap": [
     {
@@ -193,5 +230,7 @@
     "failures": 0,
     "skipped": 0,
     "scope": "Local image financial tests; credential tests used read-only mount of updated crypto source. No final updated image rebuild or deployment claimed."
-  }
+  },
+  "latestBatchEvidence": "docs/parity/refund-drawer-results.json",
+  "namedChecksScope": "Named commands and container image smoke are historical hardening checkpoint evidence; latest frozen finance snapshot is covered by the current full regression and refund-drawer evidence."
 }

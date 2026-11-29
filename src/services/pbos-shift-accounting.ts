@@ -1,3 +1,4 @@
+import { readShiftDrawerCash } from './pbos-shift-drawer.ts';
 import crypto from 'node:crypto';
 import { closeShiftBlind } from '../domain/pos/engines/shiftEngine.ts';
 import { createBalancedJournalEntry } from '../domain/pos/engines/accountingEngine.ts';
@@ -125,7 +126,7 @@ export async function closeCanonicalShift(adapter: PbosPersistenceAdapter, outle
     const active = await tx.get(C.activeShifts, cashierShiftKey(outletId, uid, org));
     if (active?.shiftId !== shift.id) reject('SHIFT_CONFLICT', 'Active shift changed.');
     const bills = (await tx.list<PbosBillRecord>(C.bills, { field: 'outletId', value: outletId })).filter(r => r.data.orgId === org);
-    if (bills.some(r => r.data.commercialSale?.shiftId === shift.id && r.data.paymentStatus !== 'confirmed')) reject('SHIFT_RECONCILIATION_REQUIRED', 'Resolve pending payments and refund cash attribution before closing this shift.');
+    if (bills.some(r => r.data.commercialSale?.shiftId === shift.id && !['confirmed','refunded'].includes(r.data.paymentStatus))) reject('SHIFT_RECONCILIATION_REQUIRED', 'Resolve pending payments before closing this shift.');
     const expenses = (await tx.list<PettyCashExpense & { outletId: string; orgId: number }>(C.pettyExpenses, { field: 'shiftId', value: shift.id }))
       .filter(r => r.data.orgId === org && r.data.outletId === outletId).map(r => r.data);
     if (expenses.some(e => e.approvalStatus === 'PENDING')) reject('PENDING_PETTY_APPROVAL', 'Resolve pending vouchers before closing.');
@@ -137,12 +138,10 @@ export async function closeCanonicalShift(adapter: PbosPersistenceAdapter, outle
     const posted = (await tx.list<any>(C.pettyCashEntries, { field: 'shiftId', value: shift.id }))
       .map(r => r.data).filter(e => e.orgId === org && e.outletId === outletId && !e.sourceVoucherId);
     const transfers = posted.filter(e => e.type === 'REPLENISH_TRANSFER');
-    const drawerTransfers = sumPaise(transfers.filter(e => e.sourceAccount === '1010').map(e => e.amountPaise));
     const pettyTransfers = sumPaise(transfers.map(e => e.amountPaise));
     const directExpenses = sumPaise(posted.filter(e => e.type === 'PETTY_EXPENSE').map(e => e.amountPaise));
-    const drawerExpenses = (await tx.list<any>(C.dailyExpenses,{field:'shiftId',value:shift.id})).map(r=>r.data)
-      .filter(e=>e.orgId===org && e.outletId===outletId && e.fundingAccountCode==='1010');
-    const expectedCash = BigInt(result.closedShift.expectedSalesCashPaise!) - requirePaise(drawerTransfers) - requirePaise(sumPaise(drawerExpenses.map(e=>e.amountPaise)));
+    const drawer = await readShiftDrawerCash(tx, shift);
+    const expectedCash = BigInt(drawer.availablePaise);
     const expectedPetty = BigInt(result.closedShift.expectedPettyCashPaise!) + requirePaise(pettyTransfers) - requirePaise(directExpenses);
     if (expectedCash < 0n || expectedPetty < 0n) reject('SHIFT_RECONCILIATION_REQUIRED', 'Posted transfers or expenses exceed the recorded shift funds.');
     result.closedShift.expectedSalesCashPaise = safeInteger(expectedCash);

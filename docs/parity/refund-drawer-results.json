@@ -1,0 +1,193 @@
+{
+  "checkpoint": "Batch B: refund-aware canonical drawer reconciliation",
+  "productionReady": false,
+  "status": "verified",
+  "parity": {
+    "total": 59,
+    "complete": 2,
+    "incomplete": 57
+  },
+  "sourcePaths": [
+    "baanusiv-ui/paanagam-ai-pos/src/engines/shiftEngine.ts",
+    "baanusiv-ui/paanagam-ai-pos/src/engines/accountingEngine.ts",
+    "baanusiv-ui/paanagam-ai-pos/src/components/PosBillingModule.tsx"
+  ],
+  "implementationPaths": [
+    "src/services/pbos-shift-drawer.ts",
+    "src/services/pbos-pos-service.ts",
+    "src/services/pbos-shift-accounting.ts",
+    "src/services/pbos-ledger-service.ts",
+    "src/components/pos/OriginalPosBilling.tsx",
+    "src/components/pos/OriginalFinanceAccounting.tsx"
+  ],
+  "apiRoutes": [
+    "POST /api/v1/pbos/pos/refunds",
+    "POST /api/v1/pbos/pos/shifts/close",
+    "POST /api/v1/pbos/finance/expenses"
+  ],
+  "canonicalCollections": [
+    "pbosCreditNotes",
+    "pbosBills",
+    "pbosJournalEntries",
+    "pbosGstRegisters",
+    "pbosStockMovements",
+    "pbosInventory",
+    "pbos_cashier_shifts",
+    "pbosDailyExpenses",
+    "pbos_petty_cash_entries"
+  ],
+  "focusedTests": {
+    "ledgerAndRefundPassed": 19,
+    "uiApiNativeFirestorePassed": 12,
+    "node24FinancialPassed": 25,
+    "lint": "passed",
+    "countsOverlap": true
+  },
+  "financialIntegrity": [
+    "Integer paise and BigInt sums; original POS and journal engines preserved",
+    "Original cash tenders remain drawer receipts after digital refunds",
+    "Cash refund amount debits original active drawer once with durable credit-note attribution",
+    "Sufficient funds and verified organisation/outlet/active-shift scope enforced before any refund writes",
+    "Refund/expense/close write the same shift revision, retaining native CAS protection",
+    "Blind cashier projections hide opening and expected balances",
+    "Closed historical drawer counts unchanged by later digital refunds",
+    "Unattributed historical refunds block cash operations pending reconciliation"
+  ],
+  "testCorrections": [
+    "Existing ledger fixtures now open the actual drawer before collecting/refunding cash; all financial assertions retained",
+    "Report-only UI invoice stub is removed after its test to prevent invalid fixture data entering later checkout analytics",
+    "A genuine accounting tab race no longer overrides a user-selected ledger when profitability coverage becomes unavailable"
+  ],
+  "remainingImplementation": [
+    "Cross-shift and later-day cash refund funding",
+    "Historical unlinked cash receipts and unattributed credit-note migration",
+    "All-channel sales ledger consolidation and loyalty reversal",
+    "Remaining 57 original feature rows"
+  ],
+  "operations": "No live migration, deployment, provider messages, money transfers or paid-service activation.",
+  "completedAt": "2026-11-29T14:55:16.937Z",
+  "fullRegression": {
+    "tests": 422,
+    "failures": 0,
+    "skipped": 0,
+    "testedSourceSha256": "86ed5db5835dff8a0899a03401b0ed77eb7edddb1ba26fba913e88e9ba637cb8",
+    "phases": [
+      {
+        "name": "node",
+        "exitCode": 0,
+        "signal": null,
+        "counts": {
+          "tests": 357,
+          "pass": 357,
+          "fail": 0,
+          "cancelled": 0,
+          "skipped": 0
+        },
+        "durationMs": 192668,
+        "log": "docs/parity/full-regression/node.log"
+      },
+      {
+        "name": "vitest",
+        "exitCode": 0,
+        "signal": null,
+        "counts": {
+          "pass": 45,
+          "fail": 0,
+          "skipped": 0,
+          "tests": 45
+        },
+        "durationMs": 4850,
+        "log": "docs/parity/full-regression/vitest.log"
+      },
+      {
+        "name": "firestore",
+        "exitCode": 0,
+        "signal": null,
+        "counts": {
+          "tests": 5,
+          "pass": 5,
+          "fail": 0,
+          "cancelled": 0,
+          "skipped": 0
+        },
+        "durationMs": 24214,
+        "log": "docs/parity/full-regression/firestore.log"
+      },
+      {
+        "name": "ui",
+        "exitCode": 0,
+        "signal": null,
+        "counts": {
+          "pass": 12,
+          "fail": 0,
+          "skipped": 0,
+          "tests": 12
+        },
+        "durationMs": 38895,
+        "log": "docs/parity/full-regression/ui.log"
+      },
+      {
+        "name": "build",
+        "exitCode": 0,
+        "signal": null,
+        "counts": {
+          "tests": 0,
+          "pass": 0,
+          "fail": 0,
+          "skipped": 0
+        },
+        "durationMs": 205623,
+        "log": "docs/parity/full-regression/build.log",
+        "frozenSourcePackagingRetry": true
+      },
+      {
+        "name": "startup",
+        "exitCode": 0,
+        "signal": null,
+        "counts": {
+          "tests": 3,
+          "pass": 3,
+          "fail": 0,
+          "skipped": 0
+        },
+        "durationMs": 15972,
+        "log": "docs/parity/full-regression/startup.log",
+        "frozenSourcePackagingRetry": true
+      }
+    ],
+    "packagingRetryHistory": [
+      {
+        "recordedAt": "2026-11-29T14:51:35.252Z",
+        "reason": "Frozen functional suites passed; build exceeded initial 240-second budget. Retry packaging without replacing the tested source.",
+        "phases": [
+          {
+            "name": "build",
+            "exitCode": 1,
+            "error": "Test phase exceeded its bounded execution deadline.",
+            "counts": {
+              "pass": 0,
+              "fail": 0,
+              "skipped": 0,
+              "tests": 0
+            },
+            "durationMs": 240268,
+            "log": "docs/parity/full-regression/build.log"
+          },
+          {
+            "name": "startup",
+            "exitCode": 1,
+            "signal": null,
+            "counts": {
+              "tests": 3,
+              "pass": 1,
+              "fail": 2,
+              "skipped": 0
+            },
+            "durationMs": 36355,
+            "log": "docs/parity/full-regression/startup.log"
+          }
+        ]
+      }
+    ]
+  }
+}

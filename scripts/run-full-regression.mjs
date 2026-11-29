@@ -71,7 +71,7 @@ for(const [name,command,args] of phases){
       if(process.platform==='win32')spawn('taskkill.exe',['/PID',String(child.pid),'/T','/F'],{stdio:'ignore',windowsHide:true});
       else child.kill('SIGKILL');
       resolve({exitCode:1,error:'Test phase exceeded its bounded execution deadline.'});
-    },name==='node'?720000:240000);
+    },name==='node'?720000:name==='build'?600000:240000);
     child.once('error',error=>{clearTimeout(timer);resolve({exitCode:1,error:error.message});});child.once('exit',(code,signal)=>{clearTimeout(timer);resolve({exitCode:code??1,signal});});
   });
   fs.closeSync(fd);

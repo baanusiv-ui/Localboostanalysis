@@ -1,3 +1,4 @@
+import { readShiftDrawerCash } from './pbos-shift-drawer.ts';
 import crypto from 'node:crypto';
 import { createBalancedJournalEntry, computeTrialBalance } from '../domain/pos/engines/accountingEngine.ts';
 import type { DailyExpense, JournalEntry } from '../domain/pos/types/domain.ts';
@@ -153,12 +154,8 @@ export async function recordDailyOperatingExpense(a: PbosPersistenceAdapter, c: 
       shift = normalizeCanonicalShift(raw);
       const pointer=await tx.get<any>(C.activeShifts,cashierShiftKey(c.outletId,shift.cashierUid,c.orgId));
       if(shift.id!==normalized.shiftId || pointer?.shiftId!==shift.id)fail('SHIFT_STATE_CONFLICT','Drawer identity requires reconciliation before recording a payment.');
-      const bills = (await tx.list<PbosBillRecord>(C.bills,{field:'outletId',value:c.outletId})).map(r=>r.data).filter(b=>sameScope(b,c) && b.commercialSale?.shiftId===shift.id);
-      if (bills.some(b=>b.paymentStatus==='refunded')) fail('SHIFT_RECONCILIATION_REQUIRED','Reconcile refund funding before recording another drawer payment.');
-      const cashSales = sumPaise(bills.filter(b=>b.paymentStatus==='confirmed').flatMap(b=>b.commercialSale!.paymentSplits.filter(p=>p.method==='CASH').map(p=>p.amountPaise)));
-      const priorExpenses = (await tx.list<any>(C.dailyExpenses,{field:'shiftId',value:shift.id})).map(r=>r.data).filter(e=>sameScope(e,c)&&e.fundingAccountCode==='1010');
-      const transfers = (await tx.list<any>(C.pettyCashEntries,{field:'shiftId',value:shift.id})).map(r=>r.data).filter(e=>sameScope(e,c)&&e.type==='REPLENISH_TRANSFER'&&e.sourceAccount==='1010');
-      const available = requirePaise(shift.openingCashPaise)+requirePaise(cashSales)-requirePaise(sumPaise(priorExpenses.map(e=>e.amountPaise)))-requirePaise(sumPaise(transfers.map(e=>e.amountPaise)));
+      const drawer = await readShiftDrawerCash(tx,shift);
+      const available = BigInt(drawer.availablePaise);
       if (requirePaise(input.amountPaise)>available) fail('INSUFFICIENT_DRAWER_CASH','Expense exceeds the recorded cash available in this drawer.');
     }
     const createdAt = new Date().toISOString(); const fundingAccountCode = input.funding === 'CASH' ? '1010' : '1030';

@@ -54,6 +54,7 @@ test('bank registration stores masked metadata without inventing a balance; bank
 
 async function paidFixture(pending=false){
   const a=createInMemoryPbosAdapter();const state=await getPbosOperationalState(outletId,{adapter:a});
+  await openCanonicalShift(a,outletId,'owner',{cashierUid:'cashier',cashierName:'Fixture cashier',deviceId:'ledger-fixture',openingCashPaise:0,openingPettyCashPaise:0,configuredPettyFloatPaise:0},11);
   const checkout={lines:[{sku:'PG-001',qty:1}],orderType:'TAKEAWAY' as const,discountPercent:0,tenders:[]};
   const total=priceCommercialCheckout(state.catalog,checkout,false).totals.totalPaise;
   const created=await recordBillAndRunWorkflows({orgId:11,outletId,createdByUid:'cashier',createdByRole:'cashier',items:checkout.lines,

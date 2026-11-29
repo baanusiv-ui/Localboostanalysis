@@ -1204,7 +1204,7 @@ export const OriginalPosBilling: React.FC<{ bindings: ReturnType<typeof useCanon
 
       {/* Returns & Refunds Modal */}
       {showRefundModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 overflow-y-auto">
+        <div role="dialog" aria-label="Returns and refunds" className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 overflow-y-auto">
           <div className="max-w-lg w-full rounded-2xl bg-white dark:bg-[#1D1716] border border-[#E6DDD0] dark:border-[#2E2422] p-6 space-y-4">
             <div className="flex items-center justify-between">
               <h3 className="text-base font-bold">POS Returns & Refunds (Stock + GL Reversal)</h3>
@@ -1214,8 +1214,8 @@ export const OriginalPosBilling: React.FC<{ bindings: ReturnType<typeof useCanon
             </div>
             <form onSubmit={handleProcessRefund} className="space-y-3 text-xs">
               <div>
-                <label className="block font-semibold text-[#6B5D57] mb-1">Select Paid Bill</label>
-                <select
+                <label htmlFor="refund-paid-bill" className="block font-semibold text-[#6B5D57] mb-1">Select Paid Bill</label>
+                <select id="refund-paid-bill"
                   value={refundSaleId}
                   onChange={(e) => setRefundSaleId(e.target.value)}
                   className="w-full rounded-lg border border-[#E6DDD0] dark:border-[#2E2422] bg-[#FAF6F0] dark:bg-[#261E1D] px-3 py-2 font-mono-tabular"

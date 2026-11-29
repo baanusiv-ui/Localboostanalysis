@@ -30,8 +30,8 @@ const nodeFetch = globalThis.fetch;
 beforeAll(async () => {
   Object.defineProperty(globalThis, 'crypto', { configurable: true, value: webcrypto });
   setPbosPersistenceAdapterForTests(adapter);
-  vi.spyOn(adminAuth, 'verifyIdToken').mockImplementation(async token => ({ uid: token === 'finance-fixture-token' ? 'fixture-accountant' : 'fixture-cashier', email: 'staff@fixture.test', email_verified: true } as any));
-  setAuthMemberResolverForTests(async ({uid}) => ({ organisationId: 500, role: uid === 'fixture-accountant' ? 'accountant' : 'cashier', assignedOutletIds: ['valayapatty-main'],
+  vi.spyOn(adminAuth, 'verifyIdToken').mockImplementation(async token => ({ uid: token === 'refund-manager-token' ? 'fixture-manager' : token === 'finance-fixture-token' ? 'fixture-accountant' : 'fixture-cashier', email: 'staff@fixture.test', email_verified: true } as any));
+  setAuthMemberResolverForTests(async ({uid}) => ({ organisationId: 500, role: uid === 'fixture-manager' ? 'manager' : uid === 'fixture-accountant' ? 'accountant' : 'cashier', assignedOutletIds: ['valayapatty-main'],
     authorizedOutletIds: ['valayapatty-main'], status: 'active' }));
   await db.recursiveDelete(db.collection(C.bills));
   const product = { id: 'UI-COFFEE', sku: 'UI-COFFEE', barcode: '', name: 'Acceptance coffee', tamilName: 'காபி', category: 'coffee',
@@ -346,6 +346,9 @@ test('original accounting UI shows reconciled posted profit for the selected per
   expect(result.nextElementSibling?.textContent?.replace(/\s/g,'')).toBe('₹51.00');
   expect(screen.getByText('Other Recorded Income').nextElementSibling?.textContent?.replace(/\s/g,'')).toBe('₹1.00');
   expect(screen.getByText('Less: Posted Depreciation').nextElementSibling?.textContent?.replace(/\s/g,'')).toBe('-₹10.00');
+  // This report-only stub is not a valid checkout invoice and must not leak into subsequent sale fixtures.
+  await adapter.deleteDoc(C.bills,'report-fixture');
+  await adapter.deleteDoc(C.gstRegisters,'report-fixture');
 });
 
 test('cash expense and blind close serialize on the same native Firestore drawer without partial expense journals',async()=>{
@@ -370,4 +373,37 @@ test('cash expense and blind close serialize on the same native Firestore drawer
     expect(expenses).toHaveLength(0);expect(expenseJournals).toHaveLength(0);expect(closed.expectedSalesCashPaise).toBe(10000);expect(closed.cashVariancePaise).toBe(-1500);
   }
   for(const row of await adapter.queryDocs<any>(C.journalEntries))expect(row.data.totalDebitPaise).toBe(row.data.totalCreditPaise);
+});
+
+test('original refund UI preserves digital refund drawer cash through API and native Firestore blind close',async()=>{
+ cleanup();setAuthToken('controlled-fixture-token');
+ const shift=await openCanonicalShift(adapter,'valayapatty-main','fixture-manager',{cashierUid:'fixture-cashier',cashierName:'Fixture cashier',deviceId:'refund-ui',openingCashPaise:10000,openingPettyCashPaise:0,configuredPettyFloatPaise:0},500);
+ const headers={Authorization:'Bearer controlled-fixture-token','Content-Type':'application/json','X-Organisation-Id':'500'};
+ const capture=await fetch('/api/v1/pbos/bills',{method:'POST',headers,body:JSON.stringify({outletId:'valayapatty-main',items:[{sku:'UI-COFFEE',qty:1}],paymentMode:'cash',paymentStatus:'confirmed',idempotencyKey:'refund-ui-capture',commercial:{lines:[{sku:'UI-COFFEE',qty:1}],orderType:'DINE_IN',discountPercent:0,tenders:[{method:'CASH',amountPaise:6000}]}})});
+ const captured=await capture.json();expect(capture.status,JSON.stringify(captured)).toBe(201);const {bill}=captured;
+ setAuthToken('refund-manager-token');render(<CanonicalPosBillingModule userRole="manager" />);
+ const returns=await screen.findByRole('button',{name:/Returns \(/});fireEvent.click(returns);
+ fireEvent.change(screen.getByLabelText('Select Paid Bill'),{target:{value:bill.billId}});
+ fireEvent.click(screen.getByRole('button',{name:'Process Refund & Post Reversal'}));
+ await screen.findByText(new RegExp(`Refund ${bill.billNumber} posted`));
+ const note=await adapter.getDoc<any>(C.creditNotes,bill.billId);expect(note).toMatchObject({refundMethod:'UPI',cashShiftId:null,drawerAttributionVersion:1,amountPaise:6000});
+ const response=await fetch('/api/v1/pbos/pos/shifts/close',{method:'POST',headers,body:JSON.stringify({shiftId:shift.id,aggregateCashPaise:16000,countedPettyCashPaise:0})});
+ expect(response.status).toBe(200);const blind=await response.json();expect(blind.cashVariancePaise).toBe(0);expect(blind.expectedCashPaise).toBeUndefined();
+ expect((await adapter.getDoc<any>(C.shifts,shift.id)).expectedSalesCashPaise).toBe(16000);cleanup();
+});
+
+test('native refund versus blind close race cannot debit a closed drawer or omit a committed cash refund',async()=>{
+ cleanup();const shift=await openCanonicalShift(adapter,'valayapatty-main','fixture-manager',{cashierUid:'fixture-cashier',cashierName:'Fixture cashier',deviceId:'refund-race',openingCashPaise:10000,openingPettyCashPaise:0,configuredPettyFloatPaise:0},500);
+ const headers={Authorization:'Bearer controlled-fixture-token','Content-Type':'application/json','X-Organisation-Id':'500'};
+ const capture=await fetch('/api/v1/pbos/bills',{method:'POST',headers,body:JSON.stringify({outletId:'valayapatty-main',items:[{sku:'UI-COFFEE',qty:1}],paymentMode:'cash',paymentStatus:'confirmed',idempotencyKey:'refund-close-race',commercial:{lines:[{sku:'UI-COFFEE',qty:1}],orderType:'DINE_IN',discountPercent:0,tenders:[{method:'CASH',amountPaise:6000}]}})});expect(capture.status).toBe(201);const {bill}=await capture.json();
+ const [refund,close]=await Promise.all([
+  fetch('/api/v1/pbos/pos/refunds',{method:'POST',headers:{...headers,Authorization:'Bearer finance-fixture-token'},body:JSON.stringify({billId:bill.billId,reason:'Native refund race',refundMethod:'CASH'})}),
+  fetch('/api/v1/pbos/pos/shifts/close',{method:'POST',headers,body:JSON.stringify({shiftId:shift.id,aggregateCashPaise:10000,countedPettyCashPaise:0})})
+ ]);
+ expect(close.status).toBe(200);expect([200,409]).toContain(refund.status);
+ const closed=await adapter.getDoc<any>(C.shifts,shift.id);const note=await adapter.getDoc<any>(C.creditNotes,bill.billId);
+ expect(closed.status).toBe('CLOSED');expect(closed.expectedSalesCashPaise).toBe(refund.status===200?10000:16000);
+ expect(Boolean(note)).toBe(refund.status===200);
+ if(note)expect(note.cashShiftId).toBe(shift.id);
+ const journal=await adapter.queryDocs<any>(C.journalEntries);for(const row of journal)expect(row.data.totalDebitPaise).toBe(row.data.totalCreditPaise);
 });

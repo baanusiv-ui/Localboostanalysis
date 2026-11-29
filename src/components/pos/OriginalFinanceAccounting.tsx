@@ -11,7 +11,7 @@ export const OriginalFinanceAccountingModule: React.FC<{ bindings: AccountingBin
   const { journalEntries, pnl, profitabilityAvailable } = bindings;
   const [tab, setTab] = useState<'PNL' | 'TRIAL' | 'LEDGER' | 'COA'>(profitabilityAvailable ? 'PNL' : 'TRIAL');
 
-  useEffect(() => { if (!profitabilityAvailable) setTab('TRIAL'); }, [profitabilityAvailable]);
+  useEffect(() => { if (!profitabilityAvailable) setTab(current => current === 'PNL' ? 'TRIAL' : current); }, [profitabilityAvailable]);
   const trial = useMemo(() => computeTrialBalance(journalEntries), [journalEntries]);
 
   return (

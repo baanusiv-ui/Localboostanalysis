@@ -1,3 +1,5 @@
+import { cashierShiftKey, normalizeCanonicalShift } from './pbos-shift-accounting.ts';
+import { readShiftDrawerCash } from './pbos-shift-drawer.ts';
 import { calculateBatchCostPaise, sumPaise, quantityToScaled, scaledToQuantity } from './pbos-exact-money.ts';
 import { splitGstPaise } from './pbos-exact-money.ts';
 import crypto from 'node:crypto';
@@ -81,7 +83,17 @@ export async function refundCommercialBill(adapter: PbosPersistenceAdapter, outl
     const sale = bill.commercialSale;
     if (!sale || bill.paymentStatus !== 'confirmed') throw new PbosPersistenceError('REFUND_STATE_CONFLICT', 'Only a paid canonical commercial bill can be refunded.', 409);
     const shift = sale.shiftId ? await tx.get<any>(C.shifts, sale.shiftId) : null;
-    if (shift && shift.outletId !== outletId) throw new PbosPersistenceError('REFUND_SHIFT_SCOPE_CONFLICT', 'Sale shift requires reconciliation.', 409);
+    if (shift && (shift.outletId !== outletId || (bill.orgId !== undefined && shift.orgId !== bill.orgId))) throw new PbosPersistenceError('REFUND_SHIFT_SCOPE_CONFLICT', 'Sale shift requires reconciliation.', 409);
+    // A refund debits the actual open sales drawer, never a closed historical count.
+    const cashShiftId = input.refundMethod === 'CASH' && sale.totalPaise > 0 ? sale.shiftId || null : null;
+    if (input.refundMethod === 'CASH' && sale.totalPaise > 0 && (sale.shiftId || orgId !== undefined)) {
+      if (!shift || shift.status !== 'OPEN') throw new PbosPersistenceError('OPEN_REFUND_DRAWER_REQUIRED', 'Cash refunds require the original open drawer; use an authorized digital refund or reconcile a later drawer separately.', 409);
+      const normalized = normalizeCanonicalShift(shift);
+      const pointer = await tx.get<any>(C.activeShifts, cashierShiftKey(outletId, normalized.cashierUid, normalized.orgId));
+      if (pointer?.shiftId !== normalized.id) throw new PbosPersistenceError('REFUND_SHIFT_SCOPE_CONFLICT', 'The refund drawer is no longer active.', 409);
+      const funds = await readShiftDrawerCash(tx, normalized);
+      if (funds.availablePaise < sale.totalPaise) throw new PbosPersistenceError('INSUFFICIENT_DRAWER_CASH', 'Refund exceeds the recorded cash available in this drawer.', 409);
+    }
     const restored = sale.kdsStatus === 'NEW' || sale.preparationStateAtCancel === 'NEW';
     const allBills = await tx.list<PbosBillRecord>(C.bills, { field: 'outletId', value: outletId });
     const allOrders = await tx.list<PbosOrderRecord>(C.orders, { field: 'outletId', value: outletId });
@@ -111,7 +123,7 @@ export async function refundCommercialBill(adapter: PbosPersistenceAdapter, outl
     const record: ReturnRefundRecord = { id: bill.billId, saleId: bill.billId, billNumber: bill.billNumber, branchId: outletId,
       reason: input.reason.trim().slice(0,500), refundMethod: input.refundMethod, amountPaise: sale.totalPaise,
       stockAction: restored ? 'STOCK_RESTORED' : 'WASTAGE_LOGGED', processedByUid: uid, processedByName: uid, createdAt: now };
-    tx.create(C.creditNotes, bill.billId, { ...record, outletId, ...(bill.orgId !== undefined ? { orgId: bill.orgId } : {}), creditNoteNumber: `CN-${bill.billNumber}` });
+    tx.create(C.creditNotes, bill.billId, { ...record, drawerAttributionVersion: 1, cashShiftId, outletId, ...(bill.orgId !== undefined ? { orgId: bill.orgId } : {}), creditNoteNumber: `CN-${bill.billNumber}` });
     tx.create(C.gstRegisters, `credit_${bill.billId}`, { outletId, ...(bill.orgId !== undefined ? { orgId: bill.orgId } : {}), billId: bill.billId, kind: 'credit_note',
       taxPaise: -sale.taxPaise, totalTaxPaise: -sale.taxPaise, cgstPaise: -splitGstPaise(sale.taxPaise).cgstPaise, sgstPaise: -splitGstPaise(sale.taxPaise).sgstPaise, netPaise: -(sale.totalPaise - sale.taxPaise), totalPaise: -sale.totalPaise, createdAt: now });
     const refundedBill: PbosBillRecord = { ...bill, paymentStatus: 'refunded', commercialSale: { ...sale,
