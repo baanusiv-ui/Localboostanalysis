@@ -219,6 +219,7 @@ const CanonicalPosBillingModule = lazy(() => import('./components/pos/CanonicalP
 const CanonicalBankReconciliationModule = lazy(() => import('./components/pos/CanonicalBankReconciliationModule').then((module) => ({ default: module.CanonicalBankReconciliationModule })));
 const CanonicalShiftModule = lazy(() => import('./components/pos/CanonicalShiftModule').then((module) => ({ default: module.CanonicalShiftModule })));
 const CanonicalAccountingModule = lazy(() => import('./components/pos/CanonicalAccountingModule').then((module) => ({ default: module.CanonicalAccountingModule })));
+const CanonicalCapitalModule = lazy(() => import('./components/pos/CanonicalCapitalModule').then(module => ({default:module.CanonicalCapitalModule})));
 const PublicWebsitePage = lazy(() =>
   import('./components/PublicWebsitePage').then((m) => ({
     default: m.PublicWebsitePage,
@@ -841,6 +842,8 @@ function AuthenticatedApp() {
         return <CanonicalAccountingModule key={`${me?.user.uid}:${me?.organisation.id}:${role}:ledger`} organisationId={me?.organisation.id} userRole={role} />;
       case 'finance:daily_expenses':
         return <CanonicalAccountingModule key={`${me?.user.uid}:${me?.organisation.id}:${role}:expenses`} organisationId={me?.organisation.id} userRole={role} view="expenses" />;
+      case 'finance:capital_assets':
+        return <CanonicalCapitalModule key={`${me?.user.uid}:${me?.organisation.id}:${role}:capital`} organisationId={me?.organisation.id} userRole={role}/>;
       case 'finance:financial_economics':
         return (
           <FinancialPerformanceUnitEconomics

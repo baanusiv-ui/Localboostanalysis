@@ -31,6 +31,7 @@ import { PbosPersistenceError, resolvePbosPersistenceAdapter } from '../services
 import { posWorkspace, holdCart, cancelHeldCart, refundCommercialBill, savePrinter, redactBillCosts } from '../services/pbos-pos-service.ts';
 import { importBankStatement } from '../services/pbos-bank-reconciliation.ts';
 import { getFinanceLedger, recordDailyOperatingExpense, registerBusinessBankAccount } from '../services/pbos-ledger-service.ts';
+import { getCapitalRegister, postCapitalRecord } from '../services/pbos-capital-service.ts';
 
 import { openCanonicalShift, submitPettyExpense, decidePettyExpense, closeCanonicalShift, blindShiftView, normalizeCanonicalShift } from '../services/pbos-shift-accounting.ts';
 import {
@@ -145,6 +146,14 @@ function requireBankApprover(req: AuthRequest, res: Response, next: NextFunction
   next();
 }
 function financeContext(req:AuthRequest) { return {orgId:req.organisationId!,outletId:req.outletId!,uid:req.user!.uid,role:req.memberRole!,assignedOutletIds:req.assignedOutletIds,authorizedOutletIds:req.authorizedOutletIds}; }
+pbosProtectedRouter.get('/finance/capital',requirePbosPermission('finance:read'),async(req:AuthRequest,res)=>{
+  try{res.json(await getCapitalRegister(resolvePbosPersistenceAdapter(req.idToken),financeContext(req)));}
+  catch(e:any){res.status(resolveRouteErrorStatus(e)).json({error:e.message,code:e.code});}
+});
+pbosProtectedRouter.post('/finance/capital',requirePbosPermission('finance:reconcile'),requireBankApprover,async(req:AuthRequest,res)=>{
+  try{res.status(201).json({record:await postCapitalRecord(resolvePbosPersistenceAdapter(req.idToken),financeContext(req),req.body)});}
+  catch(e:any){res.status(resolveRouteErrorStatus(e)).json({error:e.message,code:e.code});}
+});
 pbosProtectedRouter.get('/finance/ledger', requirePbosPermission('finance:read'), async (req: AuthRequest,res) => {
   try { res.json(await getFinanceLedger(resolvePbosPersistenceAdapter(req.idToken),financeContext(req),{
     from: req.query.from === undefined ? undefined : String(req.query.from), to: req.query.to === undefined ? undefined : String(req.query.to) })); }

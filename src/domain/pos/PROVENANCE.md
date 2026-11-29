@@ -17,3 +17,6 @@ adapts `src/components/OperationsModules.tsx`. Typed API bindings replace the gl
 uses scoped posted journals, recorded GST and immutable costing evidence; depreciation comes from posted
 entries. Source investment forecast defaults are outside these adapted components. Exports and report
 periods use the original POS IST calendar while retaining recorded timestamps.
+# Capital and fixed assets checkpoint
+
+`src/components/pos/OriginalInvestmentAssets.tsx` adapts `src/components/FinanceModules.tsx::InvestmentAssetsModule` from the pinned original POS source. Register cards and fields are retained with typed props instead of `useBusinessOS`. The source annual-profit floor and estimated ROI/ROE/payback cards are omitted. Canonical bank-funded capital, loan and acquisition postings live in `pbos-capital-service.ts`; QR symbols encode the scoped immutable asset identity. Ownership and interest terms remain null until a future approved contract workflow; no estimated terms are asserted.

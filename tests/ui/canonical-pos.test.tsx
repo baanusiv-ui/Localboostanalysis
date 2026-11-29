@@ -11,6 +11,7 @@ vi.mock('../../src/lib/firebase', () => ({ auth: { currentUser: { uid: 'fixture-
 import { CanonicalPosBillingModule } from '../../src/components/pos/CanonicalPosBillingModule';
 import { CanonicalShiftModule } from '../../src/components/pos/CanonicalShiftModule';
 import { CanonicalAccountingModule } from '../../src/components/pos/CanonicalAccountingModule';
+import { CanonicalCapitalModule } from '../../src/components/pos/CanonicalCapitalModule';
 import { openCanonicalShift } from '../../src/services/pbos-shift-accounting';
 import { createBalancedJournalEntry } from '../../src/domain/pos/engines/accountingEngine';
 import { pbosProtectedRouter } from '../../src/routes/pbos';
@@ -160,6 +161,28 @@ test('original expense and accounting UI registers scoped bank metadata and comm
   expect(deniedWrite.status).toBe(403);expect((await adapter.queryDocs(C.dailyExpenses)).length).toBe(expenseCountBefore);
   const other=await fetch('/api/v1/pbos/finance/ledger?outletId=other-outlet',{headers:{Authorization:'Bearer finance-fixture-token'}});
   expect(other.status).toBe(403);
+});
+
+test('capital form posts an asset through verified HTTP and native Firestore with a stable QR label and protected writes',async()=>{
+  cleanup();setAuthToken('finance-fixture-token');
+  render(<CanonicalCapitalModule organisationId={500} userRole="accountant"/>);
+  await screen.findByText('Investments, Capital & Fixed Assets Register');
+  const bank=(await adapter.queryDocs<any>(C.bankAccounts)).find(r=>r.data.reference==='ui-finance-bank')!;
+  fireEvent.change(screen.getByLabelText('Posting type'),{target:{value:'ASSET_PURCHASE'}});
+  fireEvent.change(screen.getByLabelText('Name'),{target:{value:'UI freezer'}});
+  fireEvent.change(screen.getByLabelText('Amount in rupees'),{target:{value:'1000.01'}});
+  fireEvent.change(screen.getByLabelText('Bank account'),{target:{value:bank.id}});
+  fireEvent.change(screen.getByLabelText('Asset category'),{target:{value:'Refrigeration'}});
+  fireEvent.click(screen.getByRole('button',{name:'Post capital or asset entry'}));
+  await screen.findByText('Register and balanced journal posted.');
+  const qr=await screen.findByRole('img',{name:'Asset QR for UI freezer'});
+  expect(qr.getAttribute('src')).toMatch(/^data:image\/svg\+xml/);
+  const rows=(await adapter.queryDocs<any>(C.fixedAssets)).filter(r=>r.data.name==='UI freezer');expect(rows).toHaveLength(1);
+  expect(rows[0].data.purchaseCostPaise).toBe(100001);expect(rows[0].data.orgId).toBe(500);expect(rows[0].data.accumulatedDepreciationPaise).toBe(0);
+  const journal=await adapter.getDoc<any>(C.journalEntries,rows[0].data.journalId);
+  expect(journal.totalDebitPaise).toBe(100001);expect(journal.totalCreditPaise).toBe(100001);expect(journal.lines[0].accountCode).toBe('1500');
+  const denied=await fetch('/api/v1/pbos/finance/capital',{method:'POST',headers:{Authorization:'Bearer controlled-fixture-token','Content-Type':'application/json'},body:JSON.stringify({})});expect(denied.status).toBe(403);
+  const other=await fetch('/api/v1/pbos/finance/capital?outletId=other-outlet',{headers:{Authorization:'Bearer finance-fixture-token'}});expect(other.status).toBe(403);
 });
 
 test('original accounting UI shows reconciled posted profit for the selected period, including actual other income and depreciation',async()=>{

@@ -159,3 +159,12 @@ and each remaining baseline defect remain tracked; this checkpoint is not produc
 | G1 | PARTIAL — pricing patch and CI committed; RBAC, bank and shift integration outstanding | [Actions](https://github.com/baanusiv-ui/Localboostanalysis/actions) / 813954c62b70e16429433f688429ef300cba69af |
 
 No fresh passing CI evidence has been verified. No production deployment authorized.
+# Batch B capital and fixed asset checkpoint
+
+The original `FinanceModules.tsx::InvestmentAssetsModule` register is now exposed at `finance / capital_assets` through `CanonicalCapitalModule` and typed `OriginalInvestmentAssets` props. There is no second application store. `GET /api/v1/pbos/finance/capital` reads only verified organisation/outlet records. `POST` on the same route requires owner/accountant authorization and atomically creates the investment or asset, journal, idempotency record and audit event.
+
+Owner/partner contributions debit bank account 1030 and credit equity 3000. Business loan receipts credit liability 2300. Asset acquisition debits 1500 and credits 1030; acquisition amounts are recorded capitalized costs without invented input-GST credits. Bank reference metadata must already belong to this outlet. These are accounting records, not transfers or claims of live bank balances. Cash drawer funding and rental deposits are not silently routed through this bank-only workflow.
+
+Records use integer paise, validated calendar dates, immutable operation keys and payload fingerprints. A key cannot change between capital and asset posting types. A new asset starts with zero accumulated depreciation, an explicit useful-life/method selection, optional actual warranty and a durable scoped QR identity rendered as an actual SVG QR symbol. The original assumed annual-profit floor is removed; ownership/interest terms are null rather than invented values. No source seed data is copied.
+
+These two feature rows move from MISSING to PARTIAL. Total parity remains **2 COMPLETE / 57 incomplete**. Drawings, loan repayments, contractual terms, verified investment-return analytics, approved depreciation schedules/postings, custody/disposal/maintenance integration, scan-to-record workflow and physical label acceptance remain unfinished implementation. Historical opening balances require reviewed migration. This is not full Batch B completion or production readiness.

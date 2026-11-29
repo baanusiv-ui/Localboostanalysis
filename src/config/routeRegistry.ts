@@ -89,6 +89,7 @@ export const ROUTE_REGISTRY: Record<string, RouteRegistryEntry> = {
   // 5. Finance (5)
   'finance:accounting_ledger': { routeId: 'finance:accounting_ledger', section: 'finance', subTab: 'accounting_ledger', label: 'Accounting & General Ledger', mappedComponents: ['CanonicalAccountingModule'] },
   'finance:daily_expenses': { routeId: 'finance:daily_expenses', section: 'finance', subTab: 'daily_expenses', label: 'Daily Operating Expenses', mappedComponents: ['CanonicalAccountingModule'] },
+  'finance:capital_assets': { routeId: 'finance:capital_assets', section: 'finance', subTab: 'capital_assets', label: 'Capital & Fixed Assets', mappedComponents: ['CanonicalCapitalModule'] },
   'finance:bank_reconciliation': { routeId: 'finance:bank_reconciliation', section: 'finance', subTab: 'bank_reconciliation', label: 'Bank Reconciliation', mappedComponents: ['CanonicalBankReconciliationModule'] },
   'finance:gst_reconciliation': {
     routeId: 'finance:gst_reconciliation',

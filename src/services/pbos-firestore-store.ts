@@ -40,6 +40,8 @@ export const PBOS_FIRESTORE_COLLECTIONS = {
   activeShifts: 'pbos_cashier_shifts',
   pettyExpenses: 'pbosPettyExpenses',
   dailyExpenses: 'pbosDailyExpenses',
+  investments: 'pbosInvestments',
+  fixedAssets: 'pbosFixedAssets',
   receiptIntents: 'pbosReceiptIntents',
   receiptProviderEvents: 'pbosReceiptProviderEvents',
   heldBills: 'pbosHeldBills',

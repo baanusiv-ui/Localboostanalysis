@@ -1,0 +1,66 @@
+{
+  "checkpoint": "Batch B bank-funded capital and fixed asset acquisition registers",
+  "date": "2026-11-29",
+  "productionReady": false,
+  "parity": {
+    "incomplete": 57,
+    "total": 59,
+    "complete": 2
+  },
+  "source": "baanusiv-ui/paanagam-ai-pos@c29e923a4c6134b9fddd0bfacb7490b06ecf0606:src/components/FinanceModules.tsx::InvestmentAssetsModule",
+  "implementation": [
+    "src/services/pbos-capital-service.ts",
+    "src/components/pos/OriginalInvestmentAssets.tsx",
+    "src/components/pos/CanonicalCapitalModule.tsx"
+  ],
+  "route": "finance / capital_assets",
+  "apis": [
+    "GET /api/v1/pbos/finance/capital",
+    "POST /api/v1/pbos/finance/capital"
+  ],
+  "collections": [
+    "pbosInvestments",
+    "pbosFixedAssets",
+    "pbosBankAccounts",
+    "pbosJournalEntries",
+    "pbosIdempotency",
+    "pbosInternalEvents"
+  ],
+  "tests": {
+    "existingPbos": {
+      "failed": 0,
+      "passed": 31,
+      "log": "phase2-capital-existing.log"
+    },
+    "targetedAndNavigation": {
+      "failed": 0,
+      "passed": 64,
+      "log": "phase2-capital-services.log"
+    },
+    "uiApiNativeFirestore": {
+      "failed": 0,
+      "note": "Sandboxed Firebase startup stalled; stopped that attempt and ran local demo emulator with authorized process access.",
+      "passed": 6,
+      "log": "phase2-capital-ui.log",
+      "project": "demo-pbos-ui-acceptance"
+    },
+    "build": "passed",
+    "lint": "passed"
+  },
+  "integrity": [
+    "Bank-funded transactions and balanced journals commit atomically",
+    "Same-key concurrent receipt once; changed-kind retries conflict",
+    "Owner/accountant writes; cashier and other-outlet denial verified",
+    "Unknown ownership and interest terms null; no assumed ROI or profit floor",
+    "New acquisition depreciation starts at zero; no estimated depreciation posting",
+    "Scoped durable QR payload rendered as an actual SVG symbol",
+    "No bank balance or external transfer inferred from registry metadata"
+  ],
+  "remaining": [
+    "Capital drawings, repayments, rental deposits and contractual terms",
+    "Approved depreciation, custody, disposal and maintenance integration",
+    "Scan-to-record flow, physical labels and historical migration",
+    "All other incomplete matrix rows and full baseline regression investigation"
+  ],
+  "productionOperations": "No live migration, deployment, provider messages or paid services"
+}
