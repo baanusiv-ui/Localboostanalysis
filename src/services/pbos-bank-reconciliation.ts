@@ -8,7 +8,8 @@ import type { PbosBillRecord } from './pbos-internal-workflows.ts';
 
 /** Statements are imported explicitly; a statement balance is never invented from sales. */
 export async function importBankStatement(adapter: PbosPersistenceAdapter, outletId: string, uid: string,
-  rows: Array<Pick<BankTransaction, 'bankAccountId' | 'date' | 'utr' | 'description' | 'amountPaise' | 'direction'>>) {
+  rows: Array<Pick<BankTransaction, 'bankAccountId' | 'date' | 'utr' | 'description' | 'amountPaise' | 'direction'>>, context?: FinanceContext) {
+  if (context) { assertFinanceScope(context,['owner','accountant']); if(context.outletId!==outletId||context.uid!==uid) throw new PbosPersistenceError('FINANCE_SCOPE_DENIED','Scope mismatch',403); }
   if (!Array.isArray(rows) || !rows.length || rows.length > 100) throw new PbosPersistenceError('INVALID_STATEMENT', 'Import 1–100 statement rows.', 422);
   for (const row of rows) if (!row.utr || !row.bankAccountId || !/^\d{4}-\d{2}-\d{2}$/.test(row.date) ||
     !Number.isSafeInteger(row.amountPaise) || row.amountPaise <= 0 || !['CREDIT','DEBIT'].includes(row.direction)) {
@@ -19,14 +20,14 @@ export async function importBankStatement(adapter: PbosPersistenceAdapter, outle
     const pending: Array<{ id: string; row: typeof rows[number] }> = [];
     const seen = new Set<string>();
     for (const row of rows) {
-      const id = crypto.createHash('sha256').update(JSON.stringify([outletId, row.bankAccountId, row.utr, row.direction])).digest('hex');
+      const id = crypto.createHash('sha256').update(JSON.stringify([...(context?[context.orgId]:[]),outletId, row.bankAccountId, row.utr, row.direction])).digest('hex');
       if (seen.has(id)) throw new PbosPersistenceError('DUPLICATE_STATEMENT_ROW', 'Duplicate UTR in import.', 409);
       seen.add(id);
       const prior = await tx.get<BankTransaction & { outletId: string }>(C.bankTransactions, id);
       if (prior && (prior.amountPaise !== row.amountPaise || prior.date !== row.date)) throw new PbosPersistenceError('STATEMENT_CONFLICT', 'Previously imported UTR has different values.', 409);
       if (!prior) pending.push({ id, row });
     }
-    for (const { id, row } of pending) { tx.create(C.bankTransactions, id, { ...row, id, outletId, status: 'UNMATCHED', importedByUid: uid }); inserted++; }
+    for (const { id, row } of pending) { tx.create(C.bankTransactions, id, { ...row, id, outletId, ...(context?{orgId:context.orgId}:{}), status: 'UNMATCHED', importedByUid: uid }); inserted++; }
     return { inserted, duplicates: rows.length - inserted };
   });
 }

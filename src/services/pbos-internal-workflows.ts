@@ -1,4 +1,4 @@
-import { splitGstPaise } from './pbos-exact-money.ts';
+import { quantityToScaled, scaledToQuantity, calculateBatchCostPaise, sumPaise, calculateExactGst, splitGstPaise } from './pbos-exact-money.ts';
 /**
  * Paanagam Business OS (PBOS) — Unified Internal Event & Workflow Engine
  *
@@ -96,6 +96,7 @@ export type PbosWhatsappReceiptStatus =
   | 'skipped_no_opt_in';
 
 export interface PbosBillRecord {
+  orgId?: number;
   costingStatus?: 'complete' | 'incomplete';
   commercialSale?: Sale;
   inventoryAllocations?: Array<{ ingredientCode: string; lotId: string; quantity: number; unitCostInr: number; purchasedAt: string; expiryDate: string }>;
@@ -924,27 +925,28 @@ function deductFifoFromBatch(
   updated.lots.sort((a, b) => (updated.rotationPolicy === 'FEFO'
     ? String(a.expiryDate || '9999').localeCompare(String(b.expiryDate || '9999')) : 0)
     || String(a.purchasedAt).localeCompare(String(b.purchasedAt)) || a.lotId.localeCompare(b.lotId));
-  let remaining = Math.round(quantityToDeduct * 10000) / 10000;
+  let remaining = quantityToScaled(quantityToDeduct);
 
   for (const lot of updated.lots) {
     if (lot.expiryDate && lot.expiryDate.slice(0, 10) < nowIso.slice(0, 10)) continue;
-    if (remaining <= 0) break;
-    const take = Math.min(lot.quantity, remaining);
-    lot.quantity = Math.round((lot.quantity - take) * 10000) / 10000;
-    remaining = Math.round((remaining - take) * 10000) / 10000;
+    if (remaining <= 0n) break;
+    const available = quantityToScaled(lot.quantity);
+    const take = available < remaining ? available : remaining;
+    lot.quantity = scaledToQuantity(available-take);
+    remaining -= take;
   }
 
-  if (remaining > 0.0001) {
+  if (remaining > 0n) {
     throw new PbosPersistenceError(
       'INSUFFICIENT_STOCK',
-      `Insufficient FIFO stock for ${updated.ingredientName} (${updated.ingredientCode}): short by ${remaining} ${updated.unit}.`,
+      `Insufficient FIFO stock for ${updated.ingredientName} (${updated.ingredientCode}): short by ${scaledToQuantity(remaining)} ${updated.unit}.`,
       409
     );
   }
 
   updated.lots = updated.lots.filter((l) => l.quantity > 0);
   updated.totalQuantity =
-    Math.round(updated.lots.filter((lot) => !lot.expiryDate || lot.expiryDate.slice(0,10) >= nowIso.slice(0,10)).reduce((sum, l) => sum + l.quantity, 0) * 1000) / 1000;
+    scaledToQuantity(updated.lots.filter((lot) => !lot.expiryDate || lot.expiryDate.slice(0,10) >= nowIso.slice(0,10)).reduce((sum,l)=>sum+quantityToScaled(l.quantity),0n));
   updated.quarantinedQuantity = updated.lots.filter((lot) => lot.expiryDate && lot.expiryDate.slice(0,10) < nowIso.slice(0,10)).reduce((sum,lot) => sum + lot.quantity, 0);
   updated.updatedAt = nowIso;
   return updated;
@@ -980,6 +982,7 @@ export async function recordBillAndRunWorkflows(params: {
   deductInventory?: boolean;
   commercial?: CommercialCheckout;
   createdByUid?: string;
+  orgId?: number;
   adapter?: PbosPersistenceAdapter;
   whatsappDispatcher?: PbosWhatsappDispatcherFn;
   idToken?: string;
@@ -1047,11 +1050,21 @@ export async function recordBillAndRunWorkflows(params: {
 
   // Step 2: Single Atomic Firestore Transaction
   const txOutcome = await adapter.runTransaction(async (tx: PbosTransactionContext) => {
+    let verifiedShiftId = '';
+    if (params.orgId !== undefined && params.createdByUid) {
+      const lock = crypto.createHash('sha256').update(JSON.stringify([params.orgId,outletId,params.createdByUid])).digest('hex');
+      const active = await tx.get<any>(C.cashierShifts,'active_'+lock);
+      if (active) {
+        const shift = await tx.get<any>(C.cashierShifts,active.shiftId);
+        if (!shift || shift.orgId!==params.orgId || shift.outletId!==outletId || shift.cashierId!==params.createdByUid || shift.status!=='OPEN') throw new PbosPersistenceError('SHIFT_SCOPE_DENIED','Invalid active shift',403);
+        verifiedShiftId=active.shiftId;
+      }
+    }
     const existingIdem = await tx.get<{ entityId: string }>(C.idempotency, idempotencyKey);
     if (existingIdem?.entityId) {
       const existingBill = await tx.get<PbosBillRecord>(C.bills, existingIdem.entityId);
       if (existingBill) {
-        if (existingBill.outletId !== outletId) {
+        if (existingBill.outletId !== outletId || (params.orgId !== undefined && existingBill.orgId !== params.orgId)) {
           throw new PbosPersistenceError('IDEMPOTENCY_OUTLET_CONFLICT', 'This bill key belongs to another outlet.', 409);
         }
         const allBills = (
@@ -1186,10 +1199,10 @@ export async function recordBillAndRunWorkflows(params: {
           const deducted = deductFifoFromBatch(currentBatch, neededQty, nowIso);
           for (const lot of currentBatch.lots) {
             const remaining = deducted.lots.find((next) => next.lotId === lot.lotId)?.quantity || 0;
-            const quantity = Math.round((lot.quantity - remaining) * 10000) / 10000;
+            const quantity = scaledToQuantity(quantityToScaled(lot.quantity)-quantityToScaled(remaining));
             if (quantity > 0) {
               allocations.push({ ingredientCode: bom.ingredientCode, ...lot, quantity });
-              lineCosts.set(lineIndex, (lineCosts.get(lineIndex) || 0) + Math.round(quantity * lot.unitCostInr * 100));
+              lineCosts.set(lineIndex, sumPaise([lineCosts.get(lineIndex) || 0,calculateBatchCostPaise(quantity,lot.unitCostInr)]));
             }
           }
           modifiedBatches.set(bom.ingredientCode, deducted);
@@ -1252,6 +1265,7 @@ export async function recordBillAndRunWorkflows(params: {
       billId,
       billNumber,
       outletId,
+      ...(params.orgId !== undefined ? {orgId:params.orgId}:{}),
       orderId: params.orderId || (commercial ? `ORD-${billId}` : null),
       sourceChannel: params.sourceChannel || 'pos_counter',
       paymentMode: params.paymentMode,
@@ -1280,10 +1294,10 @@ export async function recordBillAndRunWorkflows(params: {
     };
     if (commercial) {
       const sale: Sale = {
-        id: billId, txId: idempotencyKey, billNumber, branchId: outletId, shiftId: '',
+        id: billId, txId: idempotencyKey, billNumber, branchId: outletId, shiftId: verifiedShiftId,
         cashierUid: params.createdByUid || '', cashierName: params.createdByRole || '',
         orderType: params.commercial!.orderType, tableNumber: params.commercial!.tableNumber || '',
-        ...commercial.totals, cogsPaise: allocations.reduce((sum, lot) => sum + Math.round(lot.quantity * lot.unitCostInr * 100), 0), paymentMethod: commercial.payment.paymentMethod,
+        ...commercial.totals, cogsPaise: sumPaise(allocations.map(lot=>calculateBatchCostPaise(lot.quantity,lot.unitCostInr))), paymentMethod: commercial.payment.paymentMethod,
         paymentSplits: commercial.tenders, paymentStatus: paymentStatus === 'confirmed' ? 'PAID' : 'CREDIT',
         kdsStatus: 'NEW', createdAt: nowIso,
       };
@@ -1824,6 +1838,7 @@ export async function syncOfflineBillsBatch(params: {
  */
 export async function recordPurchaseAndAddFifoLot(params: {
   outletId?: string;
+  inputGstRatePct?: number;
   ingredientCode: string;
   quantityPurchased: number;
   unitCostInr: number;
@@ -1876,7 +1891,9 @@ export async function recordPurchaseAndAddFifoLot(params: {
     updatedBatch.updatedAt = nowIso;
     tx.set(C.inventory, docId, updatedBatch);
 
-    const purchase: PbosPurchaseRecord = {
+    const inputGst = calculateExactGst(calculateBatchCostPaise(qty,cost),params.inputGstRatePct ?? 0,false);
+    const purchase: PbosPurchaseRecord & { inputGst: typeof inputGst } = {
+      inputGst,
       purchaseId,
       outletId,
       ingredientCode: updatedBatch.ingredientCode,
@@ -1885,7 +1902,7 @@ export async function recordPurchaseAndAddFifoLot(params: {
       quantityPurchased: qty,
       unit: updatedBatch.unit,
       unitCostInr: cost,
-      totalCostInr: Math.round(qty * cost * 100) / 100,
+      totalCostInr: inputGst.taxablePaise / 100,
       supplierName: String(params.supplierName || 'Verified Supplier').trim().slice(0, 120),
       invoiceRef: String(params.invoiceRef || purchaseId).trim().slice(0, 80),
       expiryDate: params.expiryDate,

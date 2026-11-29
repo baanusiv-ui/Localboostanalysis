@@ -1,3 +1,4 @@
+import { createBalancedJournalEntry } from '../domain/pos/engines/accountingEngine.ts';
 import crypto from 'node:crypto';
 import { PBOS_FIRESTORE_COLLECTIONS as C, PbosPersistenceError, type PbosPersistenceAdapter } from './pbos-firestore-store.ts';
 import { requirePaise, sumPaise } from './pbos-exact-money.ts';
@@ -12,6 +13,8 @@ export async function recordPettyCashEntry(a:PbosPersistenceAdapter,c:FinanceCon
  const rows=(await tx.list<any>(C.pettyCashEntries,{field:'outletId',value:c.outletId})).map(x=>x.data).filter(x=>sameScope(x,c));
  const row={orgId:c.orgId,outletId:c.outletId,type:input.type,amountPaise:input.amountPaise,sourceAccount:input.sourceAccount,category:input.category||'',note:input.note||'',shiftId:input.shiftId||null,createdBy:c.uid,createdAt:new Date().toISOString()};
  const all=[...rows,row];const totalExpensesPaise=sumPaise(all.filter(x=>x.type==='PETTY_EXPENSE').map(x=>x.amountPaise));const replenished=sumPaise(all.filter(x=>x.type==='REPLENISH_TRANSFER').map(x=>x.amountPaise));if(totalExpensesPaise>replenished)throw new PbosPersistenceError('INSUFFICIENT_PETTY_CASH','Insufficient petty cash',409);
- tx.create(C.pettyCashEntries,id,row);return {entryId:id,...row,totalExpensesPaise,balancePaise:replenished-totalExpensesPaise};
+ const transfer=input.type==='REPLENISH_TRANSFER';
+ const journal=createBalancedJournalEntry({id:'petty_'+id,branchId:c.outletId,referenceId:id,narration:input.type,postedBy:c.uid,lines:[{accountCode:transfer?'1020':'6400',accountName:transfer?'Petty Cash':'Operating Expenses',debitPaise:input.amountPaise,creditPaise:0},{accountCode:input.sourceAccount,accountName:input.sourceAccount==='1010'?'Sales Drawer':input.sourceAccount==='1030'?'Business Bank':'Petty Cash',debitPaise:0,creditPaise:input.amountPaise}]});
+ tx.create(C.journalEntries,journal.id,{...journal,orgId:c.orgId,outletId:c.outletId});tx.create(C.pettyCashEntries,id,row);return {entryId:id,...row,totalExpensesPaise,balancePaise:replenished-totalExpensesPaise};
  });
 }

@@ -29,7 +29,7 @@ import {
 } from '../lib/pbos-rbac.ts';
 import { PbosPersistenceError, resolvePbosPersistenceAdapter } from '../services/pbos-firestore-store.ts';
 import { posWorkspace, holdCart, cancelHeldCart, refundCommercialBill, savePrinter, redactBillCosts } from '../services/pbos-pos-service.ts';
-import { importBankStatement, matchBankSettlement } from '../services/pbos-bank-reconciliation.ts';
+import { importBankStatement } from '../services/pbos-bank-reconciliation.ts';
 import {
   adjustInventoryAndSyncWebsite,
   confirmBillPayment,
@@ -43,7 +43,6 @@ import {
   recordBillAndRunWorkflows,
   requestBillReceipt,
   recordPurchaseAndAddFifoLot,
-  recordShiftClosing,
   retryFailedReceiptDispatches,
   submitPublicWebsiteOrder,
   syncOfflineBillsBatch,
@@ -156,11 +155,11 @@ pbosProtectedRouter.get('/pos/bank-reconciliation', requirePbosPermission('finan
   }); } catch (err: any) { res.status(resolveRouteErrorStatus(err, 503)).json({ error: err.message }); }
 });
 pbosProtectedRouter.post('/pos/bank-statement', requirePbosPermission('finance:reconcile'), requireBankApprover, async (req: AuthRequest, res) => {
-  try { res.json(await importBankStatement(resolvePbosPersistenceAdapter(req.idToken), req.outletId!, req.user!.uid, req.body?.rows)); }
+  try { res.json(await importBankStatement(resolvePbosPersistenceAdapter(req.idToken), req.outletId!, req.user!.uid, req.body?.rows, financeContext(req))); }
   catch (err: any) { res.status(resolveRouteErrorStatus(err, 400)).json({ error: err.message, code: err.code }); }
 });
 pbosProtectedRouter.post('/pos/bank-match', requirePbosPermission('finance:reconcile'), requireBankApprover, async (req: AuthRequest, res) => {
-  try { res.json(await matchBankSettlement(resolvePbosPersistenceAdapter(req.idToken), req.outletId!, req.user!.uid, req.body?.statementId, req.body?.billIds)); }
+  try { res.json(await reconcileBankBatch(resolvePbosPersistenceAdapter(req.idToken),financeContext(req),req.body)); }
   catch (err: any) { res.status(resolveRouteErrorStatus(err, 400)).json({ error: err.message, code: err.code }); }
 });
 
@@ -289,6 +288,7 @@ pbosProtectedRouter.post('/bills', requirePbosPermission('billing:create'), asyn
       clientReference: req.body?.clientReference,
       createdByRole: req.memberRole!,
       createdByUid: req.user!.uid,
+      orgId: req.organisationId!,
       commercial: req.body?.commercial,
       offlineCreatedAt: req.body?.offlineCreatedAt || null,
       idToken: req.idToken,
@@ -476,6 +476,7 @@ pbosProtectedRouter.post(
         outletId,
         ingredientCode: String(req.body?.ingredientCode || ''),
         quantityPurchased: Number(req.body?.quantityPurchased || 0),
+        inputGstRatePct: req.body?.inputGstRatePct,
         unitCostInr: Number(req.body?.unitCostInr || 0),
         supplierName: String(req.body?.supplierName || ''),
         invoiceRef: String(req.body?.invoiceRef || ''),
@@ -578,27 +579,8 @@ pbosProtectedRouter.post(
   async (req: AuthRequest, res: Response) => {
     try {
       const outletId = req.outletId!;
-      const record = await recordShiftClosing({
-        outletId,
-        closedByRole: req.memberRole!,
-        closedByName: String(req.user?.name || req.user?.email || 'Staff'),
-        declaredCashInr: Number(req.body?.declaredCashInr || 0),
-        idToken: req.idToken,
-      });
-
-      if (!canViewRestrictedFinancials(req.memberRole)) {
-        return res.status(201).json({
-          ok: true,
-          blindSubmission: true,
-          shiftId: record.shiftId,
-          shiftDate: record.shiftDate,
-          declaredCashInr: record.declaredCashInr,
-          closedAt: record.closedAt,
-          message: 'Shift count recorded. Cash balance reconciliation is restricted to Management/Owner.',
-        });
-      }
-
-      res.status(201).json({ ok: true, blindSubmission: false, shiftClosing: record });
+      const record = await closeCashierShift(resolvePbosPersistenceAdapter(req.idToken),financeContext(req),req.body?.shiftId,req.body?.countedCashPaise);
+      res.status(201).json({ok:true,shiftClosing:record});
     } catch (err: any) {
       res.status(resolveRouteErrorStatus(err, 500)).json({ error: err?.message || 'Shift closing failed.' });
     }
