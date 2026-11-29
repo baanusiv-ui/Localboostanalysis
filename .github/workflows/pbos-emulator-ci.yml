@@ -28,10 +28,14 @@ jobs:
         run: |
           set -o pipefail
           npm test 2>&1 | tee pbos-test.log
-      - run: npm run lint
+      - name: TypeScript typecheck
+        id: typecheck
         if: always()
-      - run: npm run build
+        run: npm run lint
+      - name: Production web build
+        id: build
         if: always()
+        run: npm run build
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -51,4 +55,6 @@ jobs:
             grep -E 'Test Files|Tests |^# (tests|pass|fail|skipped)' pbos-test.log >> "$GITHUB_STEP_SUMMARY" || true
             echo '~~~' >> "$GITHUB_STEP_SUMMARY"
           fi
+          echo "Typecheck: ${{ steps.typecheck.outcome }}" >> "$GITHUB_STEP_SUMMARY"
+          echo "Build: ${{ steps.build.outcome }}" >> "$GITHUB_STEP_SUMMARY"
           echo "Job: ${{ job.status }}" >> "$GITHUB_STEP_SUMMARY"
