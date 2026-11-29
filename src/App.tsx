@@ -1004,7 +1004,7 @@ function AuthenticatedApp() {
 
       // 12. SEO AND GEO (4 sub-tabs)
       case 'seo_geo:growth_overview':
-        return <GrowthOverview />;
+        return <GrowthOverview key={restaurantId} restaurantId={restaurantId} />;
       case 'seo_geo:gbp':
         return (
           <div className="space-y-6">
