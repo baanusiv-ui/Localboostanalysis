@@ -5,6 +5,7 @@ on:
     branches: [pbos-full-module-parity]
   pull_request:
     branches: [pbos-full-module-parity, main]
+    types: [opened, synchronize, reopened]
 permissions:
   contents: read
 jobs:
@@ -24,7 +25,9 @@ jobs:
       - run: npm ci
       - name: Emulator regression
         id: regression
-        run: npx --no-install firebase emulators:exec --config firebase.emulator.json --only auth,firestore --project demo-pbos-parity "npm test"
+        run: |
+          set -o pipefail
+          npx --no-install firebase emulators:exec --config firebase.emulator.json --only auth,firestore --project demo-pbos-parity "npm test" 2>&1 | tee pbos-test.log
       - run: npm run lint
       - run: npm run build
       - name: Record evidence
@@ -33,4 +36,9 @@ jobs:
           echo "## PBOS regression" >> "$GITHUB_STEP_SUMMARY"
           echo "Commit: $GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
           echo "Emulator regression: ${{ steps.regression.outcome }}" >> "$GITHUB_STEP_SUMMARY"
+          if [ -f pbos-test.log ]; then
+            echo '~~~text' >> "$GITHUB_STEP_SUMMARY"
+            grep -E 'Test Files|Tests |^# (tests|pass|fail|skipped)' pbos-test.log >> "$GITHUB_STEP_SUMMARY" || true
+            echo '~~~' >> "$GITHUB_STEP_SUMMARY"
+          fi
           echo "Job: ${{ job.status }}" >> "$GITHUB_STEP_SUMMARY"
