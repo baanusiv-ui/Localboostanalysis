@@ -32,10 +32,17 @@ export function catalogProduct(item: PbosMenuProductCatalogEntry): Product {
   if (item.commercialProduct) return { ...item.commercialProduct,
     available: item.commercialProduct.available && item.availability !== 'sold_out' };
   return { id: item.sku, sku: item.sku, barcode: '', name: item.name, tamilName: item.tamilName,
-    category: item.category, pricePaise: Math.round(item.priceInr * 100), taxRatePercent: 5,
+    category: item.category, pricePaise: legacyRupeesToPaise(item.priceInr), taxRatePercent: 5,
     taxInclusive: false, packagingCostPaise: 0, description: item.descriptionEn, allergens: [],
     isVeg: true, available: item.availability !== 'sold_out', department: 'BEVERAGE', modifiers: [],
     imageUrl: item.imageUrl, recipeId: item.recipeId || undefined };
+}
+function legacyRupeesToPaise(value: number): number {
+  const match = /^(\d+)(?:\.(\d{1,2}))?$/.exec(String(value));
+  if (!match) invalid('Legacy catalog price must have at most two decimal places.');
+  const paise = BigInt(match[1]) * 100n + BigInt((match[2] || '').padEnd(2, '0'));
+  if (paise > BigInt(Number.MAX_SAFE_INTEGER)) invalid('Monetary overflow.');
+  return Number(paise);
 }
 function invalid(message: string): never { throw new PbosPersistenceError('INVALID_COMMERCIAL_CHECKOUT', message, 422); }
 export function priceCommercialCheckout(catalog: PbosMenuProductCatalogEntry[], request: CommercialCheckout, confirmed: boolean) {
