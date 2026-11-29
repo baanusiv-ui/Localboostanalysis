@@ -181,8 +181,37 @@ test('capital form posts an asset through verified HTTP and native Firestore wit
   expect(rows[0].data.purchaseCostPaise).toBe(100001);expect(rows[0].data.orgId).toBe(500);expect(rows[0].data.accumulatedDepreciationPaise).toBe(0);
   const journal=await adapter.getDoc<any>(C.journalEntries,rows[0].data.journalId);
   expect(journal.totalDebitPaise).toBe(100001);expect(journal.totalCreditPaise).toBe(100001);expect(journal.lines[0].accountCode).toBe('1500');
+  fireEvent.change(screen.getByLabelText('Action type'),{target:{value:'DEPRECIATION'}});
+  fireEvent.change(screen.getByLabelText('Action record'),{target:{value:rows[0].id}});
+  fireEvent.change(screen.getByLabelText('Approval reason'),{target:{value:'UI approved depreciation'}});
+  fireEvent.change(screen.getByLabelText('Approved amount in rupees'),{target:{value:'100.01'}});
+  fireEvent.click(screen.getByRole('button',{name:'Approve and post action'}));
+  await screen.findByText('Approved action and balanced journal posted.');
+  await waitFor(async()=>expect((await adapter.getDoc<any>(C.fixedAssets,rows[0].id)).accumulatedDepreciationPaise).toBe(10001));
+  await screen.findByText(/UI approved depreciation · Approved by fixture-accountant/);
+  const action=(await adapter.queryDocs<any>(C.capitalActions)).find(r=>r.data.recordId===rows[0].id)!;
+  const depreciationJournal=await adapter.getDoc<any>(C.journalEntries,action.data.journalId);
+  expect(depreciationJournal.lines[0].accountCode).toBe('6600');expect(depreciationJournal.totalDebitPaise).toBe(10001);
   const denied=await fetch('/api/v1/pbos/finance/capital',{method:'POST',headers:{Authorization:'Bearer controlled-fixture-token','Content-Type':'application/json'},body:JSON.stringify({})});expect(denied.status).toBe(403);
   const other=await fetch('/api/v1/pbos/finance/capital?outletId=other-outlet',{headers:{Authorization:'Bearer finance-fixture-token'}});expect(other.status).toBe(403);
+});
+
+test('native capital action races prevent principal over-recovery and duplicate depreciation periods without partial journals',async()=>{
+  cleanup();setAuthToken('finance-fixture-token');
+  const bank=(await adapter.queryDocs<any>(C.bankAccounts)).find(r=>r.data.reference==='ui-finance-bank')!;
+  const headers={Authorization:'Bearer finance-fixture-token','Content-Type':'application/json'};
+  const post=async(path:string,body:unknown)=>{const response=await fetch(`/api/v1/pbos/finance/capital${path}`,{method:'POST',headers,body:JSON.stringify(body)});return {status:response.status,body:await response.json()};};
+  const loan=await post('',{idempotencyKey:'native-loan',kind:'BUSINESS_LOAN',name:'Native concurrent loan',amountPaise:10000,businessDate:'2003-01-01',bankAccountId:bank.id});expect(loan.status).toBe(201);
+  const payment={kind:'LOAN_REPAYMENT',recordId:loan.body.record.id,amountPaise:6000,businessDate:'2003-01-02',reason:'Concurrent principal fixture',bankAccountId:bank.id};
+  const payments=await Promise.all(['a','b'].map(id=>post('/actions',{...payment,idempotencyKey:`native-payment-${id}`})));
+  expect(payments.map(p=>p.status).sort()).toEqual([201,409]);expect((await adapter.getDoc<any>(C.investments,loan.body.record.id)).recoveredPaise).toBe(6000);
+  const asset=await post('',{idempotencyKey:'native-depreciation-asset',kind:'ASSET_PURCHASE',name:'Native race asset',amountPaise:10000,businessDate:'2003-01-01',bankAccountId:bank.id,category:'Fixture machine',usefulLifeYears:5,depreciationMethod:'SLM'});expect(asset.status).toBe(201);
+  const charge={kind:'DEPRECIATION',recordId:asset.body.record.id,amountPaise:1000,businessDate:'2003-02-01',period:'2003-02',reason:'Concurrent monthly fixture'};
+  const charges=await Promise.all(['a','b'].map(id=>post('/actions',{...charge,idempotencyKey:`native-charge-${id}`})));
+  expect(charges.map(p=>p.status).sort()).toEqual([201,409]);expect((await adapter.getDoc<any>(C.fixedAssets,asset.body.record.id)).accumulatedDepreciationPaise).toBe(1000);
+  const rows=(await adapter.queryDocs<any>(C.capitalActions)).filter(r=>[loan.body.record.id,asset.body.record.id].includes(r.data.recordId));expect(rows).toHaveLength(2);
+  for(const r of rows){const j=await adapter.getDoc<any>(C.journalEntries,r.data.journalId);expect(j.totalDebitPaise).toBe(j.totalCreditPaise);}
+  const denied=await fetch('/api/v1/pbos/finance/capital/actions',{method:'POST',headers:{...headers,Authorization:'Bearer controlled-fixture-token'},body:JSON.stringify({...payment,idempotencyKey:'forged-cashier-payment'})});expect(denied.status).toBe(403);
 });
 
 test('original accounting UI shows reconciled posted profit for the selected period, including actual other income and depreciation',async()=>{

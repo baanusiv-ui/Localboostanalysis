@@ -42,6 +42,7 @@ export const PBOS_FIRESTORE_COLLECTIONS = {
   dailyExpenses: 'pbosDailyExpenses',
   investments: 'pbosInvestments',
   fixedAssets: 'pbosFixedAssets',
+  capitalActions: 'pbosCapitalActions',
   receiptIntents: 'pbosReceiptIntents',
   receiptProviderEvents: 'pbosReceiptProviderEvents',
   heldBills: 'pbosHeldBills',
@@ -229,11 +230,11 @@ export function createFirestoreAdminPbosAdapter(db: Firestore = getMasterFiresto
           // Firestore requires every read before the first write. Workflow code stages
           // changes interspersed with reads, so flush writes only after fn resolves.
           const pendingWrites: Array<() => void> = [];
-          const shiftVersions = new Map<string, Timestamp>();
+          const recordVersions = new Map<string, Timestamp>();
           const ctx: PbosTransactionContext = {
             async get<D = Record<string, any>>(collection: string, id: string): Promise<D | null> {
               const snap = await fsTx.get(db.collection(collection).doc(sanitizeDocId(id)));
-              if (collection === PBOS_FIRESTORE_COLLECTIONS.shifts && snap.exists && snap.updateTime) shiftVersions.set(id, snap.updateTime);
+              if ([PBOS_FIRESTORE_COLLECTIONS.shifts, PBOS_FIRESTORE_COLLECTIONS.investments, PBOS_FIRESTORE_COLLECTIONS.fixedAssets].includes(collection as any) && snap.exists && snap.updateTime) recordVersions.set(`${collection}/${id}`, snap.updateTime);
               return snap.exists ? (snap.data() as D) : null;
             },
             async list<D = Record<string, any>>(
@@ -252,10 +253,10 @@ export function createFirestoreAdminPbosAdapter(db: Firestore = getMasterFiresto
               ); });
             },
             set<D extends Record<string, any>>(collection: string, id: string, data: D): void {
-              const version = collection === PBOS_FIRESTORE_COLLECTIONS.shifts ? shiftVersions.get(id) : undefined;
+              const version = recordVersions.get(`${collection}/${id}`);
               if (version) {
-                // Shift transitions must never overwrite a concurrent close with a stale OPEN snapshot.
-                // All shift fields are carried forward by the service; update adds an explicit durable CAS.
+                // Financial transitions must not overwrite a concurrent close, recovery or asset posting.
+                // Services carry forward the full record; update adds an explicit durable CAS.
                 pendingWrites.push(() => { fsTx.update(db.collection(collection).doc(sanitizeDocId(id)),
                   sanitizeForFirestore(data) as DocumentData, { lastUpdateTime: version }); });
                 return;

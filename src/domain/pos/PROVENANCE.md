@@ -20,3 +20,6 @@ periods use the original POS IST calendar while retaining recorded timestamps.
 # Capital and fixed assets checkpoint
 
 `src/components/pos/OriginalInvestmentAssets.tsx` adapts `src/components/FinanceModules.tsx::InvestmentAssetsModule` from the pinned original POS source. Register cards and fields are retained with typed props instead of `useBusinessOS`. The source annual-profit floor and estimated ROI/ROE/payback cards are omitted. Canonical bank-funded capital, loan and acquisition postings live in `pbos-capital-service.ts`; QR symbols encode the scoped immutable asset identity. Ownership and interest terms remain null until a future approved contract workflow; no estimated terms are asserted.
+# Canonical capital actions
+
+`pbos-capital-service.ts::postCapitalAction` adds explicit authorized principal recovery, monthly depreciation and zero-proceeds retirement adapters to the restored register. These are new durable canonical accounting operations, not copied global-context mutations or source profit estimates. The original acquisition and QR identity are preserved; action history and journals are appended atomically. Source SLM/WDV forecast calculations remain separate from approved posted charges.

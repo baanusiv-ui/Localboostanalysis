@@ -39,9 +39,9 @@ export const OriginalInvestmentAssets = ({ investments, assets }: Pick<CapitalRe
               </div>
               <div className="text-right font-mono-tabular">
                 <p className="font-semibold">
-                  Book: {formatINR(a.purchaseCostPaise - a.accumulatedDepreciationPaise)}
+                  Book: {formatINR(a.retiredAt ? 0 : a.purchaseCostPaise - a.accumulatedDepreciationPaise)}
                 </p>
-                <p className="text-[#6B5D57]">{a.status}</p>
+                <p className="text-[#6B5D57]">{a.retiredAt ? `RETIRED · ${a.retiredAt}` : a.status}</p>
               </div>
             </div>
           ))}

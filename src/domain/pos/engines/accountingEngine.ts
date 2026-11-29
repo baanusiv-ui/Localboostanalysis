@@ -34,6 +34,7 @@ export const DEFAULT_CHART_OF_ACCOUNTS: Account[] = [
   { code: '6500', name: 'Marketing & Delivery Commissions', type: 'EXPENSE' },
   { code: '6600', name: 'Depreciation Expense', type: 'EXPENSE' },
   { code: '6700', name: 'Administrative Expenses', type: 'EXPENSE' },
+  { code: '6800', name: 'Asset Retirement Loss', type: 'EXPENSE' },
   { code: '6900', name: 'Cash Shortage / Variance', type: 'EXPENSE' },
 ];
 
