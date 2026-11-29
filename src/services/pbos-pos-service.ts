@@ -1,3 +1,4 @@
+import { calculateBatchCostPaise, sumPaise, quantityToScaled, scaledToQuantity } from './pbos-exact-money.ts';
 import { splitGstPaise } from './pbos-exact-money.ts';
 import crypto from 'node:crypto';
 import { PbosPosRepository } from './pbos-pos-repository.ts';
@@ -89,8 +90,8 @@ export async function refundCommercialBill(adapter: PbosPersistenceAdapter, outl
       if (!batch) throw new PbosPersistenceError('RETURN_INVENTORY_MISSING', 'Original inventory record is missing; refund requires reconciliation.', 409);
       batch = structuredClone(batch);
       const lot = batch.lots.find((l) => l.lotId === allocation.lotId);
-      if (lot) lot.quantity += allocation.quantity;
-      else { const { ingredientCode, ...originalLot } = allocation; batch.lots.push(originalLot); }
+      if (lot) { lot.remainingValuePaise = sumPaise([lot.remainingValuePaise ?? calculateBatchCostPaise(lot.quantity,lot.unitCostInr),allocation.consumedValuePaise ?? calculateBatchCostPaise(allocation.quantity,allocation.unitCostInr)]); lot.quantity = scaledToQuantity(quantityToScaled(lot.quantity)+quantityToScaled(allocation.quantity)); }
+      else { const { ingredientCode, consumedValuePaise, ...originalLot } = allocation; batch.lots.push({...originalLot,remainingValuePaise:consumedValuePaise ?? calculateBatchCostPaise(allocation.quantity,allocation.unitCostInr)}); }
       batch.totalQuantity = batch.lots.filter((l) => !l.expiryDate || l.expiryDate.slice(0,10) >= now.slice(0,10)).reduce((sum, l) => sum + l.quantity, 0); batch.updatedAt = now; inventory.set(id, batch);
     }
     for (const [id, batch] of inventory) tx.set(C.inventory, id, batch);

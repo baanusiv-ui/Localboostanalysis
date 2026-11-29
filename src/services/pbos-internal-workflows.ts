@@ -1,4 +1,4 @@
-import { quantityToScaled, scaledToQuantity, calculateBatchCostPaise, sumPaise, calculateExactGst, splitGstPaise } from './pbos-exact-money.ts';
+import { quantityToScaled, scaledToQuantity, calculateBatchCostPaise, calculateRemainingBatchValue, requirePaise, safeInteger, sumPaise, calculateExactGst, splitGstPaise } from './pbos-exact-money.ts';
 /**
  * Paanagam Business OS (PBOS) — Unified Internal Event & Workflow Engine
  *
@@ -99,7 +99,7 @@ export interface PbosBillRecord {
   orgId?: number;
   costingStatus?: 'complete' | 'incomplete';
   commercialSale?: Sale;
-  inventoryAllocations?: Array<{ ingredientCode: string; lotId: string; quantity: number; unitCostInr: number; purchasedAt: string; expiryDate: string }>;
+  inventoryAllocations?: Array<{ consumedValuePaise?: number; remainingValuePaise?: number; ingredientCode: string; lotId: string; quantity: number; unitCostInr: number; purchasedAt: string; expiryDate: string }>;
   billId: string;
   billNumber: string;
   outletId: string;
@@ -202,6 +202,7 @@ export interface PbosInventoryBatch {
   outletId: string;
   lots: Array<{
     lotId: string;
+    remainingValuePaise?: number;
     quantity: number;
     unitCostInr: number;
     purchasedAt: string;
@@ -932,6 +933,8 @@ function deductFifoFromBatch(
     if (remaining <= 0n) break;
     const available = quantityToScaled(lot.quantity);
     const take = available < remaining ? available : remaining;
+    const beforeValue = lot.remainingValuePaise ?? calculateBatchCostPaise(lot.quantity,lot.unitCostInr);
+    lot.remainingValuePaise = calculateRemainingBatchValue(available-take,available,beforeValue);
     lot.quantity = scaledToQuantity(available-take);
     remaining -= take;
   }
@@ -1057,9 +1060,11 @@ export async function recordBillAndRunWorkflows(params: {
       if (active) {
         const shift = await tx.get<any>(C.cashierShifts,active.shiftId);
         if (!shift || shift.orgId!==params.orgId || shift.outletId!==outletId || shift.cashierId!==params.createdByUid || shift.status!=='OPEN') throw new PbosPersistenceError('SHIFT_SCOPE_DENIED','Invalid active shift',403);
+        if(params.sourceChannel==='pos_offline' && (!params.offlineCreatedAt || !Number.isFinite(Date.parse(params.offlineCreatedAt)) || Date.parse(params.offlineCreatedAt)<Date.parse(shift.openedAt) || Date.parse(params.offlineCreatedAt)>Date.parse(nowIso))) throw new PbosPersistenceError('OFFLINE_SHIFT_MISMATCH','Capture outside active shift; reconcile manually.',409);
         verifiedShiftId=active.shiftId;
       }
     }
+    if(params.orgId!==undefined && params.sourceChannel==='pos_offline' && !verifiedShiftId) throw new PbosPersistenceError('OFFLINE_SHIFT_REQUIRED','Verified active shift required for queued capture.',409);
     const existingIdem = await tx.get<{ entityId: string }>(C.idempotency, idempotencyKey);
     if (existingIdem?.entityId) {
       const existingBill = await tx.get<PbosBillRecord>(C.bills, existingIdem.entityId);
@@ -1201,8 +1206,11 @@ export async function recordBillAndRunWorkflows(params: {
             const remaining = deducted.lots.find((next) => next.lotId === lot.lotId)?.quantity || 0;
             const quantity = scaledToQuantity(quantityToScaled(lot.quantity)-quantityToScaled(remaining));
             if (quantity > 0) {
-              allocations.push({ ingredientCode: bom.ingredientCode, ...lot, quantity });
-              lineCosts.set(lineIndex, sumPaise([lineCosts.get(lineIndex) || 0,calculateBatchCostPaise(quantity,lot.unitCostInr)]));
+              const beforeValue = lot.remainingValuePaise ?? calculateBatchCostPaise(lot.quantity,lot.unitCostInr);
+              const afterValue = deducted.lots.find(next=>next.lotId===lot.lotId)?.remainingValuePaise ?? 0;
+              const consumedValuePaise = safeInteger(requirePaise(beforeValue)-requirePaise(afterValue));
+              allocations.push({ ingredientCode: bom.ingredientCode, ...lot, quantity, consumedValuePaise });
+              lineCosts.set(lineIndex, sumPaise([lineCosts.get(lineIndex) || 0,consumedValuePaise]));
             }
           }
           modifiedBatches.set(bom.ingredientCode, deducted);
@@ -1297,7 +1305,7 @@ export async function recordBillAndRunWorkflows(params: {
         id: billId, txId: idempotencyKey, billNumber, branchId: outletId, shiftId: verifiedShiftId,
         cashierUid: params.createdByUid || '', cashierName: params.createdByRole || '',
         orderType: params.commercial!.orderType, tableNumber: params.commercial!.tableNumber || '',
-        ...commercial.totals, cogsPaise: sumPaise(allocations.map(lot=>calculateBatchCostPaise(lot.quantity,lot.unitCostInr))), paymentMethod: commercial.payment.paymentMethod,
+        ...commercial.totals, cogsPaise: sumPaise(allocations.map(lot=>lot.consumedValuePaise ?? calculateBatchCostPaise(lot.quantity,lot.unitCostInr))), paymentMethod: commercial.payment.paymentMethod,
         paymentSplits: commercial.tenders, paymentStatus: paymentStatus === 'confirmed' ? 'PAID' : 'CREDIT',
         kdsStatus: 'NEW', createdAt: nowIso,
       };
@@ -1746,11 +1754,13 @@ export function startPbosReceiptRecoveryWorker(intervalMs = 30_000): () => void 
  * Offline POS Sync Recovery: replays offline-queued bills without duplicates or data loss.
  */
 export async function syncOfflineBillsBatch(params: {
+  orgId?: number;
   createdByUid?: string;
   outletId?: string;
   createdByRole?: string;
   offlineBills: Array<{
     actorUid?: string;
+    orgId?: number;
     idempotencyKey: string;
     outletId?: string;
     paymentStatus?: 'pending' | 'confirmed';
@@ -1791,6 +1801,7 @@ export async function syncOfflineBillsBatch(params: {
     if (!offlineBill || typeof offlineBill.idempotencyKey !== 'string' || !offlineBill.idempotencyKey.trim()) {
       throw new PbosPersistenceError('OFFLINE_KEY_REQUIRED', 'Offline bills require their original stable idempotency key.', 400);
     }
+    if (params.orgId !== undefined && (!Number.isSafeInteger(params.orgId) || params.orgId <= 0 || offlineBill.orgId !== params.orgId || !params.createdByUid || offlineBill.actorUid !== params.createdByUid || offlineBill.outletId !== params.outletId)) throw new PbosPersistenceError('OFFLINE_SCOPE_UNVERIFIED','Capture requires matching original tenant, outlet and actor; retain for reconciliation.',403);
     if (offlineBill.outletId && offlineBill.outletId !== (params.outletId || DEFAULT_PBOS_OUTLET_ID)) {
       throw new PbosPersistenceError('OUTLET_MISMATCH', 'Offline bill belongs to another outlet.', 403);
     }
@@ -1801,6 +1812,7 @@ export async function syncOfflineBillsBatch(params: {
     const res = await recordBillAndRunWorkflows({
       outletId: params.outletId || DEFAULT_PBOS_OUTLET_ID,
       sourceChannel: 'pos_offline',
+      orgId: params.orgId,
       paymentMode: offlineBill.paymentMode,
       paymentStatus: offlineBill.paymentStatus || 'pending',
       paymentReference: offlineBill.paymentReference,
@@ -1882,6 +1894,7 @@ export async function recordPurchaseAndAddFifoLot(params: {
     updatedBatch.lots.push({
       lotId,
       quantity: qty,
+      remainingValuePaise: calculateBatchCostPaise(qty,cost),
       unitCostInr: cost,
       purchasedAt: nowIso.slice(0, 10),
       expiryDate: resolvedExpiry,
@@ -1970,13 +1983,7 @@ export async function publishRecipeAndRecalculateBom(params: {
 
   await ensureOutletInitialized(adapter, outletId);
 
-  const calculatedUnitCostInr =
-    Math.round(
-      params.bomIngredients.reduce(
-        (sum, ing) => sum + Math.max(0, Number(ing.qtyPerUnit)) * Math.max(0, Number(ing.unitCostInr)),
-        0
-      ) * 100
-    ) / 100;
+  const calculatedUnitCostInr = sumPaise(params.bomIngredients.map(ing=>calculateBatchCostPaise(ing.qtyPerUnit,ing.unitCostInr))) / 100;
 
   return adapter.runTransaction(async (tx) => {
     const catalogRecord = await getOutletCatalogRecord(tx, outletId, params.sku);

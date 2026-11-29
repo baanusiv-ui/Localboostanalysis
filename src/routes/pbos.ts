@@ -358,6 +358,7 @@ pbosProtectedRouter.post(
         items: Array.isArray(bill?.items) ? bill.items.map((item: any) => ({ sku: item?.sku, qty: item?.qty })) : [],
       })) : [];
       const result = await syncOfflineBillsBatch({
+        orgId: req.organisationId!,
         createdByUid: req.user!.uid,
         outletId,
         createdByRole: req.memberRole!,
