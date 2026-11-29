@@ -16,7 +16,7 @@
     "test:ui": "firebase emulators:exec --config firebase.emulator.json --project demo-pbos-parity --only firestore \"vitest run --config vitest.ui.config.ts\"",
     "test:original-pos": "vitest run --config vitest.original.config.ts",
     "test:emulator": "firebase emulators:exec --config firebase.emulator.json --project demo-pbos-parity --only firestore \"tsx --test tests/emulator/pbos-firestore.test.ts\"",
-    "test": "npm run test:pbos && npm run test:offline && npm run test:batch-a && npm run test:original-pos && tsx --test tests/emulator/pbos-firestore.test.ts && tsx --test tests/g1-finance-rbac.emulator.test.ts && vitest run tests/g1-certification.emulator.test.ts"
+    "test": "npm run test:pbos && npm run test:offline && npm run test:batch-a && npm run test:original-pos && tsx --test tests/emulator/pbos-firestore.test.ts && tsx --test tests/g1-finance-rbac.emulator.test.ts && vitest run tests/g1-certification.emulator.test.ts && tsx --test tests/pbos-exact-money.test.ts"
   },
   "dependencies": {
     "@google/genai": "^3.4.0",
