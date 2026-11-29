@@ -45,13 +45,13 @@ export const ROUTE_REGISTRY: Record<string, RouteRegistryEntry> = {
     mappedComponents: ['EcosystemConnectionsModule'],
   },
 
-  // 2. Billing (3)
+  // 2. Billing (6)
   'billing:pos_counter': {
     routeId: 'billing:pos_counter',
     section: 'billing',
     subTab: 'pos_counter',
     label: 'POS Billing & Bill QR',
-    mappedComponents: ['PbosOperationsHubModule'],
+    mappedComponents: ['CanonicalPosBillingModule', 'OriginalPosBilling'],
   },
   'billing:falooda_pos': {
     routeId: 'billing:falooda_pos',
@@ -59,6 +59,27 @@ export const ROUTE_REGISTRY: Record<string, RouteRegistryEntry> = {
     subTab: 'falooda_pos',
     label: 'Specialty Counter POS',
     mappedComponents: ['FaloodaPosModule'],
+  },
+  'billing:held_bills': {
+    routeId: 'billing:held_bills',
+    section: 'billing',
+    subTab: 'held_bills',
+    label: 'Held Bills',
+    mappedComponents: ['CanonicalPosBillingModule'],
+  },
+  'billing:refunds': {
+    routeId: 'billing:refunds',
+    section: 'billing',
+    subTab: 'refunds',
+    label: 'Refunds & Returns',
+    mappedComponents: ['CanonicalPosBillingModule'],
+  },
+  'billing:shifts': {
+    routeId: 'billing:shifts',
+    section: 'billing',
+    subTab: 'shifts',
+    label: 'Shift Management',
+    mappedComponents: ['OperationsModule'],
   },
   'billing:device_sync': {
     routeId: 'billing:device_sync',
@@ -86,20 +107,62 @@ export const ROUTE_REGISTRY: Record<string, RouteRegistryEntry> = {
     mappedComponents: ['PbosOperationsHubModule'],
   },
 
-  // 5. Finance (2)
-  'finance:gst_reconciliation': {
-    routeId: 'finance:gst_reconciliation',
+  // 5. Finance (8)
+  'finance:overview': {
+    routeId: 'finance:overview',
     section: 'finance',
-    subTab: 'gst_reconciliation',
-    label: 'GST & Cash Reconciliation',
-    mappedComponents: ['PbosOperationsHubModule'],
+    subTab: 'overview',
+    label: 'Financial Overview',
+    mappedComponents: ['FinanceModule'],
   },
-  'finance:financial_economics': {
-    routeId: 'finance:financial_economics',
+  'finance:accounts': {
+    routeId: 'finance:accounts',
     section: 'finance',
-    subTab: 'financial_economics',
-    label: 'Unit Economics & P&L',
-    mappedComponents: ['FinancialPerformanceUnitEconomics'],
+    subTab: 'accounts',
+    label: 'Chart of Accounts',
+    mappedComponents: ['FinanceModule'],
+  },
+  'finance:general_ledger': {
+    routeId: 'finance:general_ledger',
+    section: 'finance',
+    subTab: 'general_ledger',
+    label: 'General Ledger',
+    mappedComponents: ['FinanceModule'],
+  },
+  'finance:financial_statements': {
+    routeId: 'finance:financial_statements',
+    section: 'finance',
+    subTab: 'financial_statements',
+    label: 'Financial Statements',
+    mappedComponents: ['FinanceModule'],
+  },
+  'finance:investments': {
+    routeId: 'finance:investments',
+    section: 'finance',
+    subTab: 'investments',
+    label: 'Investments & Capital',
+    mappedComponents: ['FinanceModule'],
+  },
+  'finance:bank_reconciliation': {
+    routeId: 'finance:bank_reconciliation',
+    section: 'finance',
+    subTab: 'bank_reconciliation',
+    label: 'Bank Reconciliation',
+    mappedComponents: ['FinanceModule', 'CanonicalBankReconciliationModule'],
+  },
+  'finance:gst_reports': {
+    routeId: 'finance:gst_reports',
+    section: 'finance',
+    subTab: 'gst_reports',
+    label: 'GST Compliance & HSN',
+    mappedComponents: ['FinanceModule'],
+  },
+  'finance:exports': {
+    routeId: 'finance:exports',
+    section: 'finance',
+    subTab: 'exports',
+    label: 'Financial Exports',
+    mappedComponents: ['FinanceModule'],
   },
 
   // 6. Recipes and SOP (3)
@@ -125,13 +188,34 @@ export const ROUTE_REGISTRY: Record<string, RouteRegistryEntry> = {
     mappedComponents: ['NewMenuLabModule'],
   },
 
-  // 7. Staff and Operations (2)
+  // 7. Staff and Operations (5)
   'staff_operations:shift_closing': {
     routeId: 'staff_operations:shift_closing',
     section: 'staff_operations',
     subTab: 'shift_closing',
     label: 'Shift Closing & Handover',
-    mappedComponents: ['PbosOperationsHubModule'],
+    mappedComponents: ['OperationsModule'],
+  },
+  'staff_operations:petty_cash': {
+    routeId: 'staff_operations:petty_cash',
+    section: 'staff_operations',
+    subTab: 'petty_cash',
+    label: 'Petty Cash Vouchers',
+    mappedComponents: ['OperationsModule'],
+  },
+  'staff_operations:daily_expenses': {
+    routeId: 'staff_operations:daily_expenses',
+    section: 'staff_operations',
+    subTab: 'daily_expenses',
+    label: 'Daily Operating Expenses',
+    mappedComponents: ['OperationsModule'],
+  },
+  'staff_operations:shift_reconciliation': {
+    routeId: 'staff_operations:shift_reconciliation',
+    section: 'staff_operations',
+    subTab: 'shift_reconciliation',
+    label: 'Shift Reconciliation',
+    mappedComponents: ['OperationsModule'],
   },
   'staff_operations:launch_ops': {
     routeId: 'staff_operations:launch_ops',
@@ -372,7 +456,9 @@ const LEGACY_ROUTE_REDIRECTS: Record<string, ResolvedNavTarget> = {
 
   // Previous 9-section Business Analysis -> Executive Dashboard / Finance / Recipes & SOP
   'business_analysis:data_intelligence': { section: 'executive_dashboard', subTab: 'data_intelligence' },
-  'business_analysis:financial_economics': { section: 'finance', subTab: 'financial_economics' },
+  'business_analysis:financial_economics': { section: 'finance', subTab: 'overview' },
+  'finance:gst_reconciliation': { section: 'finance', subTab: 'gst_reports' },
+  'finance:financial_economics': { section: 'finance', subTab: 'overview' },
   'business_analysis:menu_engineering': { section: 'recipes_sop', subTab: 'menu_engineering' },
   'business_analysis:new_menu_lab': { section: 'recipes_sop', subTab: 'new_menu_lab' },
   business_analysis: { section: 'executive_dashboard', subTab: 'data_intelligence' },
@@ -408,7 +494,7 @@ const LEGACY_ROUTE_REDIRECTS: Record<string, ResolvedNavTarget> = {
   'analysis:menu_engineering': { section: 'recipes_sop', subTab: 'menu_engineering' },
   'analysis:new_menu_lab': { section: 'recipes_sop', subTab: 'new_menu_lab' },
   'analysis:data_intelligence': { section: 'executive_dashboard', subTab: 'data_intelligence' },
-  'analysis:financial_economics': { section: 'finance', subTab: 'financial_economics' },
+  'analysis:financial_economics': { section: 'finance', subTab: 'overview' },
   analysis: { section: 'executive_dashboard', subTab: 'data_intelligence' },
   'connectivity:ecosystem': { section: 'automations', subTab: 'active_workflows' },
   'connectivity:google_services': { section: 'seo_geo', subTab: 'google_services' },
@@ -448,7 +534,7 @@ const LEGACY_ROUTE_REDIRECTS: Record<string, ResolvedNavTarget> = {
   command_center: { section: 'executive_dashboard', subTab: 'business_summary' },
   growth_intelligence: { section: 'recipes_sop', subTab: 'menu_engineering' },
   data_intelligence: { section: 'executive_dashboard', subTab: 'data_intelligence' },
-  financial_economics: { section: 'finance', subTab: 'financial_economics' },
+  financial_economics: { section: 'finance', subTab: 'overview' },
   content_studio: { section: 'marketing', subTab: 'meta_social' },
   social_intelligence: { section: 'marketing', subTab: 'meta_social' },
   meta_accounts: { section: 'marketing', subTab: 'meta_connections' },

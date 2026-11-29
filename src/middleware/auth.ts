@@ -211,7 +211,7 @@ async function resolveVerifiedMemberFromBackend(params: {
         const members = await queryCollection<Record<string, any>>(
           `organisations/${params.requestedOrganisationId}`,
           'members',
-          [],
+          [{ field: 'userUid', op: 'EQUAL', value: params.uid }],
           params.idToken
         );
         const match = members.find(

@@ -1,4 +1,6 @@
 import crypto from 'crypto';
+import { applyReceiptProviderEvidence } from './pbos-receipt-outbox.ts';
+import { resolvePbosPersistenceAdapter } from './pbos-firestore-store.ts';
 import type { RequestHandler } from 'express';
 import { GoogleGenAI } from '@google/genai';
 import { getGeminiAnalystModelConfig } from './gemini-data-analyst.ts';
@@ -661,7 +663,7 @@ export const handleWhatsAppCloudWebhookGet: RequestHandler = (req, res) => {
   return res.status(result.status).type('text/plain').send(result.body);
 };
 
-export const handleWhatsAppCloudWebhookPost: RequestHandler = (req, res) => {
+export const handleWhatsAppCloudWebhookPost: RequestHandler = async (req, res) => {
   const rawBody: Buffer | undefined = (req as any).rawBody;
   const sigResult = verifyMetaWebhookSignature({
     rawBody: rawBody ?? Buffer.from(JSON.stringify(req.body || {}), 'utf8'),
@@ -677,6 +679,15 @@ export const handleWhatsAppCloudWebhookPost: RequestHandler = (req, res) => {
   const payload = req.body && typeof req.body === 'object' ? req.body : {};
   const extracted = extractWhatsAppCloudWebhookEvent(payload);
   const parsed = parseMetaWebhookPayload(payload);
+  try {
+    for (const status of parsed.statuses) if (['delivered','read','failed'].includes(status.status)) {
+      await applyReceiptProviderEvidence(resolvePbosPersistenceAdapter(), { providerMessageId: status.wamid,
+        status: status.status as 'delivered' | 'read' | 'failed' });
+    }
+  } catch {
+    // Do not acknowledge and lose delivery evidence when durable persistence fails.
+    return res.status(503).json({ error: 'Delivery evidence persistence unavailable. Retry this webhook.' });
+  }
 
   // Immediately acknowledge status webhooks and all valid Meta Cloud webhook events with HTTP 200
   res.status(200).send('EVENT_RECEIVED');

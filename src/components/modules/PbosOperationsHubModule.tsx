@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   BookOpen,
@@ -22,6 +22,8 @@ import {
 import { apiRequest, type WorkspaceRole } from '../../lib/api';
 import { canViewRestrictedFinancials } from '../../lib/pbos-rbac';
 import { ResponsiveTableContainer } from '../ResponsiveTableContainer';
+import { auth } from '../../lib/firebase';
+import { EncryptedOfflineBillQueue, isRetryableBillingError, type OfflineSyncAcknowledgment } from '../../lib/pbos-offline-queue';
 
 export type PbosHubMode =
   | 'billing_pos'
@@ -38,25 +40,6 @@ interface PbosOperationsHubProps {
   mode: PbosHubMode;
   userRole: WorkspaceRole;
   outletId?: string;
-}
-
-const OFFLINE_BILLS_KEY = 'pbos_offline_pos_bills_v1';
-
-function readOfflineBillsQueue(): any[] {
-  try {
-    const raw = localStorage.getItem(OFFLINE_BILLS_KEY);
-    return raw ? JSON.parse(raw) : [];
-  } catch {
-    return [];
-  }
-}
-
-function saveOfflineBillsQueue(items: any[]): void {
-  try {
-    localStorage.setItem(OFFLINE_BILLS_KEY, JSON.stringify(items));
-  } catch {
-    // Ignore storage quota errors
-  }
 }
 
 export function PbosOperationsHubModule({
@@ -81,14 +64,35 @@ export function PbosOperationsHubModule({
   const [customerName, setCustomerName] = useState('');
   const [customerPhone, setCustomerPhone] = useState('');
   const [paymentMode, setPaymentMode] = useState<'upi' | 'cash' | 'card' | 'split'>('upi');
-  const [whatsappOptIn, setWhatsappOptIn] = useState(true);
-  const [offlineQueue, setOfflineQueue] = useState<any[]>(() => readOfflineBillsQueue());
+  const [whatsappOptIn, setWhatsappOptIn] = useState(false);
+  const [paymentConfirmed, setPaymentConfirmed] = useState(false);
+  const [offlineQueue, setOfflineQueue] = useState<any[]>([]);
+  const userId = auth.currentUser?.uid;
+  const offlineVault = useMemo(() => userId ? new EncryptedOfflineBillQueue(userId, outletId) : null, [userId, outletId]);
+  const [queueReady, setQueueReady] = useState(false);
   const [lastBill, setLastBill] = useState<any>(null);
   const [declaredCash, setDeclaredCash] = useState('');
   const [shiftResponse, setShiftResponse] = useState<any>(null);
   const [submitting, setSubmitting] = useState(false);
 
   const canSeeFinance = canViewRestrictedFinancials(userRole);
+
+  useEffect(() => {
+    let active = true;
+    setQueueReady(false);
+    setOfflineQueue([]);
+    if (!offlineVault) return;
+    void offlineVault.list().then((items) => {
+      if (active) { setOfflineQueue(items); setQueueReady(true); }
+    }).catch((err) => { if (active) setError(`Offline recovery unavailable: ${err.message}. Existing records have been retained.`); });
+    // Legacy plaintext records have no trustworthy user/outlet ownership. Preserve for admin review.
+    try {
+      if (localStorage.getItem('pbos_offline_pos_bills_v1')) {
+        setNotice('Legacy offline bills require administrator review before encrypted import. They have been retained.');
+      }
+    } catch { setNotice('Legacy offline storage could not be inspected. Contact your administrator before clearing browser data.'); }
+    return () => { active = false; };
+  }, [offlineVault]);
 
   const loadModeData = useCallback(async () => {
     setLoading(true);
@@ -131,6 +135,10 @@ export function PbosOperationsHubModule({
   }, [loadModeData]);
 
   const handleCreateBill = async () => {
+    if (!offlineVault || !queueReady) {
+      setError('Encrypted recovery storage must be available before recording a bill.');
+      return;
+    }
     const items = Object.entries(cart)
       .filter(([, qty]) => qty > 0)
       .map(([sku, qty]) => ({ sku, qty }));
@@ -139,12 +147,12 @@ export function PbosOperationsHubModule({
       return;
     }
 
-    const idempotencyKey = `pos-${outletId}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    const idempotencyKey = `pos-${outletId}-${crypto.randomUUID()}`;
     const payload = {
       outletId,
       sourceChannel: navigator.onLine ? 'pos_counter' : 'pos_offline',
       paymentMode,
-      paymentStatus: 'confirmed',
+      paymentStatus: paymentConfirmed ? 'confirmed' as const : 'pending' as const,
       customerName: customerName.trim() || 'Walk-in Guest',
       customerPhone: customerPhone.trim(),
       whatsappOptIn,
@@ -157,53 +165,71 @@ export function PbosOperationsHubModule({
     setError(null);
     setNotice(null);
 
-    if (!navigator.onLine) {
-      const nextQueue = [...offlineQueue, payload];
-      saveOfflineBillsQueue(nextQueue);
-      setOfflineQueue(nextQueue);
-      setCart({});
-      setNotice('Device is offline — bill safely queued in local offline POS storage for zero-loss sync.');
-      setSubmitting(false);
-      return;
-    }
-
     try {
+      // Capture before sending, including online requests: a crash after a server commit
+      // must replay the same key rather than charge the customer a second time.
+      await offlineVault.enqueue(payload);
+      setOfflineQueue(await offlineVault.list());
+      setCart({});
+      setCustomerName('');
+      setCustomerPhone('');
+      setPaymentConfirmed(false);
+      setWhatsappOptIn(false);
+      if (!navigator.onLine) {
+        setNotice('Bill saved in encrypted device storage. Payment will be reconciled when online.');
+        return;
+      }
       const res = await apiRequest<any>('/api/v1/pbos/bills', {
         method: 'POST',
         body: JSON.stringify(payload),
       });
+      if (!res.bill?.billId || res.bill.idempotencyKey !== idempotencyKey || res.bill.outletId !== outletId) {
+        throw new Error('Missing durable bill acknowledgment; recovery record retained.');
+      }
+      await offlineVault.acknowledge([{ idempotencyKey, status: res.duplicate ? 'duplicate' : 'committed', billId: res.bill.billId }], [idempotencyKey]);
+      setOfflineQueue(await offlineVault.list());
       setLastBill(res.bill);
       setCart({});
       setCustomerName('');
       setCustomerPhone('');
       setNotice(
-        `Bill ${res.bill.billNumber} confirmed (₹${res.bill.grandTotalInr}). Analytics updated & QR receipt active.`
+        `Bill ${res.bill.billNumber} saved (₹${res.bill.grandTotalInr}); payment ${res.bill.paymentStatus}.`
       );
       await loadModeData();
     } catch (err: any) {
-      // Fall back to offline queue on network failure
-      const nextQueue = [...offlineQueue, { ...payload, sourceChannel: 'pos_offline', offlineCreatedAt: new Date().toISOString() }];
-      saveOfflineBillsQueue(nextQueue);
-      setOfflineQueue(nextQueue);
-      setError(`Network/server issue (${err?.message || 'offline'}): bill saved to Offline POS Queue.`);
+      try {
+        if (!isRetryableBillingError(err) && Number(err?.status) >= 400 && Number(err?.status) < 500) {
+          await offlineVault.acknowledge([{ idempotencyKey, status: 'rejected' }], [idempotencyKey]);
+        }
+        setOfflineQueue(await offlineVault.list());
+      } catch (storageError: any) {
+        setQueueReady(false);
+        setError(`${err?.message || 'Billing failed'}. Recovery storage also failed: ${storageError?.message}. Retain this device and contact your administrator.`);
+        return;
+      }
+      setError(`${err?.message || 'Billing failed'}. Check encrypted recovery before creating this bill again.`);
     } finally {
       setSubmitting(false);
     }
   };
 
   const handleSyncOfflineQueue = async () => {
-    if (offlineQueue.length === 0) return;
+    if (!offlineVault || !queueReady) return;
     setSubmitting(true);
     setError(null);
     try {
+      const batch = (await offlineVault.list()).filter((bill) => !bill.syncBlocked).slice(0, 100);
+      if (!batch.length) { setNotice('Retained bills require administrator review; automatic retry is blocked.'); return; }
       const res = await apiRequest<any>('/api/v1/pbos/bills/offline-sync', {
         method: 'POST',
-        body: JSON.stringify({ outletId, offlineBills: offlineQueue }),
+        body: JSON.stringify({ outletId, offlineBills: batch }),
       });
-      saveOfflineBillsQueue([]);
-      setOfflineQueue([]);
+      if (!Array.isArray(res.acknowledgments)) throw new Error('Server did not acknowledge individual bills; queue retained.');
+      await offlineVault.acknowledge(res.acknowledgments as OfflineSyncAcknowledgment[], batch.map((b) => b.idempotencyKey));
+      const remaining = await offlineVault.list();
+      setOfflineQueue(remaining);
       setNotice(
-        `Synced ${res.syncedCount} offline bill(s) (${res.duplicateSkippedCount} duplicate(s) prevented).`
+        `Synced ${res.syncedCount} bill(s); ${res.duplicateSkippedCount} duplicate(s) prevented; ${remaining.length} retained, including ${remaining.filter((b) => b.syncBlocked).length} requiring review.`
       );
       await loadModeData();
     } catch (err: any) {
@@ -455,6 +481,10 @@ export function PbosOperationsHubModule({
                   <option value="split">Split (UPI + Cash)</option>
                 </select>
                 <label className="flex items-center gap-2 text-xs text-[#6B5142] dark:text-[#D4C2AD]">
+                  <input type="checkbox" checked={paymentConfirmed} onChange={(e) => setPaymentConfirmed(e.target.checked)} />
+                  Payment verified as received (otherwise save as pending)
+                </label>
+                <label className="flex items-center gap-2 text-xs text-[#6B5142] dark:text-[#D4C2AD]">
                   <input
                     type="checkbox"
                     checked={whatsappOptIn}
@@ -465,11 +495,11 @@ export function PbosOperationsHubModule({
               </div>
               <button
                 type="button"
-                disabled={submitting}
+                disabled={submitting || !queueReady}
                 onClick={handleCreateBill}
                 className="w-full py-2.5 px-4 rounded-lg bg-[#3478C9] text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
               >
-                {submitting ? 'Processing Bill...' : 'Confirm Payment & Issue QR Receipt'}
+                {submitting ? 'Processing Bill...' : paymentConfirmed ? 'Record Verified Payment & Issue Receipt' : 'Save Bill — Payment Pending'}
               </button>
 
               {lastBill && (

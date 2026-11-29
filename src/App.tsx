@@ -215,6 +215,9 @@ const PbosOperationsHubModule = lazy(() =>
     default: m.PbosOperationsHubModule,
   }))
 );
+const CanonicalPosBillingModule = lazy(() => import('./components/pos/CanonicalPosBillingModule').then((module) => ({ default: module.CanonicalPosBillingModule })));
+const FinanceModule = lazy(() => import('./components/finance/FinanceModule').then((module) => ({ default: module.FinanceModule })));
+const OperationsModule = lazy(() => import('./components/operations/OperationsModule').then((module) => ({ default: module.OperationsModule })));
 const PublicWebsitePage = lazy(() =>
   import('./components/PublicWebsitePage').then((m) => ({
     default: m.PublicWebsitePage,
@@ -800,9 +803,14 @@ function AuthenticatedApp() {
           />
         );
 
-      // 2. BILLING (3 sub-tabs)
+      // 2. BILLING (6 sub-tabs)
       case 'billing:pos_counter':
-        return <PbosOperationsHubModule mode="billing_pos" userRole={role} />;
+      case 'billing:held_bills':
+      case 'billing:refunds':
+      case 'billing:shifts':
+        return route.subTab === 'shifts'
+          ? <OperationsModule userRole={role} subTab="shift_closing" onNavigateSubTab={(tab) => navigateTo('staff_operations', tab)} />
+          : <CanonicalPosBillingModule userRole={role} />;
       case 'billing:falooda_pos':
         return (
           <FaloodaPosModule
@@ -828,7 +836,22 @@ function AuthenticatedApp() {
       case 'inventory_purchases:fifo_stock':
         return <PbosOperationsHubModule mode="inventory_fifo" userRole={role} />;
 
-      // 5. FINANCE (2 sub-tabs — strictly blocked on backend & UI for cashiers/customers)
+      // 5. FINANCE (8 sub-tabs — strictly blocked on backend & UI for cashiers/customers)
+      case 'finance:overview':
+      case 'finance:accounts':
+      case 'finance:general_ledger':
+      case 'finance:financial_statements':
+      case 'finance:investments':
+      case 'finance:bank_reconciliation':
+      case 'finance:gst_reports':
+      case 'finance:exports':
+        return (
+          <FinanceModule
+            userRole={role}
+            subTab={route.subTab}
+            onNavigateSubTab={(tab) => navigateTo('finance', tab)}
+          />
+        );
       case 'finance:gst_reconciliation':
         return <PbosOperationsHubModule mode="finance_gst" userRole={role} />;
       case 'finance:financial_economics':
@@ -863,9 +886,18 @@ function AuthenticatedApp() {
           />
         );
 
-      // 7. STAFF AND OPERATIONS (2 sub-tabs)
+      // 7. STAFF AND OPERATIONS (5 sub-tabs)
       case 'staff_operations:shift_closing':
-        return <PbosOperationsHubModule mode="staff_shifts" userRole={role} />;
+      case 'staff_operations:petty_cash':
+      case 'staff_operations:daily_expenses':
+      case 'staff_operations:shift_reconciliation':
+        return (
+          <OperationsModule
+            userRole={role}
+            subTab={route.subTab}
+            onNavigateSubTab={(tab) => navigateTo('staff_operations', tab)}
+          />
+        );
       case 'staff_operations:launch_ops':
         return (
           <LaunchPlannerView

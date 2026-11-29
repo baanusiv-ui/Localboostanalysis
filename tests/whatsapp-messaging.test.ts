@@ -189,7 +189,7 @@ async function runWhatsAppTests() {
     assert.strictEqual(parsedMedia[0].phoneNumberId, '779454168588200');
     assert.strictEqual(parsedMedia[0].messageType, 'image');
     assert.strictEqual(parsedMedia[0].body, 'Catering menu photo inquiry');
-    assert.strictEqual(parsedMedia[1].messageType, 'image');
+    assert.strictEqual(parsedMedia[1].messageType, 'document');
     assert.strictEqual(parsedMedia[1].body, '[Document: EventGuestList.pdf] 50 guests');
 
     enqueuePendingWebhookMessages(parsedMedia);

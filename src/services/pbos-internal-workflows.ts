@@ -21,6 +21,12 @@
  */
 
 import crypto from 'node:crypto';
+import type { Product, Sale, PaymentSplit } from '../domain/pos/types/domain.ts';
+import { validateSplitPayments } from '../domain/pos/engines/posEngine.ts';
+import { convertUnitQty } from '../domain/pos/engines/unitConversionEngine.ts';
+import { buildJournalEntriesForSale } from '../domain/pos/engines/accountingEngine.ts';
+import { priceCommercialCheckout, scopedCatalog, type CommercialCheckout } from './pbos-commercial-pricing.ts';
+import { stageReceiptIntent, dispatchReceiptIntent, type ReceiptIntent } from './pbos-receipt-outbox.ts';
 import { GoogleGenAI } from '@google/genai';
 import { DEFAULT_PBOS_OUTLET_ID } from '../lib/pbos-rbac.ts';
 import {
@@ -80,6 +86,7 @@ export interface PbosBillLineItem {
 }
 
 export type PbosWhatsappReceiptStatus =
+  | 'acceptance_uncertain'
   | 'not_requested'
   | 'pending_dispatch'
   | 'api_submitted'
@@ -88,11 +95,15 @@ export type PbosWhatsappReceiptStatus =
   | 'skipped_no_opt_in';
 
 export interface PbosBillRecord {
+  costingStatus?: 'complete' | 'incomplete';
+  commercialSale?: Sale;
+  inventoryAllocations?: Array<{ ingredientCode: string; lotId: string; quantity: number; unitCostInr: number; purchasedAt: string; expiryDate: string }>;
   billId: string;
   billNumber: string;
   outletId: string;
   orderId: string | null;
-  sourceChannel: 'pos_counter' | 'pos_offline' | 'website' | 'whatsapp';
+  shiftId?: string | null;
+  sourceChannel: 'pos_counter' | 'falooda_pos' | 'pos_offline' | 'website' | 'whatsapp';
   paymentMode: 'upi' | 'cash' | 'card' | 'split';
   paymentStatus: 'confirmed' | 'pending' | 'refunded';
   paymentReference?: string | null;
@@ -124,7 +135,7 @@ export interface PbosReceiptDeliveryRecord {
   idempotencyKey: string;
   receiptUrl: string;
   recipientPhoneMasked: string;
-  acceptanceStatus: 'pending' | 'accepted_by_provider' | 'queued_retry' | 'failed_max_attempts';
+  acceptanceStatus: 'pending' | 'accepted_by_provider' | 'queued_retry' | 'failed_max_attempts' | 'acceptance_uncertain';
   deliveryStatus: 'pending' | 'submitted_awaiting_webhook' | 'delivered' | 'read' | 'failed';
   deliveryMode: 'meta_cloud_api' | 'inbox_sandbox' | 'none';
   providerMessageId: string | null;
@@ -152,7 +163,7 @@ export interface PbosFailedEventRetryRecord {
   };
   attempts: number;
   maxAttempts: number;
-  status: 'pending_retry' | 'resolved' | 'exhausted';
+  status: 'pending_retry' | 'resolved' | 'exhausted' | 'awaiting_reconciliation';
   lastError: string;
   nextRetryAt: string;
   createdAt: string;
@@ -160,6 +171,7 @@ export interface PbosFailedEventRetryRecord {
 }
 
 export interface PbosOrderRecord {
+  linkedBillId?: string;
   orderId: string;
   orderNumber: string;
   outletId: string;
@@ -181,6 +193,8 @@ export interface PbosOrderRecord {
 }
 
 export interface PbosInventoryBatch {
+  quarantinedQuantity?: number;
+  rotationPolicy?: 'FIFO' | 'FEFO';
   ingredientCode: string;
   ingredientName: string;
   unit: 'kg' | 'ltr' | 'pcs' | 'g' | 'ml';
@@ -224,6 +238,7 @@ export interface PbosBomIngredient {
 }
 
 export interface PbosRecipeRecord {
+  sizeVariantMultipliers?: Partial<Record<'SMALL' | 'REGULAR' | 'LARGE', number>>;
   recipeId: string;
   sku: string;
   productName: string;
@@ -245,6 +260,7 @@ export interface PbosRecipeRecord {
 }
 
 export interface PbosMenuProductCatalogEntry {
+  commercialProduct?: Product;
   sku: string;
   name: string;
   tamilName: string;
@@ -407,6 +423,8 @@ async function defaultWhatsappReceiptDispatcher(
   ].join('\n');
 
   const res: DispatchOutboundResult = await dispatchWhatsappOutboundMessage({
+    requireReceiptSafety: true,
+    forceSandbox: isTestStoreModeEnabled(),
     restaurantId: 1,
     ownerUid: 'pbos-system',
     phoneNumberId,
@@ -415,7 +433,7 @@ async function defaultWhatsappReceiptDispatcher(
     customerName: input.customerName,
     mode: 'text',
     messageText,
-    bypass24HourWindowCheck: true,
+    bypass24HourWindowCheck: false,
     idempotencyKey: input.idempotencyKey,
   });
 
@@ -685,7 +703,7 @@ function createEmptyAnalytics(outletId: string): PbosAnalyticsSnapshot {
   };
 }
 
-function computeAnalyticsSnapshot(
+export function computeAnalyticsSnapshot(
   outletId: string,
   bills: PbosBillRecord[],
   orders: PbosOrderRecord[]
@@ -708,13 +726,17 @@ function computeAnalyticsSnapshot(
   for (const bill of outletBills) {
     revenue += bill.grandTotalInr;
     gst += bill.gstTotalInr;
-    if (bill.paymentMode === 'cash') cash += bill.grandTotalInr;
+    if (bill.commercialSale) {
+      for (const tender of bill.commercialSale.paymentSplits) {
+        if (tender.method === 'CASH') cash += tender.amountPaise / 100;
+        else if (tender.method === 'UPI' || tender.method === 'ONLINE') upi += tender.amountPaise / 100;
+        else if (tender.method === 'CARD') card += tender.amountPaise / 100;
+      }
+    }
+    else if (bill.paymentMode === 'cash') cash += bill.grandTotalInr;
     else if (bill.paymentMode === 'upi') upi += bill.grandTotalInr;
     else if (bill.paymentMode === 'card') card += bill.grandTotalInr;
-    else {
-      upi += Math.round((bill.grandTotalInr / 2) * 100) / 100;
-      cash += Math.round((bill.grandTotalInr / 2) * 100) / 100;
-    }
+    // Legacy split bills without tender evidence remain unallocated; never invent a 50/50 split.
 
     for (const line of bill.items) {
       const prev = itemAgg.get(line.sku) || {
@@ -765,6 +787,14 @@ function inventoryDocId(outletId: string, ingredientCode: string): string {
 function recipeDocId(outletId: string, sku: string): string {
   return `${outletId}__RCP-${sku}`;
 }
+async function getOutletCatalogRecord(tx: PbosTransactionContext, outletId: string, sku: string) {
+  const id = `${outletId}__${sku}`;
+  const scoped = await tx.get<PbosMenuProductCatalogEntry>(C.menuCatalog, id);
+  if (scoped?.outletId === outletId) return { id, product: scoped };
+  if (outletId !== DEFAULT_PBOS_OUTLET_ID) return null;
+  const legacy = await tx.get<PbosMenuProductCatalogEntry>(C.menuCatalog, sku);
+  return legacy && (!legacy.outletId || legacy.outletId === outletId) ? { id: sku, product: legacy } : null;
+}
 
 /**
  * Ensures canonical menu catalog, initial inventory, and base recipes exist in Firestore
@@ -774,6 +804,9 @@ async function ensureOutletInitialized(
   adapter: PbosPersistenceAdapter,
   outletId: string
 ): Promise<void> {
+  // Operational inventory and cost records must be imported/entered, never fabricated
+  // by a read or first sale. Seed data is limited to the explicit test adapter.
+  if (adapter.driverName !== 'test_in_memory') return;
   const existingCatalog = await adapter.queryDocs<PbosMenuProductCatalogEntry>(C.menuCatalog);
   const existingInventory = await adapter.queryDocs<PbosInventoryBatch>(C.inventory, {
     field: 'outletId',
@@ -888,10 +921,13 @@ function deductFifoFromBatch(
   nowIso: string
 ): PbosInventoryBatch {
   const updated = structuredClone(batch);
-  updated.lots.sort((a, b) => String(a.expiryDate || '').localeCompare(String(b.expiryDate || '')));
+  updated.lots.sort((a, b) => (updated.rotationPolicy === 'FEFO'
+    ? String(a.expiryDate || '9999').localeCompare(String(b.expiryDate || '9999')) : 0)
+    || String(a.purchasedAt).localeCompare(String(b.purchasedAt)) || a.lotId.localeCompare(b.lotId));
   let remaining = Math.round(quantityToDeduct * 10000) / 10000;
 
   for (const lot of updated.lots) {
+    if (lot.expiryDate && lot.expiryDate.slice(0, 10) < nowIso.slice(0, 10)) continue;
     if (remaining <= 0) break;
     const take = Math.min(lot.quantity, remaining);
     lot.quantity = Math.round((lot.quantity - take) * 10000) / 10000;
@@ -908,7 +944,8 @@ function deductFifoFromBatch(
 
   updated.lots = updated.lots.filter((l) => l.quantity > 0);
   updated.totalQuantity =
-    Math.round(updated.lots.reduce((sum, l) => sum + l.quantity, 0) * 1000) / 1000;
+    Math.round(updated.lots.filter((lot) => !lot.expiryDate || lot.expiryDate.slice(0,10) >= nowIso.slice(0,10)).reduce((sum, l) => sum + l.quantity, 0) * 1000) / 1000;
+  updated.quarantinedQuantity = updated.lots.filter((lot) => lot.expiryDate && lot.expiryDate.slice(0,10) < nowIso.slice(0,10)).reduce((sum,lot) => sum + lot.quantity, 0);
   updated.updatedAt = nowIso;
   return updated;
 }
@@ -928,7 +965,8 @@ export { setPbosPersistenceAdapterForTests };
 export async function recordBillAndRunWorkflows(params: {
   outletId?: string;
   orderId?: string | null;
-  sourceChannel?: 'pos_counter' | 'pos_offline' | 'website' | 'whatsapp';
+  sourceChannel?: 'pos_counter' | 'pos_offline' | 'website' | 'whatsapp' | 'falooda_pos';
+  shiftId?: string | null;
   paymentMode: 'upi' | 'cash' | 'card' | 'split';
   paymentStatus?: 'confirmed' | 'pending';
   paymentReference?: string | null;
@@ -941,6 +979,8 @@ export async function recordBillAndRunWorkflows(params: {
   createdByRole?: string;
   offlineCreatedAt?: string | null;
   deductInventory?: boolean;
+  commercial?: CommercialCheckout;
+  createdByUid?: string;
   adapter?: PbosPersistenceAdapter;
   whatsappDispatcher?: PbosWhatsappDispatcherFn;
   idToken?: string;
@@ -975,6 +1015,9 @@ export async function recordBillAndRunWorkflows(params: {
     .sort((a, b) => a.sku.localeCompare(b.sku));
 
   const rawProvidedKey = String(params.idempotencyKey || '').trim();
+  if (rawProvidedKey && !/^[a-zA-Z0-9_.:-]{1,128}$/.test(rawProvidedKey)) {
+    throw new PbosPersistenceError('INVALID_IDEMPOTENCY_KEY', 'Bill keys must contain 1–128 letters, numbers, underscores, dots, colons or hyphens.', 400);
+  }
   const idempotencyKey =
     rawProvidedKey ||
     (params.orderId || params.clientReference
@@ -1009,6 +1052,9 @@ export async function recordBillAndRunWorkflows(params: {
     if (existingIdem?.entityId) {
       const existingBill = await tx.get<PbosBillRecord>(C.bills, existingIdem.entityId);
       if (existingBill) {
+        if (existingBill.outletId !== outletId) {
+          throw new PbosPersistenceError('IDEMPOTENCY_OUTLET_CONFLICT', 'This bill key belongs to another outlet.', 409);
+        }
         const allBills = (
           await tx.list<PbosBillRecord>(C.bills, { field: 'outletId', value: outletId })
         ).map((d) => d.data);
@@ -1049,21 +1095,47 @@ export async function recordBillAndRunWorkflows(params: {
     }
 
     const catalogDocs = await tx.list<PbosMenuProductCatalogEntry>(C.menuCatalog);
-    const catalogBySku = new Map(catalogDocs.map((d) => [d.data.sku, d.data]));
+    const pricingCatalog = scopedCatalog(catalogDocs.map((d) => d.data), outletId);
+    const catalogIdBySku = new Map(catalogDocs.filter((d) => pricingCatalog.includes(d.data)).map((d) => [d.data.sku, d.id]));
+    const catalogBySku = new Map(pricingCatalog.map((item) => [item.sku, item]));
+    const commercial = params.commercial ? priceCommercialCheckout(pricingCatalog, params.commercial, paymentStatus === 'confirmed') : null;
+    let activeShiftId = params.shiftId ? String(params.shiftId).trim() : null;
+    if (!activeShiftId && (params.sourceChannel === 'pos_counter' || !params.sourceChannel || params.sourceChannel === 'falooda_pos' || params.sourceChannel === 'pos_offline')) {
+      const openShifts = (await tx.list<any>(C.shifts, { field: 'outletId', value: outletId })).map((d) => d.data).filter((s) => s.status === 'OPEN');
+      if (openShifts.length > 0) {
+        const cashierShift = params.createdByUid ? openShifts.find((s) => s.cashierUid === params.createdByUid) : null;
+        activeShiftId = (cashierShift || openShifts[0]).id;
+      }
+    }
+    if (params.commercial?.heldBillId) {
+      const held = await tx.get<any>(C.heldBills, params.commercial.heldBillId);
+      if (!held || held.outletId !== outletId || held.status !== 'held') {
+        throw new PbosPersistenceError('HELD_BILL_CONFLICT', 'Held bill is unavailable or was already checked out.', 409);
+      }
+      tx.set(C.heldBills, params.commercial.heldBillId, { ...held, status: 'billed', billId, updatedAt: nowIso });
+    }
+    const linkedOrder = params.orderId ? await tx.get<PbosOrderRecord>(C.orders, params.orderId) : null;
+    if (params.orderId && (!linkedOrder || linkedOrder.outletId !== outletId)) throw new PbosPersistenceError('ORDER_SCOPE_CONFLICT', 'Order does not belong to this outlet.', 404);
+    if (linkedOrder?.linkedBillId) throw new PbosPersistenceError('ORDER_ALREADY_BILLED', 'This order already has a canonical bill.', 409);
 
-    const lines: PbosBillLineItem[] = params.items.map((item) => {
+    const lines: PbosBillLineItem[] = commercial ? commercial.totals.items.map((item, index) => ({
+      sku: params.commercial!.lines[index].sku, name: item.name, tamilName: item.tamilName, qty: item.qty,
+      unitPriceInr: (item.unitPricePaise + item.modifierTotalPaise) / 100, gstRatePct: item.taxRatePercent,
+      lineSubtotalInr: (item.lineTotalPaise - item.taxPaise) / 100,
+      lineGstInr: item.taxPaise / 100, lineTotalInr: item.lineTotalPaise / 100,
+    })) : params.items.map((item) => {
       const sku = String(item.sku || '').trim();
       const qty = Number(item.qty);
-      if (!sku || !Number.isFinite(qty) || qty <= 0 || qty > 500) {
-        throw new Error(`Invalid bill item quantity for SKU '${sku || 'unknown'}'.`);
+      if (!sku || !Number.isInteger(qty) || qty <= 0 || qty > 500) {
+        throw new PbosPersistenceError('INVALID_BILL_QUANTITY', `Invalid bill item quantity for SKU '${sku || 'unknown'}'.`, 422);
       }
-      const intQty = Math.floor(qty);
+      const intQty = qty;
       const catalogItem = catalogBySku.get(sku);
       const unitPrice = Number.isFinite(Number(item.unitPriceInr))
-        ? Math.max(0, Number(item.unitPriceInr))
+        ? Number(item.unitPriceInr)
         : catalogItem?.priceInr;
       if (unitPrice === undefined || !Number.isFinite(unitPrice) || unitPrice < 0) {
-        throw new Error(`SKU '${sku}' is missing a valid catalog or explicit unitPriceInr.`);
+        throw new PbosPersistenceError('INVALID_BILL_PRICE', `SKU '${sku}' is missing a valid catalog or explicit unitPriceInr.`, 422);
       }
       const gstRatePct = Number.isFinite(Number(item.gstRatePct))
         ? Math.max(0, Math.min(28, Number(item.gstRatePct)))
@@ -1095,17 +1167,40 @@ export async function recordBillAndRunWorkflows(params: {
     });
     const recipeBySku = new Map(recipeDocs.map((d) => [d.data.sku, d.data]));
     const modifiedBatches = new Map<string, PbosInventoryBatch>();
+    const allocations: NonNullable<PbosBillRecord['inventoryAllocations']> = [];
+    const lineCosts = new Map<number, number>();
 
     if (params.deductInventory !== false) {
-      for (const line of lines) {
+      for (const [lineIndex, line] of lines.entries()) {
         const recipe = recipeBySku.get(line.sku);
-        if (!recipe || !Array.isArray(recipe.bomIngredients)) continue;
-        for (const bom of recipe.bomIngredients) {
+        if (recipe && recipe.status !== 'published') throw new PbosPersistenceError('RECIPE_NOT_PUBLISHED', 'Draft recipes cannot change active billing.', 409);
+        const choice = commercial?.lines[lineIndex];
+        const multiplier = choice ? recipe?.sizeVariantMultipliers?.[choice.sizeVariant] ?? 1 : 1;
+        if (!Number.isFinite(multiplier) || multiplier <= 0) throw new PbosPersistenceError('INVALID_BOM_MULTIPLIER', 'Invalid recipe size multiplier.', 422);
+        const ingredients = (recipe?.bomIngredients || []).map((bom) => ({ ...bom, qtyPerUnit: bom.qtyPerUnit * multiplier }));
+        for (const modifier of choice?.selectedModifiers || []) for (const rule of choice!.product.modifierBomRules?.filter((r) => r.modifierId === modifier.id) || []) {
+          ingredients.push({ ingredientCode: rule.ingredientId, ingredientName: rule.ingredientId, qtyPerUnit: rule.qty,
+            unit: (rule.unit === 'l' ? 'ltr' : rule.unit === 'nos' ? 'pcs' : rule.unit) as PbosBomIngredient['unit'], unitCostInr: 0 });
+        }
+        for (const bom of ingredients) {
           const currentBatch =
             modifiedBatches.get(bom.ingredientCode) || inventoryMap.get(bom.ingredientCode);
-          if (!currentBatch) continue;
-          const neededQty = bom.qtyPerUnit * line.qty;
+          if (!currentBatch) {
+            throw new PbosPersistenceError('INVENTORY_NOT_CONFIGURED', `Missing inventory for BOM ingredient '${bom.ingredientCode}'.`, 409);
+          }
+          let neededQty: number;
+          try { neededQty = convertUnitQty({ qty: bom.qtyPerUnit * line.qty,
+            fromUnit: bom.unit === 'ltr' ? 'l' : bom.unit, toUnit: currentBatch.unit === 'ltr' ? 'l' : currentBatch.unit }); }
+          catch (error: any) { throw new PbosPersistenceError('INVALID_BOM_UNIT', error.message, 422); }
           const deducted = deductFifoFromBatch(currentBatch, neededQty, nowIso);
+          for (const lot of currentBatch.lots) {
+            const remaining = deducted.lots.find((next) => next.lotId === lot.lotId)?.quantity || 0;
+            const quantity = Math.round((lot.quantity - remaining) * 10000) / 10000;
+            if (quantity > 0) {
+              allocations.push({ ingredientCode: bom.ingredientCode, ...lot, quantity });
+              lineCosts.set(lineIndex, (lineCosts.get(lineIndex) || 0) + Math.round(quantity * lot.unitCostInr * 100));
+            }
+          }
           modifiedBatches.set(bom.ingredientCode, deducted);
         }
       }
@@ -1129,7 +1224,7 @@ export async function recordBillAndRunWorkflows(params: {
             updatedAt: nowIso,
           };
           catalogBySku.set(affectedSku, nextProd);
-          tx.set(C.menuCatalog, affectedSku, nextProd);
+          tx.set(C.menuCatalog, catalogIdBySku.get(affectedSku) || affectedSku, nextProd);
         }
       }
     }
@@ -1141,10 +1236,16 @@ export async function recordBillAndRunWorkflows(params: {
       await tx.list<PbosOrderRecord>(C.orders, { field: 'outletId', value: outletId })
     ).map((d) => d.data);
 
-    const subtotalInr = Math.round(lines.reduce((s, l) => s + l.lineSubtotalInr, 0) * 100) / 100;
-    const gstTotalInr = Math.round(lines.reduce((s, l) => s + l.lineGstInr, 0) * 100) / 100;
-    const grandTotalInr = Math.round((subtotalInr + gstTotalInr) * 100) / 100;
-    const billNumber = `PG/${new Date().getFullYear()}/${String(allExistingBills.length + 1001)}`;
+    const subtotalInr = commercial ? (commercial.totals.subtotalPaise - commercial.totals.discountPaise) / 100 : Math.round(lines.reduce((s, l) => s + l.lineSubtotalInr, 0) * 100) / 100;
+    const gstTotalInr = commercial ? commercial.totals.taxPaise / 100 : Math.round(lines.reduce((s, l) => s + l.lineGstInr, 0) * 100) / 100;
+    const grandTotalInr = commercial ? commercial.totals.totalPaise / 100 : Math.round((subtotalInr + gstTotalInr) * 100) / 100;
+    const counterId = `${outletId}__${new Date().getUTCFullYear()}`;
+    const counter = await tx.get<{ next: number }>(C.receiptCounters, counterId);
+    const sequence = Math.max(counter?.next || 1001, allExistingBills.length + 1001);
+    tx.set(C.receiptCounters, counterId, { outletId, next: sequence + 1, updatedAt: nowIso });
+    const dateParts = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', day: '2-digit', month: '2-digit', year: 'numeric' }).format(new Date()).split('/');
+    const billNumber = commercial ? `PNG-${dateParts[0]}${dateParts[1]}-${dateParts[2]}-${outletId}-${String(sequence).padStart(4, '0')}`
+      : `PG/${new Date().getUTCFullYear()}/${sequence}`;
 
     const needsWhatsappDispatch =
       paymentStatus === 'confirmed' && whatsappOptIn && Boolean(cleanPhone);
@@ -1160,7 +1261,7 @@ export async function recordBillAndRunWorkflows(params: {
       billId,
       billNumber,
       outletId,
-      orderId: params.orderId || null,
+      orderId: params.orderId || (commercial ? `ORD-${billId}` : null),
       sourceChannel: params.sourceChannel || 'pos_counter',
       paymentMode: params.paymentMode,
       paymentStatus,
@@ -1183,9 +1284,105 @@ export async function recordBillAndRunWorkflows(params: {
       createdByRole: params.createdByRole || 'unknown',
       createdAt: nowIso,
       offlineCreatedAt: params.offlineCreatedAt || null,
+      shiftId: activeShiftId || null,
+      inventoryAllocations: allocations,
+      costingStatus: lines.every((line) => recipeBySku.get(line.sku)?.status === 'published' && recipeBySku.get(line.sku)!.bomIngredients.length > 0) ? 'complete' : 'incomplete',
     };
+    if (commercial) {
+      const sale: Sale = {
+        id: billId, txId: idempotencyKey, billNumber, branchId: outletId, shiftId: activeShiftId || '',
+        cashierUid: params.createdByUid || '', cashierName: params.createdByRole || '',
+        orderType: params.commercial!.orderType, tableNumber: params.commercial!.tableNumber || '',
+        ...commercial.totals, cogsPaise: allocations.reduce((sum, lot) => sum + Math.round(lot.quantity * lot.unitCostInr * 100), 0), paymentMethod: commercial.payment.paymentMethod,
+        paymentSplits: commercial.tenders, paymentStatus: paymentStatus === 'confirmed' ? 'PAID' : 'CREDIT',
+        kdsStatus: 'NEW', createdAt: nowIso,
+      };
+      bill.commercialSale = sale;
+      sale.items = sale.items.map((item, index) => ({ ...item, fifoCostPaise: lineCosts.get(index) || 0 }));
+      if (paymentStatus === 'confirmed') {
+        for (const entry of sale.totalPaise > 0 ? buildJournalEntriesForSale(sale) : []) {
+          tx.create(C.journalEntries, entry.id, { ...entry, outletId });
+        }
+        tx.create(C.gstRegisters, billId, { outletId, billId, billNumber, netPaise: sale.totalPaise - sale.taxPaise,
+          taxPaise: sale.taxPaise, totalPaise: sale.totalPaise, createdAt: nowIso, kind: 'invoice' });
+      }
+    } else if (paymentStatus === 'confirmed') {
+      const grandTotalPaise = Math.round(grandTotalInr * 100);
+      const gstTotalPaise = Math.round(gstTotalInr * 100);
+      const netTotalPaise = grandTotalPaise - gstTotalPaise;
+      const cogsPaise = allocations.reduce((sum, lot) => sum + Math.round(lot.quantity * lot.unitCostInr * 100), 0);
+      const mappedMethod =
+        params.paymentMode === 'cash' ? 'CASH' : params.paymentMode === 'card' ? 'CARD' : 'UPI';
+      const sale: Sale = {
+        id: billId,
+        txId: idempotencyKey,
+        billNumber,
+        branchId: outletId,
+        shiftId: activeShiftId || '',
+        cashierUid: params.createdByUid || '',
+        cashierName: params.createdByRole || (params.sourceChannel || 'online'),
+        orderType: 'TAKEAWAY',
+        tableNumber: '',
+        items: lines.map((l, idx) => ({
+          productId: l.sku,
+          name: l.name,
+          tamilName: l.tamilName || l.name,
+          unitPricePaise: Math.round(l.unitPriceInr * 100),
+          modifierTotalPaise: 0,
+          qty: l.qty,
+          taxRatePercent: l.gstRatePct,
+          taxPaise: Math.round(l.lineGstInr * 100),
+          lineTotalPaise: Math.round(l.lineTotalInr * 100),
+          modifiers: [],
+          modifierNames: [],
+          fifoCostPaise: lineCosts.get(idx) || 0,
+          department: 'BEVERAGE',
+        })),
+        subtotalPaise: Math.round(subtotalInr * 100),
+        discountPaise: 0,
+        taxPaise: gstTotalPaise,
+        totalPaise: grandTotalPaise,
+        cogsPaise,
+        paymentMethod: mappedMethod as any,
+        paymentSplits: [{ method: mappedMethod as any, amountPaise: grandTotalPaise }],
+        paymentStatus: 'PAID',
+        kdsStatus: 'NEW',
+        createdAt: nowIso,
+      };
+      bill.commercialSale = sale;
+      if (grandTotalPaise > 0) {
+        for (const entry of buildJournalEntriesForSale(sale)) {
+          tx.create(C.journalEntries, entry.id, { ...entry, outletId });
+        }
+      }
+      tx.create(C.gstRegisters, billId, {
+        outletId,
+        billId,
+        billNumber,
+        netPaise: netTotalPaise,
+        taxPaise: gstTotalPaise,
+        totalPaise: grandTotalPaise,
+        createdAt: nowIso,
+        kind: 'invoice',
+      });
+    }
+    if (commercial && !params.orderId) {
+      const orderId = bill.orderId!;
+      const order: PbosOrderRecord = { orderId, orderNumber: `KOT-${billNumber}`, outletId, sourceChannel: 'pos_counter',
+        serviceMode: params.commercial!.orderType === 'DINE_IN' ? 'dine_in' : 'takeaway', status: paymentStatus === 'confirmed' ? 'confirmed' : 'requested',
+        customerName: bill.customerName, customerPhoneMasked: bill.customerPhoneMasked, customerPhoneLast4: cleanPhone.replace(/\D/g,'').slice(-4),
+        trackingToken: crypto.randomBytes(16).toString('hex'), linkedBillId: billId, items: lines.map((line, index) => ({ sku: line.sku,
+          name: line.name + (commercial.totals.items[index].modifierNames.length ? ` + ${commercial.totals.items[index].modifierNames.join(', ')}` : ''),
+          tamilName: line.tamilName, qty: line.qty, unitPriceInr: line.unitPriceInr })), totalInr: grandTotalInr,
+        idempotencyKey: `${idempotencyKey}:order`, linkedPosOrderId: orderId,
+        statusHistory: [{ status: paymentStatus === 'confirmed' ? 'confirmed' : 'requested', at: nowIso }], createdAt: nowIso, updatedAt: nowIso };
+      tx.create(C.orders, orderId, order); allOrders.push(order);
+    }
+    if (linkedOrder) tx.set(C.orders, linkedOrder.orderId, { ...linkedOrder, linkedBillId: billId, updatedAt: nowIso });
 
     tx.create(C.bills, bill.billId, bill);
+    if (allocations.length) tx.create(C.stockMovements, `sale_${billId}`, { outletId, billId, kind: 'sale_consumption',
+      allocations, recordedByUid: params.createdByUid || '', createdAt: nowIso });
     tx.create(C.idempotency, idempotencyKey, {
       idempotencyKey,
       entityType: 'bill',
@@ -1243,6 +1440,7 @@ export async function recordBillAndRunWorkflows(params: {
 
     let receiptDelivery: PbosReceiptDeliveryRecord | null = null;
     if (needsWhatsappDispatch) {
+      stageReceiptIntent(tx, bill, cleanPhone);
       receiptDelivery = {
         deliveryId: bill.billId,
         billId: bill.billId,
@@ -1321,187 +1519,26 @@ export async function recordBillAndRunWorkflows(params: {
 }
 
 async function executePostCommitWhatsappDispatch(params: {
-  adapter: PbosPersistenceAdapter;
-  dispatcher: PbosWhatsappDispatcherFn;
-  bill: PbosBillRecord;
-  customerPhone: string;
-  idempotencyKey: string;
-}): Promise<{
-  bill: PbosBillRecord;
-  receiptDelivery: PbosReceiptDeliveryRecord;
-  workflowLog: PbosWorkflowExecutionLog;
-}> {
-  const { adapter, dispatcher, bill, customerPhone, idempotencyKey } = params;
-  const attemptIso = new Date().toISOString();
-
-  try {
-    const outcome = await dispatcher({
-      outletId: bill.outletId,
-      billId: bill.billId,
-      billNumber: bill.billNumber,
-      customerName: bill.customerName,
-      customerPhone,
-      grandTotalInr: bill.grandTotalInr,
-      paymentMode: bill.paymentMode,
-      receiptUrl: bill.receiptUrl,
-      idempotencyKey,
-    });
-
-    if (outcome.accepted && outcome.deliveryMode === 'meta_cloud_api' && outcome.providerMessageId) {
-      const updatedBill: PbosBillRecord = {
-        ...bill,
-        whatsappReceiptStatus: 'api_submitted',
-        whatsappProviderMessageId: outcome.providerMessageId,
-      };
-      const updatedDelivery: PbosReceiptDeliveryRecord = {
-        deliveryId: bill.billId,
-        billId: bill.billId,
-        billNumber: bill.billNumber,
-        outletId: bill.outletId,
-        idempotencyKey,
-        receiptUrl: bill.receiptUrl,
-        recipientPhoneMasked: bill.customerPhoneMasked,
-        acceptanceStatus: 'accepted_by_provider',
-        deliveryStatus: 'submitted_awaiting_webhook',
-        deliveryMode: 'meta_cloud_api',
-        providerMessageId: outcome.providerMessageId,
-        attempts: 1,
-        lastAttemptAt: attemptIso,
-        submittedAt: attemptIso,
-        lastError: null,
-        updatedAt: attemptIso,
-      };
-      const log = makeWorkflowLog({
-        workflow: 'payment_to_whatsapp_receipt',
-        idempotencyKey,
-        outletId: bill.outletId,
-        status: 'completed',
-        attempts: 1,
-        summary: `Meta Cloud API accepted WhatsApp receipt for ${bill.billNumber} (wamid=${outcome.providerMessageId}).`,
-        relatedEntityId: bill.billId,
-      });
-
-      await adapter.runTransaction(async (tx) => {
-        tx.set(C.bills, bill.billId, updatedBill);
-        tx.set(C.receiptDeliveries, bill.billId, updatedDelivery);
-        tx.create(C.internalEvents, log.executionId, log);
-      });
-
-      return { bill: updatedBill, receiptDelivery: updatedDelivery, workflowLog: log };
-    }
-
-    // Provider ran sandbox-only or declined acceptance -> MUST queue retry, NEVER claim api_submitted!
-    const reason =
-      outcome.error || `Provider returned ${outcome.deliveryMode} without live Meta acceptance.`;
-    return await recordReceiptDispatchRetry({
-      adapter,
-      bill,
-      customerPhone,
-      idempotencyKey,
-      deliveryMode: outcome.deliveryMode,
-      reason,
-    });
-  } catch (err: any) {
-    const reason = String(err?.message || 'Meta WhatsApp dispatch timeout/error');
-    return await recordReceiptDispatchRetry({
-      adapter,
-      bill,
-      customerPhone,
-      idempotencyKey,
-      deliveryMode: 'none',
-      reason,
-    });
-  }
-}
-
-async function recordReceiptDispatchRetry(params: {
-  adapter: PbosPersistenceAdapter;
-  bill: PbosBillRecord;
-  customerPhone: string;
-  idempotencyKey: string;
-  deliveryMode: 'meta_cloud_api' | 'inbox_sandbox' | 'none';
-  reason: string;
-}): Promise<{
-  bill: PbosBillRecord;
-  receiptDelivery: PbosReceiptDeliveryRecord;
-  workflowLog: PbosWorkflowExecutionLog;
-}> {
-  const { adapter, bill, customerPhone, idempotencyKey, deliveryMode, reason } = params;
-  const nowIso = new Date().toISOString();
-  const nextRetryAt = new Date(Date.now() + 60_000).toISOString();
-
-  const updatedBill: PbosBillRecord = {
-    ...bill,
-    whatsappReceiptStatus: 'queued_retry',
-    whatsappProviderMessageId: null,
-  };
-  const updatedDelivery: PbosReceiptDeliveryRecord = {
-    deliveryId: bill.billId,
-    billId: bill.billId,
-    billNumber: bill.billNumber,
-    outletId: bill.outletId,
-    idempotencyKey,
-    receiptUrl: bill.receiptUrl,
-    recipientPhoneMasked: bill.customerPhoneMasked,
-    acceptanceStatus: 'queued_retry',
-    deliveryStatus: 'pending',
-    deliveryMode,
-    providerMessageId: null,
-    attempts: 1,
-    lastAttemptAt: nowIso,
-    submittedAt: null,
-    lastError: reason,
-    updatedAt: nowIso,
-  };
-  const retryDocId = `retry_${bill.billId}`;
-  const retryRecord: PbosFailedEventRetryRecord = {
-    retryId: retryDocId,
-    eventType: 'whatsapp_receipt_dispatch',
-    outletId: bill.outletId,
-    entityId: bill.billId,
-    idempotencyKey, // EXACT same stable key preserved across retries!
-    payload: {
-      billId: bill.billId,
-      billNumber: bill.billNumber,
-      customerName: bill.customerName,
-      customerPhone,
-      grandTotalInr: bill.grandTotalInr,
-      paymentMode: bill.paymentMode,
-      receiptUrl: bill.receiptUrl,
-    },
-    attempts: 1,
-    maxAttempts: 5,
-    status: 'pending_retry',
-    lastError: reason,
-    nextRetryAt,
-    createdAt: nowIso,
-    updatedAt: nowIso,
-  };
-  const log = makeWorkflowLog({
-    workflow: 'payment_to_whatsapp_receipt',
-    idempotencyKey,
-    outletId: bill.outletId,
-    status: 'queued_retry',
-    attempts: 1,
-    summary: `WhatsApp receipt queued for idempotent retry (${bill.billNumber}): ${reason}`,
-    relatedEntityId: bill.billId,
-    error: reason,
-  });
-
-  await adapter.runTransaction(async (tx) => {
-    tx.set(C.bills, bill.billId, updatedBill);
-    tx.set(C.receiptDeliveries, bill.billId, updatedDelivery);
-    tx.set(C.failedEventRetries, retryDocId, retryRecord);
-    tx.create(C.internalEvents, log.executionId, log);
-  });
-
-  return { bill: updatedBill, receiptDelivery: updatedDelivery, workflowLog: log };
+  adapter: PbosPersistenceAdapter; dispatcher: PbosWhatsappDispatcherFn; bill: PbosBillRecord;
+  customerPhone: string; idempotencyKey: string;
+}): Promise<{ bill: PbosBillRecord; receiptDelivery: PbosReceiptDeliveryRecord; workflowLog: PbosWorkflowExecutionLog }> {
+  const outcome = await dispatchReceiptIntent(params.adapter, params.dispatcher, params.bill.billId);
+  const bill = await params.adapter.getDoc<PbosBillRecord>(C.bills, params.bill.billId);
+  const delivery = await params.adapter.getDoc<PbosReceiptDeliveryRecord>(C.receiptDeliveries, params.bill.billId);
+  if (!bill || !delivery) throw new PbosPersistenceError('RECEIPT_STATE_MISSING', 'Durable receipt state is unavailable.');
+  const log = makeWorkflowLog({ workflow: 'payment_to_whatsapp_receipt', outletId: bill.outletId,
+    idempotencyKey: params.idempotencyKey, relatedEntityId: bill.billId,
+    status: outcome.intent?.state === 'provider_accepted' ? 'completed' : 'queued_retry',
+    attempts: outcome.intent?.attempts || 0, summary: 'Receipt state: ' + (outcome.intent?.state || 'pending') });
+  await params.adapter.setDoc(C.internalEvents, log.executionId, log);
+  return { bill, receiptDelivery: delivery, workflowLog: log };
 }
 
 /**
  * Transitions a pending bill to confirmed payment atomically in Firestore and triggers receipt/loyalty.
  */
 export async function confirmBillPayment(params: {
+  tenders?: PaymentSplit[];
   billId: string;
   outletId?: string;
   paymentMode?: 'upi' | 'cash' | 'card' | 'split';
@@ -1529,6 +1566,9 @@ export async function confirmBillPayment(params: {
     }
     if (params.outletId && existingBill.outletId !== params.outletId) {
       throw new PbosPersistenceError('OUTLET_MISMATCH', 'Bill belongs to another outlet.', 403);
+    }
+    if (existingBill.paymentStatus === 'refunded') {
+      throw new PbosPersistenceError('PAYMENT_STATE_CONFLICT', 'A refunded bill cannot be confirmed again.', 409);
     }
 
     const allBills = (
@@ -1566,6 +1606,18 @@ export async function confirmBillPayment(params: {
       whatsappReceiptStatus:
         effectiveOptIn && updatedPhone ? 'pending_dispatch' : 'skipped_no_opt_in',
     };
+    if (existingBill.commercialSale) {
+      const sale = existingBill.commercialSale;
+      const tenders = params.tenders || sale.paymentSplits;
+      const validation = validateSplitPayments(sale.totalPaise, tenders);
+      if ((sale.totalPaise > 0 && !validation.valid) || validation.paidPaise !== sale.totalPaise || tenders.some((t) => !Number.isSafeInteger(t.amountPaise) || t.amountPaise <= 0 || !['CASH','UPI','CARD','ONLINE'].includes(t.method))) {
+        throw new PbosPersistenceError('INVALID_PAYMENT_TENDERS', 'Verified applied tenders must match the pending bill total.', 422);
+      }
+      confirmedBill.commercialSale = { ...sale, paymentSplits: tenders, paymentMethod: validation.paymentMethod, paymentStatus: 'PAID' };
+      if (sale.totalPaise > 0) for (const entry of buildJournalEntriesForSale(confirmedBill.commercialSale)) tx.create(C.journalEntries, entry.id, { ...entry, outletId: existingBill.outletId });
+      tx.create(C.gstRegisters, sale.id, { outletId: existingBill.outletId, billId: sale.id, billNumber: sale.billNumber,
+        netPaise: sale.totalPaise - sale.taxPaise, taxPaise: sale.taxPaise, totalPaise: sale.totalPaise, kind: 'invoice', createdAt: nowIso });
+    }
 
     tx.set(C.bills, confirmedBill.billId, confirmedBill);
 
@@ -1598,6 +1650,7 @@ export async function confirmBillPayment(params: {
 
     let receiptDelivery: PbosReceiptDeliveryRecord | null = null;
     if (effectiveOptIn && updatedPhone) {
+      stageReceiptIntent(tx, confirmedBill, updatedPhone);
       receiptDelivery = {
         deliveryId: confirmedBill.billId,
         billId: confirmedBill.billId,
@@ -1668,139 +1721,96 @@ export async function confirmBillPayment(params: {
  * Retries queued WhatsApp receipt dispatches preserving the exact original idempotencyKey.
  */
 export async function retryFailedReceiptDispatches(params?: {
-  outletId?: string;
-  adapter?: PbosPersistenceAdapter;
-  whatsappDispatcher?: PbosWhatsappDispatcherFn;
-  idToken?: string;
-}): Promise<{
-  attempted: number;
-  succeeded: number;
-  stillQueued: number;
-  exhausted: number;
-}> {
+  outletId?: string; adapter?: PbosPersistenceAdapter; whatsappDispatcher?: PbosWhatsappDispatcherFn; idToken?: string;
+}): Promise<{ attempted: number; succeeded: number; stillQueued: number; exhausted: number }> {
   const adapter = params?.adapter || resolvePbosPersistenceAdapter(params?.idToken);
   const dispatcher = params?.whatsappDispatcher || getActiveWhatsappDispatcher();
-  const outletId = params?.outletId;
-
-  const retryDocs = await adapter.queryDocs<PbosFailedEventRetryRecord>(
-    C.failedEventRetries,
-    outletId ? { field: 'outletId', value: outletId } : undefined
-  );
-
-  let attempted = 0;
-  let succeeded = 0;
-  let stillQueued = 0;
-  let exhausted = 0;
-
-  for (const { id, data: retryRec } of retryDocs) {
-    if (retryRec.status !== 'pending_retry') continue;
-    attempted += 1;
-    const nowIso = new Date().toISOString();
-    const nextAttempts = retryRec.attempts + 1;
-
-    try {
-      const outcome = await dispatcher({
-        outletId: retryRec.outletId,
-        billId: retryRec.payload.billId,
-        billNumber: retryRec.payload.billNumber,
-        customerName: retryRec.payload.customerName,
-        customerPhone: retryRec.payload.customerPhone,
-        grandTotalInr: retryRec.payload.grandTotalInr,
-        paymentMode: retryRec.payload.paymentMode,
-        receiptUrl: retryRec.payload.receiptUrl,
-        idempotencyKey: retryRec.idempotencyKey, // EXACT same idempotencyKey!
+  // Recover pre-outbox retry records without discarding them or blindly resending
+  // a historical timeout that may already have reached the provider.
+  const legacyRetries = await adapter.queryDocs<PbosFailedEventRetryRecord>(C.failedEventRetries,
+    params?.outletId ? { field: 'outletId', value: params.outletId } : undefined);
+  for (const { data: legacy } of legacyRetries) if (legacy.status === 'pending_retry') {
+    await adapter.runTransaction(async (tx) => {
+      if (await tx.get(C.receiptIntents, legacy.entityId)) return;
+      const bill = await tx.get<PbosBillRecord>(C.bills, legacy.entityId);
+      const delivery = await tx.get<PbosReceiptDeliveryRecord>(C.receiptDeliveries, legacy.entityId);
+      if (!bill || bill.outletId !== legacy.outletId || bill.paymentStatus !== 'confirmed' || !bill.whatsappOptIn) return;
+      stageReceiptIntent(tx, bill, legacy.payload.customerPhone, {
+        state: delivery?.providerMessageId ? 'provider_accepted' : delivery?.deliveryMode === 'inbox_sandbox' ? 'retry_required' : 'acceptance_uncertain',
+        providerMessageId: delivery?.providerMessageId,
       });
-
-      if (outcome.accepted && outcome.deliveryMode === 'meta_cloud_api' && outcome.providerMessageId) {
-        await adapter.runTransaction(async (tx) => {
-          const bill = await tx.get<PbosBillRecord>(C.bills, retryRec.payload.billId);
-          if (bill) {
-            tx.set(C.bills, bill.billId, {
-              ...bill,
-              whatsappReceiptStatus: 'api_submitted',
-              whatsappProviderMessageId: outcome.providerMessageId,
-            });
-          }
-          const delivery = await tx.get<PbosReceiptDeliveryRecord>(
-            C.receiptDeliveries,
-            retryRec.payload.billId
-          );
-          if (delivery) {
-            tx.set(C.receiptDeliveries, delivery.deliveryId, {
-              ...delivery,
-              acceptanceStatus: 'accepted_by_provider',
-              deliveryStatus: 'submitted_awaiting_webhook',
-              deliveryMode: 'meta_cloud_api',
-              providerMessageId: outcome.providerMessageId,
-              attempts: nextAttempts,
-              lastAttemptAt: nowIso,
-              submittedAt: nowIso,
-              lastError: null,
-              updatedAt: nowIso,
-            });
-          }
-          tx.set(C.failedEventRetries, id, {
-            ...retryRec,
-            attempts: nextAttempts,
-            status: 'resolved',
-            updatedAt: nowIso,
-          });
-        });
-        succeeded += 1;
-        continue;
-      }
-
-      throw new Error(outcome.error || 'Provider rejected receipt retry without live acceptance');
-    } catch (err: any) {
-      const errMsg = String(err?.message || 'Retry failed');
-      const isExhausted = nextAttempts >= retryRec.maxAttempts;
-      await adapter.runTransaction(async (tx) => {
-        const bill = await tx.get<PbosBillRecord>(C.bills, retryRec.payload.billId);
-        if (bill && isExhausted) {
-          tx.set(C.bills, bill.billId, {
-            ...bill,
-            whatsappReceiptStatus: 'provider_failed',
-          });
-        }
-        const delivery = await tx.get<PbosReceiptDeliveryRecord>(
-          C.receiptDeliveries,
-          retryRec.payload.billId
-        );
-        if (delivery) {
-          tx.set(C.receiptDeliveries, delivery.deliveryId, {
-            ...delivery,
-            acceptanceStatus: isExhausted ? 'failed_max_attempts' : 'queued_retry',
-            attempts: nextAttempts,
-            lastAttemptAt: nowIso,
-            lastError: errMsg,
-            updatedAt: nowIso,
-          });
-        }
-        tx.set(C.failedEventRetries, id, {
-          ...retryRec,
-          attempts: nextAttempts,
-          status: isExhausted ? 'exhausted' : 'pending_retry',
-          lastError: errMsg,
-          nextRetryAt: new Date(Date.now() + nextAttempts * 60_000).toISOString(),
-          updatedAt: nowIso,
-        });
-      });
-      if (isExhausted) exhausted += 1;
-      else stillQueued += 1;
-    }
+    });
   }
-
+  const intents = await adapter.queryDocs<ReceiptIntent>(C.receiptIntents,
+    params?.outletId ? { field: 'outletId', value: params.outletId } : undefined);
+  let attempted = 0, succeeded = 0, stillQueued = 0, exhausted = 0;
+  for (const { id } of intents) {
+    const result = await dispatchReceiptIntent(adapter, dispatcher, id);
+    if (result.attempted) attempted++;
+    if (result.attempted && result.intent?.state === 'provider_accepted') succeeded++;
+    else if (result.intent?.state === 'permanently_failed') exhausted++;
+    else if (result.intent && ['pending', 'retry_required', 'dispatching', 'acceptance_uncertain'].includes(result.intent.state)) stillQueued++;
+  }
   return { attempted, succeeded, stillQueued, exhausted };
+}
+
+export async function requestBillReceipt(params: { adapter: PbosPersistenceAdapter; outletId: string; billId: string;
+  customerPhone: string; consent: boolean; recordedByUid: string; whatsappDispatcher?: PbosWhatsappDispatcherFn }) {
+  const phone = String(params.customerPhone || '').replace(/[^\d+]/g, '');
+  if (!params.consent || !/^\+?\d{10,15}$/.test(phone)) throw new PbosPersistenceError('RECEIPT_CONSENT_REQUIRED', 'Valid phone and explicit customer receipt consent are required.', 422);
+  const bill = await params.adapter.runTransaction(async (tx) => {
+    const current = await tx.get<PbosBillRecord>(C.bills, params.billId);
+    const existing = await tx.get<ReceiptIntent>(C.receiptIntents, params.billId);
+    if (!current || current.outletId !== params.outletId || current.paymentStatus !== 'confirmed') throw new PbosPersistenceError('BILL_NOT_FOUND', 'Paid bill not found for this outlet.', 404);
+    if (existing) {
+      if (hashPhone(phone) !== hashPhone(existing.payload.customerPhone)) throw new PbosPersistenceError('RECEIPT_RECIPIENT_CONFLICT', 'Receipt already requested for another recipient.', 409);
+      return current;
+    }
+    const updated = { ...current, whatsappOptIn: true, customerPhoneHash: hashPhone(phone), customerPhoneMasked: maskPhone(phone), whatsappReceiptStatus: 'pending_dispatch' as const };
+    stageReceiptIntent(tx, updated, phone);
+    tx.set(C.bills, current.billId, updated);
+    tx.create(C.internalEvents, `receipt_consent_${current.billId}`, { outletId: params.outletId, billId: current.billId,
+      eventType: 'receipt_consent_recorded', executionId: `receipt_consent_${current.billId}`, workflow: 'payment_to_whatsapp_receipt',
+      idempotencyKey: `${current.idempotencyKey}:consent`, relatedEntityId: current.billId, status: 'completed', attempts: 1,
+      summary: 'Explicit receipt consent recorded.', executedAt: new Date().toISOString(),
+      recordedByUid: params.recordedByUid, phoneHash: hashPhone(phone), createdAt: new Date().toISOString() });
+    tx.set(C.receiptDeliveries, current.billId, { deliveryId: current.billId, billId: current.billId, billNumber: current.billNumber,
+      outletId: current.outletId, idempotencyKey: `${current.idempotencyKey}:wa_receipt`, receiptUrl: current.receiptUrl,
+      recipientPhoneMasked: updated.customerPhoneMasked, acceptanceStatus: 'pending', deliveryStatus: 'pending', deliveryMode: 'none',
+      providerMessageId: null, attempts: 0, lastAttemptAt: null, submittedAt: null, lastError: null, updatedAt: new Date().toISOString() });
+    return updated;
+  });
+  return executePostCommitWhatsappDispatch({ adapter: params.adapter, dispatcher: params.whatsappDispatcher || getActiveWhatsappDispatcher(), bill,
+    customerPhone: phone, idempotencyKey: `${bill.idempotencyKey}:wa_receipt` });
+}
+
+export function startPbosReceiptRecoveryWorker(intervalMs = 30_000): () => void {
+  if (isTestStoreModeEnabled()) return () => {};
+  let busy = false;
+  const tick = async () => {
+    if (busy) return; busy = true;
+    try { await retryFailedReceiptDispatches(); }
+    catch (error: any) { console.error('[PBOS receipt recovery]', error.code || 'RECOVERY_FAILED'); }
+    finally { busy = false; }
+  };
+  const timer = setInterval(() => void tick(), intervalMs); timer.unref(); void tick();
+  return () => clearInterval(timer);
 }
 
 /**
  * Offline POS Sync Recovery: replays offline-queued bills without duplicates or data loss.
  */
 export async function syncOfflineBillsBatch(params: {
+  createdByUid?: string;
   outletId?: string;
   createdByRole?: string;
   offlineBills: Array<{
+    actorUid?: string;
     idempotencyKey: string;
+    outletId?: string;
+    paymentStatus?: 'pending' | 'confirmed';
+    paymentReference?: string;
+    commercial?: CommercialCheckout;
     offlineCreatedAt: string;
     paymentMode: 'upi' | 'cash' | 'card' | 'split';
     customerName?: string;
@@ -1815,23 +1825,48 @@ export async function syncOfflineBillsBatch(params: {
   syncedCount: number;
   duplicateSkippedCount: number;
   bills: PbosBillRecord[];
+  acknowledgments: Array<{
+    idempotencyKey: string;
+    status: 'committed' | 'duplicate' | 'rejected' | 'retry';
+    billId?: string;
+    code?: string;
+    error?: string;
+  }>;
 }> {
   let syncedCount = 0;
   let duplicateSkippedCount = 0;
   const bills: PbosBillRecord[] = [];
+  const acknowledgments: Awaited<ReturnType<typeof syncOfflineBillsBatch>>['acknowledgments'] = [];
+  if (!Array.isArray(params.offlineBills) || params.offlineBills.length > 100) {
+    throw new PbosPersistenceError('INVALID_SYNC_BATCH', 'Submit at most 100 offline bills at a time.', 400);
+  }
 
   for (const offlineBill of params.offlineBills) {
+    try {
+    if (!offlineBill || typeof offlineBill.idempotencyKey !== 'string' || !offlineBill.idempotencyKey.trim()) {
+      throw new PbosPersistenceError('OFFLINE_KEY_REQUIRED', 'Offline bills require their original stable idempotency key.', 400);
+    }
+    if (offlineBill.outletId && offlineBill.outletId !== (params.outletId || DEFAULT_PBOS_OUTLET_ID)) {
+      throw new PbosPersistenceError('OUTLET_MISMATCH', 'Offline bill belongs to another outlet.', 403);
+    }
+    if (offlineBill.actorUid && offlineBill.actorUid !== params.createdByUid) throw new PbosPersistenceError('OFFLINE_ACTOR_MISMATCH', 'Recover this encrypted capture under its original user.', 403);
+    if (offlineBill.paymentStatus !== undefined && !['pending', 'confirmed'].includes(offlineBill.paymentStatus)) {
+      throw new PbosPersistenceError('INVALID_PAYMENT_STATUS', 'Offline payment state must be pending or confirmed.', 400);
+    }
     const res = await recordBillAndRunWorkflows({
       outletId: params.outletId || DEFAULT_PBOS_OUTLET_ID,
       sourceChannel: 'pos_offline',
       paymentMode: offlineBill.paymentMode,
-      paymentStatus: 'confirmed',
+      paymentStatus: offlineBill.paymentStatus || 'pending',
+      paymentReference: offlineBill.paymentReference,
+      commercial: offlineBill.commercial,
       customerName: offlineBill.customerName,
       customerPhone: offlineBill.customerPhone,
       whatsappOptIn: offlineBill.whatsappOptIn,
       items: offlineBill.items,
       idempotencyKey: offlineBill.idempotencyKey,
       createdByRole: params.createdByRole || 'cashier',
+      createdByUid: params.createdByUid,
       offlineCreatedAt: offlineBill.offlineCreatedAt,
       adapter: params.adapter,
       whatsappDispatcher: params.whatsappDispatcher,
@@ -1840,9 +1875,17 @@ export async function syncOfflineBillsBatch(params: {
     if (res.duplicate) duplicateSkippedCount += 1;
     else syncedCount += 1;
     bills.push(res.bill);
+    acknowledgments.push({ idempotencyKey: offlineBill.idempotencyKey,
+      status: res.duplicate ? 'duplicate' : 'committed', billId: res.bill.billId });
+    } catch (error: any) {
+      const status = Number(error?.statusCode || error?.status || 400);
+      acknowledgments.push({ idempotencyKey: String(offlineBill?.idempotencyKey || ''),
+        status: status === 408 || status === 429 || status >= 500 ? 'retry' : 'rejected',
+        code: String(error?.code || 'INVALID_OFFLINE_BILL'), error: error?.message || 'Offline bill failed.' });
+    }
   }
 
-  return { syncedCount, duplicateSkippedCount, bills };
+  return { syncedCount, duplicateSkippedCount, bills, acknowledgments };
 }
 
 /**
@@ -1929,7 +1972,8 @@ export async function recordPurchaseAndAddFifoLot(params: {
 
     const updatedProducts: PbosMenuProductCatalogEntry[] = [];
     for (const sku of updatedBatch.affectedSkus) {
-      const product = await tx.get<PbosMenuProductCatalogEntry>(C.menuCatalog, sku);
+      const catalogRecord = await getOutletCatalogRecord(tx, outletId, sku);
+      const product = catalogRecord?.product;
       if (product) {
         const nextProd: PbosMenuProductCatalogEntry = {
           ...product,
@@ -1937,7 +1981,7 @@ export async function recordPurchaseAndAddFifoLot(params: {
           availableOnWebsite: nextAvailability !== 'sold_out',
           updatedAt: nowIso,
         };
-        tx.set(C.menuCatalog, sku, nextProd);
+        tx.set(C.menuCatalog, catalogRecord!.id, nextProd);
         updatedProducts.push(nextProd);
       }
     }
@@ -1987,7 +2031,8 @@ export async function publishRecipeAndRecalculateBom(params: {
     ) / 100;
 
   return adapter.runTransaction(async (tx) => {
-    const product = await tx.get<PbosMenuProductCatalogEntry>(C.menuCatalog, params.sku);
+    const catalogRecord = await getOutletCatalogRecord(tx, outletId, params.sku);
+    const product = catalogRecord?.product;
     const sellingPriceInr = product?.priceInr || 60;
     const grossMarginPct =
       Math.round(((sellingPriceInr - calculatedUnitCostInr) / Math.max(1, sellingPriceInr)) * 1000) / 10;
@@ -2049,7 +2094,7 @@ export async function publishRecipeAndRecalculateBom(params: {
         recipeVersion: recipe.version,
         updatedAt: nowIso,
       };
-      tx.set(C.menuCatalog, product.sku, updatedProduct);
+      tx.set(C.menuCatalog, catalogRecord!.id, updatedProduct);
     }
 
     const workflowLog = makeWorkflowLog({
@@ -2137,7 +2182,8 @@ export async function adjustInventoryAndSyncWebsite(params: {
 
     const updatedProducts: PbosMenuProductCatalogEntry[] = [];
     for (const sku of batch.affectedSkus) {
-      const product = await tx.get<PbosMenuProductCatalogEntry>(C.menuCatalog, sku);
+      const catalogRecord = await getOutletCatalogRecord(tx, outletId, sku);
+      const product = catalogRecord?.product;
       if (product) {
         const nextProd: PbosMenuProductCatalogEntry = {
           ...product,
@@ -2145,7 +2191,7 @@ export async function adjustInventoryAndSyncWebsite(params: {
           availableOnWebsite: nextAvailability !== 'sold_out',
           updatedAt: nowIso,
         };
-        tx.set(C.menuCatalog, sku, nextProd);
+        tx.set(C.menuCatalog, catalogRecord!.id, nextProd);
         updatedProducts.push(nextProd);
       }
     }
@@ -2222,7 +2268,7 @@ export async function submitPublicWebsiteOrder(params: {
     }
 
     const catalogDocs = await tx.list<PbosMenuProductCatalogEntry>(C.menuCatalog);
-    const catalogBySku = new Map(catalogDocs.map((d) => [d.data.sku, d.data]));
+    const catalogBySku = new Map(scopedCatalog(catalogDocs.map((d) => d.data), outletId).map((item) => [item.sku, item]));
 
     const resolvedItems = params.items.map((reqItem) => {
       const prod = catalogBySku.get(reqItem.sku);
@@ -2314,6 +2360,7 @@ export async function submitPublicWebsiteOrder(params: {
  * POS order confirmation / status update -> immediate customer order status update.
  */
 export async function updatePosOrderStatus(params: {
+  outletId?: string;
   orderId: string;
   nextStatus: 'confirmed' | 'preparing' | 'ready' | 'completed' | 'cancelled';
   note?: string;
@@ -2331,6 +2378,7 @@ export async function updatePosOrderStatus(params: {
     if (!existingOrder) {
       throw new Error(`Order '${params.orderId}' not found.`);
     }
+    if (params.outletId && params.outletId !== existingOrder.outletId) throw new PbosPersistenceError('OUTLET_MISMATCH', 'Order belongs to another outlet.', 403);
     const order = structuredClone(existingOrder);
     order.status = params.nextStatus;
     order.updatedAt = nowIso;
@@ -2340,6 +2388,12 @@ export async function updatePosOrderStatus(params: {
       note: params.note || `Updated to ${params.nextStatus} in PBOS POS/KDS.`,
     });
     tx.set(C.orders, order.orderId, order);
+    const linkedBills = await tx.list<PbosBillRecord>(C.bills, { field: 'orderId', value: order.orderId });
+    for (const { id, data: bill } of linkedBills) if (bill.outletId === order.outletId && bill.commercialSale) {
+      const kdsStatus = params.nextStatus === 'preparing' ? 'PREPARING' : params.nextStatus === 'ready' ? 'READY' : params.nextStatus === 'completed' ? 'SERVED' : params.nextStatus === 'cancelled' ? 'CANCELLED' : 'NEW';
+      tx.set(C.bills, id, { ...bill, commercialSale: { ...bill.commercialSale, kdsStatus,
+        ...(kdsStatus === 'CANCELLED' ? { preparationStateAtCancel: bill.commercialSale.kdsStatus } : {}) } });
+    }
 
     const workflowLog = makeWorkflowLog({
       workflow: 'pos_confirmation_to_customer_status',
@@ -2649,7 +2703,7 @@ export async function getPbosOperationalState(
   return {
     outletId: cleanOutlet,
     storageDriver: adapter.driverName,
-    catalog: catalogDocs.map((d) => d.data).sort((a, b) => a.sku.localeCompare(b.sku)),
+    catalog: scopedCatalog(catalogDocs.map((d) => d.data), cleanOutlet).sort((a, b) => a.sku.localeCompare(b.sku)),
     bills,
     orders,
     inventory: inventoryDocs.map((d) => d.data),
@@ -2688,8 +2742,7 @@ export async function getPublicStorefrontPayload(
   ]);
 
   const valayapattySnapshot = getActivePublicValayapattySnapshot();
-  const sanitizedMenu = catalogDocs
-    .map((d) => d.data)
+  const sanitizedMenu = scopedCatalog(catalogDocs.map((d) => d.data), cleanOutlet)
     .sort((a, b) => a.sku.localeCompare(b.sku))
     .map((item) => ({
       sku: item.sku,

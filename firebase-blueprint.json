@@ -2028,6 +2028,23 @@
     "/pbosMigrationConflicts/{docId}": { "schema": "EcosystemRecord", "description": "Authoritative PBOS migration hash/version conflict records" },
     "/pbosTrainingChecklists/{docId}": { "schema": "EcosystemRecord", "description": "Authoritative PBOS staff training checklists migrated from SOP" },
     "/pbosRecipeMedia/{docId}": { "schema": "EcosystemRecord", "description": "Authoritative PBOS recipe image/video media references" },
-    "/pbosOffers/{docId}": { "schema": "EcosystemRecord", "description": "Authoritative PBOS promotional offers migrated from Website" }
+    "/pbosOffers/{docId}": { "schema": "EcosystemRecord", "description": "Authoritative PBOS promotional offers migrated from Website" },
+    "/pbosShifts/{docId}": { "schema": "EcosystemRecord", "description": "Authoritative PBOS active and closed cashier shifts with opening floats and denomination counts" },
+    "/pbosPettyCashExpenses/{docId}": { "schema": "EcosystemRecord", "description": "Authoritative PBOS petty cash imprest vouchers and manager approval audit trail" },
+    "/pbosDailyExpenses/{docId}": { "schema": "EcosystemRecord", "description": "Authoritative PBOS operating expenses register linked to balanced GL entries" },
+    "/pbosInvestments/{docId}": { "schema": "EcosystemRecord", "description": "Authoritative PBOS owner capital, partner equity, and loan facility records" },
+    "/pbosAccounts/{docId}": { "schema": "EcosystemRecord", "description": "Authoritative PBOS master Chart of Accounts metadata" },
+    "/pbosJournalEntries/{docId}": { "schema": "EcosystemRecord", "description": "Authoritative PBOS balanced double-entry accounting journal entries" },
+    "/pbosGstRegisters/{docId}": { "schema": "EcosystemRecord", "description": "Authoritative PBOS GST outward invoices and credit notes register (GSTR-1/3B)" },
+    "/pbosBankTransactions/{docId}": { "schema": "EcosystemRecord", "description": "Authoritative PBOS imported bank statement transactions and settlement statuses" },
+    "/pbosBankMatches/{docId}": { "schema": "EcosystemRecord", "description": "Authoritative PBOS bank settlement match and reversal audit records" },
+    "/pbosBankAccounts/{docId}": { "schema": "EcosystemRecord", "description": "Authoritative PBOS registered outlet business bank accounts" },
+    "/pbosHeldBills/{docId}": { "schema": "EcosystemRecord", "description": "Authoritative PBOS held/suspended POS bills awaiting checkout" },
+    "/pbosCreditNotes/{docId}": { "schema": "EcosystemRecord", "description": "Authoritative PBOS atomic refund credit notes and stock restoration audit" },
+    "/pbosReceiptCounters/{docId}": { "schema": "EcosystemRecord", "description": "Authoritative PBOS monotonic annual invoice/receipt sequence counters" },
+    "/pbosPosSettings/{docId}": { "schema": "EcosystemRecord", "description": "Authoritative PBOS outlet receipt printer and POS terminal settings" },
+    "/pbosStockMovements/{docId}": { "schema": "EcosystemRecord", "description": "Authoritative PBOS FIFO stock deductions and refund restoration movements" },
+    "/pbosReceiptIntents/{docId}": { "schema": "EcosystemRecord", "description": "Authoritative PBOS durable WhatsApp receipt dispatch intents" },
+    "/pbosReceiptProviderEvents/{docId}": { "schema": "EcosystemRecord", "description": "Authoritative PBOS Meta WhatsApp receipt provider acknowledgment and webhook events" }
   }
 }

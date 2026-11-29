@@ -27,6 +27,7 @@ import {
   generateFaloodaBusinessAnalysisWithGemini,
   inspectPreparedFaloodaImageWithGemini,
 } from '../services/falooda-ai.ts';
+import { recordBillAndRunWorkflows } from '../services/pbos-internal-workflows.ts';
 
 const execFileAsync = promisify(execFile);
 const VALID_FALOODA_SKU_SET = new Set(FALOODA_PRODUCTS_SEED.map((p) => p.sku));
@@ -692,6 +693,38 @@ faloodaPosRouter.post(
         deviceId: body.deviceId ? String(body.deviceId) : null,
         items: Array.isArray(body.items) ? body.items : [],
       });
+
+      if (!result.duplicateReplayed) {
+        try {
+          const pbosItems = result.order.items.map((it) => ({
+            sku: it.sku,
+            qty: it.quantity,
+            unitPriceInr: it.quantity > 0 ? it.lineSubtotal / it.quantity : it.unitSellingPrice,
+            gstRatePct: result.order.taxPct ?? 5,
+          }));
+          await recordBillAndRunWorkflows({
+            outletId: result.order.outletId,
+            orderId: result.order.orderId,
+            sourceChannel: 'falooda_pos',
+            paymentMode:
+              result.order.paymentMethod === 'card'
+                ? 'card'
+                : result.order.paymentMethod === 'upi'
+                ? 'upi'
+                : 'cash',
+            paymentStatus: 'confirmed',
+            customerName: result.order.customerName,
+            customerPhone: result.order.customerPhone,
+            items: pbosItems,
+            idempotencyKey: `falooda:${result.order.orderId}`,
+            createdByRole: ctx.staffRole,
+            createdByUid: req.user?.uid,
+            shiftId: body.shiftId,
+          });
+        } catch (mirrorErr: any) {
+          console.warn('[FaloodaPOS] Auto-mirror warning:', mirrorErr?.message || mirrorErr);
+        }
+      }
 
       const canSeeProfit = FALOODA_ROLE_PERMISSIONS[ctx.staffRole].canViewCostingAndProfit;
       const orderOut = canSeeProfit
