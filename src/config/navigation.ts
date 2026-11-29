@@ -294,7 +294,7 @@ export const NAV_SECTIONS: NavSectionConfig[] = [
       {
         id: 'content_calendar',
         label: 'Marketing Calendar',
-        description: 'Scheduled posts, Metricool calendar workflow, and approvals',
+        description: 'Scheduled posts, native calendar workflow, and approvals',
       },
       {
         id: 'meta_connections',
