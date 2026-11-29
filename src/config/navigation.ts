@@ -332,14 +332,19 @@ export const NAV_SECTIONS: NavSectionConfig[] = [
   },
   {
     id: 'seo_geo',
-    label: 'SEO and GEO',
-    shortLabel: 'SEO & GEO',
+    label: 'Digital Growth',
+    shortLabel: 'Growth',
     subtitle: 'GBP, Reviews, Local SEO & AI',
     accentHex: '#4285F4',
     icon: Search,
-    defaultSubTab: 'gbp',
+    defaultSubTab: 'growth_overview',
     allowedRoles: ['owner', 'administrator', 'manager', 'marketing_staff', 'viewer'],
     subTabs: [
+      {
+        id: 'growth_overview',
+        label: 'Growth Overview',
+        description: '19 optimization disciplines and evidence availability',
+      },
       {
         id: 'gbp',
         label: 'Google Business Profile & Reviews',

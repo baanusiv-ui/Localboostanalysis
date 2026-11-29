@@ -41,6 +41,8 @@ import {
 import { NAV_SECTIONS, type MainSectionId } from './config/navigation';
 import { resolveNavigationTarget, type PrimarySectionId } from './config/routeRegistry';
 
+const GrowthOverview = lazy(() => import('./components/modules/GrowthOverview'));
+
 clearLegacyGoogleOAuthClientCache();
 
 // Lazy-loaded Paanagam Intelligence modules for fast initial load
@@ -1001,6 +1003,8 @@ function AuthenticatedApp() {
         );
 
       // 12. SEO AND GEO (4 sub-tabs)
+      case 'seo_geo:growth_overview':
+        return <GrowthOverview />;
       case 'seo_geo:gbp':
         return (
           <div className="space-y-6">

@@ -231,6 +231,7 @@ export const ROUTE_REGISTRY: Record<string, RouteRegistryEntry> = {
   },
 
   // 12. SEO and GEO (4)
+  'seo_geo:growth_overview': { routeId: 'seo_geo:growth_overview', section: 'seo_geo', subTab: 'growth_overview', label: 'Growth Overview', mappedComponents: ['GrowthOverview'] },
   'seo_geo:gbp': {
     routeId: 'seo_geo:gbp',
     section: 'seo_geo',
