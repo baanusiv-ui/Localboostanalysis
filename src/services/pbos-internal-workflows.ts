@@ -96,7 +96,7 @@ export type PbosWhatsappReceiptStatus =
 
 export interface PbosBillRecord {
   /** Legacy records may lack verified organisation ownership. */
-  orgId?: string;
+  orgId?: number;
   costingStatus?: 'complete' | 'incomplete';
   commercialSale?: Sale;
   inventoryAllocations?: Array<{ ingredientCode: string; lotId: string; quantity: number; unitCostInr: number; purchasedAt: string; expiryDate: string }>;
