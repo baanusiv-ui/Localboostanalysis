@@ -1534,6 +1534,12 @@ export async function confirmBillPayment(params: {
       throw new PbosPersistenceError('OUTLET_MISMATCH', 'Bill belongs to another outlet.', 403);
     }
     if (params.orgId !== undefined && existingBill.orgId !== params.orgId) throw new PbosPersistenceError('ORGANISATION_SCOPE_DENIED', 'Bill does not belong to the verified organisation.', 403);
+    // Posted credit invoices must settle receivables, never repost sale revenue/GST.
+    const creditState = existingBill as PbosBillRecord & { creditAuthorization?: unknown; outstandingPaise?: number };
+    if (creditState.creditAuthorization || creditState.outstandingPaise !== undefined ||
+        ['credit','partial'].includes(String(existingBill.paymentStatus))) {
+      throw new PbosPersistenceError('CREDIT_SETTLEMENT_REQUIRED', 'Credit invoices require the receivable settlement workflow.', 409);
+    }
     if (existingBill.paymentStatus === 'refunded') {
       throw new PbosPersistenceError('PAYMENT_STATE_CONFLICT', 'A refunded bill cannot be confirmed again.', 409);
     }
