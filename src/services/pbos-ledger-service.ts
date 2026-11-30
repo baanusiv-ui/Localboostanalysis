@@ -95,10 +95,12 @@ export async function getFinanceLedger(a: PbosPersistenceAdapter, c: FinanceCont
     const byBill = new Map(bills.map(b => [b.billId,b]));
     const invoiceIds = new Set(registers.filter(r=>r.kind==='invoice').map(r=>r.billId));
     const creditIds = new Set(registers.filter(r=>r.kind==='credit_note').map(r=>r.billId));
+    const postedCredit = (b:PbosBillRecord) => isPostedCreditInvoice(b,journalById.get(b.creditAuthorization?.journalId || ''));
+    const recognized = (b:PbosBillRecord) => ['confirmed','refunded'].includes(b.paymentStatus) || postedCredit(b);
     let unpostedSales = 0; let unpostedRefunds = 0;
-    for(const bill of bills.filter(b=>['confirmed','refunded'].includes(b.paymentStatus))){
+    for(const bill of bills.filter(b=>recognized(b)||Boolean(b.creditAuthorization))){
       const recognitionDate=bill.confirmedAt || bill.createdAt;
-      if(!recognitionDate || inPeriod(day(istBusinessDateKey(recognitionDate),'LEDGER_RECONCILIATION_REQUIRED'))){if(!invoiceIds.has(bill.billId))unpostedSales++;}
+      if(!recognitionDate || inPeriod(day(istBusinessDateKey(recognitionDate),'LEDGER_RECONCILIATION_REQUIRED'))){if(!invoiceIds.has(bill.billId)||!recognized(bill))unpostedSales++;}
       if(bill.paymentStatus==='refunded'){
         const refundDate=bill.commercialSale?.refundedAt;
         if(!refundDate || inPeriod(day(istBusinessDateKey(refundDate),'LEDGER_RECONCILIATION_REQUIRED'))){if(!creditIds.has(bill.billId))unpostedRefunds++;}
@@ -112,7 +114,7 @@ export async function getFinanceLedger(a: PbosPersistenceAdapter, c: FinanceCont
       if((row.cgstPaise!==undefined||row.sgstPaise!==undefined) && (integer(row.cgstPaise)+integer(row.sgstPaise)!==tax))fail('GST_RECONCILIATION_REQUIRED','GST components do not equal total recorded tax.');
       billed += total; gst += tax; taxable += net;
       const bill = byBill.get(row.billId);
-      if (!bill?.commercialSale || bill.costingStatus !== 'complete' || !['confirmed','refunded'].includes(bill.paymentStatus)) incompleteCosting++;
+      if (!bill?.commercialSale || bill.costingStatus !== 'complete' || !recognized(bill)) incompleteCosting++;
       if (bill?.commercialSale) {
         const sign = row.kind === 'credit_note' ? -1n : 1n;
         discounts += requirePaise(bill.commercialSale.discountPaise) * sign;
@@ -221,4 +223,18 @@ export async function registerBusinessBankAccount(a: PbosPersistenceAdapter,c: F
     const row={id,orgId:c.orgId,outletId:c.outletId,branchId:c.outletId,reference:input.reference,bankName:input.bankName.trim(),accountMasked:input.accountMasked,createdBy:c.uid,createdAt:new Date().toISOString()};
     tx.create(C.bankAccounts,id,row); return row;
   });
+}
+
+/** Recognition requires the explicit credit marker and matching posted receivable journal. */
+export function isPostedCreditInvoice(b:any,j:any):boolean {
+ if(b?.paymentStatus!=='pending'||b.commercialSale?.paymentStatus!=='CREDIT'||b.creditAuthorization?.status!=='APPROVED'||!b.creditAuthorization.customerId||!Number.isSafeInteger(b.outstandingPaise)||b.outstandingPaise<0)return false;
+ const total=b.commercialSale.totalPaise;
+ if(!Number.isSafeInteger(total)||total<=0||b.outstandingPaise>total||!j||j.id!==b.creditAuthorization.journalId||j.referenceId!==b.billNumber||j.orgId!==b.orgId||j.outletId!==b.outletId||!Array.isArray(j.lines))return false;
+ let debit=0n,credit=0n,receivable=0n;
+ for(const l of j.lines){
+  if(!Number.isSafeInteger(l.debitPaise)||!Number.isSafeInteger(l.creditPaise)||l.debitPaise<0||l.creditPaise<0||(l.debitPaise>0&&l.creditPaise>0))return false;
+  debit+=BigInt(l.debitPaise);credit+=BigInt(l.creditPaise);
+  if(l.accountCode==='1100')receivable+=BigInt(l.debitPaise)-BigInt(l.creditPaise);
+ }
+ return debit===credit&&debit===BigInt(total)&&j.totalDebitPaise===total&&j.totalCreditPaise===total&&receivable===BigInt(total);
 }
