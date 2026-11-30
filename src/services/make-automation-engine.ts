@@ -2375,6 +2375,25 @@ export async function getMakeAutomationWorkspace(params: {
     .map((d) => d.data)
     .sort((a, b) => Date.parse(b.collectedAt) - Date.parse(a.collectedAt));
 
+  const { istDate, istHour } = getIstDateParts();
+  const dailyKey = `make_daily_6am:${outletId}:${istDate}`;
+  const dailyRecord = await adapter.getDoc(C.idempotency, dailyKey);
+  const schedulerStatus = !cfg.autoDaily6AmIstEnabled ? 'disabled'
+    : dailyRecord?.status === 'running' ? (Number(dailyRecord.leaseUntil) > Date.now() ? 'running' : 'recovery_pending')
+    : dailyRecord?.status === 'failed' ? 'retry_pending'
+    : dailyRecord ? 'completed'
+    : istHour < 6 ? 'scheduled' : 'pending';
+  const scheduler = {
+    enabled: cfg.autoDaily6AmIstEnabled,
+    status: schedulerStatus,
+    istDate,
+    lastSuccessfulIstDate: cfg.lastDailyBatchIstDate,
+    failedAt: dailyRecord?.failedAt ?? null,
+    leaseExpiresAt: schedulerStatus === 'running' ? new Date(Number(dailyRecord?.leaseUntil)).toISOString() : null,
+    schedule: '06:00 Asia/Kolkata',
+    retryIntervalMinutes: 10,
+    requiresHumanApproval: true,
+  };
   const publicConfig = sanitizeMakeConfigForClient(cfg);
   const blueprintsBundle = getImportableMakeBlueprints({
     appBaseUrl: params.appBaseUrl,
@@ -2399,6 +2418,7 @@ export async function getMakeAutomationWorkspace(params: {
     outletId,
     config: publicConfig,
     scenarioReadiness,
+    scheduler,
     executionHistory: jobs.slice(0, 60),
     errorLogs: errorLogs.slice(0, 30),
     analyticsRecords: analyticsRecords.slice(0, 40),
