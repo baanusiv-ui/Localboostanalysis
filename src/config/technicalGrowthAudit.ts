@@ -1,15 +1,10 @@
-export const TECHNICAL_CHECKS=['HTTPS','Indexability','Canonical URL','Page title','Meta description','Structured data','Mobile usability','Core Web Vitals','Sitemap','Robots.txt'] as const;
-export type TechnicalCheck=typeof TECHNICAL_CHECKS[number];
-export type AuditObservation={check:TechnicalCheck;status:'pass'|'fail'|'unknown';source:string;observedAt:string};
-export function summarizeTechnicalAudit(observations:readonly AuditObservation[]){
- const valid=new Map<TechnicalCheck,AuditObservation>();
- for(const o of observations){
- if(!TECHNICAL_CHECKS.includes(o.check)||!['pass','fail','unknown'].includes(o.status)||!o.source.trim()||!Number.isFinite(Date.parse(o.observedAt)))throw new Error('Invalid audit observation');
- if(valid.has(o.check))throw new Error('Duplicate audit check');
- valid.set(o.check,o);
- }
- const checks=TECHNICAL_CHECKS.map(check=>({check,status:valid.get(check)?.status??'unknown',source:valid.get(check)?.source??null,observedAt:valid.get(check)?.observedAt??null}));
- const measured=checks.filter(c=>c.status!=='unknown').length;
- const passed=checks.filter(c=>c.status==='pass').length;
- return {checks,measured,total:checks.length,score:measured?Math.round(100*passed/measured):null};
-}
+export const TECHNICAL_AUDIT_CHECKS = [
+{id:'performance',title:'Mobile and desktop performance',evidence:'PageSpeed Insights or Lighthouse report with URL and date',action:'Measure both device categories and address reported bottlenecks.'},
+{id:'vitals',title:'Core Web Vitals',evidence:'Field LCP, INP and CLS; label lab results separately',action:'Improve slow rendering, interaction delays and layout shifts.'},
+{id:'indexing',title:'Search indexing',evidence:'Authorized Search Console URL inspection',action:'Resolve confirmed indexing exclusions and canonical conflicts.'},
+{id:'metadata',title:'Page metadata',evidence:'Public HTML title, description and canonical URL',action:'Add unique relevant titles and descriptions and correct canonicals.'},
+{id:'schema',title:'Structured data',evidence:'Public JSON-LD and validation report',action:'Validate accurate Restaurant or LocalBusiness details.'},
+{id:'crawl',title:'Crawlability',evidence:'Public robots.txt, sitemap and HTTP response evidence',action:'Resolve unintended crawl blocks and invalid sitemap URLs.'},
+{id:'languages',title:'Tamil and English SEO',evidence:'Public language attributes and alternate URLs where applicable',action:'Set accurate language metadata and reciprocal hreflang for separate localized URLs.'},
+{id:'images',title:'Image SEO',evidence:'Public image markup, dimensions, alt text and transfer sizes',action:'Provide meaningful alt text for informative images and optimize delivery.'}
+] as const;
