@@ -16,7 +16,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import type { DocumentData, Transaction, Firestore } from 'firebase-admin/firestore';
+import type { DocumentData, Transaction, Firestore, Timestamp } from 'firebase-admin/firestore';
 import { FIRESTORE_TARGET_CONFIG, getMasterFirestore } from '../lib/firebase-admin.ts';
 import {
   beginTransactionRest,
@@ -32,6 +32,28 @@ import {
 } from '../db/firestore-rest.ts';
 
 export const PBOS_FIRESTORE_COLLECTIONS = {
+  cashierShifts: 'pbos_cashier_shifts',
+  pettyCashEntries: 'pbos_petty_cash_entries',
+  bankSettlements: 'pbos_bank_settlements',
+  // Compatibility names address the same canonical shift records and active pointers.
+  shifts: 'pbos_cashier_shifts',
+  activeShifts: 'pbos_cashier_shifts',
+  pettyExpenses: 'pbosPettyExpenses',
+  dailyExpenses: 'pbosDailyExpenses',
+  investments: 'pbosInvestments',
+  fixedAssets: 'pbosFixedAssets',
+  capitalActions: 'pbosCapitalActions',
+  capitalTerms: 'pbosCapitalTerms',
+  pettyCashExpenses: 'pbosPettyCashExpenses',
+  accounts: 'pbosAccounts',
+  growthConfig: 'pbosGrowthConfig',
+  growthAudits: 'pbosGrowthAudits',
+  growthRecommendations: 'pbosGrowthRecommendations',
+  growthContentQueue: 'pbosGrowthContentQueue',
+  growthAlerts: 'pbosGrowthAlerts',
+  makeConfig: 'pbosMakeConfig',
+  makeJobs: 'pbosMakeJobs',
+  makeAnalytics: 'pbosMakeAnalytics',
   receiptIntents: 'pbosReceiptIntents',
   receiptProviderEvents: 'pbosReceiptProviderEvents',
   heldBills: 'pbosHeldBills',
@@ -69,19 +91,6 @@ export const PBOS_FIRESTORE_COLLECTIONS = {
   trainingChecklists: 'pbosTrainingChecklists',
   recipeMedia: 'pbosRecipeMedia',
   offers: 'pbosOffers',
-  shifts: 'pbosShifts',
-  pettyCashExpenses: 'pbosPettyCashExpenses',
-  dailyExpenses: 'pbosDailyExpenses',
-  investments: 'pbosInvestments',
-  accounts: 'pbosAccounts',
-  growthConfig: 'pbosGrowthConfig',
-  growthAudits: 'pbosGrowthAudits',
-  growthRecommendations: 'pbosGrowthRecommendations',
-  growthContentQueue: 'pbosGrowthContentQueue',
-  growthAlerts: 'pbosGrowthAlerts',
-  makeConfig: 'pbosMakeConfig',
-  makeJobs: 'pbosMakeJobs',
-  makeAnalytics: 'pbosMakeAnalytics',
 } as const;
 
 export type PbosCollectionName =
@@ -228,13 +237,15 @@ export function createFirestoreAdminPbosAdapter(db: Firestore = getMasterFiresto
 
     async runTransaction<T>(fn: (tx: PbosTransactionContext) => Promise<T>): Promise<T> {
       try {
-        return await db.runTransaction(async (fsTx: Transaction) => {
+        const execute = () => db.runTransaction(async (fsTx: Transaction) => {
           // Firestore requires every read before the first write. Workflow code stages
           // changes interspersed with reads, so flush writes only after fn resolves.
           const pendingWrites: Array<() => void> = [];
+          const recordVersions = new Map<string, Timestamp>();
           const ctx: PbosTransactionContext = {
             async get<D = Record<string, any>>(collection: string, id: string): Promise<D | null> {
               const snap = await fsTx.get(db.collection(collection).doc(sanitizeDocId(id)));
+              if ([PBOS_FIRESTORE_COLLECTIONS.shifts, PBOS_FIRESTORE_COLLECTIONS.investments, PBOS_FIRESTORE_COLLECTIONS.fixedAssets].includes(collection as any) && snap.exists && snap.updateTime) recordVersions.set(`${collection}/${id}`, snap.updateTime);
               return snap.exists ? (snap.data() as D) : null;
             },
             async list<D = Record<string, any>>(
@@ -253,6 +264,14 @@ export function createFirestoreAdminPbosAdapter(db: Firestore = getMasterFiresto
               ); });
             },
             set<D extends Record<string, any>>(collection: string, id: string, data: D): void {
+              const version = recordVersions.get(`${collection}/${id}`);
+              if (version) {
+                // Financial transitions must not overwrite a concurrent close, recovery or asset posting.
+                // Services carry forward the full record; update adds an explicit durable CAS.
+                pendingWrites.push(() => { fsTx.update(db.collection(collection).doc(sanitizeDocId(id)),
+                  sanitizeForFirestore(data) as DocumentData, { lastUpdateTime: version }); });
+                return;
+              }
               pendingWrites.push(() => { fsTx.set(
                 db.collection(collection).doc(sanitizeDocId(id)),
                 sanitizeForFirestore(data) as DocumentData
@@ -266,6 +285,14 @@ export function createFirestoreAdminPbosAdapter(db: Firestore = getMasterFiresto
           pendingWrites.forEach((write) => write());
           return result;
         });
+        for (let attempt = 0; ; attempt++) {
+          try { return await execute(); }
+          catch (err: any) {
+            // A failed write precondition commits nothing. Re-read the business state rather than
+            // replaying staged writes; business conflicts are not retried here.
+            if (attempt >= 4 || err instanceof PbosPersistenceError || err?.code !== 9) throw err;
+          }
+        }
       } catch (err: any) {
         if (err instanceof PbosPersistenceError) throw err;
         throw new PbosPersistenceError(
