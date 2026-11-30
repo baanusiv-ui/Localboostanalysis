@@ -16,3 +16,13 @@ test('digital settlement is atomic, scoped and idempotent',async()=>{
  await assert.rejects(settleDigitalReceivable(a,c,{...input,customerId:'other'}));
  assert.equal((await a.queryDocs(C.journalEntries)).length,2);
 });
+
+test('settlement refuses outstanding balance inconsistent with source journal',async()=>{
+ const a=createInMemoryPbosAdapter();
+ const c={orgId:1,outletId:'valayapatty-main',uid:'owner',role:'owner',authorizedOutletIds:['valayapatty-main']};
+ const scope={orgId:1,outletId:c.outletId};
+ await a.setDoc(C.bills,'b2',{...scope,billId:'b2',billNumber:'B2',paymentStatus:'credit',outstandingPaise:90,creditAuthorization:{customerId:'c1',status:'APPROVED',journalId:'j2'}});
+ await a.setDoc(C.journalEntries,'j2',{...scope,referenceId:'B2',lines:[{accountCode:'1100',debitPaise:100,creditPaise:0},{accountCode:'4000',debitPaise:0,creditPaise:100}]});
+ await assert.rejects(settleDigitalReceivable(a,c,{billId:'b2',customerId:'c1',settlementId:'p1',amountPaise:20,method:'UPI'}), (e:any)=>e.code==='CREDIT_RECONCILIATION_REQUIRED');
+ assert.equal((await a.queryDocs(C.journalEntries)).length,1);
+});

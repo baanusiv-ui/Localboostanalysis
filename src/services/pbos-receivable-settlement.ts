@@ -23,6 +23,22 @@ export async function settleDigitalReceivable(a:PbosPersistenceAdapter,c:Finance
   if(!Number.isSafeInteger(outstanding)||outstanding<input.amountPaise)return fail('INVALID_OUTSTANDING','Settlement exceeds outstanding balance.');
   const source=await tx.get<any>(C.journalEntries,bill.creditAuthorization.journalId);
   if(!source||!sameScope(source,c)||source.referenceId!==bill.billNumber||!Array.isArray(source.lines)||!source.lines.some((l:any)=>l.accountCode==='1100'&&Number.isSafeInteger(l.debitPaise)&&l.debitPaise>=outstanding))return fail('CREDIT_JOURNAL_REQUIRED','Posted receivable journal required.');
+  let debit=0n,credit=0n,original=0n;
+  for(const l of source.lines){
+   if(!Number.isSafeInteger(l.debitPaise)||!Number.isSafeInteger(l.creditPaise)||l.debitPaise<0||l.creditPaise<0||(l.debitPaise>0&&l.creditPaise>0))return fail('CREDIT_JOURNAL_INVALID','Invalid source journal legs.');
+   debit+=BigInt(l.debitPaise);credit+=BigInt(l.creditPaise);
+   if(l.accountCode==='1100')original+=BigInt(l.debitPaise)-BigInt(l.creditPaise);
+  }
+  if(debit<=0n||debit!==credit)return fail('CREDIT_JOURNAL_INVALID','Source journal must balance.');
+  const settlements=(await tx.list<any>(C.idempotency,{field:'billId',value:input.billId})).filter(r=>sameScope(r.data,c)&&r.id.startsWith('receivable_'));
+  let settled=0n;
+  for(const r of settlements){
+   if(r.data.customerId!==input.customerId||!Number.isSafeInteger(r.data.amountPaise)||r.data.amountPaise<=0)return fail('CREDIT_RECONCILIATION_REQUIRED','Invalid prior settlement.');
+   const j=await tx.get<any>(C.journalEntries,r.id);
+   if(!j||!sameScope(j,c)||j.referenceId!==input.billId||!Array.isArray(j.lines)||!j.lines.some((l:any)=>l.accountCode==='1100'&&l.creditPaise===r.data.amountPaise&&l.debitPaise===0))return fail('CREDIT_RECONCILIATION_REQUIRED','Prior settlement journal missing or inconsistent.');
+   settled+=BigInt(r.data.amountPaise);
+  }
+  if(original-settled!==BigInt(outstanding))return fail('CREDIT_RECONCILIATION_REQUIRED','Outstanding balance differs from posted receivables.');
   const now=new Date().toISOString();
   const journal={...buildReceivableSettlementJournal({saleId:input.billId,settlementId:id,branchId:c.outletId,postedBy:c.uid,eventDate:now,method:input.method,amountPaise:input.amountPaise,outstandingPaise:outstanding}),id,orgId:c.orgId,outletId:c.outletId};
   const record={id,fingerprint,orgId:c.orgId,outletId:c.outletId,billId:input.billId,customerId:input.customerId,amountPaise:input.amountPaise,method:input.method,outstandingPaise:outstanding-input.amountPaise,createdAt:now,journalId:id};
