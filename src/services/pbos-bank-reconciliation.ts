@@ -334,6 +334,10 @@ export async function revertBankMatch(
       throw new PbosPersistenceError('NOT_MATCHED', 'Statement is not currently matched.', 409);
     }
 
+    if ((statement as any).settlementKind === 'CANONICAL_BATCH') {
+      throw new PbosPersistenceError('CANONICAL_REVERSAL_REQUIRED', 'Canonical batch settlements require a dedicated reviewed reversal.', 409);
+    }
+
     const feePaise = statement.feePaise || 0;
     const netDepositPaise = statement.amountPaise;
     const clearingPaise = netDepositPaise + feePaise;
