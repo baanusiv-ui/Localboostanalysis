@@ -36,6 +36,20 @@ export interface LedgerProfitLoss {
   monthlyDepreciationPaise: number; interestExpensePaise: number; netProfitPaise: number; netMarginPct: number | null;
 }
 
+/** Period return on posted capital movements; not an annualised or average-equity ratio. */
+export function postedCapitalMetrics(equity: bigint, debt: bigint, profit: bigint | null) {
+  const ratio = (n: bigint | null, denominator: bigint, scale: bigint) => {
+    if (n === null || denominator <= 0n) return null;
+    const magnitude = n < 0n ? -n : n;
+    return checked((n < 0n ? -1n : 1n) * ((magnitude * scale + denominator / 2n) / denominator)) / 100;
+  };
+  return { equityPaise: checked(equity), debtPaise: checked(debt),
+    roiPercent: debt < 0n || equity <= 0n ? null : ratio(profit,equity+debt,10000n),
+    roePercent: ratio(profit,equity,10000n),
+    debtToEquity: debt < 0n ? null : ratio(debt,equity,100n),
+    basis: 'period profit / closing posted equity and loan balances; not annualised' };
+}
+
 /** Read-time projection of the single journal ledger; no duplicate transaction/analytics store. */
 export async function getFinanceLedger(a: PbosPersistenceAdapter, c: FinanceContext, period: { from?: string; to?: string } = {}) {
   assertFinanceScope(c, readRoles);
@@ -116,7 +130,25 @@ export async function getFinanceLedger(a: PbosPersistenceAdapter, c: FinanceCont
       operatingExpensesPaise: checked(operating), otherIncomePaise: checked(other), ebitdaPaise: checked(ebitda),
       monthlyDepreciationPaise: checked(depreciation), interestExpensePaise: checked(interest), netProfitPaise: checked(netProfit), netMarginPct: pct(netProfit,sales) };
     const profitabilityAvailable = incompleteCosting === 0 && unpostedSales === 0 && unpostedRefunds === 0 && sales === taxable && balance(code=>code==='5000') === expectedCogs;
-    return { scope: { orgId: c.orgId, outletId: c.outletId, from, to, timeZone:'Asia/Kolkata' }, journalEntries, dailyExpenses: expenses, bankAccounts, openShifts,
+    // Capital balances include postings before the selected profit period.
+    // Validate those entries through the same ledger checks before exposing ratios.
+    let closingEquity = 0n; let closingDebt = 0n; let capitalHistoryValid = true;
+    for (const {id,data:entry} of all) {
+      const date = day(istBusinessDateKey(String(entry.date || '')), 'LEDGER_RECONCILIATION_REQUIRED');
+      if (to && date > to) continue;
+      if (entry.id !== id || !Array.isArray(entry.lines) || !entry.lines.length) { capitalHistoryValid=false; break; }
+      let debit=0n, credit=0n;
+      for (const l of entry.lines) {
+        const d=integer(l.debitPaise), k=integer(l.creditPaise);
+        if(d<0n || k<0n || (d>0n && k>0n)) capitalHistoryValid=false;
+        debit+=d; credit+=k;
+        if(l.accountCode==='3000'||l.accountCode==='3100') closingEquity+=k-d;
+        if(l.accountCode==='2300') closingDebt+=k-d;
+      }
+      if(debit<=0n||debit!==credit||debit!==integer(entry.totalDebitPaise)||credit!==integer(entry.totalCreditPaise)) capitalHistoryValid=false;
+    }
+    const investmentMetrics = capitalHistoryValid ? postedCapitalMetrics(closingEquity,closingDebt,profitabilityAvailable ? netProfit : null) : null;
+    return { investmentMetrics, scope: { orgId: c.orgId, outletId: c.outletId, from, to, timeZone:'Asia/Kolkata' }, journalEntries, dailyExpenses: expenses, bankAccounts, openShifts,
       trial: computeTrialBalance(journalEntries), pnl: profitabilityAvailable ? pnl : null,
       coverage: { scope: 'organisation-scoped posted records only', incompleteCosting, unpostedSales, unpostedRefunds, salesRegisterVariancePaise: checked(sales-taxable),
         cogsVariancePaise: checked(balance(code=>code==='5000')-expectedCogs),

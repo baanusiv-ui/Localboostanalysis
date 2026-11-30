@@ -23,3 +23,5 @@ R9/R11/R13 closure increment: reject duplicate scoped lot IDs and corrupt quanti
 R11 increment: recipe costing rejects nonpositive/nonfinite yield and ingredient quantities and invalid prep/cook loss percentages; fractional quantities preserved. Regression added; CI and active BOM caller coverage pending.
 
 R9/R11 canonical checkout inspection: deductFifoFromBatch already throws INSUFFICIENT_STOCK on positive remainder. Added explicit positive finite BOM quantity guard before inventory lookup/conversion, with atomic rejection regression. CI pending; no change to actual stock valuation.
+
+R13 increment: canonical finance ledger exposes explicitly labelled nonannualised period return on closing posted equity and loan balances, with reconciled after-interest profit and null unavailable ratios. Historical journals checked for balance. Regression added. UI migration, unclosed earnings/average equity policy and CI remain pending.
