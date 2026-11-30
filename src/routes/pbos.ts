@@ -40,6 +40,7 @@ import { openCanonicalShift, submitPettyExpense, decidePettyExpense, closeCanoni
 import {
   adjustInventoryAndSyncWebsite,
   confirmBillPayment,
+  cancelPendingCounterBill,
   evaluateInactiveCustomersForWinBack,
   getPbosOperationalState,
   getPrivacyProtectedOrderStatus,
@@ -407,6 +408,13 @@ pbosProtectedRouter.post('/bills', requirePbosPermission('billing:create'), asyn
   }
 });
 
+pbosProtectedRouter.post('/bills/:billId/cancel-pending',requirePbosPermission('billing:create'),async(req:AuthRequest,res)=>{
+ try{
+  if(!['owner','manager','cashier'].includes(String(req.memberRole||'').toLowerCase()))return res.status(403).json({code:'CANCEL_DENIED',error:'Authorized counter staff required.'});
+  const bill=await cancelPendingCounterBill(resolvePbosPersistenceAdapter(req.idToken),{orgId:req.organisationId!,outletId:req.outletId!,uid:req.user!.uid},req.params.billId);
+  res.json({ok:true,bill:canViewRestrictedFinancials(req.memberRole)?bill:redactBillCosts(bill)});
+ }catch(e:any){res.status(resolveRouteErrorStatus(e)).json({error:e.message,code:e.code});}
+});
 pbosProtectedRouter.post(
   '/bills/:billId/confirm-payment',
   requirePbosPermission('billing:create'),

@@ -2961,6 +2961,17 @@ export async function cancelPendingCounterBill(adapter:PbosPersistenceAdapter,sc
   const cancelledOrder:PbosOrderRecord={...order,status:'cancelled',updatedAt:now,statusHistory:[...order.statusHistory,{status:'cancelled',at:now}]};
   const shift=sale.shiftId?await tx.get<any>(C.shifts,sale.shiftId):null;
   if(sale.shiftId&&(!shift||shift.orgId!==scope.orgId||shift.outletId!==scope.outletId||shift.status!=='OPEN'))return fail('Original drawer requires reconciliation.');
+  const inventoryRows=await tx.list<PbosInventoryBatch>(C.inventory,{field:'outletId',value:scope.outletId});
+  const catalogRows=await tx.list<PbosMenuProductCatalogEntry>(C.menuCatalog);
+  const affected=new Set([...batches.values()].flatMap(b=>b.affectedSkus));
+  const scoped=scopedCatalog(catalogRows.map(r=>r.data),scope.outletId);
+  for(const row of catalogRows){
+   if(!scoped.includes(row.data)||!affected.has(row.data.sku))continue;
+   const dependencies=inventoryRows.map(r=>batches.get(r.id)||r.data).filter(b=>b.affectedSkus.includes(row.data.sku));
+   if(!dependencies.length)continue;
+   const availability=dependencies.some(b=>b.totalQuantity<=0)?'sold_out':dependencies.some(b=>b.totalQuantity<=b.reorderThreshold)?'low_stock':'in_stock';
+   tx.set(C.menuCatalog,row.id,{...row.data,availability,availableOnWebsite:availability!=='sold_out',updatedAt:now});
+  }
   for(const [id,batch] of batches)tx.set(C.inventory,id,batch);
   if(shift)tx.set(C.shifts,sale.shiftId,{...shift,ledgerRevision:(shift.ledgerRevision||0)+1});
   tx.set(C.analytics,scope.outletId,computeAnalyticsSnapshot(scope.outletId,allBills.map(b=>b.billId===billId?cancelled:b),allOrders.map(o=>o.orderId===order.orderId?cancelledOrder:o)));

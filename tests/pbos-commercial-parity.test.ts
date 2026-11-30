@@ -230,3 +230,23 @@ test('cancelled pending checkout reopens held cart for a fresh paid checkout',as
  assert.equal((await adapter.getDoc<any>(C.heldBills,held.id))?.billId,paid.bill.billId);
  assert.equal((await adapter.queryDocs(C.gstRegisters)).length,1);
 });
+
+test('pending cancellation restores exact FIFO lot value once and refreshes availability',async()=>{
+ const adapter=await fixture();
+ const recipe=(await adapter.queryDocs<any>(C.recipes)).find(r=>r.data.sku==='PG-001')!;
+ const ingredient=recipe.data.bomIngredients[0];
+ await adapter.setDoc(C.recipes,recipe.id,{...recipe.data,bomIngredients:[{...ingredient,qtyPerUnit:1}]});
+ const id='valayapatty-main__'+ingredient.ingredientCode;
+ const inventory=(await adapter.getDoc<any>(C.inventory,id))!;
+ await adapter.setDoc(C.inventory,id,{...inventory,rotationPolicy:'FIFO',totalQuantity:1,affectedSkus:['PG-001'],lots:[{lotId:'cancel-lot',quantity:1,remainingValuePaise:1000,unitCostInr:10,purchasedAt:'2025-01-01',expiryDate:'2099-01-01'}]});
+ const base=bill('fifo-cancel');
+ const pending=await recordBillAndRunWorkflows({...base,adapter,orgId:1,sourceChannel:'pos_counter',paymentStatus:'pending',commercial:{...base.commercial,tenders:[]}});
+ assert.equal((await adapter.getDoc<any>(C.inventory,id))?.totalQuantity,0);
+ const {cancelPendingCounterBill}=await import('../src/services/pbos-internal-workflows.ts');
+ const scope={orgId:1,outletId:'valayapatty-main',uid:'cashier-a'};
+ await Promise.all([cancelPendingCounterBill(adapter,scope,pending.bill.billId),cancelPendingCounterBill(adapter,scope,pending.bill.billId)]);
+ const restored=await adapter.getDoc<any>(C.inventory,id);
+ assert.equal(restored.totalQuantity,1);
+ assert.equal(restored.lots.find((l:any)=>l.lotId==='cancel-lot').remainingValuePaise,1000);
+ assert.notEqual((await adapter.getDoc<any>(C.menuCatalog,'valayapatty-main__PG-001'))?.availability,'sold_out');
+});
