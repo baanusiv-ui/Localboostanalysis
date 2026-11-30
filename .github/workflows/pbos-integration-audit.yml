@@ -23,6 +23,19 @@ jobs:
           git -c user.name=Audit -c user.email=audit@example.invalid merge --no-commit --no-ff "$target" > "$report/merge.log" 2>&1 || true
           git diff --name-only --diff-filter=U > "$report/conflicting-files.txt"
           git ls-files -u > "$report/conflict-stages.txt"
+          mkdir -p "$report/stages"
+          while IFS= read -r path; do
+            case "$path" in
+              .env.example|*.ts|*.tsx|*.json|*.md|*.csv|firestore.rules) ;;
+              *) continue ;;
+            esac
+            for stage in 1 2 3; do
+              if git cat-file -e ":$stage:$path" 2>/dev/null; then
+                mkdir -p "$report/stages/$stage/$(dirname "$path")"
+                git show ":$stage:$path" > "$report/stages/$stage/$path"
+              fi
+            done
+          done < "$report/conflicting-files.txt"
           git merge --abort || true
           cat "$report/conflicting-files.txt"
       - uses: actions/upload-artifact@v4
