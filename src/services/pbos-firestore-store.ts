@@ -81,6 +81,16 @@ export const PBOS_FIRESTORE_COLLECTIONS = {
   trainingChecklists: 'pbosTrainingChecklists',
   recipeMedia: 'pbosRecipeMedia',
   offers: 'pbosOffers',
+  pettyCashExpenses: 'pbosPettyCashExpenses',
+  accounts: 'pbosAccounts',
+  growthConfig: 'pbosGrowthConfig',
+  growthAudits: 'pbosGrowthAudits',
+  growthRecommendations: 'pbosGrowthRecommendations',
+  growthContentQueue: 'pbosGrowthContentQueue',
+  growthAlerts: 'pbosGrowthAlerts',
+  makeConfig: 'pbosMakeConfig',
+  makeJobs: 'pbosMakeJobs',
+  makeAnalytics: 'pbosMakeAnalytics',
 } as const;
 
 export type PbosCollectionName =
