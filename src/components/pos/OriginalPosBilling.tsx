@@ -1,3 +1,4 @@
+import { counterCashPayment, parseCounterRupees } from '../../domain/pos/utils/counterCash';
 import React, { useMemo, useState } from 'react';
 import {
   Banknote,
@@ -87,6 +88,7 @@ export const OriginalPosBilling: React.FC<{ bindings: ReturnType<typeof useCanon
   const [lines, setLines] = useState<CartLineInput[]>([]);
   const [discountPercent, setDiscountPercent] = useState(0);
   const [paymentMode, setPaymentMode] = useState<'CASH' | 'UPI' | 'CARD' | 'SPLIT'>('UPI');
+  const [cashReceived,setCashReceived]=useState('');
   const [cashSplitRupees, setCashSplitRupees] = useState('');
   const [upiSplitRupees, setUpiSplitRupees] = useState('');
   const [modifierProduct, setModifierProduct] = useState<Product | null>(null);
@@ -327,16 +329,13 @@ export const OriginalPosBilling: React.FC<{ bindings: ReturnType<typeof useCanon
     }
 
     let splits: PaymentSplit[] = [];
-    if (isQuickCash) {
-      splits = [{ method: 'CASH', amountPaise: totals.totalPaise }];
-    } else if (paymentMode === 'SPLIT') {
-      const cashP = Math.round((Number(cashSplitRupees) || 0) * 100);
-      const upiP = Math.round((Number(upiSplitRupees) || 0) * 100);
-      if (cashP > 0) splits.push({ method: 'CASH', amountPaise: cashP });
-      if (upiP > 0) splits.push({ method: 'UPI', amountPaise: upiP });
-    } else {
-      splits = [{ method: paymentMode, amountPaise: totals.totalPaise }];
-    }
+    try {
+      if(isQuickCash||paymentMode==='CASH'){
+        splits=counterCashPayment(totals.totalPaise,0,cashReceived.trim()?parseCounterRupees(cashReceived):totals.totalPaise).splits;
+      }else if(paymentMode==='SPLIT'){
+        splits=counterCashPayment(totals.totalPaise,parseCounterRupees(upiSplitRupees||'0'),parseCounterRupees(cashSplitRupees||'0')).splits;
+      }else if(totals.totalPaise>0) splits=[{method:paymentMode,amountPaise:totals.totalPaise}];
+    }catch(err:any){setError(err.message);setSubmitting(false);return;}
 
     const txId = `pos_${crypto.randomUUID()}`;
     const res = await completePosSale({
@@ -356,6 +355,7 @@ export const OriginalPosBilling: React.FC<{ bindings: ReturnType<typeof useCanon
       return;
     }
 
+    setCashReceived('');setCashSplitRupees('');setUpiSplitRupees('');
     setCompletedSale(res.sale);
     setHeldBillId(undefined);
     setWaResult(null);
@@ -859,11 +859,13 @@ export const OriginalPosBilling: React.FC<{ bindings: ReturnType<typeof useCanon
             ))}
           </div>
 
+          {paymentMode==='CASH'&&<label className="block text-xs">Cash received ₹<input type="text" inputMode="decimal" value={cashReceived} onChange={e=>setCashReceived(e.target.value)} placeholder="Exact cash if blank" className="rounded-lg border p-2 w-full"/></label>}
+          {(paymentMode==='CASH'||paymentMode==='SPLIT')&&<p className="text-sm">{(()=>{try{return 'Change to return: '+formatINR(counterCashPayment(totals.totalPaise,paymentMode==='SPLIT'?parseCounterRupees(upiSplitRupees||'0'):0,paymentMode==='SPLIT'?parseCounterRupees(cashSplitRupees||'0'):cashReceived.trim()?parseCounterRupees(cashReceived):totals.totalPaise).changePaise);}catch{return 'Enter valid payment amounts';}})()}</p>}
           {paymentMode === 'SPLIT' && (
             <div className="grid grid-cols-2 gap-2 text-xs">
               <input
                 type="number"
-                placeholder="Cash ₹"
+                placeholder="Cash received ₹"
                 value={cashSplitRupees}
                 onChange={(e) => setCashSplitRupees(e.target.value)}
                 className="rounded-lg border border-[#E6DDD0] dark:border-[#2E2422] bg-[#FAF6F0] dark:bg-[#261E1D] px-2.5 py-2 font-mono-tabular"
