@@ -13,6 +13,7 @@ export const DEFAULT_CHART_OF_ACCOUNTS: Account[] = [
   { code: '1020', name: 'Petty Cash Imprest Float', type: 'ASSET' },
   { code: '1030', name: 'HDFC Business Bank Account', type: 'ASSET' },
   { code: '1040', name: 'UPI & Card Clearing Receivable', type: 'ASSET' },
+  { code: '1100', name: 'Customer Accounts Receivable', type: 'ASSET' },
   { code: '1200', name: 'Inventory (FIFO Stock)', type: 'ASSET' },
   { code: '1210', name: 'Semi-Finished Production Inventory', type: 'ASSET' },
   { code: '1500', name: 'Fixed Assets & Equipment', type: 'ASSET' },
@@ -117,6 +118,10 @@ export function buildJournalEntriesForSale(sale: Sale): JournalEntry[] {
 
   const d = saleLines.reduce((s, l) => s + l.debitPaise, 0);
   const c = saleLines.reduce((s, l) => s + l.creditPaise, 0);
+  if (d < c) {
+    if (sale.paymentStatus !== 'CREDIT' && sale.paymentStatus !== 'PARTIAL') throw new Error('Paid sale has insufficient tender');
+    saleLines.push({accountCode:'1100',accountName:'Customer Accounts Receivable',debitPaise:c-d,creditPaise:0});
+  }
   if (d > c) {
     let change=d-c;
     for(const [index,line] of saleLines.entries()){

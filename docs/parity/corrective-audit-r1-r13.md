@@ -5,3 +5,5 @@ R3 cash-only change allocation patched in legacy engine; R5 sale and COGS event 
 Inventory patch: R10 valid expiry first; R11 positive finite consumption guard (fractional quantities retained); R13 stable allocation IDs (not persistence-level replay protection); R9 outlet-scoped historical fallback. Shortfall costing, BOM mutation validation, canonical caller verification and ROI/ROE remain open. Targeted FIFO tests added; CI pending.
 
 R4: canonical refundCommercialBill already uses deterministic credit note, journal and event keys for full refunds. Legacy full cancellation journal IDs now deterministic too; regression test asserts stable IDs and balance. Partial refund amounts, cumulative caps and multiple tenders remain open. CI pending.
+
+R1: legacy sale journal now posts unpaid credit/partial balances to customer receivables 1100 and rejects underpaid PAID status. Tests cover credit and partial tender. Canonical credit authorization, settlement and refund receivable reversal remain open; CI pending. R2 unchanged pending liability/discount policy verification.
