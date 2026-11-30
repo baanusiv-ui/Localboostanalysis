@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {buildJournalEntriesForSale,buildYearOverYearRevenueSeries,createBalancedJournalEntry,buildJournalEntriesForSaleCancellation} from '../src/domain/pos/engines/accountingEngine.ts';
+import {buildReceivableSettlementJournal,buildJournalEntriesForSale,buildYearOverYearRevenueSeries,createBalancedJournalEntry,buildJournalEntriesForSaleCancellation} from '../src/domain/pos/engines/accountingEngine.ts';
 test('empty sales never invent revenue',()=>{
  const r=buildYearOverYearRevenueSeries({sales:[],branchIds:['branch_valayapatty'],selectedBranchId:'ALL'});
  assert.equal(r.priorYtdPaise,0);assert.equal(r.currentYtdPaise,0);
@@ -31,4 +31,14 @@ test('credit and partial sales post outstanding receivables without inventing ca
 test('discount-model journal rejects unbacked loyalty tender',()=>{
  const sale={id:'s',branchId:'b',billNumber:'B',totalPaise:100,taxPaise:0,cogsPaise:0,createdAt:'2026-01-01T00:00:00Z',cashierName:'u',paymentStatus:'PAID',paymentSplits:[{method:'LOYALTY',amountPaise:100}]} as Parameters<typeof buildJournalEntriesForSale>[0];
  assert.throws(()=>buildJournalEntriesForSale(sale),/Loyalty redemption/);
+});
+
+test('receivable settlement reduces debt without recording revenue or GST again',()=>{
+ const input={saleId:'s',settlementId:'p1',branchId:'b',postedBy:'u',eventDate:'2026-01-01T00:00:00Z',method:'UPI' as const,amountPaise:40,outstandingPaise:105};
+ const j=buildReceivableSettlementJournal(input);
+ assert.equal(j.id,buildReceivableSettlementJournal(input).id);
+ assert.deepEqual(j.lines.map(l=>l.accountCode),['1040','1100']);
+ assert.equal(j.totalDebitPaise,40);assert.equal(j.totalCreditPaise,40);
+ for(const amountPaise of [0,-1,106,NaN,0.5])assert.throws(()=>buildReceivableSettlementJournal({...input,amountPaise}));
+ assert.equal(buildReceivableSettlementJournal({...input,amountPaise:105}).totalCreditPaise,105);
 });

@@ -563,3 +563,25 @@ export function buildYearOverYearRevenueSeries(params: {
   });
   return {series,priorYtdPaise,currentYtdPaise,overallYoYGrowthPct:priorYtdPaise>0?Number(((currentYtdPaise-priorYtdPaise)/priorYtdPaise*100).toFixed(1)):0,bestMonthLabel,bestMonthGrowthPct};
 }
+
+/** Settlement posting primitive. Caller must atomically verify customer, scope,
+ * outstanding balance and immutable settlement key before persisting. */
+export function buildReceivableSettlementJournal(input: {
+  saleId: string; settlementId: string; branchId: string; postedBy: string;
+  eventDate: string; method: 'CASH' | 'UPI' | 'CARD' | 'ONLINE' | 'BANK';
+  amountPaise: number; outstandingPaise: number;
+}): JournalEntry {
+  if (![input.saleId,input.settlementId,input.branchId,input.postedBy,input.eventDate].every(v=>typeof v==='string' && v.trim().length>0)) throw new Error('Settlement identity required');
+  if (!Number.isSafeInteger(input.amountPaise) || input.amountPaise<=0 || !Number.isSafeInteger(input.outstandingPaise) || input.amountPaise>input.outstandingPaise) throw new Error('Settlement exceeds outstanding receivable or is invalid');
+  if (!['CASH','UPI','CARD','ONLINE','BANK'].includes(input.method)) throw new Error('Invalid settlement method');
+  const accountCode=input.method==='CASH'?'1010':input.method==='BANK'?'1030':'1040';
+  return createBalancedJournalEntry({
+    id:'je_receivable_'+[input.branchId,input.saleId,input.settlementId].map(encodeURIComponent).join(':'),
+    branchId:input.branchId,referenceId:input.saleId,postedBy:input.postedBy,eventDate:input.eventDate,
+    narration:'Customer receivable settlement',
+    lines:[
+      {accountCode,accountName:input.method==='CASH'?'Cash in Hand':input.method==='BANK'?'Business Bank':'Digital Clearing',debitPaise:input.amountPaise,creditPaise:0},
+      {accountCode:'1100',accountName:'Customer Accounts Receivable',debitPaise:0,creditPaise:input.amountPaise}
+    ]
+  });
+}

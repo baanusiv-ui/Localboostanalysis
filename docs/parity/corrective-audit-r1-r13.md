@@ -25,3 +25,5 @@ R11 increment: recipe costing rejects nonpositive/nonfinite yield and ingredient
 R9/R11 canonical checkout inspection: deductFifoFromBatch already throws INSUFFICIENT_STOCK on positive remainder. Added explicit positive finite BOM quantity guard before inventory lookup/conversion, with atomic rejection regression. CI pending; no change to actual stock valuation.
 
 R13 increment: canonical finance ledger exposes explicitly labelled nonannualised period return on closing posted equity and loan balances, with reconciled after-interest profit and null unavailable ratios. Historical journals checked for balance. Regression added. UI migration, unclosed earnings/average equity policy and CI remain pending.
+
+R1 increment: added deterministic balanced receivable settlement posting primitive, exact positive paise and outstanding cap, cash/bank/digital debit and account 1100 credit. Tests added. Not exposed to checkout or API; atomic persistence, customer authorization, drawer attribution and refund integration remain pending. CI pending.
