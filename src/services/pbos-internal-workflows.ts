@@ -1052,6 +1052,14 @@ export async function recordBillAndRunWorkflows(params: {
           .slice(0, 24)}`
       : `bill:${outletId}:${Date.now()}:${crypto.randomBytes(6).toString('hex')}`);
 
+  // Transport channel is deliberately excluded: an online capture can be recovered offline.
+  const canonicalJson=(value:unknown):string=>JSON.stringify(value,(_key,v)=>v&&typeof v==='object'&&!Array.isArray(v)?Object.fromEntries(Object.keys(v).sort().map(k=>[k,v[k]])):v);
+  const checkoutFingerprint=crypto.createHash('sha256').update(canonicalJson({
+    outletId,orgId:params.orgId??null,actor:params.createdByUid??null,orderId:params.orderId??null,
+    paymentMode:params.paymentMode,paymentStatus,paymentReference:params.paymentReference??null,
+    items:params.items,commercial:params.commercial??null,deductInventory:params.deductInventory!==false,
+    customerPhone:String(params.customerPhone||'').trim(),whatsappOptIn:Boolean(params.whatsappOptIn)
+  })).digest('hex');
   const credit = params.authorizedCredit;
   if (params.authorizedCredit !== undefined) throw new PbosPersistenceError('INVALID_CREDIT_CHECKOUT','Paanagam counter sales require immediate payment; credit checkout is disabled.',422);
   if (credit && (!params.commercial || params.commercial.tenders.length !== 0 || params.paymentStatus !== 'pending' || !rawProvidedKey || params.sourceChannel !== 'pos_counter' || params.orderId || params.deductInventory === false || credit.context.orgId !== params.orgId || credit.context.outletId !== outletId || credit.context.uid !== params.createdByUid)) {
@@ -1069,13 +1077,14 @@ export async function recordBillAndRunWorkflows(params: {
 
   // Step 2: Single Atomic Firestore Transaction
   const txOutcome = await adapter.runTransaction(async (tx: PbosTransactionContext) => {
-    const existingIdem = await tx.get<{ entityId: string }>(C.idempotency, idempotencyKey);
+    const existingIdem = await tx.get<{ entityId: string; checkoutFingerprint?:string }>(C.idempotency, idempotencyKey);
     if (existingIdem?.entityId) {
       const existingBill = await tx.get<PbosBillRecord>(C.bills, existingIdem.entityId);
       if (existingBill) {
         if (existingBill.outletId !== outletId || (params.orgId !== undefined && existingBill.orgId !== params.orgId)) {
           throw new PbosPersistenceError('IDEMPOTENCY_OUTLET_CONFLICT', 'This bill key belongs to another outlet.', 409);
         }
+        if(existingIdem.checkoutFingerprint&&existingIdem.checkoutFingerprint!==checkoutFingerprint)throw new PbosPersistenceError('CHECKOUT_REPLAY_CONFLICT','Original checkout differs; retain for reconciliation.',409);
         if(params.commercial?.cashReceivedPaise!==undefined&&existingBill.cashAudit?.receivedPaise!==params.commercial.cashReceivedPaise)throw new PbosPersistenceError('CASH_AUDIT_REPLAY_CONFLICT','Bill key has a different cash received amount.',409);
         if (Boolean(existingBill.creditAuthorization) !== Boolean(credit) || (credit && existingBill.creditAuthorization?.customerId !== credit.customerId)) throw new PbosPersistenceError('CREDIT_IDEMPOTENCY_CONFLICT','Bill key has different credit authorization.',409);
         const allBills = (
@@ -1372,6 +1381,7 @@ export async function recordBillAndRunWorkflows(params: {
     tx.create(C.idempotency, idempotencyKey, {
       idempotencyKey,
       entityType: 'bill',
+      checkoutFingerprint,
       entityId: bill.billId,
       outletId,
       createdAt: nowIso,

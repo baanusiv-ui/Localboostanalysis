@@ -263,3 +263,20 @@ test('cash audit is durable, replay safe and never inflates applied cash',async(
  assert.equal((await adapter.queryDocs(C.bills)).length,1);
  assert.equal((await adapter.queryDocs(C.gstRegisters)).length,1);
 });
+
+test('counter retry across transport preserves original stock and rejects changed checkout',async()=>{
+ const adapter=await fixture();
+ const recipe=(await adapter.queryDocs<any>(C.recipes)).find(r=>r.data.sku==='PG-001')!;
+ const ingredient=recipe.data.bomIngredients[0];
+ await adapter.setDoc(C.recipes,recipe.id,{...recipe.data,bomIngredients:[{...ingredient,qtyPerUnit:1}]});
+ const id='valayapatty-main__'+ingredient.ingredientCode;
+ const inventory=(await adapter.getDoc<any>(C.inventory,id))!;
+ await adapter.setDoc(C.inventory,id,{...inventory,totalQuantity:2,lots:[{lotId:'retry-lot',quantity:2,remainingValuePaise:2000,unitCostInr:10,purchasedAt:'2025-01-01',expiryDate:'2099-01-01'}]});
+ const args={...bill('transport-retry'),adapter,sourceChannel:'pos_counter' as const};
+ const first=await recordBillAndRunWorkflows(args);
+ const second=await recordBillAndRunWorkflows({...args,sourceChannel:'pos_offline'});
+ assert.equal(second.bill.billId,first.bill.billId);
+ await assert.rejects(recordBillAndRunWorkflows({...args,commercial:{...args.commercial,tenders:[{method:'CASH',amountPaise:6000}]}}),(e:any)=>e.code==='CHECKOUT_REPLAY_CONFLICT');
+ assert.equal((await adapter.getDoc<any>(C.inventory,id))?.totalQuantity,1);
+ assert.equal((await adapter.queryDocs(C.bills)).length,1);
+});
