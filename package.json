@@ -12,6 +12,7 @@
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
     "test:pbos": "tsx --test tests/pbos-consolidation.test.ts tests/pbos-production-rectification.test.ts tests/pbos-billing-recovery.test.ts tests/pbos-migration-discovery.test.ts",
+    "test:scheduler": "tsx --test tests/pbos-make-scheduler-resilience.test.ts",
     "test:offline": "tsx --test tests/pbos-offline-queue.test.ts",
     "test:batch-a": "tsx --test tests/pbos-commercial-parity.test.ts tests/pbos-receipt-outbox.test.ts",
     "test:ui": "firebase emulators:exec --config firebase.emulator.json --project demo-pbos-parity --only firestore \"vitest run --config vitest.ui.config.ts\"",
