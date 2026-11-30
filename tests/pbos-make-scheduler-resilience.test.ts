@@ -53,3 +53,24 @@ test('different outlets have independent daily locks', async () => {
   assert.equal(results.filter(r => r.executed).length, 2);
   assert.equal((await adapter.queryDocs(C.growthContentQueue)).length, 2);
 });
+
+
+test('first manual batch persists default configuration and completion date', async () => {
+  const adapter = createInMemoryPbosAdapter();
+  const result = await runDaily6AmIstContentCheck({ outletId, now, adapter, forceManual: true, aiClientOverride: ai });
+  assert.equal(result.executed, true);
+  const config = await adapter.getDoc(C.makeConfig, outletId);
+  assert.equal(config?.lastDailyBatchIstDate, '2026-11-30');
+  assert.equal(config?.autoDaily6AmIstEnabled, true);
+});
+
+test('manual batch preserves existing disabled scheduler setting', async () => {
+  const adapter = createInMemoryPbosAdapter();
+  const cfg = await getOrCreateMakeConfig({ outletId, adapter });
+  await adapter.setDoc(C.makeConfig, outletId, { ...cfg, autoDaily6AmIstEnabled: false });
+  const result = await runDaily6AmIstContentCheck({ outletId, now, adapter, forceManual: true, aiClientOverride: ai });
+  assert.equal(result.executed, true);
+  const config = await adapter.getDoc(C.makeConfig, outletId);
+  assert.equal(config?.autoDaily6AmIstEnabled, false);
+  assert.equal(config?.lastDailyBatchIstDate, '2026-11-30');
+});
