@@ -10,7 +10,7 @@ import {
   isInternalStaffRole,
   verifyOutletAccess,
 } from '../src/lib/pbos-rbac.ts';
-import { requirePbosPermission } from '../src/routes/pbos.ts';
+import { canonicalFinanceContext, requirePbosPermission } from '../src/routes/pbos.ts';
 import type { AuthRequest } from '../src/middleware/auth.ts';
 import {
   adjustInventoryAndSyncWebsite,
@@ -514,5 +514,24 @@ test('5. PBOS 14-section navigation, Warm Ivory / Dark Walnut palette, and publi
       appSource.includes(`case '${route.routeId}':`),
       `Missing App.tsx switch handler for ${route.routeId}`
     );
+  }
+});
+
+test('Canonical finance routes fail closed and use verified scope only', () => {
+  const prior=process.env.PBOS_CANONICAL_FINANCE_ENABLED;
+  try {
+    delete process.env.PBOS_CANONICAL_FINANCE_ENABLED;
+    const req={organisationId:101,outletId:'valayapatty-main',memberRole:'owner',user:{uid:'verified-owner'},body:{organisationId:999,outletId:'other'}} as unknown as AuthRequest;
+    assert.throws(()=>canonicalFinanceContext(req), /not enabled/);
+    process.env.PBOS_CANONICAL_FINANCE_ENABLED='1';
+    assert.throws(()=>canonicalFinanceContext({...req,organisationId:undefined}), /Verified finance scope/);
+    const c=canonicalFinanceContext(req);
+    assert.equal(c.orgId,101);
+    assert.equal(c.outletId,'valayapatty-main');
+    assert.equal(c.uid,'verified-owner');
+    assert.equal(invokeMiddleware(requirePbosPermission('finance:reconcile'),{memberRole:'cashier',organisationId:101,assignedOutletIds:['valayapatty-main'],authorizedOutletIds:['valayapatty-main']}).statusCode,403);
+  } finally {
+    if(prior===undefined)delete process.env.PBOS_CANONICAL_FINANCE_ENABLED;
+    else process.env.PBOS_CANONICAL_FINANCE_ENABLED=prior;
   }
 });
