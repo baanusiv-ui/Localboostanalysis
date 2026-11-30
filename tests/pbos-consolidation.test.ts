@@ -117,10 +117,10 @@ test('1. PBOS 7-role RBAC & outlet isolation block cashiers from finance and cus
   assert.equal(canAccessPbosSection('marketing_staff', 'finance'), false);
 
   // Owner & Administrator have full access including finance & migration
-  const ownerRes = invokeMiddleware(financeMw, { memberRole: 'owner' });
+  const ownerRes = invokeMiddleware(financeMw, { memberRole: 'owner', organisationId: 101, authorizedOutletIds: ['valayapatty-main'], query: { outletId: 'valayapatty-main' } });
   assert.equal(ownerRes.nextCalled, true);
   const adminRes = invokeMiddleware(requirePbosPermission('migration:manage'), {
-    memberRole: 'administrator',
+    memberRole: 'administrator', organisationId: 101, authorizedOutletIds: ['valayapatty-main'], query: { outletId: 'valayapatty-main' },
   });
   assert.equal(adminRes.nextCalled, true);
 
