@@ -21,3 +21,5 @@ CI incident 46365002759 (acb7b02): node regression failed (1 of 393) because ori
 R9/R11/R13 closure increment: reject duplicate scoped lot IDs and corrupt quantity/cost; prevent same-ID cross-outlet mutation; validate historical fallback cost/date. Added Node regression. Existing shortfall return contract retained; caller enforcement and recipe validation remain pending. CI pending.
 
 R11 increment: recipe costing rejects nonpositive/nonfinite yield and ingredient quantities and invalid prep/cook loss percentages; fractional quantities preserved. Regression added; CI and active BOM caller coverage pending.
+
+R9/R11 canonical checkout inspection: deductFifoFromBatch already throws INSUFFICIENT_STOCK on positive remainder. Added explicit positive finite BOM quantity guard before inventory lookup/conversion, with atomic rejection regression. CI pending; no change to actual stock valuation.

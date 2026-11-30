@@ -167,3 +167,14 @@ for (const paymentStatus of ['confirmed', 'pending'] as const) for (const prepar
     assert.equal(journals[1].data.lines[0].accountCode, prepared ? '5100' : '1200');
   });
 }
+
+test('canonical checkout rejects zero and negative BOM quantities without posting a bill', async () => {
+ for (const qtyPerUnit of [0,-1]) {
+  const adapter=await fixture();
+  const recipe=(await adapter.queryDocs<any>(C.recipes)).find(r=>r.data.sku==='PG-001')!;
+  await adapter.setDoc(C.recipes,recipe.id,{...recipe.data,bomIngredients:[{...recipe.data.bomIngredients[0],qtyPerUnit}]});
+  await assert.rejects(recordBillAndRunWorkflows({...bill('invalid-bom'),adapter}),(e:any)=>e.code==='INVALID_BOM_QUANTITY');
+  assert.equal((await adapter.queryDocs(C.bills)).length,0);
+  assert.equal((await adapter.queryDocs(C.journalEntries)).length,0);
+ }
+});

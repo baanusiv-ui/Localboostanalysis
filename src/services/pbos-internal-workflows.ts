@@ -1200,6 +1200,7 @@ export async function recordBillAndRunWorkflows(params: {
             unit: (rule.unit === 'l' ? 'ltr' : rule.unit === 'nos' ? 'pcs' : rule.unit) as PbosBomIngredient['unit'], unitCostInr: 0 });
         }
         for (const bom of ingredients) {
+          if (!Number.isFinite(bom.qtyPerUnit) || bom.qtyPerUnit <= 0) throw new PbosPersistenceError('INVALID_BOM_QUANTITY', 'BOM quantity must be positive and finite.', 422);
           const currentBatch =
             modifiedBatches.get(bom.ingredientCode) || inventoryMap.get(bom.ingredientCode);
           if (!currentBatch) {
