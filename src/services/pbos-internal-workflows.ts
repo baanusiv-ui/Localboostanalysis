@@ -1153,7 +1153,7 @@ export async function recordBillAndRunWorkflows(params: {
     const creditApproval = credit && commercial ? await authorizeCreditExposure(tx,credit.context,credit.customerId,commercial.totals.totalPaise) : null;
     if (params.commercial?.heldBillId) {
       const held = await tx.get<any>(C.heldBills, params.commercial.heldBillId);
-      if (!held || held.outletId !== outletId || held.status !== 'held') {
+      if (!held || held.outletId !== outletId || held.orgId !== params.orgId || held.status !== 'held') {
         throw new PbosPersistenceError('HELD_BILL_CONFLICT', 'Held bill is unavailable or was already checked out.', 409);
       }
       tx.set(C.heldBills, params.commercial.heldBillId, { ...held, status: 'billed', billId, updatedAt: nowIso });
@@ -2949,7 +2949,7 @@ export async function cancelPendingCounterBill(adapter:PbosPersistenceAdapter,sc
   const order=bill.orderId?await tx.get<PbosOrderRecord>(C.orders,bill.orderId):null;
   if(!order||order.outletId!==scope.outletId||order.linkedBillId!==billId||order.status!=='requested')return fail('Order is not an unprepared pending order.');
   const held=bill.heldBillId?await tx.get<any>(C.heldBills,bill.heldBillId):null;
-  if(bill.heldBillId&&(!held||held.outletId!==scope.outletId||held.billId!==billId||held.status!=='billed'))return fail('Held bill requires reconciliation.');
+  if(bill.heldBillId&&(!held||held.outletId!==scope.outletId||held.orgId!==scope.orgId||held.billId!==billId||held.status!=='billed'))return fail('Held bill requires reconciliation.');
   const now=new Date().toISOString();
   const batches=new Map<string,PbosInventoryBatch>();
   for(const allocation of bill.inventoryAllocations||[]){
