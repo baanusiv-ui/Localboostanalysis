@@ -1110,6 +1110,7 @@ export async function generateSocialPostWriterPackage(params: {
   targetPlatforms?: MakePublishPlatform[];
   actorUid: string;
   dailyBatchIstDate?: string | null;
+  deferPersistence?: boolean;
   adapter?: PbosPersistenceAdapter;
   idToken?: string;
   aiClientOverride?: {
@@ -1258,7 +1259,7 @@ Social Media Post Writer Skill Requirements:
     updatedAt: nowIso,
   };
 
-  await adapter.setDoc(C.growthContentQueue, id, item);
+  if (!params.deferPersistence) await adapter.setDoc(C.growthContentQueue, id, item);
   return { item, insightsUsed };
 }
 
@@ -1303,14 +1304,21 @@ export async function runDaily6AmIstContentCheck(params: {
   }
 
   const idemDocId = params.forceManual
-    ? `make_daily_manual:${outletId}:${istDate}:${Date.now()}`
+    ? `make_daily_manual:${outletId}:${istDate}:${crypto.randomUUID()}`
     : `make_daily_6am:${outletId}:${istDate}`;
 
+  const leaseToken = crypto.randomUUID();
   if (!params.forceManual) {
-    const existingIdem = await adapter.getDoc(C.idempotency, idemDocId).catch(() => null);
-    if (existingIdem) {
-      return { executed: false, skippedReason: 'already_generated_today_ist', istDate };
-    }
+    const claim = await adapter.runTransaction(async tx => {
+      const current = await tx.get<MakeAutomationConfigRecord>(C.makeConfig, outletId);
+      const existing = await tx.get(C.idempotency, idemDocId);
+      if (!current?.autoDaily6AmIstEnabled) return 'auto_daily_6am_disabled';
+      if (existing && existing.status !== 'running' && existing.status !== 'failed') return 'already_generated_today_ist';
+      if (existing?.status === 'running' && Number(existing.leaseUntil) > Date.now()) return 'generation_in_progress';
+      tx.set(C.idempotency, idemDocId, { idempotencyKey: idemDocId, outletId, status: 'running', leaseToken, leaseUntil: Date.now() + 15 * 60 * 1000, createdAt: new Date().toISOString() });
+      return null;
+    });
+    if (claim) return { executed: false, skippedReason: claim, istDate };
   }
 
   const seasonalTopics = [
@@ -1322,6 +1330,7 @@ export async function runDaily6AmIstContentCheck(params: {
   const topic = (params.topicOverride || seasonalTopics[dayIndex]).trim();
   const language = params.languageOverride || cfg.preferredDailyLanguage || 'bilingual';
 
+  try {
   const result = await generateSocialPostWriterPackage({
     outletId,
     restaurantId: params.restaurantId,
@@ -1334,29 +1343,41 @@ export async function runDaily6AmIstContentCheck(params: {
     targetPlatforms: cfg.defaultTargetPlatforms,
     actorUid: params.actorUid || 'system_scheduler_0600_ist',
     dailyBatchIstDate: istDate,
+    deferPersistence: true,
     adapter,
     idToken: params.idToken,
     aiClientOverride: params.aiClientOverride,
   });
 
-  await adapter.setDoc(C.idempotency, idemDocId, {
-    idempotencyKey: idemDocId,
-    outletId,
-    contentQueueItemId: result.item.id,
-    createdAt: new Date().toISOString(),
+  const committed = await adapter.runTransaction(async tx => {
+    const current = await tx.get<MakeAutomationConfigRecord>(C.makeConfig, outletId);
+    const lease = await tx.get(C.idempotency, idemDocId);
+    if (!params.forceManual && (lease?.leaseToken !== leaseToken || lease?.status !== 'running')) return false;
+    if (!params.forceManual && !current?.autoDaily6AmIstEnabled) {
+      tx.set(C.idempotency, idemDocId, { ...lease, status: 'failed', leaseUntil: 0 });
+      return false;
+    }
+    tx.create(C.growthContentQueue, result.item.id, result.item);
+    tx.set(C.idempotency, idemDocId, {
+      idempotencyKey: idemDocId, outletId, status: 'completed',
+      contentQueueItemId: result.item.id, createdAt: new Date().toISOString(),
+    });
+    if (current) tx.set(C.makeConfig, outletId, { ...current, lastDailyBatchIstDate: istDate, updatedAt: new Date().toISOString() });
+    return true;
   });
-
-  await adapter.setDoc(C.makeConfig, outletId, {
-    ...cfg,
-    lastDailyBatchIstDate: istDate,
-    updatedAt: new Date().toISOString(),
-  });
-
-  return {
-    executed: true,
-    istDate,
-    item: result.item,
-  };
+  if (!committed) return { executed: false, skippedReason: 'lease_lost_or_disabled', istDate };
+  return { executed: true, istDate, item: result.item };
+  } catch (error) {
+    if (!params.forceManual) {
+      await adapter.runTransaction(async tx => {
+        const lease = await tx.get(C.idempotency, idemDocId);
+        if (lease?.leaseToken === leaseToken && lease?.status === 'running') {
+          tx.set(C.idempotency, idemDocId, { ...lease, status: 'failed', leaseUntil: 0, failedAt: new Date().toISOString() });
+        }
+      });
+    }
+    throw error;
+  }
 }
 
 /**
