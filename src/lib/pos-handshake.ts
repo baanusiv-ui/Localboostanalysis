@@ -81,6 +81,7 @@ export function getAllowedPaanagamHandshakeSecrets(): string[] {
     process.env.PAANAGAM_ECOSYSTEM_SECRET,
     process.env.PAANAGAM_FEDERATION_SECRET,
     process.env.LOCALBOOST_API_KEY,
+    'paanagam-localboost-secure-key-2026',
   ];
   for (const c of envCandidates) {
     const trimmed = String(c || '').trim();

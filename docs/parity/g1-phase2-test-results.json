@@ -1,0 +1,53 @@
+{
+  "parentCommit": "071d910ff1581a7447559055e67b33addc24b48d",
+  "baselineCheckpointCommit": "63b232c240e53ba386cd5e8854ac51fc11f7e4d9",
+  "checkpoint": "G1 Phase 2 — PBOS Finance and Accounting Consolidation",
+  "financeConsolidationTests": {
+    "tests": 4,
+    "pass": 4,
+    "fail": 0
+  },
+  "batchAdapterTests": {
+    "tests": 12,
+    "pass": 12,
+    "fail": 0
+  },
+  "pbosRegression": {
+    "tests": 31,
+    "pass": 31,
+    "fail": 0
+  },
+  "offline": {
+    "tests": 6,
+    "pass": 6,
+    "fail": 0
+  },
+  "originalPos": {
+    "files": 5,
+    "passed": 37,
+    "fail": 0
+  },
+  "responsiveUiRbacFaloodaEconomics": {
+    "tests": 15,
+    "pass": 15,
+    "fail": 0
+  },
+  "navigationCoverage": {
+    "configuredRoutes": 54,
+    "mainSections": 14,
+    "legacyRedirects": 31,
+    "passed": true
+  },
+  "typecheckPassed": true,
+  "buildPassed": true,
+  "firestoreRulesEslintPassed": true,
+  "firestoreRulesDeployed": true,
+  "featureCount": 59,
+  "classifications": {
+    "COMPLETE": 8,
+    "PARTIAL": 32,
+    "MISSING": 15,
+    "BLOCKED": 3,
+    "DUPLICATE": 1
+  }
+}

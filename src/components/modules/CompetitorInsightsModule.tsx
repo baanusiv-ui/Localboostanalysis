@@ -25,10 +25,14 @@ import {
   X,
 } from 'lucide-react';
 import {
+  Area,
   Bar,
   BarChart,
   CartesianGrid,
   Cell,
+  ComposedChart,
+  Line,
+  ReferenceLine,
   ResponsiveContainer,
   Tooltip,
   XAxis,
@@ -41,6 +45,8 @@ import {
   type CompetitorInsightsEnvelope,
   type CompetitorInsightsOverviewResponse,
   type CompetitorItem,
+  type CompetitorVisibilitySeriesMeta,
+  type LocalVisibilityTrendPoint,
   type WorkspaceData,
 } from '../../lib/api';
 import { ResponsiveTableContainer } from '../ResponsiveTableContainer';
@@ -265,6 +271,94 @@ function buildMarkdownBriefing(
   return lines.join('\n');
 }
 
+const VISIBILITY_SERIES_COLORS: Record<CompetitorVisibilitySeriesMeta['key'], string> = {
+  user: '#0f172a',
+  comp0: '#0d9488',
+  comp1: '#d97706',
+  comp2: '#6366f1',
+};
+
+const VISIBILITY_SCORE_KEYS: Record<
+  CompetitorVisibilitySeriesMeta['key'],
+  keyof Pick<LocalVisibilityTrendPoint, 'userScore' | 'comp0Score' | 'comp1Score' | 'comp2Score'>
+> = {
+  user: 'userScore',
+  comp0: 'comp0Score',
+  comp1: 'comp1Score',
+  comp2: 'comp2Score',
+};
+
+function VisibilityChartTooltip({
+  active,
+  payload,
+  seriesMeta,
+}: {
+  active?: boolean;
+  payload?: Array<{ dataKey?: string; value?: number; payload?: LocalVisibilityTrendPoint }>;
+  seriesMeta: CompetitorVisibilitySeriesMeta[];
+}) {
+  if (!active || !payload || payload.length === 0) return null;
+  const point = payload[0]?.payload;
+  if (!point) return null;
+
+  const metaByScoreKey = new Map<string, CompetitorVisibilitySeriesMeta>();
+  for (const meta of seriesMeta) {
+    metaByScoreKey.set(VISIBILITY_SCORE_KEYS[meta.key], meta);
+  }
+
+  const rows = payload
+    .map((entry) => {
+      const meta = entry.dataKey ? metaByScoreKey.get(String(entry.dataKey)) : undefined;
+      if (!meta || typeof entry.value !== 'number') return null;
+      return {
+        meta,
+        value: entry.value,
+        color: VISIBILITY_SERIES_COLORS[meta.key],
+      };
+    })
+    .filter((r): r is NonNullable<typeof r> => r !== null)
+    .sort((a, b) => b.value - a.value);
+
+  return (
+    <div className="bg-white border border-slate-200 rounded-md p-3 shadow-sm text-xs min-w-[230px]">
+      <div className="font-semibold text-slate-900 font-mono tabular-nums pb-1.5 mb-2 border-b border-slate-100">
+        {point.date} ({point.label})
+      </div>
+      <div className="space-y-1.5">
+        {rows.map(({ meta, value, color }) => (
+          <div key={meta.key} className="flex items-start justify-between gap-3">
+            <div className="flex items-center gap-2 min-w-0">
+              <span
+                className="w-2.5 h-2.5 rounded-sm shrink-0"
+                style={{ backgroundColor: color }}
+              />
+              <span
+                className={`truncate ${
+                  meta.isUserRestaurant ? 'font-semibold text-slate-900' : 'text-slate-700'
+                }`}
+              >
+                {meta.isUserRestaurant ? `${meta.name} (You)` : meta.name}
+              </span>
+            </div>
+            <div className="text-right font-mono tabular-nums shrink-0">
+              <span className="font-semibold text-slate-900">{value.toFixed(1)}</span>
+              <span className="text-slate-400"> / 100</span>
+            </div>
+          </div>
+        ))}
+      </div>
+      {point.userObservedViews !== null && (
+        <div className="mt-2 pt-1.5 border-t border-slate-100 text-[11px] text-slate-600 font-mono tabular-nums flex items-center justify-between gap-2">
+          <span>GBP Search + Maps</span>
+          <span>
+            {point.userObservedViews.toLocaleString()} views ({(point.userSearchViews ?? 0).toLocaleString()}S / {(point.userMapsViews ?? 0).toLocaleString()}M)
+          </span>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function CompetitorInsightsModule({
   workspace,
   userRole = 'owner',
@@ -288,6 +382,7 @@ export function CompetitorInsightsModule({
   const [selectedReportId, setSelectedReportId] = useState<string | null>(null);
   const [reportTab, setReportTab] = useState<ReportTab>('summary');
   const [chartMetric, setChartMetric] = useState<ChartMetric>('rating');
+  const [hiddenVisibilitySeriesKeys, setHiddenVisibilitySeriesKeys] = useState<string[]>([]);
 
   // Directory filters & selection
   const [searchQuery, setSearchQuery] = useState('');
@@ -604,6 +699,49 @@ export function CompetitorInsightsModule({
     );
   }, [benchmark, chartMetric]);
 
+  const visibilityTrend = benchmark?.visibilityTrend30d || null;
+
+  const toggleVisibilitySeries = (key: string) => {
+    setHiddenVisibilitySeriesKeys((prev) =>
+      prev.includes(key) ? prev.filter((k) => k !== key) : [...prev, key]
+    );
+  };
+
+  const visibilitySummaryStats = useMemo(() => {
+    if (!visibilityTrend || visibilityTrend.series.length === 0) return null;
+    const userSeries = visibilityTrend.series.find((s) => s.isUserRestaurant) || null;
+    const competitorSeries = visibilityTrend.series.filter((s) => !s.isUserRestaurant);
+    const ranked = [...visibilityTrend.series].sort(
+      (a, b) => b.avgVisibilityScore - a.avgVisibilityScore
+    );
+    const userRank = userSeries ? ranked.findIndex((s) => s.isUserRestaurant) + 1 : null;
+    const avgTopThreeCompetitors =
+      competitorSeries.length > 0
+        ? Math.round(
+            (competitorSeries.reduce((sum, c) => sum + c.avgVisibilityScore, 0) /
+              competitorSeries.length) *
+              10
+          ) / 10
+        : null;
+    const gapVsTopThree =
+      userSeries && avgTopThreeCompetitors !== null
+        ? Math.round((userSeries.avgVisibilityScore - avgTopThreeCompetitors) * 10) / 10
+        : null;
+    const leadingCompetitor =
+      competitorSeries.length > 0
+        ? [...competitorSeries].sort((a, b) => b.avgVisibilityScore - a.avgVisibilityScore)[0]
+        : null;
+    return {
+      userSeries,
+      competitorSeries,
+      userRank,
+      totalCount: ranked.length,
+      avgTopThreeCompetitors,
+      gapVsTopThree,
+      leadingCompetitor,
+    };
+  }, [visibilityTrend]);
+
   return (
     <div className="space-y-6">
       {/* Top Bar */}
@@ -763,6 +901,293 @@ export function CompetitorInsightsModule({
           </div>
         </div>
       </div>
+
+      {/* 30-Day Local Search Visibility Comparison (Paanagam Café vs Top 3 Nearby Coffee Shops) */}
+      <section className="bg-white border border-slate-200 rounded-lg overflow-hidden">
+        <div className="px-5 py-4 border-b border-slate-200 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
+          <div>
+            <div className="flex items-center gap-2">
+              <TrendingUp className="w-4 h-4 text-slate-800" />
+              <h2 className="text-sm font-semibold text-slate-900">
+                30-Day Local Search Visibility: {benchmark?.restaurant.name || workspace.restaurant.name} vs Top 3 Nearby Coffee Shops
+              </h2>
+            </div>
+            <p className="text-xs text-slate-500 mt-0.5 font-mono tabular-nums">
+              {visibilityTrend
+                ? `${visibilityTrend.startDate} to ${visibilityTrend.endDate} · 30-day local Search & Maps visibility comparison`
+                : 'Last 30 days · Comparing local search visibility against nearby coffee shop competitors'}
+            </p>
+          </div>
+
+          {visibilityTrend && visibilityTrend.series.length > 0 && (
+            <div className="flex flex-wrap items-center gap-2">
+              {visibilityTrend.series.map((item) => {
+                const isHidden = hiddenVisibilitySeriesKeys.includes(item.key);
+                const color = VISIBILITY_SERIES_COLORS[item.key];
+                return (
+                  <button
+                    key={item.key}
+                    type="button"
+                    onClick={() => toggleVisibilitySeries(item.key)}
+                    aria-pressed={!isHidden}
+                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-xs rounded-md border transition-colors cursor-pointer ${
+                      isHidden
+                        ? 'bg-slate-50 border-slate-200 text-slate-400 line-through'
+                        : 'bg-white border-slate-300 text-slate-800 hover:bg-slate-50'
+                    }`}
+                  >
+                    <span
+                      className="w-2.5 h-2.5 rounded-sm shrink-0"
+                      style={{ backgroundColor: isHidden ? '#cbd5e1' : color }}
+                    />
+                    <span className="font-medium truncate max-w-[160px]">
+                      {item.isUserRestaurant ? `${item.name} (You)` : item.name}
+                    </span>
+                    <span className="font-mono tabular-nums text-[11px] text-slate-500">
+                      {item.avgVisibilityScore.toFixed(1)}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </div>
+
+        {/* Summary KPI Strip */}
+        {visibilitySummaryStats?.userSeries && (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-slate-200 border-b border-slate-200 bg-slate-50/40">
+            <div className="px-5 py-3">
+              <div className="text-[11px] font-medium text-slate-500">
+                {visibilitySummaryStats.userSeries.name} 30d Avg
+              </div>
+              <div className="mt-1 flex items-baseline gap-2">
+                <span className="text-lg font-semibold text-slate-900 font-mono tabular-nums">
+                  {visibilitySummaryStats.userSeries.avgVisibilityScore.toFixed(1)} / 100
+                </span>
+                {visibilitySummaryStats.gapVsTopThree !== null && (
+                  <span
+                    className={`text-xs font-mono tabular-nums font-medium ${
+                      visibilitySummaryStats.gapVsTopThree >= 0
+                        ? 'text-emerald-700'
+                        : 'text-amber-700'
+                    }`}
+                  >
+                    {formatSignedDelta(visibilitySummaryStats.gapVsTopThree)} vs top 3
+                  </span>
+                )}
+              </div>
+              <div className="mt-0.5 text-[11px] text-slate-500 font-mono tabular-nums">
+                {visibilitySummaryStats.userSeries.observed30dViewsTotal !== null
+                  ? `${visibilitySummaryStats.userSeries.observed30dViewsTotal.toLocaleString()} observed GBP views`
+                  : 'Profile & keyword readiness index'}
+              </div>
+            </div>
+
+            <div className="px-5 py-3">
+              <div className="text-[11px] font-medium text-slate-500">Local Visibility Rank</div>
+              <div className="mt-1 flex items-baseline gap-2">
+                <span className="text-lg font-semibold text-slate-900 font-mono tabular-nums">
+                  #{visibilitySummaryStats.userRank ?? '—'}
+                </span>
+                <span className="text-xs text-slate-500 font-mono tabular-nums">
+                  of {visibilitySummaryStats.totalCount} cafes
+                </span>
+              </div>
+              <div className="mt-0.5 text-[11px] text-slate-500 font-mono tabular-nums">
+                Top-3 coffee shop avg:{' '}
+                {visibilitySummaryStats.avgTopThreeCompetitors !== null
+                  ? `${visibilitySummaryStats.avgTopThreeCompetitors.toFixed(1)} / 100`
+                  : 'Add coffee shops'}
+              </div>
+            </div>
+
+            <div className="px-5 py-3">
+              <div className="text-[11px] font-medium text-slate-500">7-Day Visibility Momentum</div>
+              <div className="mt-1 flex items-baseline gap-2">
+                <span
+                  className={`text-lg font-semibold font-mono tabular-nums ${
+                    (visibilitySummaryStats.userSeries.trendDeltaPct ?? 0) >= 0
+                      ? 'text-emerald-700'
+                      : 'text-amber-700'
+                  }`}
+                >
+                  {visibilitySummaryStats.userSeries.trendDeltaPct !== null
+                    ? `${formatSignedDelta(visibilitySummaryStats.userSeries.trendDeltaPct)}%`
+                    : '—'}
+                </span>
+              </div>
+              <div className="mt-0.5 text-[11px] text-slate-500">
+                Last 7 days vs prior 7 days
+              </div>
+            </div>
+
+            <div className="px-5 py-3">
+              <div className="text-[11px] font-medium text-slate-500">Leading Nearby Coffee Shop</div>
+              {visibilitySummaryStats.leadingCompetitor ? (
+                <>
+                  <div className="mt-1 text-sm font-semibold text-slate-900 truncate">
+                    {visibilitySummaryStats.leadingCompetitor.name}
+                  </div>
+                  <div className="mt-0.5 text-[11px] text-slate-500 font-mono tabular-nums">
+                    Score {visibilitySummaryStats.leadingCompetitor.avgVisibilityScore.toFixed(1)} ·{' '}
+                    {visibilitySummaryStats.leadingCompetitor.ratingNumeric !== null
+                      ? `${visibilitySummaryStats.leadingCompetitor.ratingNumeric.toFixed(1)}★`
+                      : 'No rating'}{' '}
+                    · {formatNumber(visibilitySummaryStats.leadingCompetitor.reviewCount)} reviews
+                  </div>
+                </>
+              ) : (
+                <>
+                  <div className="mt-1 text-sm font-medium text-slate-700">
+                    None tracked yet
+                  </div>
+                  <button
+                    type="button"
+                    onClick={openAddModal}
+                    className="mt-0.5 text-[11px] font-medium text-slate-900 underline underline-offset-2 hover:text-slate-700 cursor-pointer"
+                  >
+                    + Add nearby coffee shop
+                  </button>
+                </>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* Recharts Chart Area */}
+        <div className="p-5">
+          {loadingOverview && !visibilityTrend ? (
+            <div className="h-72 flex items-center justify-center text-xs text-slate-500 gap-2">
+              <Loader2 className="w-4 h-4 animate-spin text-slate-700" />
+              <span>Loading 30-day local search visibility comparison...</span>
+            </div>
+          ) : !visibilityTrend || visibilityTrend.points.length === 0 ? (
+            <div className="h-64 flex flex-col items-center justify-center text-center px-4">
+              <BarChart3 className="w-7 h-7 text-slate-300" />
+              <div className="mt-2 text-xs font-semibold text-slate-800">
+                30-Day Visibility Comparison Unavailable
+              </div>
+              <p className="mt-1 text-xs text-slate-500 max-w-md">
+                Sync Google Business Profile and add nearby coffee shop competitors to plot daily local search visibility trends.
+              </p>
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {visibilitySummaryStats && visibilitySummaryStats.competitorSeries.length === 0 && (
+                <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-md text-xs text-slate-700">
+                  <span>
+                    Showing {benchmark?.restaurant.name || 'Paanagam Café'} over the last 30 days. Add up to 3 nearby coffee shops in Valayapatty / Namakkal to plot side-by-side comparison curves.
+                  </span>
+                  <button
+                    type="button"
+                    onClick={openAddModal}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-slate-900 bg-white border border-slate-300 hover:bg-slate-100 rounded-md whitespace-nowrap shrink-0 cursor-pointer"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>Add Coffee Shop</span>
+                  </button>
+                </div>
+              )}
+
+              <div className="h-72 w-full">
+                <ResponsiveContainer width="100%" height="100%">
+                  <ComposedChart
+                    data={visibilityTrend.points}
+                    margin={{ top: 10, right: 16, left: -12, bottom: 4 }}
+                  >
+                    <defs>
+                      <linearGradient id="paanagamVisibilityFill" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="5%" stopColor="#0f172a" stopOpacity={0.14} />
+                        <stop offset="95%" stopColor="#0f172a" stopOpacity={0.01} />
+                      </linearGradient>
+                    </defs>
+                    <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" vertical={false} />
+                    <XAxis
+                      dataKey="label"
+                      interval={4}
+                      tick={{ fontSize: 11, fill: '#64748b' }}
+                      tickLine={false}
+                      axisLine={{ stroke: '#e2e8f0' }}
+                    />
+                    <YAxis
+                      domain={[0, 100]}
+                      tick={{ fontSize: 11, fill: '#64748b' }}
+                      tickLine={false}
+                      axisLine={false}
+                      width={42}
+                    />
+                    <Tooltip
+                      content={
+                        <VisibilityChartTooltip seriesMeta={visibilityTrend.series} />
+                      }
+                    />
+                    {visibilitySummaryStats?.avgTopThreeCompetitors !== null &&
+                      visibilitySummaryStats?.avgTopThreeCompetitors !== undefined && (
+                        <ReferenceLine
+                          y={visibilitySummaryStats.avgTopThreeCompetitors}
+                          stroke="#94a3b8"
+                          strokeDasharray="4 4"
+                          label={{
+                            value: `Top-3 Avg (${visibilitySummaryStats.avgTopThreeCompetitors.toFixed(1)})`,
+                            position: 'insideTopRight',
+                            fill: '#64748b',
+                            fontSize: 10,
+                          }}
+                        />
+                      )}
+                    {!hiddenVisibilitySeriesKeys.includes('user') && (
+                      <>
+                        <Area
+                          type="monotone"
+                          dataKey="userScore"
+                          stroke="none"
+                          fill="url(#paanagamVisibilityFill)"
+                          isAnimationActive={false}
+                        />
+                        <Line
+                          type="monotone"
+                          dataKey="userScore"
+                          name={visibilitySummaryStats?.userSeries?.name || 'Paanagam Café'}
+                          stroke={VISIBILITY_SERIES_COLORS.user}
+                          strokeWidth={2.75}
+                          dot={false}
+                          activeDot={{ r: 4.5, strokeWidth: 0, fill: VISIBILITY_SERIES_COLORS.user }}
+                          isAnimationActive={false}
+                        />
+                      </>
+                    )}
+                    {visibilityTrend.series
+                      .filter((s) => !s.isUserRestaurant && !hiddenVisibilitySeriesKeys.includes(s.key))
+                      .map((compSeries) => (
+                        <Line
+                          key={compSeries.key}
+                          type="monotone"
+                          dataKey={VISIBILITY_SCORE_KEYS[compSeries.key]}
+                          name={compSeries.name}
+                          stroke={VISIBILITY_SERIES_COLORS[compSeries.key]}
+                          strokeWidth={2}
+                          strokeDasharray={compSeries.key === 'comp2' ? '5 3' : undefined}
+                          dot={false}
+                          activeDot={{
+                            r: 4,
+                            strokeWidth: 0,
+                            fill: VISIBILITY_SERIES_COLORS[compSeries.key],
+                          }}
+                          connectNulls
+                          isAnimationActive={false}
+                        />
+                      ))}
+                  </ComposedChart>
+                </ResponsiveContainer>
+              </div>
+
+              <div className="pt-2 border-t border-slate-100 text-[11px] text-slate-500 leading-relaxed">
+                {visibilityTrend.methodologyNote}
+              </div>
+            </div>
+          )}
+        </div>
+      </section>
 
       {/* AI Competitor Insights Summary Report Surface */}
       <section className="bg-white border border-slate-200 rounded-lg overflow-hidden">

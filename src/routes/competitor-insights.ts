@@ -63,17 +63,32 @@ async function loadCompetitorContext(
   token: string
 ) {
   const parent = `restaurants/${restaurantId}`;
-  const [competitors, menuItems, reviews, integrations, keywords, googleProfile] =
+  const [competitors, menuItems, reviews, integrations, keywords, seoKeywords, googleProfiles, primaryGoogleProfile] =
     await Promise.all([
       safeQueryCollection(parent, 'competitors', uid, token),
       safeQueryCollection(parent, 'menuItems', uid, token),
       safeQueryCollection(parent, 'reviews', uid, token),
       safeQueryCollection(parent, 'integrations', uid, token),
+      safeQueryCollection(parent, 'keywords', uid, token),
       safeQueryCollection(parent, 'seoKeywords', uid, token),
+      safeQueryCollection(parent, 'googleProfiles', uid, token),
       getDoc<Record<string, any>>(`restaurants/${restaurantId}/googleProfiles/primary`, token).catch(
         () => null
       ),
     ]);
+
+  const allProfiles = [
+    ...googleProfiles,
+    ...(primaryGoogleProfile ? [primaryGoogleProfile] : []),
+  ];
+  const googleProfile =
+    allProfiles.find(
+      (p) => Array.isArray(p?.performanceMetrics?.dailyViewsTrend) && p.performanceMetrics.dailyViewsTrend.length > 0
+    ) ||
+    allProfiles[0] ||
+    null;
+
+  const combinedKeywords = keywords.length > 0 ? keywords : seoKeywords;
 
   return {
     competitors: competitors as CompetitorRecordInput[],
@@ -83,7 +98,7 @@ async function loadCompetitorContext(
       menuItems,
       reviews,
       integrations,
-      keywords,
+      keywords: combinedKeywords,
     },
   };
 }
