@@ -1,3 +1,5 @@
 # Corrective audit R1–R13
 Baseline main fac2fd4; development 94aef3e.
 R3 cash-only change allocation patched in legacy engine; R5 sale and COGS event dates patched; R6 fabricated YoY bases removed. Tests added for R5/R6. CI and active caller verification pending. R1/R2/R4/R7–R13 remain open. No production certification. No historical migration.
+
+Inventory patch: R10 valid expiry first; R11 positive finite consumption guard (fractional quantities retained); R13 stable allocation IDs (not persistence-level replay protection); R9 outlet-scoped historical fallback. Shortfall costing, BOM mutation validation, canonical caller verification and ROI/ROE remain open. Targeted FIFO tests added; CI pending.

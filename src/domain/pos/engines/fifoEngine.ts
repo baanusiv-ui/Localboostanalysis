@@ -13,13 +13,16 @@ export function consumeIngredientFIFO(
   totalCostPaise: number;
   shortfallQty: number;
 } {
+  if (!Number.isFinite(qtyNeeded) || qtyNeeded <= 0) throw new Error('Consumption quantity must be positive and finite');
   const candidates = batches
     .filter((b) => b.branchId === branchId && b.ingredientId === ingredientId && b.remainingQty > 0)
     .sort((a, b) => {
-      if (useFefo && a.expiryDate && b.expiryDate) {
-        return new Date(a.expiryDate).getTime() - new Date(b.expiryDate).getTime();
+      if (useFefo) {
+        const expiry = (v?: string | null) => { const t = v ? Date.parse(v) : NaN; return Number.isFinite(t) ? t : Infinity; };
+        const x=expiry(a.expiryDate), y=expiry(b.expiryDate);
+        if(x!==y) return x<y?-1:1;
       }
-      return new Date(a.receivedAt).getTime() - new Date(b.receivedAt).getTime();
+      return (Date.parse(a.receivedAt)-Date.parse(b.receivedAt)) || a.id.localeCompare(b.id);
     });
 
   let remainingToTake = qtyNeeded;
@@ -35,7 +38,7 @@ export function consumeIngredientFIFO(
     totalCostPaise += costPaise;
     remainingToTake -= take;
     allocations.push({
-      id: `fifo_${batch.id}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      id: `fifo_${[branchId, ingredientId, referenceId, batch.id].map(encodeURIComponent).join(':')}`,
       batchId: batch.id,
       ingredientId,
       qtyUsed: take,
@@ -73,7 +76,7 @@ export function getIngredientUnitCostFIFO(
     return active[0].unitCostPaise;
   }
   const historical = batches
-    .filter((b) => b.ingredientId === ingredientId)
+    .filter((b) => b.branchId === branchId && b.ingredientId === ingredientId)
     .sort((a, b) => new Date(b.receivedAt).getTime() - new Date(a.receivedAt).getTime());
   return historical[0]?.unitCostPaise ?? 0;
 }
