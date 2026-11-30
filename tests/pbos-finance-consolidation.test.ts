@@ -14,8 +14,6 @@ import {
   getCashierShift,
 } from '../src/services/pbos-shift-service.ts';
 import {
-  recordDailyExpense,
-  recordInvestmentTransaction,
   getGeneralLedger,
   getFinancialStatements,
   getGstComplianceReport,
@@ -24,11 +22,12 @@ import {
 import {
   importBankStatement,
   parseBankStatementCsv,
-  matchBankSettlement,
+  reconcileBankBatch,
   revertBankMatch,
-  saveBankAccount,
 } from '../src/services/pbos-bank-reconciliation.ts';
 import { submitPettyExpense, decidePettyExpense } from '../src/services/pbos-shift-accounting.ts';
+import { recordDailyOperatingExpense, registerBusinessBankAccount } from '../src/services/pbos-ledger-service.ts';
+import { postCapitalRecord } from '../src/services/pbos-capital-service.ts';
 import { refundCommercialBill } from '../src/services/pbos-pos-service.ts';
 import type { Product } from '../src/domain/pos/types/domain.ts';
 
@@ -274,38 +273,11 @@ test('Blind shift closing, denomination count, fixed petty cash float & replenis
 test('Financial statements, capital investments, daily operating expenses & Balance Sheet equilibrium', async () => {
   const adapter = await setupFixture();
 
-  // Record Owner Capital ₹5,00,000 deposited to Bank (1030)
-  await recordInvestmentTransaction(adapter, {
-    outletId: OUTLET_ID,
-    investorName: 'Sivakumar',
-    type: 'OWNER_CAPITAL',
-    principalPaise: 50000000,
-    ownershipPercent: 100,
-    depositAccountCode: '1030',
-    postedByUid: 'owner-1',
-  });
-
-  // Record Business Loan ₹2,00,000 deposited to Bank (1030)
-  await recordInvestmentTransaction(adapter, {
-    outletId: OUTLET_ID,
-    investorName: 'HDFC SME Loan',
-    type: 'BUSINESS_LOAN',
-    principalPaise: 20000000,
-    interestRatePercent: 10.5,
-    depositAccountCode: '1030',
-    postedByUid: 'owner-1',
-  });
-
-  // Record Daily Expense: Rent ₹25,000 from Bank (1030)
-  await recordDailyExpense(adapter, {
-    outletId: OUTLET_ID,
-    category: 'RENT',
-    payee: 'Valayapatty Complex',
-    description: 'November Shop Rent',
-    amountPaise: 2500000,
-    paymentAccountCode: '1030',
-    approvedBy: 'Owner',
-  });
+  const bank = await registerBusinessBankAccount(adapter, owner, {reference: 'fixture-bank', bankName: 'HDFC Bank', accountMasked: '****3456'});
+  const businessDate = '2026-11-28';
+  await postCapitalRecord(adapter, owner, {idempotencyKey:'owner-capital', kind:'OWNER_CAPITAL', name:'Sivakumar', amountPaise:50000000, businessDate, bankAccountId:bank.id});
+  await postCapitalRecord(adapter, owner, {idempotencyKey:'business-loan', kind:'BUSINESS_LOAN', name:'HDFC SME Loan', amountPaise:20000000, businessDate, bankAccountId:bank.id});
+  await recordDailyOperatingExpense(adapter, owner, {idempotencyKey:'rent', category:'RENT', payee:'Valayapatty Complex', description:'November Shop Rent', amountPaise:2500000, businessDate, funding:'BANK', bankAccountId:bank.id});
 
   // Record Sale ₹1,000 (UPI)
   await recordBillAndRunWorkflows({
@@ -341,15 +313,7 @@ test('Bank reconciliation CSV parsing, PG fee deduction, reversible matching & G
   const adapter = await setupFixture();
 
   // Save bank account
-  const acct = await saveBankAccount(adapter, {
-    outletId: OUTLET_ID,
-    accountNumber: '502000123456',
-    bankName: 'HDFC Bank',
-    ifscCode: 'HDFC0001234',
-    branchName: 'Valayapatty',
-    accountType: 'CURRENT',
-    createdByUid: 'owner-1',
-  });
+  const acct = await registerBusinessBankAccount(adapter, owner, {reference:'fixture-bank', bankName:'HDFC Bank', accountMasked:'****3456'});
   assert.ok(acct.id);
 
   // Record ₹1,000 UPI sale (100000 paise)
@@ -378,21 +342,14 @@ test('Bank reconciliation CSV parsing, PG fee deduction, reversible matching & G
   assert.equal(parsedRows.length, 1);
   assert.equal(parsedRows[0].amountPaise, 98000);
 
-  const imp = await importBankStatement(adapter, OUTLET_ID, 'manager-1', parsedRows);
+  const imp = await importBankStatement(adapter, OUTLET_ID, owner.uid, parsedRows, owner);
   assert.equal(imp.inserted, 1);
 
   const txRow = (await adapter.queryDocs<any>(C.bankTransactions))[0].data;
 
   // Match with feePaise = 2000
-  const matched = await matchBankSettlement(
-    adapter,
-    OUTLET_ID,
-    'manager-1',
-    txRow.id,
-    [sale.bill.billId],
-    { feePaise: 2000 }
-  );
-  assert.equal(matched.status, 'MATCHED');
+  const matched = await reconcileBankBatch(adapter, owner, {batchRef:'UTR-RAZORPAY-99', mode:'UPI', statementId:txRow.id, billIds:[sale.bill.billId], gatewayFeePaise:2000});
+  assert.equal(matched.status, 'CLEARED');
 
   // Verify Clearing Receivable (1040) is zeroed and PG Fee (6500) is 2000 paise
   let stmts = await getFinancialStatements(adapter, owner);
