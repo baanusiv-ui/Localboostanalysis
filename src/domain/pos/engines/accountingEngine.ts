@@ -80,6 +80,7 @@ export function buildJournalEntriesForSale(sale: Sale): JournalEntry[] {
 
   const saleLines: JournalLine[] = [];
   for (const split of sale.paymentSplits) {
+    if (split.method === 'LOYALTY') throw new Error('Loyalty redemption must be applied as a discount, not a cash tender');
     const accountCode =
       split.method === 'CASH'
         ? '1010'

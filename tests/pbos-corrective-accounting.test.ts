@@ -27,3 +27,8 @@ test('credit and partial sales post outstanding receivables without inventing ca
  assert.equal(entry.totalDebitPaise,entry.totalCreditPaise);
  }
 });
+
+test('discount-model journal rejects unbacked loyalty tender',()=>{
+ const sale={id:'s',branchId:'b',billNumber:'B',totalPaise:100,taxPaise:0,cogsPaise:0,createdAt:'2026-01-01T00:00:00Z',cashierName:'u',paymentStatus:'PAID',paymentSplits:[{method:'LOYALTY',amountPaise:100}]} as Parameters<typeof buildJournalEntriesForSale>[0];
+ assert.throws(()=>buildJournalEntriesForSale(sale),/Loyalty redemption/);
+});
