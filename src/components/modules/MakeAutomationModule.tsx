@@ -81,6 +81,17 @@ interface MakeWorkspaceResponse {
     lastErrorMessage: string | null;
     updatedAt: string;
   };
+  scheduler?: {
+    enabled: boolean;
+    status: string;
+    istDate: string;
+    lastSuccessfulIstDate: string | null;
+    failedAt: string | null;
+    leaseExpiresAt: string | null;
+    schedule: string;
+    retryIntervalMinutes: number;
+    requiresHumanApproval: boolean;
+  };
   scenarioReadiness: {
     webhookConfigured: boolean;
     callbackAuthConfigured: boolean;
@@ -508,6 +519,27 @@ export function MakeAutomationModule({
           </div>
         )}
       </div>
+
+      <section className={cardClass} aria-label="Daily scheduler monitoring">
+        <h3 className="font-display text-sm font-bold">Daily scheduler monitoring</h3>
+        <p className="text-xs mt-1">Outlet: {data.outletId} · Firebase execution status (refresh to update)</p>
+        {data.scheduler ? (
+          <>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 mt-3 text-xs">
+              <div><div>Status</div><strong className="capitalize">{data.scheduler.status.replace(/_/g, ' ')}</strong></div>
+              <div><div>Daily schedule</div><strong>{data.scheduler.schedule}</strong></div>
+              <div><div>Last completed date</div><strong>{data.scheduler.lastSuccessfulIstDate || 'Not recorded'}</strong></div>
+              <div><div>Retry interval</div><strong>{data.scheduler.retryIntervalMinutes} minutes</strong></div>
+              <div><div>Last failure today</div><strong>{formatIstTimestamp(data.scheduler.failedAt)}</strong></div>
+              <div><div>Active lock expiry</div><strong>{formatIstTimestamp(data.scheduler.leaseExpiresAt)}</strong></div>
+            </div>
+            {['retry_pending', 'recovery_pending'].includes(data.scheduler.status) && (
+              <p role="status" className="mt-3 text-xs text-amber-700 dark:text-amber-300">Recovery pending. The scheduler will retry while enabled and the server is running.</p>
+            )}
+            <p className="mt-3 text-xs">Publishing requires human approval. {canManage ? 'Use the daily scheduler setting below and save to enable or disable automatic drafts.' : 'Only authorized managers can change scheduler settings.'}</p>
+          </>
+        ) : <p className="mt-3 text-xs">Scheduler telemetry unavailable. Refresh after the backend is updated.</p>}
+      </section>
 
       {/* 4-Column KPI Summary Strip */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">

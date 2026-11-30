@@ -1110,6 +1110,7 @@ export async function generateSocialPostWriterPackage(params: {
   targetPlatforms?: MakePublishPlatform[];
   actorUid: string;
   dailyBatchIstDate?: string | null;
+  deferPersistence?: boolean;
   adapter?: PbosPersistenceAdapter;
   idToken?: string;
   aiClientOverride?: {
@@ -1258,7 +1259,7 @@ Social Media Post Writer Skill Requirements:
     updatedAt: nowIso,
   };
 
-  await adapter.setDoc(C.growthContentQueue, id, item);
+  if (!params.deferPersistence) await adapter.setDoc(C.growthContentQueue, id, item);
   return { item, insightsUsed };
 }
 
@@ -1303,14 +1304,22 @@ export async function runDaily6AmIstContentCheck(params: {
   }
 
   const idemDocId = params.forceManual
-    ? `make_daily_manual:${outletId}:${istDate}:${Date.now()}`
+    ? `make_daily_manual:${outletId}:${istDate}:${crypto.randomUUID()}`
     : `make_daily_6am:${outletId}:${istDate}`;
 
+  const leaseToken = crypto.randomUUID();
   if (!params.forceManual) {
-    const existingIdem = await adapter.getDoc(C.idempotency, idemDocId).catch(() => null);
-    if (existingIdem) {
-      return { executed: false, skippedReason: 'already_generated_today_ist', istDate };
-    }
+    const claim = await adapter.runTransaction(async tx => {
+      const current = await tx.get<MakeAutomationConfigRecord>(C.makeConfig, outletId);
+      const existing = await tx.get(C.idempotency, idemDocId);
+      if (!(current ?? cfg).autoDaily6AmIstEnabled) return 'auto_daily_6am_disabled';
+      if (!current) tx.create(C.makeConfig, outletId, cfg);
+      if (existing && existing.status !== 'running' && existing.status !== 'failed') return 'already_generated_today_ist';
+      if (existing?.status === 'running' && Number(existing.leaseUntil) > Date.now()) return 'generation_in_progress';
+      tx.set(C.idempotency, idemDocId, { idempotencyKey: idemDocId, outletId, status: 'running', leaseToken, leaseUntil: Date.now() + 15 * 60 * 1000, createdAt: new Date().toISOString() });
+      return null;
+    });
+    if (claim) return { executed: false, skippedReason: claim, istDate };
   }
 
   const seasonalTopics = [
@@ -1322,6 +1331,7 @@ export async function runDaily6AmIstContentCheck(params: {
   const topic = (params.topicOverride || seasonalTopics[dayIndex]).trim();
   const language = params.languageOverride || cfg.preferredDailyLanguage || 'bilingual';
 
+  try {
   const result = await generateSocialPostWriterPackage({
     outletId,
     restaurantId: params.restaurantId,
@@ -1334,29 +1344,41 @@ export async function runDaily6AmIstContentCheck(params: {
     targetPlatforms: cfg.defaultTargetPlatforms,
     actorUid: params.actorUid || 'system_scheduler_0600_ist',
     dailyBatchIstDate: istDate,
+    deferPersistence: true,
     adapter,
     idToken: params.idToken,
     aiClientOverride: params.aiClientOverride,
   });
 
-  await adapter.setDoc(C.idempotency, idemDocId, {
-    idempotencyKey: idemDocId,
-    outletId,
-    contentQueueItemId: result.item.id,
-    createdAt: new Date().toISOString(),
+  const committed = await adapter.runTransaction(async tx => {
+    const current = await tx.get<MakeAutomationConfigRecord>(C.makeConfig, outletId);
+    const lease = await tx.get(C.idempotency, idemDocId);
+    if (!params.forceManual && (lease?.leaseToken !== leaseToken || lease?.status !== 'running')) return false;
+    if (!params.forceManual && !current?.autoDaily6AmIstEnabled) {
+      tx.set(C.idempotency, idemDocId, { ...lease, status: 'failed', leaseUntil: 0 });
+      return false;
+    }
+    tx.create(C.growthContentQueue, result.item.id, result.item);
+    tx.set(C.idempotency, idemDocId, {
+      idempotencyKey: idemDocId, outletId, status: 'completed',
+      contentQueueItemId: result.item.id, createdAt: new Date().toISOString(),
+    });
+    tx.set(C.makeConfig, outletId, { ...(current ?? cfg), lastDailyBatchIstDate: istDate, updatedAt: new Date().toISOString() });
+    return true;
   });
-
-  await adapter.setDoc(C.makeConfig, outletId, {
-    ...cfg,
-    lastDailyBatchIstDate: istDate,
-    updatedAt: new Date().toISOString(),
-  });
-
-  return {
-    executed: true,
-    istDate,
-    item: result.item,
-  };
+  if (!committed) return { executed: false, skippedReason: 'lease_lost_or_disabled', istDate };
+  return { executed: true, istDate, item: result.item };
+  } catch (error) {
+    if (!params.forceManual) {
+      await adapter.runTransaction(async tx => {
+        const lease = await tx.get(C.idempotency, idemDocId);
+        if (lease?.leaseToken === leaseToken && lease?.status === 'running') {
+          tx.set(C.idempotency, idemDocId, { ...lease, status: 'failed', leaseUntil: 0, failedAt: new Date().toISOString() });
+        }
+      });
+    }
+    throw error;
+  }
 }
 
 /**
@@ -2353,6 +2375,25 @@ export async function getMakeAutomationWorkspace(params: {
     .map((d) => d.data)
     .sort((a, b) => Date.parse(b.collectedAt) - Date.parse(a.collectedAt));
 
+  const { istDate, istHour } = getIstDateParts();
+  const dailyKey = `make_daily_6am:${outletId}:${istDate}`;
+  const dailyRecord = await adapter.getDoc(C.idempotency, dailyKey);
+  const schedulerStatus = !cfg.autoDaily6AmIstEnabled ? 'disabled'
+    : dailyRecord?.status === 'running' ? (Number(dailyRecord.leaseUntil) > Date.now() ? 'running' : 'recovery_pending')
+    : dailyRecord?.status === 'failed' ? 'retry_pending'
+    : dailyRecord ? 'completed'
+    : istHour < 6 ? 'scheduled' : 'pending';
+  const scheduler = {
+    enabled: cfg.autoDaily6AmIstEnabled,
+    status: schedulerStatus,
+    istDate,
+    lastSuccessfulIstDate: cfg.lastDailyBatchIstDate,
+    failedAt: dailyRecord?.failedAt ?? null,
+    leaseExpiresAt: schedulerStatus === 'running' ? new Date(Number(dailyRecord?.leaseUntil)).toISOString() : null,
+    schedule: '06:00 Asia/Kolkata',
+    retryIntervalMinutes: 10,
+    requiresHumanApproval: true,
+  };
   const publicConfig = sanitizeMakeConfigForClient(cfg);
   const blueprintsBundle = getImportableMakeBlueprints({
     appBaseUrl: params.appBaseUrl,
@@ -2377,6 +2418,7 @@ export async function getMakeAutomationWorkspace(params: {
     outletId,
     config: publicConfig,
     scenarioReadiness,
+    scheduler,
     executionHistory: jobs.slice(0, 60),
     errorLogs: errorLogs.slice(0, 30),
     analyticsRecords: analyticsRecords.slice(0, 40),
@@ -2397,12 +2439,29 @@ class MakeDaily6AmScheduler {
       if (this.running) return;
       this.running = true;
       try {
-        await runDaily6AmIstContentCheck({
-          outletId: DEFAULT_PBOS_OUTLET_ID,
-          restaurantId: 1,
-        });
+        const adapter = resolvePbosPersistenceAdapter();
+        const configs = await adapter.queryDocs<MakeAutomationConfigRecord>(C.makeConfig);
+        const outlets = new Set<string>([DEFAULT_PBOS_OUTLET_ID]);
+        for (const { data } of configs) {
+          if (data.autoDaily6AmIstEnabled && typeof data.outletId === 'string' && data.outletId.trim()) {
+            outlets.add(normalizeOutletId(data.outletId));
+          }
+        }
+        for (const outletId of outlets) {
+          if (!this.timer) break;
+          try {
+            await runDaily6AmIstContentCheck({
+              outletId,
+              ...(outletId === DEFAULT_PBOS_OUTLET_ID ? { restaurantId: 1 } : {}),
+              adapter,
+            });
+          } catch {
+            console.error('[make-scheduler] Outlet content check failed; retry on next tick.');
+          }
+        }
       } catch {
-        // Silent in environments without GEMINI_API_KEY or Firebase Admin creds
+        // Avoid logging credentials or provider response bodies.
+        console.error('[make-scheduler] Daily content check failed; retry on next tick.');
       } finally {
         this.running = false;
       }
@@ -2411,6 +2470,7 @@ class MakeDaily6AmScheduler {
       void runTick();
     }, 10 * 60 * 1000);
     this.timer.unref?.();
+    void runTick();
   }
 
   stop() {
