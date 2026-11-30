@@ -15,3 +15,5 @@ R7: canonical GET /finance/ledger uses getFinanceLedger, validates balanced scop
 R8: canonical approved SLM/WDV schedule retained. Reject completed schedules with unexplained remaining depreciable balance; retain existing zero-charge final true-up exception. Added focused regression cases. Historical period-gap provenance and legacy caller migration remain open. CI pending.
 
 R12: legacy POS allocates net discounts using cumulative integer proportional rounding and recalculates discounted line GST at each applicable rate. Invoice tax equals sum of line tax. No-discount behavior retained. Added mixed-rate and full-discount tests. Canonical register/journal integration and downstream line-total consumers require verification; CI pending.
+
+CI incident 46365002759 (acb7b02): node regression failed (1 of 393) because original POS parity fixture compares pre-discount line totals against new allocated discounted lines. Typecheck, build, vitest, firestore, ui and startup passed. Updated canonical parity test: retain exact original equality when no discount; test line-tax and invoice arithmetic invariants when discounted. Pending green CI verification.
