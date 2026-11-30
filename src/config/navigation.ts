@@ -107,11 +107,6 @@ export const NAV_SECTIONS: NavSectionConfig[] = [
         description: 'Fast GST billing, printable QR receipts, and offline queue recovery',
       },
       {
-        id: 'falooda_pos',
-        label: 'Specialty Counter POS',
-        description: 'Falooda & specialty beverage counter with KOT and offline cache',
-      },
-      {
         id: 'device_sync',
         label: 'Devices & Offline Sync',
         description: 'Standalone POS terminals and offline bill synchronization',
