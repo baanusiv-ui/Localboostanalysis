@@ -90,7 +90,7 @@ import { publicCrawlerRouter, publicWebsiteApiRouter } from './src/routes/public
 import { pbosProtectedRouter, pbosPublicRouter } from './src/routes/pbos.ts';
 import { digitalGrowthRouter } from './src/routes/digital-growth.ts';
 import { makeCallbackRouter, makeProtectedRouter } from './src/routes/make-automation.ts';
-import { startConfiguredWebsiteMonitoring } from './src/services/website-monitoring-runtime.ts';
+
 import { makeDaily6AmScheduler } from './src/services/make-automation-engine.ts';
 import { startMasterUpgradeScheduler } from './src/services/self-healing-service.ts';
 import { normalizeCompetitorVerifiedFields } from './src/services/competitor-insights-agent.ts';
@@ -11505,7 +11505,8 @@ async function startServer() {
   const workerEnabled = process.env.PBOS_RECEIPT_WORKER_ENABLED === '1' ||
     (process.env.NODE_ENV === 'production' && process.env.PBOS_RECEIPT_WORKER_ENABLED !== '0');
   const stopReceiptWorker = workerEnabled ? startPbosReceiptRecoveryWorker() : () => {};
-  const stopWebsiteMonitoring = startConfiguredWebsiteMonitoring(process.env);
+  // Monitoring runtime is restored with its dependencies during integration.
+  const stopWebsiteMonitoring = async () => {};
 
   // Graceful shutdown for Cloud Run scale-to-zero (SIGTERM) without dropping in-flight requests
   const shutdown = (signal: string) => {
