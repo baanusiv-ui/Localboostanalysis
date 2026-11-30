@@ -10,3 +10,11 @@ test('credit recognition requires scoped balanced original receivable posting',(
  assert.equal(isPostedCreditInvoice({...b,outstandingPaise:6001},j),false);
  assert.equal(isPostedCreditInvoice(b,{...j,lines:[{accountCode:'1010',debitPaise:6000,creditPaise:0},j.lines[1]]}),false);
 });
+
+test('digital collection journal must contain exactly clearing debit and receivable credit',async()=>{
+ const {isExactDigitalSettlementJournal}=await import('../src/services/pbos-receivable-settlement.ts');
+ const j={totalDebitPaise:40,totalCreditPaise:40,lines:[{accountCode:'1040',debitPaise:40,creditPaise:0},{accountCode:'1100',debitPaise:0,creditPaise:40}]};
+ assert.equal(isExactDigitalSettlementJournal(j,40),true);
+ assert.equal(isExactDigitalSettlementJournal({...j,lines:[...j.lines,{accountCode:'4000',debitPaise:0,creditPaise:1}]},40),false);
+ assert.equal(isExactDigitalSettlementJournal(j,41),false);
+});

@@ -1,3 +1,4 @@
+import { isExactDigitalSettlementJournal } from './pbos-receivable-settlement.ts';
 import { readShiftDrawerCash } from './pbos-shift-drawer.ts';
 import crypto from 'node:crypto';
 import { createBalancedJournalEntry, computeTrialBalance } from '../domain/pos/engines/accountingEngine.ts';
@@ -149,8 +150,23 @@ export async function getFinanceLedger(a: PbosPersistenceAdapter, c: FinanceCont
       }
       if(debit<=0n||debit!==credit||debit!==integer(entry.totalDebitPaise)||credit!==integer(entry.totalCreditPaise)) capitalHistoryValid=false;
     }
+    const creditCollections = journalEntries.filter(j=>j.id.startsWith('receivable_'));
+    let creditCollected=0n;
+    let creditCollectionsValid=true;
+    for(const j of creditCollections){
+      if(!isExactDigitalSettlementJournal(j,j.totalDebitPaise)){creditCollectionsValid=false;break;}
+      creditCollected+=BigInt(j.totalDebitPaise);
+    }
+    const creditOutstanding = bills.filter(b=>Boolean(b.creditAuthorization));
+    const creditBalancesValid=creditOutstanding.every(b=>postedCredit(b));
+    const receivablesAnalytics={
+      periodRecognizedNetRevenuePaise:checked(sales),
+      periodPostedDigitalCreditCollectionsPaise:creditCollectionsValid?checked(creditCollected):null,
+      currentRecordedCreditOutstandingPaise:creditBalancesValid?checked(creditOutstanding.reduce((sum,b)=>sum+BigInt(b.outstandingPaise!),0n)):null,
+      basis:'Posted period revenue and digital credit settlement journals; outstanding is current recorded balance, not historical or bank-verified.'
+    };
     const investmentMetrics = capitalHistoryValid ? postedCapitalMetrics(closingEquity,closingDebt,profitabilityAvailable ? netProfit : null) : null;
-    return { investmentMetrics, scope: { orgId: c.orgId, outletId: c.outletId, from, to, timeZone:'Asia/Kolkata' }, journalEntries, dailyExpenses: expenses, bankAccounts, openShifts,
+    return { receivablesAnalytics, investmentMetrics, scope: { orgId: c.orgId, outletId: c.outletId, from, to, timeZone:'Asia/Kolkata' }, journalEntries, dailyExpenses: expenses, bankAccounts, openShifts,
       trial: computeTrialBalance(journalEntries), pnl: profitabilityAvailable ? pnl : null,
       coverage: { scope: 'organisation-scoped posted records only', incompleteCosting, unpostedSales, unpostedRefunds, salesRegisterVariancePaise: checked(sales-taxable),
         cogsVariancePaise: checked(balance(code=>code==='5000')-expectedCogs),

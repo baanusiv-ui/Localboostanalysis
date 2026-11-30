@@ -17,10 +17,10 @@ export async function settleDigitalReceivable(a:PbosPersistenceAdapter,c:Finance
   const bill=await tx.get<any>(C.bills,input.billId);
   if(!bill||!sameScope(bill,c)||bill.billId!==input.billId||bill.creditAuthorization?.customerId!==input.customerId||bill.creditAuthorization?.status!=='APPROVED')return fail('CREDIT_SCOPE_DENIED','Approved scoped credit bill required.');
   const prior=await tx.get<any>(C.idempotency,id);
-  if(prior){if(!sameScope(prior,c)||prior.fingerprint!==fingerprint)return fail('SETTLEMENT_CONFLICT','Settlement key already used with different details.');return prior;}
+  if(prior){if(!sameScope(prior,c)||prior.fingerprint!==fingerprint)return fail('SETTLEMENT_CONFLICT','Settlement key already used with different details.');}
   if(bill.paymentStatus!=='credit'&&bill.paymentStatus!=='partial'&&!(bill.paymentStatus==='pending'&&bill.commercialSale?.paymentStatus==='CREDIT'))return fail('CREDIT_STATE_CONFLICT','Bill is not open for credit settlement.');
   const outstanding=bill.outstandingPaise;
-  if(!Number.isSafeInteger(outstanding)||outstanding<input.amountPaise)return fail('INVALID_OUTSTANDING','Settlement exceeds outstanding balance.');
+  if(!Number.isSafeInteger(outstanding)||outstanding<0||(!prior&&outstanding<input.amountPaise))return fail('INVALID_OUTSTANDING','Settlement exceeds outstanding balance.');
   const source=await tx.get<any>(C.journalEntries,bill.creditAuthorization.journalId);
   if(!source||!sameScope(source,c)||source.referenceId!==bill.billNumber||!Array.isArray(source.lines)||!source.lines.some((l:any)=>l.accountCode==='1100'&&Number.isSafeInteger(l.debitPaise)&&l.debitPaise>=outstanding))return fail('CREDIT_JOURNAL_REQUIRED','Posted receivable journal required.');
   let debit=0n,credit=0n,original=0n;
@@ -35,16 +35,22 @@ export async function settleDigitalReceivable(a:PbosPersistenceAdapter,c:Finance
   for(const r of settlements){
    if(r.data.customerId!==input.customerId||!Number.isSafeInteger(r.data.amountPaise)||r.data.amountPaise<=0)return fail('CREDIT_RECONCILIATION_REQUIRED','Invalid prior settlement.');
    const j=await tx.get<any>(C.journalEntries,r.id);
-   if(!j||!sameScope(j,c)||j.referenceId!==input.billId||!Array.isArray(j.lines)||!j.lines.some((l:any)=>l.accountCode==='1100'&&l.creditPaise===r.data.amountPaise&&l.debitPaise===0))return fail('CREDIT_RECONCILIATION_REQUIRED','Prior settlement journal missing or inconsistent.');
+   if(!j||!sameScope(j,c)||j.referenceId!==input.billId||!Array.isArray(j.lines)||!isExactDigitalSettlementJournal(j,r.data.amountPaise))return fail('CREDIT_RECONCILIATION_REQUIRED','Prior settlement journal missing or inconsistent.');
    settled+=BigInt(r.data.amountPaise);
   }
   if(original-settled!==BigInt(outstanding))return fail('CREDIT_RECONCILIATION_REQUIRED','Outstanding balance differs from posted receivables.');
+  if(prior)return prior;
   const now=new Date().toISOString();
   const journal={...buildReceivableSettlementJournal({saleId:input.billId,settlementId:id,branchId:c.outletId,postedBy:c.uid,eventDate:now,method:input.method,amountPaise:input.amountPaise,outstandingPaise:outstanding}),id,orgId:c.orgId,outletId:c.outletId};
   const record={id,fingerprint,orgId:c.orgId,outletId:c.outletId,billId:input.billId,customerId:input.customerId,amountPaise:input.amountPaise,method:input.method,outstandingPaise:outstanding-input.amountPaise,createdAt:now,journalId:id};
   tx.create(C.journalEntries,id,journal);
   tx.create(C.idempotency,id,record);
-  tx.set(C.bills,input.billId,{...bill,outstandingPaise:record.outstandingPaise,creditSettlementStatus:record.outstandingPaise===0?'SETTLED':'PARTIAL'});
+  tx.set(C.bills,input.billId,{...bill,outstandingPaise:record.outstandingPaise,creditSettlementStatus:record.outstandingPaise===0?'SETTLED':'PARTIAL',creditCollectedPaise:Number(settled)+input.amountPaise,creditSettledAt:record.outstandingPaise===0?now:null});
   return record;
  });
+}
+
+export function isExactDigitalSettlementJournal(j:any,amount:number):boolean {
+ if(!Number.isSafeInteger(amount)||amount<=0||!Array.isArray(j?.lines)||j.lines.length!==2)return false;
+ return j.totalDebitPaise===amount&&j.totalCreditPaise===amount&&j.lines.some((l:any)=>l.accountCode==='1100'&&l.debitPaise===0&&l.creditPaise===amount)&&j.lines.some((l:any)=>l.accountCode==='1040'&&l.debitPaise===amount&&l.creditPaise===0);
 }
