@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import PageSpeedAudit from './PageSpeedAudit';
 import { TECHNICAL_AUDIT_CHECKS } from '../../config/technicalGrowthAudit';
 import { localProfileReadiness } from '../../config/growthProfileEvidence';
 import { GROWTH_DISCIPLINES } from '../../config/growthDisciplines';
@@ -38,6 +39,7 @@ export default function GrowthOverview({restaurantId}:{restaurantId:number}) {
  </ul>}
  </section>
  <details className="rounded-xl border p-4"><summary className="font-semibold cursor-pointer">Technical website audit — evidence checklist</summary><p className="my-2 text-sm">Read-only audit plan. No live technical checks have been executed by this view.</p><div className="grid gap-3 md:grid-cols-2">{TECHNICAL_AUDIT_CHECKS.map(check=><article key={check.id} className="rounded border p-3"><h4 className="font-semibold">{check.title}</h4><p className="text-sm">Evidence required: {check.evidence}</p><p className="text-sm">Status: Not verified</p><p className="text-sm">Action: {check.action}</p></article>)}</div></details>
+ <PageSpeedAudit key={restaurantId}/>
  <p>Analytics above use the existing Data Intelligence service. Individual discipline readiness requires separate verified audit evidence.</p>
  <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
  {GROWTH_DISCIPLINES.map(([name,group])=><article key={name} className="rounded-xl border p-4"><h3 className="font-semibold">{name}</h3><p className="text-sm capitalize">{group}</p><p className="mt-2 text-sm">{name==='LSEO'&&local?`GBP completeness: ${local.completeness}% · Full-completeness check: ${local.score===100?'Passed':'Not passed'} · ${local.observedAt.slice(0,10)}`:'Discipline audit evidence not yet available'}</p>{name==='LSEO'&&local&&<p className="text-xs">One profile check only; not an overall local SEO score.</p>}</article>)}
