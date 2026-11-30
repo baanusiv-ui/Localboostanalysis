@@ -227,11 +227,6 @@ const PublicWebsitePage = lazy(() =>
     default: m.PublicWebsitePage,
   }))
 );
-const FaloodaPosModule = lazy(() =>
-  import('./components/modules/FaloodaPosModule').then((m) => ({
-    default: m.FaloodaPosModule,
-  }))
-);
 const LaunchPlannerView = lazy(() =>
   import('./components/modules/LaunchPlannerModule').then((m) => ({
     default: m.LaunchPlannerView,
@@ -810,14 +805,8 @@ function AuthenticatedApp() {
       // 2. BILLING (3 sub-tabs)
       case 'billing:pos_counter':
         return <CanonicalPosBillingModule userRole={role} />;
-      case 'billing:falooda_pos':
-        return (
-          <FaloodaPosModule
-            workspace={workspace}
-            userRole={legacyRole}
-            onRefresh={refreshWorkspace}
-          />
-        );
+      case 'billing:falooda_pos': // Legacy saved navigation target.
+        return <CanonicalPosBillingModule userRole={role} />;
       case 'billing:device_sync':
         return (
           <DeviceAndSyncAdminPanel
