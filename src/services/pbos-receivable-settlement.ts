@@ -18,7 +18,7 @@ export async function settleDigitalReceivable(a:PbosPersistenceAdapter,c:Finance
   if(!bill||!sameScope(bill,c)||bill.billId!==input.billId||bill.creditAuthorization?.customerId!==input.customerId||bill.creditAuthorization?.status!=='APPROVED')return fail('CREDIT_SCOPE_DENIED','Approved scoped credit bill required.');
   const prior=await tx.get<any>(C.idempotency,id);
   if(prior){if(!sameScope(prior,c)||prior.fingerprint!==fingerprint)return fail('SETTLEMENT_CONFLICT','Settlement key already used with different details.');return prior;}
-  if(bill.paymentStatus!=='credit'&&bill.paymentStatus!=='partial')return fail('CREDIT_STATE_CONFLICT','Bill is not open for credit settlement.');
+  if(bill.paymentStatus!=='credit'&&bill.paymentStatus!=='partial'&&!(bill.paymentStatus==='pending'&&bill.commercialSale?.paymentStatus==='CREDIT'))return fail('CREDIT_STATE_CONFLICT','Bill is not open for credit settlement.');
   const outstanding=bill.outstandingPaise;
   if(!Number.isSafeInteger(outstanding)||outstanding<input.amountPaise)return fail('INVALID_OUTSTANDING','Settlement exceeds outstanding balance.');
   const source=await tx.get<any>(C.journalEntries,bill.creditAuthorization.journalId);

@@ -1,3 +1,5 @@
+import { authorizeCreditExposure } from './pbos-credit-authorization.ts';
+import type { FinanceContext } from './pbos-finance-scope.ts';
 import { quantityToScaled, scaledToQuantity, calculateBatchCostPaise, calculateRemainingBatchValue, requirePaise, safeInteger, sumPaise, calculateExactGst, splitGstPaise } from './pbos-exact-money.ts';
 import { cashierShiftKey, normalizeCanonicalShift } from './pbos-shift-accounting.ts';
 /**
@@ -100,6 +102,8 @@ export interface PbosBillRecord {
   orgId?: number;
   costingStatus?: 'complete' | 'incomplete';
   commercialSale?: Sale;
+  creditAuthorization?: { customerId:string; status:'APPROVED'; journalId:string; policyId:string; approvedBy:string };
+  outstandingPaise?: number;
   inventoryAllocations?: Array<{ consumedValuePaise?: number; remainingValuePaise?: number; ingredientCode: string; lotId: string; quantity: number; unitCostInr: number; purchasedAt: string; expiryDate: string }>;
   billId: string;
   billNumber: string;
@@ -970,6 +974,8 @@ export { setPbosPersistenceAdapterForTests };
  */
 export async function recordBillAndRunWorkflows(params: {
   outletId?: string;
+  /** Internal verified finance context only; never bind from request JSON. */
+  authorizedCredit?: { context:FinanceContext; customerId:string };
   orderId?: string | null;
   sourceChannel?: 'pos_counter' | 'pos_offline' | 'website' | 'whatsapp';
   paymentMode: 'upi' | 'cash' | 'card' | 'split';
@@ -1042,6 +1048,10 @@ export async function recordBillAndRunWorkflows(params: {
           .slice(0, 24)}`
       : `bill:${outletId}:${Date.now()}:${crypto.randomBytes(6).toString('hex')}`);
 
+  const credit = params.authorizedCredit;
+  if (credit && (!params.commercial || params.commercial.tenders.length !== 0 || params.paymentStatus !== 'pending' || !rawProvidedKey || params.sourceChannel !== 'pos_counter' || params.orderId || params.deductInventory === false || credit.context.orgId !== params.orgId || credit.context.outletId !== outletId || credit.context.uid !== params.createdByUid)) {
+    throw new PbosPersistenceError('INVALID_CREDIT_CHECKOUT','Internal credit checkout requires scoped unpaid counter invoice and explicit key.',422);
+  }
   await ensureOutletInitialized(adapter, outletId);
 
   const nowIso = new Date().toISOString();
@@ -1061,6 +1071,7 @@ export async function recordBillAndRunWorkflows(params: {
         if (existingBill.outletId !== outletId || (params.orgId !== undefined && existingBill.orgId !== params.orgId)) {
           throw new PbosPersistenceError('IDEMPOTENCY_OUTLET_CONFLICT', 'This bill key belongs to another outlet.', 409);
         }
+        if (Boolean(existingBill.creditAuthorization) !== Boolean(credit) || (credit && existingBill.creditAuthorization?.customerId !== credit.customerId)) throw new PbosPersistenceError('CREDIT_IDEMPOTENCY_CONFLICT','Bill key has different credit authorization.',409);
         const allBills = (
           await tx.list<PbosBillRecord>(C.bills, { field: 'outletId', value: outletId })
         ).map((d) => d.data);
@@ -1124,6 +1135,7 @@ export async function recordBillAndRunWorkflows(params: {
     const catalogIdBySku = new Map(catalogDocs.filter((d) => pricingCatalog.includes(d.data)).map((d) => [d.data.sku, d.id]));
     const catalogBySku = new Map(pricingCatalog.map((item) => [item.sku, item]));
     const commercial = params.commercial ? priceCommercialCheckout(pricingCatalog, params.commercial, paymentStatus === 'confirmed') : null;
+    const creditApproval = credit && commercial ? await authorizeCreditExposure(tx,credit.context,credit.customerId,commercial.totals.totalPaise) : null;
     if (params.commercial?.heldBillId) {
       const held = await tx.get<any>(C.heldBills, params.commercial.heldBillId);
       if (!held || held.outletId !== outletId || held.status !== 'held') {
@@ -1287,6 +1299,7 @@ export async function recordBillAndRunWorkflows(params: {
       sourceChannel: params.sourceChannel || 'pos_counter',
       paymentMode: params.paymentMode,
       paymentStatus,
+      ...(creditApproval && commercial ? {creditAuthorization:{customerId:creditApproval.customerId,status:'APPROVED' as const,journalId:`je_sale_${billId}`,policyId:creditApproval.policyId,approvedBy:creditApproval.approvedBy},outstandingPaise:commercial.totals.totalPaise}:{}),
       paymentReference: params.paymentReference || null,
       confirmedAt: paymentStatus === 'confirmed' ? nowIso : null,
       customerName: String(params.customerName || 'Walk-in Guest').trim().slice(0, 120),
@@ -1323,7 +1336,7 @@ export async function recordBillAndRunWorkflows(params: {
         tx.set(C.shifts, cashierShiftPointer.shiftId, { ...activeShift, ledgerRevision: (activeShift.ledgerRevision || 0) + 1, lastBillId: billId });
       }
       sale.items = sale.items.map((item, index) => ({ ...item, fifoCostPaise: lineCosts.get(index) || 0 }));
-      if (paymentStatus === 'confirmed') {
+      if (paymentStatus === 'confirmed' || creditApproval) {
         for (const entry of buildJournalEntriesForSale(sale)) {
           tx.create(C.journalEntries, entry.id, { ...entry, date: nowIso, outletId, ...(params.orgId !== undefined ? { orgId: params.orgId } : {}) });
         }
@@ -1334,7 +1347,7 @@ export async function recordBillAndRunWorkflows(params: {
     if (commercial && !params.orderId) {
       const orderId = bill.orderId!;
       const order: PbosOrderRecord = { orderId, orderNumber: `KOT-${billNumber}`, outletId, sourceChannel: 'pos_counter',
-        serviceMode: params.commercial!.orderType === 'DINE_IN' ? 'dine_in' : 'takeaway', status: paymentStatus === 'confirmed' ? 'confirmed' : 'requested',
+        serviceMode: params.commercial!.orderType === 'DINE_IN' ? 'dine_in' : 'takeaway', status: paymentStatus === 'confirmed' || creditApproval ? 'confirmed' : 'requested',
         customerName: bill.customerName, customerPhoneMasked: bill.customerPhoneMasked, customerPhoneLast4: cleanPhone.replace(/\D/g,'').slice(-4),
         trackingToken: crypto.randomBytes(16).toString('hex'), linkedBillId: billId, items: lines.map((line, index) => ({ sku: line.sku,
           name: line.name + (commercial.totals.items[index].modifierNames.length ? ` + ${commercial.totals.items[index].modifierNames.join(', ')}` : ''),
