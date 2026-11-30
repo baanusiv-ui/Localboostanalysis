@@ -71,13 +71,8 @@ export function priceCommercialCheckout(catalog: PbosMenuProductCatalogEntry[], 
   });
   const totals = calculatePosTotals(lines, request.discountPercent, 0);
   if (![totals.subtotalPaise, totals.discountPaise, totals.taxPaise, totals.totalPaise].every(Number.isSafeInteger)) invalid('Monetary overflow.');
-  const tenders = request.tenders || [];
-  if (!Array.isArray(tenders) || tenders.length > 10 || tenders.some((t) =>
-    !t || !['CASH','UPI','CARD','ONLINE'].includes(t.method) || !Number.isSafeInteger(t.amountPaise) || t.amountPaise <= 0)) invalid('Invalid payment tenders.');
-  const payment = validateSplitPayments(totals.totalPaise, tenders);
-  // Original engine permits overpayment; canonical ledger records applied tender only.
-  // Change is handled by the cashier before capture, never silently assigned to a tender.
-  if (confirmed && ((totals.totalPaise > 0 && !payment.valid) || payment.paidPaise !== totals.totalPaise)) invalid('Applied tenders must equal the exact bill total.');
+  const tenders = request.tenders === undefined ? [] : request.tenders;
+  const payment = validateCounterTenders(totals.totalPaise,tenders,confirmed);
   return { totals, lines, payment, tenders };
 }
 
@@ -92,4 +87,12 @@ export function priceCommercialCreditCheckout(catalog:PbosMenuProductCatalogEntr
  if(outstanding<=0n)invalid('Credit checkout requires a positive unpaid balance.');
  if(BigInt(credit.existingExposurePaise)+outstanding>BigInt(credit.limitPaise))invalid('Customer credit limit exceeded.');
  return {...priced,paidPaise:Number(paid),outstandingPaise:Number(outstanding)};
+}
+
+/** Applied amounts only; physical cash received and change are not sales revenue. */
+export function validateCounterTenders(totalPaise:number,tenders:PaymentSplit[],confirmed:boolean){
+ if(!Number.isSafeInteger(totalPaise)||totalPaise<0||!Array.isArray(tenders)||tenders.length>10||tenders.some(t=>!t||!['CASH','UPI','CARD','ONLINE'].includes(t.method)||!Number.isSafeInteger(t.amountPaise)||t.amountPaise<=0))invalid('Invalid payment tenders.');
+ const paid=tenders.reduce((sum,t)=>sum+BigInt(t.amountPaise),0n);
+ if(paid>BigInt(totalPaise)||(confirmed&&paid!==BigInt(totalPaise)))invalid('Applied tenders must not exceed the bill total and confirmed payments must match it exactly.');
+ return validateSplitPayments(totalPaise,tenders);
 }

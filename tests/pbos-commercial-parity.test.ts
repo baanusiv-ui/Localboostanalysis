@@ -193,3 +193,12 @@ test('counter-only policy rejects even authorized credit before creating a sale'
  assert.equal(paid.bill.paymentStatus,'confirmed');
  assert.equal(paid.bill.commercialSale?.paymentStatus,'PAID');
 });
+
+test('counter applied tenders reject overflow, malformed arrays and pending overpayment',()=>{
+ const checkout={lines:[{sku:product.sku,qty:1}],orderType:'DINE_IN' as const,discountPercent:0,tenders:[]};
+ for(const tenders of [null,{},[{method:'CASH',amountPaise:6001}],[{method:'UPI',amountPaise:Number.MAX_SAFE_INTEGER},{method:'CARD',amountPaise:Number.MAX_SAFE_INTEGER}],[{method:'CASH',amountPaise:0.5}]]){
+  assert.throws(()=>priceCommercialCheckout([row(product)],{...checkout,tenders:tenders as any},false));
+ }
+ assert.equal(priceCommercialCheckout([row(product)],{...checkout,tenders:[{method:'CASH',amountPaise:2000}]},false).payment.paidPaise,2000);
+ assert.throws(()=>priceCommercialCheckout([row(product)],checkout,true));
+});

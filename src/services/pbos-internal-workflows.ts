@@ -1,3 +1,4 @@
+import { validateCounterTenders } from './pbos-commercial-pricing.ts';
 import { authorizeCreditExposure } from './pbos-credit-authorization.ts';
 import type { FinanceContext } from './pbos-finance-scope.ts';
 import { quantityToScaled, scaledToQuantity, calculateBatchCostPaise, calculateRemainingBatchValue, requirePaise, safeInteger, sumPaise, calculateExactGst, splitGstPaise } from './pbos-exact-money.ts';
@@ -1554,8 +1555,8 @@ export async function confirmBillPayment(params: {
         ['credit','partial'].includes(String(existingBill.paymentStatus))) {
       throw new PbosPersistenceError('CREDIT_SETTLEMENT_REQUIRED', 'Credit invoices require the receivable settlement workflow.', 409);
     }
-    if (existingBill.paymentStatus === 'refunded') {
-      throw new PbosPersistenceError('PAYMENT_STATE_CONFLICT', 'A refunded bill cannot be confirmed again.', 409);
+    if (!['pending','confirmed'].includes(existingBill.paymentStatus)) {
+      throw new PbosPersistenceError('PAYMENT_STATE_CONFLICT', 'Only pending or already confirmed bills may be confirmed.', 409);
     }
 
     const allBills = (
@@ -1596,10 +1597,9 @@ export async function confirmBillPayment(params: {
     if (existingBill.commercialSale) {
       const sale = existingBill.commercialSale;
       const tenders = params.tenders || sale.paymentSplits;
-      const validation = validateSplitPayments(sale.totalPaise, tenders);
-      if ((sale.totalPaise > 0 && !validation.valid) || validation.paidPaise !== sale.totalPaise || tenders.some((t) => !Number.isSafeInteger(t.amountPaise) || t.amountPaise <= 0 || !['CASH','UPI','CARD','ONLINE'].includes(t.method))) {
-        throw new PbosPersistenceError('INVALID_PAYMENT_TENDERS', 'Verified applied tenders must match the pending bill total.', 422);
-      }
+      let validation: ReturnType<typeof validateCounterTenders>;
+      try { validation=validateCounterTenders(sale.totalPaise,tenders,true); }
+      catch { throw new PbosPersistenceError('INVALID_PAYMENT_TENDERS','Verified applied tenders must match the pending bill total.',422); }
       confirmedBill.commercialSale = { ...sale, paymentSplits: tenders, paymentMethod: validation.paymentMethod, paymentStatus: 'PAID' };
       for (const entry of buildJournalEntriesForSale(confirmedBill.commercialSale)) tx.create(C.journalEntries, entry.id, { ...entry, date: nowIso, outletId: existingBill.outletId, ...(existingBill.orgId !== undefined ? { orgId: existingBill.orgId } : {}) });
       tx.create(C.gstRegisters, sale.id, { outletId: existingBill.outletId, ...(existingBill.orgId !== undefined ? { orgId: existingBill.orgId } : {}), billId: sale.id, billNumber: sale.billNumber,

@@ -50,3 +50,5 @@ R1 Phase 11 increment: scoped all-history account 1100 reconciliation ties origi
 
 ## Business scope correction — counter-only café
 Owner explicitly excludes credit sales and invoicing workflows. R1 credit origination is disabled at canonical checkout even for approved policies. Existing historical records and internal reconciliation code retained for compatibility; no new credit workflow activation. Replace credit success regression with rejection and paid counter regression. Reprioritize immediate payment, pending payment confirmation, split tenders, GST retail receipts, shift cash and refunds. Credit expansion phases cancelled; CI pending.
+
+Counter R1 increment: shared exact applied-tender validation for checkout and pending confirmation, bigint sum before legacy engine, reject malformed arrays, pending overpayment, fractional/overflow tenders and unknown confirmation states. Regression added. Held/cancel/offline/UI and physical cash received/change still require active-path audit. Pending stock allocation is currently performed at capture; reservation/release semantics not yet changed. CI pending.
