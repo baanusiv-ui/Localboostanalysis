@@ -1,0 +1,6 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createPageSpeedMonitorProvider} from '../src/services/website-monitoring-provider.ts';
+const scope={organizationId:'org',outletId:'outlet',websiteId:'site'},url='https://example.com/';
+test('provider uses fixed Google endpoint and both device strategies',async()=>{const calls:string[]=[];const request:typeof fetch=async(input)=>{calls.push(String(input));return new Response(JSON.stringify({lighthouseResult:{finalUrl:url,fetchTime:'2026-11-30T00:00:00Z',categories:{performance:{score:String(input).includes('mobile')?0.7:0.9}}}}));};const p=createPageSpeedMonitorProvider({scope,url},request);assert.deepEqual(await p.measure(scope,'performance',new AbortController().signal),{score:70,available:null});assert.equal(calls.length,2);assert.ok(calls.every(v=>new URL(v).hostname==='www.googleapis.com'));});
+test('provider rejects other scopes and unsupported jobs without network requests',async()=>{const request:typeof fetch=async()=>{throw new Error('unexpected network');};const p=createPageSpeedMonitorProvider({scope,url},request);await assert.rejects(p.measure({...scope,organizationId:'other'},'performance',new AbortController().signal),/scope mismatch/);await assert.rejects(p.measure(scope,'availability',new AbortController().signal),/not configured/);});
