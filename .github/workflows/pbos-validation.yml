@@ -1,0 +1,53 @@
+name: PBOS cloud validation
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/pbos-validation.yml']
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    env:
+      CI: 'true'
+      GCLOUD_PROJECT: demo-pbos-parity
+      GOOGLE_CLOUD_PROJECT: demo-pbos-parity
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Install locked dependencies
+        run: npm ci
+      - name: Run validation suites
+        shell: bash
+        run: |
+          mkdir -p validation-report
+          failed=0
+          for suite in test:scheduler test:pbos test:offline test:batch-a test:original-pos test:emulator test:ui lint build; do
+            if npm run "$suite" > "validation-report/${suite//:/-}.log" 2>&1; then
+              echo "$suite PASS" | tee -a validation-report/summary.txt
+            else
+              echo "$suite FAIL" | tee -a validation-report/summary.txt
+              failed=1
+            fi
+          done
+          cat validation-report/summary.txt >> "$GITHUB_STEP_SUMMARY"
+          exit "$failed"
+      - name: Upload validation evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pbos-validation-report
+          path: validation-report/
+          if-no-files-found: warn
+          retention-days: 7
