@@ -47,7 +47,10 @@ export function createBalancedJournalEntry(params: {
   narration: string;
   lines: JournalLine[];
   postedBy: string;
+  eventDate?: string;
 }): JournalEntry {
+  if(params.lines.some(l=>!Number.isSafeInteger(l.debitPaise)||!Number.isSafeInteger(l.creditPaise)||l.debitPaise<0||l.creditPaise<0)) throw new Error('Invalid journal amount');
+  if(params.eventDate!==undefined&&!Number.isFinite(Date.parse(params.eventDate))) throw new Error('Invalid journal event date');
   const totalDebitPaise = params.lines.reduce((s, l) => s + l.debitPaise, 0);
   const totalCreditPaise = params.lines.reduce((s, l) => s + l.creditPaise, 0);
 
@@ -60,7 +63,7 @@ export function createBalancedJournalEntry(params: {
   return {
     id: params.id,
     branchId: params.branchId,
-    date: new Date().toISOString(),
+    date: params.eventDate ?? new Date().toISOString(),
     referenceId: params.referenceId,
     narration: params.narration,
     lines: params.lines,
@@ -115,7 +118,13 @@ export function buildJournalEntriesForSale(sale: Sale): JournalEntry[] {
   const d = saleLines.reduce((s, l) => s + l.debitPaise, 0);
   const c = saleLines.reduce((s, l) => s + l.creditPaise, 0);
   if (d > c) {
-    saleLines[0].debitPaise -= d - c;
+    let change=d-c;
+    for(const [index,line] of saleLines.entries()){
+      if(sale.paymentSplits[index]?.method!=='CASH')continue;
+      const applied=Math.min(change,line.debitPaise);
+      line.debitPaise-=applied;change-=applied;
+    }
+    if(change!==0)throw new Error('Overpayment exceeds cash tender');
   }
 
   if (sale.totalPaise > 0) entries.push(
@@ -126,6 +135,7 @@ export function buildJournalEntriesForSale(sale: Sale): JournalEntry[] {
       narration: `POS Sale ${sale.billNumber} (${sale.orderType})`,
       lines: saleLines,
       postedBy: sale.cashierName,
+      eventDate: sale.createdAt,
     })
   );
 
@@ -151,6 +161,7 @@ export function buildJournalEntriesForSale(sale: Sale): JournalEntry[] {
           },
         ],
         postedBy: sale.cashierName,
+      eventDate: sale.createdAt,
       })
     );
   }
@@ -517,107 +528,32 @@ export interface YoyRevenueSummary {
   bestMonthGrowthPct: number;
 }
 
-const FY_MONTHS = [
-  { label: 'Apr', calMonth: 3, priorBasePaise: 42500000, currentBasePaise: 48200000 },
-  { label: 'May', calMonth: 4, priorBasePaise: 46800000, currentBasePaise: 54100000 },
-  { label: 'Jun', calMonth: 5, priorBasePaise: 44100000, currentBasePaise: 51900000 },
-  { label: 'Jul', calMonth: 6, priorBasePaise: 45200000, currentBasePaise: 53400000 },
-  { label: 'Aug', calMonth: 7, priorBasePaise: 48900000, currentBasePaise: 58200000 },
-  { label: 'Sep', calMonth: 8, priorBasePaise: 47200000, currentBasePaise: 56800000 },
-  { label: 'Oct', calMonth: 9, priorBasePaise: 53400000, currentBasePaise: 65900000 },
-  { label: 'Nov', calMonth: 10, priorBasePaise: 51800000, currentBasePaise: 61200000 },
-  { label: 'Dec', calMonth: 11, priorBasePaise: 56500000, currentBasePaise: null },
-  { label: 'Jan', calMonth: 0, priorBasePaise: 54200000, currentBasePaise: null },
-  { label: 'Feb', calMonth: 1, priorBasePaise: 49800000, currentBasePaise: null },
-  { label: 'Mar', calMonth: 2, priorBasePaise: 52600000, currentBasePaise: null },
-];
-
-function getBranchScaleFactor(branchId: string): number {
-  if (branchId === 'branch_valayapatty') return 0.44;
-  if (branchId === 'branch_salem') return 0.32;
-  if (branchId === 'branch_madurai') return 0.24;
-  return 0.25;
-}
-
+const FY_MONTHS = ['Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec','Jan','Feb','Mar'];
 export function buildYearOverYearRevenueSeries(params: {
   sales: Sale[];
   branchIds: string[];
   selectedBranchId: string;
 }): YoyRevenueSummary {
-  const { sales, branchIds, selectedBranchId } = params;
-
-  const activeScale =
-    selectedBranchId === 'ALL'
-      ? Math.max(
-          0.44,
-          branchIds.reduce((sum, id) => sum + getBranchScaleFactor(id), 0)
-        )
-      : getBranchScaleFactor(selectedBranchId);
-
-  const liveByMonth = new Map<number, number>();
-  for (const s of sales) {
-    if (s.paymentStatus === 'REFUNDED') continue;
-    if (selectedBranchId !== 'ALL' && s.branchId !== selectedBranchId) continue;
-    const d = new Date(s.createdAt);
-    const m = Number.isNaN(d.getTime()) ? 10 : d.getMonth();
-    const netPaise = Math.max(0, s.totalPaise - s.taxPaise);
-    liveByMonth.set(m, (liveByMonth.get(m) ?? 0) + netPaise);
+  const {sales,branchIds,selectedBranchId}=params;
+  const now=new Date(Date.now()+19800000);
+  const fy=now.getUTCFullYear()-(now.getUTCMonth()<3?1:0);
+  const months=new Map<string,number>();
+  for(const sale of sales){
+    if(sale.paymentStatus==='REFUNDED'||!branchIds.includes(sale.branchId)||(selectedBranchId!=='ALL'&&sale.branchId!==selectedBranchId))continue;
+    const t=Date.parse(sale.createdAt);
+    if(!Number.isFinite(t)||t>Date.now())continue;
+    const d=new Date(t+19800000),key=d.getUTCFullYear()+'-'+d.getUTCMonth();
+    months.set(key,(months.get(key)??0)+sale.totalPaise-sale.taxPaise);
   }
-
-  let priorYtdPaise = 0;
-  let currentYtdPaise = 0;
-  let bestMonthLabel = 'Oct';
-  let bestMonthGrowthPct = -Infinity;
-
-  const series: YoyRevenuePoint[] = FY_MONTHS.map((m, idx) => {
-    const priorYearPaise = Math.round(m.priorBasePaise * activeScale);
-    const liveMonthPaise = liveByMonth.get(m.calMonth) ?? 0;
-
-    let currentYearPaise: number | null =
-      m.currentBasePaise !== null
-        ? Math.round(m.currentBasePaise * activeScale) + liveMonthPaise
-        : liveMonthPaise > 0
-        ? liveMonthPaise
-        : null;
-
-    if (m.currentBasePaise !== null && currentYearPaise !== null) {
-      priorYtdPaise += priorYearPaise;
-      currentYtdPaise += currentYearPaise;
-    }
-
-    const yoyGrowthPct =
-      currentYearPaise !== null && priorYearPaise > 0
-        ? Number((((currentYearPaise - priorYearPaise) / priorYearPaise) * 100).toFixed(1))
-        : null;
-
-    if (yoyGrowthPct !== null && yoyGrowthPct > bestMonthGrowthPct) {
-      bestMonthGrowthPct = yoyGrowthPct;
-      bestMonthLabel = m.label;
-    }
-
-    return {
-      month: m.label,
-      monthIndex: idx,
-      priorYearPaise,
-      currentYearPaise,
-      priorYearRupees: Math.round(priorYearPaise / 100),
-      currentYearRupees: currentYearPaise !== null ? Math.round(currentYearPaise / 100) : null,
-      yoyGrowthPct,
-    };
+  let priorYtdPaise=0,currentYtdPaise=0,bestMonthLabel='Insufficient history',bestMonthGrowthPct=0;
+  const series:YoyRevenuePoint[]=FY_MONTHS.map((month,monthIndex)=>{
+    const m=(monthIndex+3)%12,y=fy+(m<3?1:0);
+    const prior=months.get((y-1)+'-'+m),current=months.get(y+'-'+m);
+    const comparable=prior!==undefined&&prior>0&&current!==undefined;
+    const yoyGrowthPct=comparable?Number(((current!-prior!)/prior!*100).toFixed(1)):null;
+    if(comparable){priorYtdPaise+=prior!;currentYtdPaise+=current!;}
+    if(yoyGrowthPct!==null&&(bestMonthLabel==='Insufficient history'||yoyGrowthPct>bestMonthGrowthPct)){bestMonthLabel=month;bestMonthGrowthPct=yoyGrowthPct;}
+    return {month,monthIndex,priorYearPaise:prior??0,currentYearPaise:current??null,priorYearRupees:Math.round((prior??0)/100),currentYearRupees:current===undefined?null:Math.round(current/100),yoyGrowthPct};
   });
-
-  const overallYoYGrowthPct =
-    priorYtdPaise > 0
-      ? Number((((currentYtdPaise - priorYtdPaise) / priorYtdPaise) * 100).toFixed(1))
-      : 0;
-
-  return {
-    series,
-    priorYtdPaise,
-    currentYtdPaise,
-    overallYoYGrowthPct,
-    bestMonthLabel,
-    bestMonthGrowthPct: Number.isFinite(bestMonthGrowthPct) ? bestMonthGrowthPct : 0,
-  };
+  return {series,priorYtdPaise,currentYtdPaise,overallYoYGrowthPct:priorYtdPaise>0?Number(((currentYtdPaise-priorYtdPaise)/priorYtdPaise*100).toFixed(1)):0,bestMonthLabel,bestMonthGrowthPct};
 }
-
