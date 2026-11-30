@@ -2419,10 +2419,26 @@ class MakeDaily6AmScheduler {
       if (this.running) return;
       this.running = true;
       try {
-        await runDaily6AmIstContentCheck({
-          outletId: DEFAULT_PBOS_OUTLET_ID,
-          restaurantId: 1,
-        });
+        const adapter = resolvePbosPersistenceAdapter();
+        const configs = await adapter.queryDocs<MakeAutomationConfigRecord>(C.makeConfig);
+        const outlets = new Set<string>([DEFAULT_PBOS_OUTLET_ID]);
+        for (const { data } of configs) {
+          if (data.autoDaily6AmIstEnabled && typeof data.outletId === 'string' && data.outletId.trim()) {
+            outlets.add(normalizeOutletId(data.outletId));
+          }
+        }
+        for (const outletId of outlets) {
+          if (!this.timer) break;
+          try {
+            await runDaily6AmIstContentCheck({
+              outletId,
+              ...(outletId === DEFAULT_PBOS_OUTLET_ID ? { restaurantId: 1 } : {}),
+              adapter,
+            });
+          } catch {
+            console.error('[make-scheduler] Outlet content check failed; retry on next tick.');
+          }
+        }
       } catch {
         // Avoid logging credentials or provider response bodies.
         console.error('[make-scheduler] Daily content check failed; retry on next tick.');
