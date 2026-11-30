@@ -1,6 +1,5 @@
 import { useEffect, useState } from 'react';
 import { TECHNICAL_AUDIT_CHECKS } from '../../config/technicalGrowthAudit';
-import { summarizeTechnicalAudit } from '../../config/technicalGrowthAudit';
 import { localProfileReadiness } from '../../config/growthProfileEvidence';
 import { GROWTH_DISCIPLINES } from '../../config/growthDisciplines';
 import { apiRequest, type DataIntelligenceOverviewResponse } from '../../lib/api';
@@ -18,7 +17,6 @@ export default function GrowthOverview({restaurantId}:{restaurantId:number}) {
  },[restaurantId,preset]);
  const d=data?.deterministic;
  const local=localProfileReadiness(d?.gbp);
- const technical=summarizeTechnicalAudit([]);
  const metrics=[['Website users',d?.kpis.websiteTrafficUsers],['GBP interactions',d?.kpis.gbpTotalInteractions],['Meta reach',d?.kpis.metaTotalReach],['Average customer rating',d?.kpis.customerAverageRating]] as const;
  return <section className="space-y-4" aria-labelledby="growth-heading">
  <h2 id="growth-heading" className="text-xl font-semibold">Digital Growth Intelligence</h2>
@@ -39,7 +37,6 @@ export default function GrowthOverview({restaurantId}:{restaurantId:number}) {
  {!d.ga4.searchConsoleConnected&&<li>Search Console data is not available in this service; verify indexing and search performance separately.</li>}
  </ul>}
  </section>
- <details className="rounded-xl border p-4"><summary className="font-semibold">Technical website audit checklist</summary><p className="text-sm">Evidence coverage: {technical.measured}/{technical.total}. No website audit provider is connected to this checklist.</p><ul className="space-y-1">{technical.checks.map(c=><li key={c.check} className="flex justify-between"><span>{c.check}</span><span>Not measured</span></li>)}</ul></details>
  <details className="rounded-xl border p-4"><summary className="font-semibold cursor-pointer">Technical website audit — evidence checklist</summary><p className="my-2 text-sm">Read-only audit plan. No live technical checks have been executed by this view.</p><div className="grid gap-3 md:grid-cols-2">{TECHNICAL_AUDIT_CHECKS.map(check=><article key={check.id} className="rounded border p-3"><h4 className="font-semibold">{check.title}</h4><p className="text-sm">Evidence required: {check.evidence}</p><p className="text-sm">Status: Not verified</p><p className="text-sm">Action: {check.action}</p></article>)}</div></details>
  <p>Analytics above use the existing Data Intelligence service. Individual discipline readiness requires separate verified audit evidence.</p>
  <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
