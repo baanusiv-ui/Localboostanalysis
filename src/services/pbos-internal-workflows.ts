@@ -1049,6 +1049,7 @@ export async function recordBillAndRunWorkflows(params: {
       : `bill:${outletId}:${Date.now()}:${crypto.randomBytes(6).toString('hex')}`);
 
   const credit = params.authorizedCredit;
+  if (params.authorizedCredit !== undefined) throw new PbosPersistenceError('INVALID_CREDIT_CHECKOUT','Paanagam counter sales require immediate payment; credit checkout is disabled.',422);
   if (credit && (!params.commercial || params.commercial.tenders.length !== 0 || params.paymentStatus !== 'pending' || !rawProvidedKey || params.sourceChannel !== 'pos_counter' || params.orderId || params.deductInventory === false || credit.context.orgId !== params.orgId || credit.context.outletId !== outletId || credit.context.uid !== params.createdByUid)) {
     throw new PbosPersistenceError('INVALID_CREDIT_CHECKOUT','Internal credit checkout requires scoped unpaid counter invoice and explicit key.',422);
   }

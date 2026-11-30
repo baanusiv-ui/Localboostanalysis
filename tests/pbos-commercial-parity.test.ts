@@ -179,31 +179,17 @@ test('canonical checkout rejects zero and negative BOM quantities without postin
  }
 });
 
-test('authorized canonical credit invoice posts GST and receivable once and settles without reposting',async()=>{
+test('counter-only policy rejects even authorized credit before creating a sale',async()=>{
  const adapter=await fixture();
  const {setCustomerCreditPolicy}=await import('../src/services/pbos-credit-authorization.ts');
- const {settleDigitalReceivable}=await import('../src/services/pbos-receivable-settlement.ts');
  const context={orgId:1,outletId:'valayapatty-main',uid:'owner',role:'owner',authorizedOutletIds:['valayapatty-main']};
  await setCustomerCreditPolicy(adapter,context,{customerId:'credit-fixture',limitPaise:10000,enabled:true});
- const base=bill('credit-e2e');
- const args={...base,adapter,orgId:1,createdByUid:'owner',createdByRole:'owner',sourceChannel:'pos_counter' as const,paymentStatus:'pending' as const,commercial:{...base.commercial,tenders:[]},authorizedCredit:{context,customerId:'credit-fixture'}};
- const one=await recordBillAndRunWorkflows(args);
- assert.equal(one.bill.outstandingPaise,6000);
- assert.equal(one.bill.commercialSale?.paymentStatus,'CREDIT');
- assert.equal(one.receiptDelivery,null);
- assert.equal((await adapter.getDoc<any>(C.orders,one.bill.orderId!))?.status,'confirmed');
- const j=await adapter.getDoc<any>(C.journalEntries,one.bill.creditAuthorization!.journalId);
- assert.ok(j.lines.some((l:any)=>l.accountCode==='1100'&&l.debitPaise===6000));
- assert.equal(j.totalDebitPaise,j.totalCreditPaise);
- assert.equal((await adapter.queryDocs(C.gstRegisters)).length,1);
- const replay=await recordBillAndRunWorkflows(args);
- assert.equal(replay.bill.billId,one.bill.billId);
- await assert.rejects(recordBillAndRunWorkflows({...args,idempotencyKey:'credit-over-limit'}));
- assert.equal((await adapter.queryDocs(C.bills)).length,1);
- const input={billId:one.bill.billId,customerId:'credit-fixture',settlementId:'fixture-payment',amountPaise:6000,method:'UPI' as const};
- const settled=await settleDigitalReceivable(adapter,context,input);
- assert.equal(settled.outstandingPaise,0);
- assert.equal((await settleDigitalReceivable(adapter,context,input)).id,settled.id);
- assert.equal((await adapter.queryDocs(C.gstRegisters)).length,1);
- assert.equal((await adapter.getDoc<any>(C.bills,one.bill.billId))?.outstandingPaise,0);
+ const base=bill('credit-disabled');
+ await assert.rejects(recordBillAndRunWorkflows({...base,adapter,orgId:1,createdByUid:'owner',createdByRole:'owner',sourceChannel:'pos_counter',paymentStatus:'pending',commercial:{...base.commercial,tenders:[]},authorizedCredit:{context,customerId:'credit-fixture'}}),(e:any)=>e.code==='INVALID_CREDIT_CHECKOUT');
+ assert.equal((await adapter.queryDocs(C.bills)).length,0);
+ assert.equal((await adapter.queryDocs(C.journalEntries)).length,0);
+ assert.equal((await adapter.queryDocs(C.gstRegisters)).length,0);
+ const paid=await recordBillAndRunWorkflows({...bill('paid-counter'),adapter,sourceChannel:'pos_counter'});
+ assert.equal(paid.bill.paymentStatus,'confirmed');
+ assert.equal(paid.bill.commercialSale?.paymentStatus,'PAID');
 });
