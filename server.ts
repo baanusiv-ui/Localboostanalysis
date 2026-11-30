@@ -88,6 +88,7 @@ import { ecosystemRoutingRouter } from './src/routes/ecosystem-routing.ts';
 import { geoSeoAutomationRouter } from './src/routes/geo-seo-automation.ts';
 import { publicCrawlerRouter, publicWebsiteApiRouter } from './src/routes/public-website.ts';
 import { pbosProtectedRouter, pbosPublicRouter } from './src/routes/pbos.ts';
+import { startConfiguredWebsiteMonitoring } from './src/services/website-monitoring-runtime.ts';
 import { startMasterUpgradeScheduler } from './src/services/self-healing-service.ts';
 import { normalizeCompetitorVerifiedFields } from './src/services/competitor-insights-agent.ts';
 import { geminiDataAnalyst } from './src/services/gemini-data-analyst.ts';
@@ -11431,12 +11432,15 @@ async function startServer() {
     (process.env.NODE_ENV === 'production' && process.env.PBOS_RECEIPT_WORKER_ENABLED !== '0');
   const stopReceiptWorker = workerEnabled ? startPbosReceiptRecoveryWorker() : () => {};
 
+  const stopWebsiteMonitoring = startConfiguredWebsiteMonitoring(process.env);
+
   // Graceful shutdown for Cloud Run scale-to-zero (SIGTERM) without dropping in-flight requests
   const shutdown = (signal: string) => {
     stopReceiptWorker();
     console.log(`Received ${signal}; draining in-flight HTTP requests...`);
+    const monitoringDrain = stopWebsiteMonitoring();
     server.close(() => {
-      process.exit(0);
+      void monitoringDrain.finally(() => process.exit(0));
     });
     setTimeout(() => process.exit(0), 8000).unref();
   };
