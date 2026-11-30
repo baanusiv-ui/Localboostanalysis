@@ -98,8 +98,11 @@ export function calculateRecipeCostBreakdown(
   contributionMarginPaise: number;
   breakEvenSellingPricePaise: number;
 } {
+  if (!Number.isFinite(recipe.yieldPortions) || recipe.yieldPortions <= 0) throw new Error('Recipe yield must be positive and finite');
   let batchIngredientCost = 0;
   for (const line of recipe.ingredients) {
+    if (!Number.isFinite(line.qtyPerBatch) || line.qtyPerBatch <= 0) throw new Error('Recipe ingredient quantity must be positive and finite');
+    if ([line.prepLossPercent, line.cookLossPercent].some(v => !Number.isFinite(v) || v < 0 || v >= 100)) throw new Error('Recipe loss must be between zero and less than 100 percent');
     const yieldFactor =
       (1 - line.prepLossPercent / 100) * (1 - line.cookLossPercent / 100);
     const effectiveQty = yieldFactor > 0 ? line.qtyPerBatch / yieldFactor : line.qtyPerBatch;
@@ -107,7 +110,7 @@ export function calculateRecipeCostBreakdown(
     batchIngredientCost += Math.round(effectiveQty * unitCost);
   }
 
-  const portions = Math.max(1, recipe.yieldPortions);
+  const portions = recipe.yieldPortions;
   const ingredientCostPerPortionPaise = Math.round(batchIngredientCost / portions);
   const directCostPerPortionPaise =
     ingredientCostPerPortionPaise + recipe.packagingCostPaise;

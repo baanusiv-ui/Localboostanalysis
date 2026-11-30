@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {consumeIngredientFIFO,getIngredientUnitCostFIFO} from '../src/domain/pos/engines/fifoEngine.ts';
-import type {PurchaseBatch} from '../src/domain/pos/types/domain.ts';
+import {consumeIngredientFIFO,getIngredientUnitCostFIFO,calculateRecipeCostBreakdown} from '../src/domain/pos/engines/fifoEngine.ts';
+import type {PurchaseBatch,Recipe} from '../src/domain/pos/types/domain.ts';
 const batch=(id:string,expiryDate:string|undefined,branchId='b')=>({id,expiryDate,branchId,ingredientId:'i',remainingQty:5,unitCostPaise:100,receivedAt:'2026-01-01T00:00:00Z'} as PurchaseBatch);
 test('FEFO puts valid expiry first and allocation IDs are stable',()=>{
  const batches=[batch('a',undefined),batch('b','2026-12-01'),batch('c','2026-11-01')];
@@ -23,4 +23,14 @@ test('reject duplicate or corrupt scoped lots and preserve other outlet lots wit
  const result=consumeIngredientFIFO([a,other],'b','i',1,'r');
  assert.equal(result.updatedBatches[0].remainingQty,4);
  assert.equal(result.updatedBatches[1].remainingQty,5);
+});
+
+test('recipe costing rejects invalid yield, quantity and loss while allowing fractional quantities',()=>{
+ const line={ingredientId:'i',qtyPerBatch:0.5,prepLossPercent:0,cookLossPercent:0};
+ const recipe={yieldPortions:2,ingredients:[line],packagingCostPaise:0,energyAllocationPaise:0} as Recipe;
+ const cost=(r:Recipe)=>calculateRecipeCostBreakdown(r,[batch('a',undefined)],'b',100);
+ assert.equal(cost(recipe).ingredientCostPerPortionPaise,25);
+ for(const yieldPortions of [0,-1,NaN,Infinity])assert.throws(()=>cost({...recipe,yieldPortions}));
+ for(const qtyPerBatch of [0,-1,NaN,Infinity])assert.throws(()=>cost({...recipe,ingredients:[{...line,qtyPerBatch}]}));
+ for(const prepLossPercent of [-1,100,NaN,Infinity])assert.throws(()=>cost({...recipe,ingredients:[{...line,prepLossPercent}]}));
 });

@@ -19,3 +19,5 @@ R12: legacy POS allocates net discounts using cumulative integer proportional ro
 CI incident 46365002759 (acb7b02): node regression failed (1 of 393) because original POS parity fixture compares pre-discount line totals against new allocated discounted lines. Typecheck, build, vitest, firestore, ui and startup passed. Updated canonical parity test: retain exact original equality when no discount; test line-tax and invoice arithmetic invariants when discounted. Pending green CI verification.
 
 R9/R11/R13 closure increment: reject duplicate scoped lot IDs and corrupt quantity/cost; prevent same-ID cross-outlet mutation; validate historical fallback cost/date. Added Node regression. Existing shortfall return contract retained; caller enforcement and recipe validation remain pending. CI pending.
+
+R11 increment: recipe costing rejects nonpositive/nonfinite yield and ingredient quantities and invalid prep/cook loss percentages; fractional quantities preserved. Regression added; CI and active BOM caller coverage pending.
