@@ -329,11 +329,14 @@ export const OriginalPosBilling: React.FC<{ bindings: ReturnType<typeof useCanon
     }
 
     let splits: PaymentSplit[] = [];
+    let cashReceivedPaise:number|undefined;
     try {
       if(isQuickCash||paymentMode==='CASH'){
-        splits=counterCashPayment(totals.totalPaise,0,cashReceived.trim()?parseCounterRupees(cashReceived):totals.totalPaise).splits;
+        cashReceivedPaise=cashReceived.trim()?parseCounterRupees(cashReceived):totals.totalPaise;
+        splits=counterCashPayment(totals.totalPaise,0,cashReceivedPaise).splits;
       }else if(paymentMode==='SPLIT'){
-        splits=counterCashPayment(totals.totalPaise,parseCounterRupees(upiSplitRupees||'0'),parseCounterRupees(cashSplitRupees||'0')).splits;
+        cashReceivedPaise=parseCounterRupees(cashSplitRupees||'0');
+        splits=counterCashPayment(totals.totalPaise,parseCounterRupees(upiSplitRupees||'0'),cashReceivedPaise).splits;
       }else if(totals.totalPaise>0) splits=[{method:paymentMode,amountPaise:totals.totalPaise}];
     }catch(err:any){setError(err.message);setSubmitting(false);return;}
 
@@ -344,6 +347,7 @@ export const OriginalPosBilling: React.FC<{ bindings: ReturnType<typeof useCanon
       tableNumber: orderType === 'DINE_IN' ? tableNumber : undefined,
       discountPercent,
       splits,
+      cashReceivedPaise,
       txId,
       heldBillId,
     });

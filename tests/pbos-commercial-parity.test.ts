@@ -250,3 +250,16 @@ test('pending cancellation restores exact FIFO lot value once and refreshes avai
  assert.equal(restored.lots.find((l:any)=>l.lotId==='cancel-lot').remainingValuePaise,1000);
  assert.notEqual((await adapter.getDoc<any>(C.menuCatalog,'valayapatty-main__PG-001'))?.availability,'sold_out');
 });
+
+test('cash audit is durable, replay safe and never inflates applied cash',async()=>{
+ const adapter=await fixture();
+ const base=bill('cash-audit');
+ const args={...base,adapter,commercial:{...base.commercial,cashReceivedPaise:5000}};
+ const first=await recordBillAndRunWorkflows(args);
+ assert.deepEqual(first.bill.cashAudit,{receivedPaise:5000,appliedPaise:2000,changePaise:3000});
+ const replay=await recordBillAndRunWorkflows(args);
+ assert.equal(replay.bill.billId,first.bill.billId);
+ await assert.rejects(recordBillAndRunWorkflows({...args,commercial:{...args.commercial,cashReceivedPaise:6000}}));
+ assert.equal((await adapter.queryDocs(C.bills)).length,1);
+ assert.equal((await adapter.queryDocs(C.gstRegisters)).length,1);
+});

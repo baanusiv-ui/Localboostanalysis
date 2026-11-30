@@ -42,7 +42,7 @@ export function useCanonicalPos(outletId: string, role: WorkspaceRole) {
       setPendingCount((await vault.list()).length); setNotice('Recovery processed; rejected and unacknowledged bills are retained.'); await refresh();
     } catch (err) { fail(err); }
   };
-  const completePosSale = async (input: { lines: CartLineInput[]; orderType: OrderType; tableNumber?: string; discountPercent: number; splits: PaymentSplit[]; txId: string; heldBillId?: string }) => {
+  const completePosSale = async (input: { lines: CartLineInput[]; orderType: OrderType; tableNumber?: string; discountPercent: number; splits: PaymentSplit[]; cashReceivedPaise?:number; txId: string; heldBillId?: string }) => {
     if (!vault) return { ok: false, error: 'Sign in before capturing a bill.' };
     if (!Number.isSafeInteger(snapshot?.orgId) || snapshot!.orgId <= 0) return { ok: false, error: 'Load the verified organisation workspace before capturing a bill.' };
     if (captureInFlight.current) return { ok: false, error: 'This checkout is already being captured.' };
@@ -53,7 +53,7 @@ export function useCanonicalPos(outletId: string, role: WorkspaceRole) {
       paymentMode: input.splits.length > 1 ? 'split' as const : input.splits[0]?.method === 'CASH' ? 'cash' as const : input.splits[0]?.method === 'CARD' ? 'card' as const : 'upi' as const,
       paymentStatus: 'confirmed' as const, offlineCreatedAt: new Date().toISOString(), items: lines.map(({ sku, qty }) => ({ sku, qty })),
       whatsappOptIn: false, commercial: { lines, orderType: input.orderType, tableNumber: input.tableNumber,
-        discountPercent: input.discountPercent, tenders: input.splits.filter((split) => split.amountPaise > 0), heldBillId: input.heldBillId } };
+        discountPercent: input.discountPercent, tenders: input.splits.filter((split) => split.amountPaise > 0), cashReceivedPaise:input.cashReceivedPaise, heldBillId: input.heldBillId } };
     let captured = false;
     try {
       await vault.enqueue(payload); captured = true; setPendingCount((await vault.list()).length);

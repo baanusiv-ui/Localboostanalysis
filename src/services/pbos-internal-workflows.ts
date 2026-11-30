@@ -102,6 +102,7 @@ export type PbosWhatsappReceiptStatus =
 export interface PbosBillRecord {
   orgId?: number;
   costingStatus?: 'complete' | 'incomplete';
+  cashAudit?: {receivedPaise:number;appliedPaise:number;changePaise:number};
   commercialSale?: Sale;
   creditAuthorization?: { customerId:string; status:'APPROVED'; journalId:string; policyId:string; approvedBy:string };
   outstandingPaise?: number;
@@ -1075,6 +1076,7 @@ export async function recordBillAndRunWorkflows(params: {
         if (existingBill.outletId !== outletId || (params.orgId !== undefined && existingBill.orgId !== params.orgId)) {
           throw new PbosPersistenceError('IDEMPOTENCY_OUTLET_CONFLICT', 'This bill key belongs to another outlet.', 409);
         }
+        if(params.commercial?.cashReceivedPaise!==undefined&&existingBill.cashAudit?.receivedPaise!==params.commercial.cashReceivedPaise)throw new PbosPersistenceError('CASH_AUDIT_REPLAY_CONFLICT','Bill key has a different cash received amount.',409);
         if (Boolean(existingBill.creditAuthorization) !== Boolean(credit) || (credit && existingBill.creditAuthorization?.customerId !== credit.customerId)) throw new PbosPersistenceError('CREDIT_IDEMPOTENCY_CONFLICT','Bill key has different credit authorization.',409);
         const allBills = (
           await tx.list<PbosBillRecord>(C.bills, { field: 'outletId', value: outletId })
@@ -1324,6 +1326,7 @@ export async function recordBillAndRunWorkflows(params: {
       createdAt: nowIso,
       offlineCreatedAt: params.offlineCreatedAt || null,
       inventoryAllocations: allocations,
+      ...(commercial?.cashAudit?{cashAudit:commercial.cashAudit}:{}),
       ...(params.commercial?.heldBillId ? {heldBillId:params.commercial.heldBillId}:{}),
       costingStatus: lines.every((line) => recipeBySku.get(line.sku)?.status === 'published' && recipeBySku.get(line.sku)!.bomIngredients.length > 0) ? 'complete' : 'incomplete',
     };

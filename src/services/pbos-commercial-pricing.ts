@@ -20,6 +20,7 @@ export interface CommercialCheckout {
   tenders: PaymentSplit[];
   tableNumber?: string;
   heldBillId?: string;
+  cashReceivedPaise?: number;
 }
 export function scopedCatalog<T extends PbosMenuProductCatalogEntry>(rows: T[], outletId: string): T[] {
   const bySku = new Map<string, T>();
@@ -73,7 +74,8 @@ export function priceCommercialCheckout(catalog: PbosMenuProductCatalogEntry[], 
   if (![totals.subtotalPaise, totals.discountPaise, totals.taxPaise, totals.totalPaise].every(Number.isSafeInteger)) invalid('Monetary overflow.');
   const tenders = request.tenders === undefined ? [] : request.tenders;
   const payment = validateCounterTenders(totals.totalPaise,tenders,confirmed);
-  return { totals, lines, payment, tenders };
+  const cashAudit=validateCashAudit(tenders,request.cashReceivedPaise,confirmed);
+  return { totals, lines, payment, tenders,cashAudit };
 }
 
 /** Internal credit quote only. Authorization and exposure must be read and
@@ -95,4 +97,11 @@ export function validateCounterTenders(totalPaise:number,tenders:PaymentSplit[],
  const paid=tenders.reduce((sum,t)=>sum+BigInt(t.amountPaise),0n);
  if(paid>BigInt(totalPaise)||(confirmed&&paid!==BigInt(totalPaise)))invalid('Applied tenders must not exceed the bill total and confirmed payments must match it exactly.');
  return validateSplitPayments(totalPaise,tenders);
+}
+
+export function validateCashAudit(tenders:PaymentSplit[],received:number|undefined,confirmed:boolean){
+ if(received===undefined)return undefined;
+ const applied=tenders.filter(t=>t.method==='CASH').reduce((n,t)=>n+BigInt(t.amountPaise),0n);
+ if(!confirmed||!Number.isSafeInteger(received)||received<0||BigInt(received)<applied||(applied===0n&&received!==0))invalid('Invalid confirmed cash received amount.');
+ return {receivedPaise:received,appliedPaise:Number(applied),changePaise:received-Number(applied)};
 }
