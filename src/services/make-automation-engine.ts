@@ -1312,7 +1312,8 @@ export async function runDaily6AmIstContentCheck(params: {
     const claim = await adapter.runTransaction(async tx => {
       const current = await tx.get<MakeAutomationConfigRecord>(C.makeConfig, outletId);
       const existing = await tx.get(C.idempotency, idemDocId);
-      if (!current?.autoDaily6AmIstEnabled) return 'auto_daily_6am_disabled';
+      if (!(current ?? cfg).autoDaily6AmIstEnabled) return 'auto_daily_6am_disabled';
+      if (!current) tx.create(C.makeConfig, outletId, cfg);
       if (existing && existing.status !== 'running' && existing.status !== 'failed') return 'already_generated_today_ist';
       if (existing?.status === 'running' && Number(existing.leaseUntil) > Date.now()) return 'generation_in_progress';
       tx.set(C.idempotency, idemDocId, { idempotencyKey: idemDocId, outletId, status: 'running', leaseToken, leaseUntil: Date.now() + 15 * 60 * 1000, createdAt: new Date().toISOString() });
