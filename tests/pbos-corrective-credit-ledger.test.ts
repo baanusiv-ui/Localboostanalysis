@@ -18,3 +18,19 @@ test('digital collection journal must contain exactly clearing debit and receiva
  assert.equal(isExactDigitalSettlementJournal({...j,lines:[...j.lines,{accountCode:'4000',debitPaise:0,creditPaise:1}]},40),false);
  assert.equal(isExactDigitalSettlementJournal(j,41),false);
 });
+
+test('historical account 1100 reconciliation rejects missing, duplicate and orphan settlements',async()=>{
+ const {reconcileCreditHistory}=await import('../src/services/pbos-ledger-service.ts');
+ const scope={orgId:1,outletId:'outlet'};
+ const b={...scope,billId:'b1',billNumber:'B1',paymentStatus:'pending',commercialSale:{paymentStatus:'CREDIT',totalPaise:100},creditAuthorization:{status:'APPROVED',customerId:'c1',journalId:'j1'},outstandingPaise:60};
+ const source={id:'j1',data:{...scope,id:'j1',referenceId:'B1',totalDebitPaise:100,totalCreditPaise:100,lines:[{accountCode:'1100',debitPaise:100,creditPaise:0},{accountCode:'4000',debitPaise:0,creditPaise:100}]}};
+ const id='receivable_fixture';
+ const settlement={id,data:{...scope,id,referenceId:'b1',totalDebitPaise:40,totalCreditPaise:40,lines:[{accountCode:'1040',debitPaise:40,creditPaise:0},{accountCode:'1100',debitPaise:0,creditPaise:40}]}};
+ const record={id,data:{...scope,id,journalId:id,billId:'b1',customerId:'c1',amountPaise:40,method:'UPI'}};
+ assert.deepEqual(reconcileCreditHistory([b],[source,settlement],[record]),{valid:true,outstanding:60n});
+ assert.equal(reconcileCreditHistory([b],[source],[record]).valid,false);
+ assert.equal(reconcileCreditHistory([b],[source,settlement],[]).valid,false);
+ assert.equal(reconcileCreditHistory([b],[source,settlement],[record,record]).valid,false);
+ assert.equal(reconcileCreditHistory([{...b,outstandingPaise:61}],[source,settlement],[record]).valid,false);
+ assert.equal(reconcileCreditHistory([b],[source,settlement,{...source,id:'orphan'}],[record]).valid,false);
+});

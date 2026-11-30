@@ -150,20 +150,15 @@ export async function getFinanceLedger(a: PbosPersistenceAdapter, c: FinanceCont
       }
       if(debit<=0n||debit!==credit||debit!==integer(entry.totalDebitPaise)||credit!==integer(entry.totalCreditPaise)) capitalHistoryValid=false;
     }
-    const creditCollections = journalEntries.filter(j=>j.id.startsWith('receivable_'));
-    let creditCollected=0n;
-    let creditCollectionsValid=true;
-    for(const j of creditCollections){
-      if(!isExactDigitalSettlementJournal(j,j.totalDebitPaise)){creditCollectionsValid=false;break;}
-      creditCollected+=BigInt(j.totalDebitPaise);
-    }
-    const creditOutstanding = bills.filter(b=>Boolean(b.creditAuthorization));
-    const creditBalancesValid=creditOutstanding.every(b=>postedCredit(b));
+    const settlementRecords=(await tx.list<any>(C.idempotency,{field:'outletId',value:c.outletId})).filter(r=>sameScope(r.data,c)&&r.id.startsWith('receivable_'));
+    const reconciliation=reconcileCreditHistory(bills,all,settlementRecords);
+    const creditCollections=journalEntries.filter(j=>j.id.startsWith('receivable_'));
     const receivablesAnalytics={
-      periodRecognizedNetRevenuePaise:checked(sales),
-      periodPostedDigitalCreditCollectionsPaise:creditCollectionsValid?checked(creditCollected):null,
-      currentRecordedCreditOutstandingPaise:creditBalancesValid?checked(creditOutstanding.reduce((sum,b)=>sum+BigInt(b.outstandingPaise!),0n)):null,
-      basis:'Posted period revenue and digital credit settlement journals; outstanding is current recorded balance, not historical or bank-verified.'
+      periodRecognizedNetRevenuePaise:profitabilityAvailable?checked(sales):null,
+      periodPostedDigitalCreditCollectionsPaise:reconciliation.valid?checked(creditCollections.reduce((sum,j)=>sum+BigInt(j.totalDebitPaise),0n)):null,
+      currentRecordedCreditOutstandingPaise:reconciliation.valid?checked(reconciliation.outstanding):null,
+      reconciliationStatus:reconciliation.valid?'RECONCILED':'RECONCILIATION_REQUIRED',
+      basis:'Scoped historical account 1100 and settlement record reconciliation; current outstanding, not historical as-of or bank-verified.'
     };
     const investmentMetrics = capitalHistoryValid ? postedCapitalMetrics(closingEquity,closingDebt,profitabilityAvailable ? netProfit : null) : null;
     return { receivablesAnalytics, investmentMetrics, scope: { orgId: c.orgId, outletId: c.outletId, from, to, timeZone:'Asia/Kolkata' }, journalEntries, dailyExpenses: expenses, bankAccounts, openShifts,
@@ -253,4 +248,42 @@ export function isPostedCreditInvoice(b:any,j:any):boolean {
   if(l.accountCode==='1100')receivable+=BigInt(l.debitPaise)-BigInt(l.creditPaise);
  }
  return debit===credit&&debit===BigInt(total)&&j.totalDebitPaise===total&&j.totalCreditPaise===total&&receivable===BigInt(total);
+}
+
+/** All scoped account 1100 postings must be attributable to one canonical credit invoice or settlement. */
+export function reconcileCreditHistory(bills:any[],journals:{id:string;data:any}[],records:{id:string;data:any}[]):{valid:boolean;outstanding:bigint}{
+ const invalid={valid:false,outstanding:0n};
+ const byId=new Map(journals.map(r=>[r.id,r.data]));
+ const creditBills=bills.filter(b=>Boolean(b.creditAuthorization));
+ const byBill=new Map(creditBills.map(b=>[b.billId,b]));
+ if(byId.size!==journals.length||byBill.size!==creditBills.length)return invalid;
+ const used=new Set<string>(),recordIds=new Set<string>(),settled=new Map<string,bigint>();
+ for(const b of creditBills){
+  const id=b.creditAuthorization.journalId;
+  if(used.has(id)||!isPostedCreditInvoice(b,byId.get(id)))return invalid;
+  used.add(id);
+ }
+ for(const {id,data:r} of records){
+  const b=byBill.get(r.billId),j=byId.get(id);
+  if(recordIds.has(id)||used.has(id)||!b||r.id!==id||r.journalId!==id||r.customerId!==b.creditAuthorization.customerId||r.orgId!==b.orgId||r.outletId!==b.outletId||!['UPI','CARD','ONLINE'].includes(r.method)||!j||j.id!==id||j.referenceId!==b.billId||j.orgId!==b.orgId||j.outletId!==b.outletId||!isExactDigitalSettlementJournal(j,r.amountPaise))return invalid;
+  recordIds.add(id);used.add(id);
+  settled.set(b.billId,(settled.get(b.billId)||0n)+BigInt(r.amountPaise));
+ }
+ let outstanding=0n;
+ for(const b of creditBills){
+  const remaining=BigInt(b.commercialSale.totalPaise)-(settled.get(b.billId)||0n);
+  if(remaining<0n||remaining!==BigInt(b.outstandingPaise))return invalid;
+  outstanding+=remaining;
+ }
+ let accountBalance=0n;
+ for(const {id,data:j} of journals){
+  if(!Array.isArray(j.lines))return invalid;
+  if(id.startsWith('receivable_')&&!recordIds.has(id))return invalid;
+  for(const l of j.lines){
+   if(l.accountCode!=='1100')continue;
+   if(!used.has(id)||!Number.isSafeInteger(l.debitPaise)||!Number.isSafeInteger(l.creditPaise)||l.debitPaise<0||l.creditPaise<0)return invalid;
+   accountBalance+=BigInt(l.debitPaise)-BigInt(l.creditPaise);
+  }
+ }
+ return accountBalance===outstanding?{valid:true,outstanding}:invalid;
 }
