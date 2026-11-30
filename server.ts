@@ -90,6 +90,7 @@ import { publicCrawlerRouter, publicWebsiteApiRouter } from './src/routes/public
 import { pbosProtectedRouter, pbosPublicRouter } from './src/routes/pbos.ts';
 import { digitalGrowthRouter } from './src/routes/digital-growth.ts';
 import { makeCallbackRouter, makeProtectedRouter } from './src/routes/make-automation.ts';
+import { startConfiguredWebsiteMonitoring } from './src/services/website-monitoring-runtime.ts';
 import { makeDaily6AmScheduler } from './src/services/make-automation-engine.ts';
 import { startMasterUpgradeScheduler } from './src/services/self-healing-service.ts';
 import { normalizeCompetitorVerifiedFields } from './src/services/competitor-insights-agent.ts';
@@ -11468,11 +11469,13 @@ async function startServer() {
   }
 
   // Start centralized server-side 1-hour Google Business Profile sync scheduler (survives restarts)
-  gbpSyncManager.start();
-  geminiDataAnalyst.startSchedulerHeartbeat();
-  startReviewResponderScheduler();
-  startMasterUpgradeScheduler();
-  makeDaily6AmScheduler.start();
+  if (!(process.env.NODE_ENV === 'test' && process.env.PBOS_TEST_HARNESS === '1')) {
+    gbpSyncManager.start();
+    geminiDataAnalyst.startSchedulerHeartbeat();
+    startReviewResponderScheduler();
+    startMasterUpgradeScheduler();
+    makeDaily6AmScheduler.start();
+  }
 
   // Never serve SPA index.html for unmatched backend API routes
   app.use('/api', (_req, res) => {
@@ -11502,14 +11505,16 @@ async function startServer() {
   const workerEnabled = process.env.PBOS_RECEIPT_WORKER_ENABLED === '1' ||
     (process.env.NODE_ENV === 'production' && process.env.PBOS_RECEIPT_WORKER_ENABLED !== '0');
   const stopReceiptWorker = workerEnabled ? startPbosReceiptRecoveryWorker() : () => {};
+  const stopWebsiteMonitoring = startConfiguredWebsiteMonitoring(process.env);
 
   // Graceful shutdown for Cloud Run scale-to-zero (SIGTERM) without dropping in-flight requests
   const shutdown = (signal: string) => {
     stopReceiptWorker();
     makeDaily6AmScheduler.stop();
+    const monitoringDrain = stopWebsiteMonitoring();
     console.log(`Received ${signal}; draining in-flight HTTP requests...`);
     server.close(() => {
-      process.exit(0);
+      void monitoringDrain.finally(() => process.exit(0));
     });
     setTimeout(() => process.exit(0), 8000).unref();
   };
