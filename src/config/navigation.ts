@@ -350,7 +350,7 @@ export const NAV_SECTIONS: NavSectionConfig[] = [
       {
         id: 'content_calendar',
         label: 'Marketing Calendar',
-        description: 'Scheduled posts, Metricool calendar workflow, and approvals',
+        description: 'Scheduled posts, Make.com automation workflow, and approvals',
       },
       {
         id: 'meta_connections',
@@ -389,13 +389,18 @@ export const NAV_SECTIONS: NavSectionConfig[] = [
   {
     id: 'seo_geo',
     label: 'SEO and GEO',
-    shortLabel: 'SEO & GEO',
-    subtitle: 'GBP, Reviews, Local SEO & AI',
+    shortLabel: 'Growth',
+    subtitle: 'Digital Growth Intelligence · 19 Disciplines',
     accentHex: '#4285F4',
     icon: Search,
-    defaultSubTab: 'gbp',
+    defaultSubTab: 'digital_growth',
     allowedRoles: ['owner', 'administrator', 'manager', 'marketing_staff', 'viewer'],
     subTabs: [
+      {
+        id: 'digital_growth',
+        label: 'Digital Growth Hub',
+        description: 'Unified 19-discipline Growth, Search, GEO/AEO, Voice, CRO, ORM & Retention Engine',
+      },
       {
         id: 'gbp',
         label: 'Google Business Profile & Reviews',
@@ -442,6 +447,11 @@ export const NAV_SECTIONS: NavSectionConfig[] = [
         id: 'system_diagnostics',
         label: 'Self-Healing & Diagnostics',
         description: 'Runtime health, anomaly detection, and automatic recovery',
+      },
+      {
+        id: 'make_automation',
+        label: 'Make.com Social Automation',
+        description: 'Event-driven Make webhooks, 6 AM IST Gemini Post Writer, blueprints, and Free-Plan monitor',
       },
       {
         id: 'failures',

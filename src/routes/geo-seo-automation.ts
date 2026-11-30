@@ -244,10 +244,13 @@ geoSeoAutomationRouter.post(
       const apiKey = process.env.GEMINI_API_KEY;
       if (apiKey) {
         try {
-          const ai = new GoogleGenAI({ apiKey });
+          const ai = new GoogleGenAI({
+            apiKey,
+            httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
+          });
           const prompt = `Write a concise, factually accurate ${language} hyper-local GEO answer snippet for Paanagam Café (பானகம் — காபியும் >< கதையும்) at 3/15 Trichy Road, Valayapatty, Namakkal, Tamil Nadu 637020, India. Website: https://96degree.co.in/valayapatty-cafe. Phone/WhatsApp: +91 7871797171. Planned opening: 27.12.2026. Daily hours: 05:00–20:00. Topic: "${topic}". Rules: Do NOT fabricate star ratings, review counts, GPS coordinates, or unsupported medical claims. Keep copy natural and extractable for AI search engines.`;
           const response = await ai.models.generateContent({
-            model: 'gemini-2.5-flash',
+            model: 'gemini-4-hydrogen',
             contents: prompt,
           });
           const text = response.text?.trim();

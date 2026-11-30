@@ -310,7 +310,14 @@ export const ROUTE_REGISTRY: Record<string, RouteRegistryEntry> = {
     mappedComponents: ['ConnectionsHubView'],
   },
 
-  // 12. SEO and GEO (4)
+  // 12. SEO and GEO (5)
+  'seo_geo:digital_growth': {
+    routeId: 'seo_geo:digital_growth',
+    section: 'seo_geo',
+    subTab: 'digital_growth',
+    label: 'Digital Growth Hub',
+    mappedComponents: ['DigitalGrowthDashboard'],
+  },
   'seo_geo:gbp': {
     routeId: 'seo_geo:gbp',
     section: 'seo_geo',
@@ -361,6 +368,13 @@ export const ROUTE_REGISTRY: Record<string, RouteRegistryEntry> = {
     subTab: 'system_diagnostics',
     label: 'Self-Healing & Diagnostics',
     mappedComponents: ['MasterSystemHealthModule'],
+  },
+  'automations:make_automation': {
+    routeId: 'automations:make_automation',
+    section: 'automations',
+    subTab: 'make_automation',
+    label: 'Make.com Social Automation',
+    mappedComponents: ['MakeAutomationModule'],
   },
   'automations:failures': {
     routeId: 'automations:failures',
@@ -547,6 +561,8 @@ const LEGACY_ROUTE_REDIRECTS: Record<string, ResolvedNavTarget> = {
   connections_hub: { section: 'executive_dashboard', subTab: 'connection_health' },
   governance: { section: 'settings', subTab: 'users_and_permissions' },
   restaurant_profile: { section: 'settings', subTab: 'business_profile' },
+  digital_growth: { section: 'seo_geo', subTab: 'digital_growth' },
+  'seo_geo:growth_overview': { section: 'seo_geo', subTab: 'digital_growth' },
 };
 
 export function resolveNavigationTarget(

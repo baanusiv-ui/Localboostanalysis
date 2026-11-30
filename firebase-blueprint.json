@@ -2045,6 +2045,14 @@
     "/pbosPosSettings/{docId}": { "schema": "EcosystemRecord", "description": "Authoritative PBOS outlet receipt printer and POS terminal settings" },
     "/pbosStockMovements/{docId}": { "schema": "EcosystemRecord", "description": "Authoritative PBOS FIFO stock deductions and refund restoration movements" },
     "/pbosReceiptIntents/{docId}": { "schema": "EcosystemRecord", "description": "Authoritative PBOS durable WhatsApp receipt dispatch intents" },
-    "/pbosReceiptProviderEvents/{docId}": { "schema": "EcosystemRecord", "description": "Authoritative PBOS Meta WhatsApp receipt provider acknowledgment and webhook events" }
+    "/pbosReceiptProviderEvents/{docId}": { "schema": "EcosystemRecord", "description": "Authoritative PBOS Meta WhatsApp receipt provider acknowledgment and webhook events" },
+    "/pbosGrowthConfig/{docId}": { "schema": "EcosystemRecord", "description": "Authoritative Digital Growth Intelligence configuration, website URL, and connection preferences" },
+    "/pbosGrowthAudits/{docId}": { "schema": "EcosystemRecord", "description": "Persisted live public website technical SEO, JSON-LD, security, and crawler audit runs" },
+    "/pbosGrowthRecommendations/{docId}": { "schema": "EcosystemRecord", "description": "Cross-discipline Digital Growth optimization backlog, status tracking, and AI Studio patch prompts" },
+    "/pbosGrowthContentQueue/{docId}": { "schema": "EcosystemRecord", "description": "Approval-gated AI-generated Tamil, English, and Tanglish growth content, voice Q&As, and reply drafts" },
+    "/pbosGrowthAlerts/{docId}": { "schema": "EcosystemRecord", "description": "Digital Growth warning and critical alerts with acknowledgment state" },
+    "/pbosMakeConfig/{docId}": { "schema": "EcosystemRecord", "description": "Make.com webhook automation configuration, hashed credentials, scenario readiness, and free-tier credit monitoring" },
+    "/pbosMakeJobs/{docId}": { "schema": "EcosystemRecord", "description": "Durable Make.com dispatch execution logs, retry counters, dry-run checks, and platform postIds" },
+    "/pbosMakeAnalytics/{docId}": { "schema": "EcosystemRecord", "description": "Collected Make.com social post performance analytics feeding back into Gemini content generation" }
   }
 }

@@ -64,6 +64,11 @@ const MasterSystemHealthModule = lazy(() =>
     default: m.MasterSystemHealthModule,
   }))
 );
+const MakeAutomationModule = lazy(() =>
+  import('./components/modules/MakeAutomationModule').then((m) => ({
+    default: m.MakeAutomationModule,
+  }))
+);
 const MasterReportsModule = lazy(() =>
   import('./components/modules/MasterReportsModule').then((m) => ({
     default: m.MasterReportsModule,
@@ -231,6 +236,11 @@ const FaloodaPosModule = lazy(() =>
 const LaunchPlannerView = lazy(() =>
   import('./components/modules/LaunchPlannerModule').then((m) => ({
     default: m.LaunchPlannerView,
+  }))
+);
+const DigitalGrowthDashboard = lazy(() =>
+  import('./components/growth/DigitalGrowthDashboard').then((m) => ({
+    default: m.DigitalGrowthDashboard,
   }))
 );
 
@@ -1019,7 +1029,20 @@ function AuthenticatedApp() {
           />
         );
 
-      // 12. SEO AND GEO (4 sub-tabs)
+      // 12. SEO AND GEO (5 sub-tabs)
+      case 'seo_geo:digital_growth':
+        return (
+          <DigitalGrowthDashboard
+            restaurantId={restaurantId}
+            workspace={workspace}
+            userRole={legacyRole}
+            canManage={canManage}
+            onRefresh={refreshWorkspace}
+            onNavigate={handleLegacyOrPaletteNavigate}
+            gmbConnectionStatus={gmbConnectionStatus}
+            onGmbConnectionStatusChange={setGmbConnectionStatus}
+          />
+        );
       case 'seo_geo:gbp':
         return (
           <div className="space-y-6">
@@ -1090,6 +1113,8 @@ function AuthenticatedApp() {
         );
       case 'automations:system_diagnostics':
         return <MasterSystemHealthModule restaurantId={restaurantId} />;
+      case 'automations:make_automation':
+        return <MakeAutomationModule restaurantId={restaurantId} canManage={canManage} onRefreshGrowth={refreshWorkspace} />;
       case 'automations:failures':
         return (
           <EcosystemConnectionsModule

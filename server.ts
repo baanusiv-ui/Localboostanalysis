@@ -88,6 +88,9 @@ import { ecosystemRoutingRouter } from './src/routes/ecosystem-routing.ts';
 import { geoSeoAutomationRouter } from './src/routes/geo-seo-automation.ts';
 import { publicCrawlerRouter, publicWebsiteApiRouter } from './src/routes/public-website.ts';
 import { pbosProtectedRouter, pbosPublicRouter } from './src/routes/pbos.ts';
+import { digitalGrowthRouter } from './src/routes/digital-growth.ts';
+import { makeCallbackRouter, makeProtectedRouter } from './src/routes/make-automation.ts';
+import { makeDaily6AmScheduler } from './src/services/make-automation-engine.ts';
 import { startMasterUpgradeScheduler } from './src/services/self-healing-service.ts';
 import { normalizeCompetitorVerifiedFields } from './src/services/competitor-insights-agent.ts';
 import { geminiDataAnalyst } from './src/services/gemini-data-analyst.ts';
@@ -203,6 +206,9 @@ app.use('/api', ecosystemRoutingRouter);
 app.use('/api/v1', geoSeoAutomationRouter);
 app.use('/api/v1', publicWebsiteApiRouter);
 app.use('/api/v1/pbos', pbosProtectedRouter);
+app.use('/api/v1/pbos', digitalGrowthRouter);
+app.use('/api/v1/pbos', makeProtectedRouter);
+app.use('/api/v1/make', makeCallbackRouter);
 app.use('/api/public/pbos', pbosPublicRouter);
 app.use('/', publicCrawlerRouter);
 app.use(
@@ -11466,6 +11472,7 @@ async function startServer() {
   geminiDataAnalyst.startSchedulerHeartbeat();
   startReviewResponderScheduler();
   startMasterUpgradeScheduler();
+  makeDaily6AmScheduler.start();
 
   // Never serve SPA index.html for unmatched backend API routes
   app.use('/api', (_req, res) => {
@@ -11499,6 +11506,7 @@ async function startServer() {
   // Graceful shutdown for Cloud Run scale-to-zero (SIGTERM) without dropping in-flight requests
   const shutdown = (signal: string) => {
     stopReceiptWorker();
+    makeDaily6AmScheduler.stop();
     console.log(`Received ${signal}; draining in-flight HTTP requests...`);
     server.close(() => {
       process.exit(0);

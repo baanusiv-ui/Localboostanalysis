@@ -309,3 +309,130 @@ test('getCompetitorAgentModelConfig blocks deprecated Gemini 1.5/2.0 models', ()
     else process.env.GEMINI_COMPETITOR_AGENT_MODEL = prevModel;
   }
 });
+
+test('visibilityTrend30d plots user cafe against top 3 nearby coffee shops over 30 days and uses GBP dailyViewsTrend when available', () => {
+  const today = new Date();
+  const baseUtc = Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate());
+  const dailyViewsTrend = Array.from({ length: 30 }, (_, idx) => {
+    const d = new Date(baseUtc - (29 - idx) * 24 * 60 * 60 * 1000);
+    return {
+      date: d.toISOString().slice(0, 10),
+      searchViews: 40 + (idx % 5) * 6,
+      mapsViews: 55 + (idx % 4) * 5,
+      directionRequests: 6,
+      callClicks: 2,
+      websiteClicks: 4,
+    };
+  });
+
+  const baseline = sampleBaseline();
+  baseline.restaurant.name = 'Paanagam Café';
+  baseline.restaurant.serviceArea = 'Valayapatty, Namakkal';
+  baseline.googleProfile = {
+    rating: 4.6,
+    reviewCount: 340,
+    completenessScore: 88,
+    performanceMetrics: {
+      dataSource: 'google_performance_api',
+      searchViewsTotal: dailyViewsTrend.reduce((s, d) => s + d.searchViews, 0),
+      mapsViewsTotal: dailyViewsTrend.reduce((s, d) => s + d.mapsViews, 0),
+      dailyViewsTrend,
+    },
+  };
+
+  const competitors: CompetitorRecordInput[] = [
+    {
+      id: 701,
+      restaurantId: 101,
+      name: 'Sri Murugan Biryani',
+      location: 'Namakkal Town',
+      category: 'Biryani & Non-Veg Meals',
+      rating: '4.8',
+      reviewCount: 1500,
+      sentimentSummary: 'Popular biryani spot',
+    },
+    {
+      id: 702,
+      restaurantId: 101,
+      name: 'Trichy Road Filter Coffee Bar',
+      location: 'Valayapatty',
+      category: 'Coffee Shop / Cafe',
+      rating: '4.5',
+      reviewCount: 410,
+      sentimentSummary: 'Strong morning filter coffee',
+      verifiedFields: { popularOfferings: ['Filter Coffee', 'Vadai'], postingFrequency: '3 posts/week' },
+    },
+    {
+      id: 703,
+      restaurantId: 101,
+      name: 'Namakkal Roast & Chai',
+      location: 'Trichy Main Rd',
+      category: 'Cafe & Tea',
+      rating: '4.4',
+      reviewCount: 280,
+      sentimentSummary: 'Highway tea and coffee break',
+    },
+    {
+      id: 704,
+      restaurantId: 101,
+      name: 'Kovai Degree Coffee',
+      location: 'Namakkal',
+      category: 'Traditional Coffee Shop',
+      rating: '4.3',
+      reviewCount: 195,
+      sentimentSummary: 'Brass davara coffee',
+    },
+    {
+      id: 705,
+      restaurantId: 101,
+      name: 'Highway Brews Café',
+      location: 'Valayapatty Bypass',
+      category: 'Coffee Shop',
+      rating: '4.0',
+      reviewCount: 90,
+      sentimentSummary: 'Quick coffee counter',
+    },
+  ];
+
+  const snapshot = buildCompetitorBenchmarkSnapshot(baseline, competitors);
+  const trend = snapshot.visibilityTrend30d;
+
+  assert.equal(trend.windowDays, 30);
+  assert.equal(trend.points.length, 30);
+  assert.equal(trend.hasObservedGbpSeries, true);
+  assert.equal(trend.coffeeShopMatchCount, 3);
+  assert.equal(trend.series.length, 4); // Paanagam Café + Top 3 coffee shops
+
+  const selectedNames = trend.series.map((s) => s.name);
+  assert.equal(selectedNames[0], 'Paanagam Café');
+  assert.equal(selectedNames.includes('Sri Murugan Biryani'), false);
+  assert.equal(selectedNames.includes('Trichy Road Filter Coffee Bar'), true);
+  assert.equal(selectedNames.includes('Namakkal Roast & Chai'), true);
+  assert.equal(selectedNames.includes('Kovai Degree Coffee'), true);
+
+  const userMeta = trend.series[0];
+  assert.equal(userMeta.dataSource, 'google_performance_api');
+  assert.equal(
+    userMeta.observed30dViewsTotal,
+    dailyViewsTrend.reduce((s, d) => s + d.searchViews + d.mapsViews, 0)
+  );
+
+  for (const pt of trend.points) {
+    assert.ok(pt.userScore >= 0 && pt.userScore <= 100);
+    assert.ok(pt.userObservedViews !== null && pt.userObservedViews > 0);
+    assert.ok(pt.comp0Score !== null && pt.comp0Score >= 0 && pt.comp0Score <= 100);
+    assert.ok(pt.comp1Score !== null && pt.comp1Score >= 0 && pt.comp1Score <= 100);
+    assert.ok(pt.comp2Score !== null && pt.comp2Score >= 0 && pt.comp2Score <= 100);
+  }
+});
+
+test('visibilityTrend30d degrades gracefully when zero competitors are tracked', () => {
+  const snapshot = buildCompetitorBenchmarkSnapshot(sampleBaseline(), []);
+  assert.equal(snapshot.visibilityTrend30d.points.length, 30);
+  assert.equal(snapshot.visibilityTrend30d.series.length, 1);
+  assert.equal(snapshot.visibilityTrend30d.series[0].isUserRestaurant, true);
+  assert.equal(snapshot.visibilityTrend30d.points[0].comp0Score, null);
+  assert.equal(snapshot.visibilityTrend30d.points[0].comp1Score, null);
+  assert.equal(snapshot.visibilityTrend30d.points[0].comp2Score, null);
+});
+

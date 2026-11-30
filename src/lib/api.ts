@@ -1279,6 +1279,46 @@ export interface OfferingComparisonEntry {
   matchedMenuItems: string[];
 }
 
+export interface CompetitorVisibilitySeriesMeta {
+  key: 'user' | 'comp0' | 'comp1' | 'comp2';
+  id: number | null;
+  name: string;
+  isUserRestaurant: boolean;
+  isCoffeeShopMatch: boolean;
+  category: string;
+  location: string;
+  ratingNumeric: number | null;
+  reviewCount: number | null;
+  avgVisibilityScore: number;
+  latestVisibilityScore: number;
+  trendDeltaPct: number | null;
+  dataSource: 'google_performance_api' | 'verified_profile_index' | 'tracked_competitor_index';
+  observed30dViewsTotal: number | null;
+}
+
+export interface LocalVisibilityTrendPoint {
+  date: string;
+  label: string;
+  userScore: number;
+  userObservedViews: number | null;
+  userSearchViews: number | null;
+  userMapsViews: number | null;
+  comp0Score: number | null;
+  comp1Score: number | null;
+  comp2Score: number | null;
+}
+
+export interface LocalVisibilityTrend30d {
+  windowDays: 30;
+  startDate: string;
+  endDate: string;
+  hasObservedGbpSeries: boolean;
+  coffeeShopMatchCount: number;
+  methodologyNote: string;
+  series: CompetitorVisibilitySeriesMeta[];
+  points: LocalVisibilityTrendPoint[];
+}
+
 export interface CompetitorBenchmarkSnapshot {
   generatedAt: string;
   restaurant: {
@@ -1325,6 +1365,7 @@ export interface CompetitorBenchmarkSnapshot {
     reviewCount: number | null;
     socialFollowers: number | null;
   }>;
+  visibilityTrend30d: LocalVisibilityTrend30d;
   missingDataSummary: string[];
 }
 

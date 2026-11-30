@@ -1494,7 +1494,7 @@ service cloud.firestore {
     }
 
     function isPbosCol(c) {
-      return c.matches('^pbos(Bills|Orders|Inventory|Purchases|Recipes|Sops|ShiftClosings|Shifts|PettyCashExpenses|DailyExpenses|Investments|Accounts|JournalEntries|GstRegisters|BankTransactions|BankMatches|BankAccounts|HeldBills|CreditNotes|ReceiptCounters|PosSettings|StockMovements|ReceiptIntents|ReceiptProviderEvents|LoyaltyCustomers|WinBackRecommendations|Reviews|ReceiptDeliveries|InternalEvents|Idempotency|FailedEventRetries|Reconciliations|MenuCatalog|Analytics|Outlets|MigrationBackups|MigrationRuns|MigrationCheckpoints|MigrationConflicts|TrainingChecklists|RecipeMedia|Offers)$');
+      return c.matches('^pbos(Bills|Orders|Inventory|Purchases|Recipes|Sops|ShiftClosings|Shifts|PettyCashExpenses|DailyExpenses|Investments|Accounts|JournalEntries|GstRegisters|BankTransactions|BankMatches|BankAccounts|HeldBills|CreditNotes|ReceiptCounters|PosSettings|StockMovements|ReceiptIntents|ReceiptProviderEvents|LoyaltyCustomers|WinBackRecommendations|Reviews|ReceiptDeliveries|InternalEvents|Idempotency|FailedEventRetries|Reconciliations|MenuCatalog|Analytics|Outlets|MigrationBackups|MigrationRuns|MigrationCheckpoints|MigrationConflicts|TrainingChecklists|RecipeMedia|Offers|GrowthConfig|GrowthAudits|GrowthRecommendations|GrowthContentQueue|GrowthAlerts|MakeConfig|MakeJobs|MakeAnalytics)$');
     }
 
     function isPbosImmutableCol(c) {
