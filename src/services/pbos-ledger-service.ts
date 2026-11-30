@@ -33,7 +33,7 @@ export interface LedgerProfitLoss {
   grossSalesPaise: number; discountsPaise: number; gstCollectedPaise: number;
   netSalesExclGstPaise: number; cogsPaise: number; grossProfitPaise: number; grossMarginPct: number | null;
   operatingExpensesPaise: number; otherIncomePaise: number; ebitdaPaise: number;
-  monthlyDepreciationPaise: number; netProfitPaise: number; netMarginPct: number | null;
+  monthlyDepreciationPaise: number; interestExpensePaise: number; netProfitPaise: number; netMarginPct: number | null;
 }
 
 /** Read-time projection of the single journal ledger; no duplicate transaction/analytics store. */
@@ -107,14 +107,14 @@ export async function getFinanceLedger(a: PbosPersistenceAdapter, c: FinanceCont
     }
     const balance = (test: (code: string) => boolean) => journalEntries.reduce((sum,j) => sum + j.lines.reduce((n,l) => test(l.accountCode) ? n + integer(l.debitPaise) - integer(l.creditPaise) : n, 0n),0n);
     const sales = -balance(code => code === '4000'); const cogs = balance(code => code.startsWith('5'));
-    const operating = balance(code => code.startsWith('6') && code !== '6600'); const depreciation = balance(code => code === '6600');
+    const operating = balance(code => code.startsWith('6') && code !== '6600' && code !== '6750'); const interest = balance(code => code === '6750'); const depreciation = balance(code => code === '6600');
     const other = -balance(code => code.startsWith('4') && code !== '4000');
-    const grossProfit = sales - cogs; const ebitda = grossProfit - operating + other; const netProfit = ebitda - depreciation;
+    const grossProfit = sales - cogs; const ebitda = grossProfit - operating + other; const netProfit = ebitda - depreciation - interest;
     const pct = (n: bigint, d: bigint) => d > 0n ? checked((n < 0n ? -1n : 1n) * (((n < 0n ? -n : n) * 1000n + d / 2n) / d)) / 10 : null;
     const pnl: LedgerProfitLoss = { grossSalesPaise: checked(billed), discountsPaise: checked(discounts), gstCollectedPaise: checked(gst),
       netSalesExclGstPaise: checked(sales), cogsPaise: checked(cogs), grossProfitPaise: checked(grossProfit), grossMarginPct: pct(grossProfit,sales),
       operatingExpensesPaise: checked(operating), otherIncomePaise: checked(other), ebitdaPaise: checked(ebitda),
-      monthlyDepreciationPaise: checked(depreciation), netProfitPaise: checked(netProfit), netMarginPct: pct(netProfit,sales) };
+      monthlyDepreciationPaise: checked(depreciation), interestExpensePaise: checked(interest), netProfitPaise: checked(netProfit), netMarginPct: pct(netProfit,sales) };
     const profitabilityAvailable = incompleteCosting === 0 && unpostedSales === 0 && unpostedRefunds === 0 && sales === taxable && balance(code=>code==='5000') === expectedCogs;
     return { scope: { orgId: c.orgId, outletId: c.outletId, from, to, timeZone:'Asia/Kolkata' }, journalEntries, dailyExpenses: expenses, bankAccounts, openShifts,
       trial: computeTrialBalance(journalEntries), pnl: profitabilityAvailable ? pnl : null,

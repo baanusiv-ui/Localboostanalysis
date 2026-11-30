@@ -9,3 +9,5 @@ R4: canonical refundCommercialBill already uses deterministic credit note, journ
 R1: legacy sale journal now posts unpaid credit/partial balances to customer receivables 1100 and rejects underpaid PAID status. Tests cover credit and partial tender. Canonical credit authorization, settlement and refund receivable reversal remain open; CI pending. R2 unchanged pending liability/discount policy verification.
 
 R2: legacy journal now fails closed on LOYALTY tender rather than inventing cash; regression test added. Existing discount calculation unchanged. Active caller compatibility, atomic points debit and refund restoration remain unverified. CI pending; not a complete R2 resolution.
+
+R7: canonical GET /finance/ledger uses getFinanceLedger, validates balanced scoped journals, filters IST business dates, reconciles GST and COGS, suppresses incomplete profitability. Corrected interest classification: account 6750 excluded from EBITDA and deducted from net profit, exposed as interestExpensePaise. UI compatibility and regression execution pending; legacy callers still require verification.
