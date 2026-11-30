@@ -23,3 +23,22 @@ export async function closeCashierShift(a: PbosPersistenceAdapter, c: FinanceCon
   return closeCanonicalShift(a, c.outletId, c.uid, { shiftId: id, aggregateCashPaise: countedCashPaise,
     countedPettyCashPaise: 0 }, c.orgId);
 }
+
+/** Full denomination-count compatibility interface. All callers must provide verified scope. */
+export async function closeShift(a: PbosPersistenceAdapter, c: FinanceContext, input: {
+  shiftId: string; denominations: import('../domain/pos/types/domain.ts').DenominationCount; countedPettyCashPaise: number;
+}) {
+  assertFinanceScope(c, ['cashier', 'owner', 'manager']);
+  return closeCanonicalShift(a, c.outletId, c.uid, input, c.orgId);
+}
+
+export async function openShift(a: PbosPersistenceAdapter, c: FinanceContext, input: {
+  cashierUid: string; cashierName: string; deviceId: string; openingCashPaise: number;
+  openingPettyCashPaise: number; configuredPettyFloatPaise: number;
+}) {
+  assertFinanceScope(c, ['cashier', 'owner', 'manager']);
+  if (c.role.toLowerCase() === 'cashier' && input.cashierUid !== c.uid)
+    throw new PbosPersistenceError('SHIFT_SCOPE_DENIED', 'Cashier may open only their own shift', 403);
+  const shift = await openCanonicalShift(a, c.outletId, c.uid, input, c.orgId);
+  return c.role.toLowerCase() === 'cashier' ? blindShiftView(shift) : shift;
+}
