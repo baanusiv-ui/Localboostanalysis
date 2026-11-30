@@ -17,3 +17,5 @@ R8: canonical approved SLM/WDV schedule retained. Reject completed schedules wit
 R12: legacy POS allocates net discounts using cumulative integer proportional rounding and recalculates discounted line GST at each applicable rate. Invoice tax equals sum of line tax. No-discount behavior retained. Added mixed-rate and full-discount tests. Canonical register/journal integration and downstream line-total consumers require verification; CI pending.
 
 CI incident 46365002759 (acb7b02): node regression failed (1 of 393) because original POS parity fixture compares pre-discount line totals against new allocated discounted lines. Typecheck, build, vitest, firestore, ui and startup passed. Updated canonical parity test: retain exact original equality when no discount; test line-tax and invoice arithmetic invariants when discounted. Pending green CI verification.
+
+R9/R11/R13 closure increment: reject duplicate scoped lot IDs and corrupt quantity/cost; prevent same-ID cross-outlet mutation; validate historical fallback cost/date. Added Node regression. Existing shortfall return contract retained; caller enforcement and recipe validation remain pending. CI pending.

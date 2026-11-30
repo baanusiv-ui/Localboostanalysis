@@ -14,7 +14,10 @@ export function consumeIngredientFIFO(
   shortfallQty: number;
 } {
   if (!Number.isFinite(qtyNeeded) || qtyNeeded <= 0) throw new Error('Consumption quantity must be positive and finite');
-  const candidates = batches
+  const scoped = batches.filter(b => b.branchId === branchId && b.ingredientId === ingredientId);
+  if (new Set(scoped.map(b => b.id)).size !== scoped.length) throw new Error('Duplicate inventory batch ID');
+  if (scoped.some(b => !Number.isFinite(b.remainingQty) || b.remainingQty < 0 || !Number.isSafeInteger(b.unitCostPaise) || b.unitCostPaise < 0)) throw new Error('Invalid inventory batch quantity or cost');
+  const candidates = scoped
     .filter((b) => b.branchId === branchId && b.ingredientId === ingredientId && b.remainingQty > 0)
     .sort((a, b) => {
       if (useFefo) {
@@ -50,7 +53,7 @@ export function consumeIngredientFIFO(
   }
 
   const updatedBatches = batches.map((b) => {
-    const used = consumedMap.get(b.id);
+    const used = b.branchId === branchId && b.ingredientId === ingredientId ? consumedMap.get(b.id) : undefined;
     if (!used) return b;
     return { ...b, remainingQty: Math.max(0, b.remainingQty - used) };
   });
@@ -76,8 +79,8 @@ export function getIngredientUnitCostFIFO(
     return active[0].unitCostPaise;
   }
   const historical = batches
-    .filter((b) => b.branchId === branchId && b.ingredientId === ingredientId)
-    .sort((a, b) => new Date(b.receivedAt).getTime() - new Date(a.receivedAt).getTime());
+    .filter((b) => b.branchId === branchId && b.ingredientId === ingredientId && Number.isSafeInteger(b.unitCostPaise) && b.unitCostPaise >= 0 && Number.isFinite(Date.parse(b.receivedAt)))
+    .sort((a, b) => Date.parse(b.receivedAt) - Date.parse(a.receivedAt) || a.id.localeCompare(b.id));
   return historical[0]?.unitCostPaise ?? 0;
 }
 

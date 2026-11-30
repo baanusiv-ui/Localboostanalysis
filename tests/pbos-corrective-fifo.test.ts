@@ -14,3 +14,13 @@ test('reject invalid quantities and isolate historical cost',()=>{
  for(const q of [0,-1,NaN,Infinity])assert.throws(()=>consumeIngredientFIFO([],'b','i',q,'r'));
  assert.equal(getIngredientUnitCostFIFO([batch('x',undefined,'other')],'b','i'),0);
 });
+
+test('reject duplicate or corrupt scoped lots and preserve other outlet lots with same ID',()=>{
+ const a=batch('same',undefined); const other=batch('same',undefined,'other');
+ assert.throws(()=>consumeIngredientFIFO([a,a],'b','i',1,'r'));
+ assert.throws(()=>consumeIngredientFIFO([{...a,unitCostPaise:-1}],'b','i',1,'r'));
+ assert.throws(()=>consumeIngredientFIFO([{...a,remainingQty:NaN}],'b','i',1,'r'));
+ const result=consumeIngredientFIFO([a,other],'b','i',1,'r');
+ assert.equal(result.updatedBatches[0].remainingQty,4);
+ assert.equal(result.updatedBatches[1].remainingQty,5);
+});
