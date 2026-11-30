@@ -300,7 +300,7 @@ export function buildJournalEntriesForSaleCancellation(params: {
 
   if (sale.totalPaise > 0) entries.push(
     createBalancedJournalEntry({
-      id: `je_cancel_${sale.id}_${Date.now()}`,
+      id: `je_cancel_${sale.id}`,
       branchId: sale.branchId,
       referenceId: sale.billNumber,
       narration: `POS Sale Refund / Cancellation ${sale.billNumber}`,
@@ -313,7 +313,7 @@ export function buildJournalEntriesForSaleCancellation(params: {
     if (stockRestored) {
       entries.push(
         createBalancedJournalEntry({
-          id: `je_cancel_inv_${sale.id}_${Date.now()}`,
+          id: `je_cancel_inv_${sale.id}`,
           branchId: sale.branchId,
           referenceId: sale.billNumber,
           narration: `Pre-prep Stock Restored for ${sale.billNumber}`,
@@ -337,7 +337,7 @@ export function buildJournalEntriesForSaleCancellation(params: {
     } else {
       entries.push(
         createBalancedJournalEntry({
-          id: `je_cancel_wst_${sale.id}_${Date.now()}`,
+          id: `je_cancel_wst_${sale.id}`,
           branchId: sale.branchId,
           referenceId: sale.billNumber,
           narration: `Post-prep Customer Return Wastage for ${sale.billNumber}`,
