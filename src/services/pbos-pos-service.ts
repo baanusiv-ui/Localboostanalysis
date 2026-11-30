@@ -25,7 +25,7 @@ export function redactBillCosts(bill: PbosBillRecord): PbosBillRecord {
 }
 export async function posWorkspace(adapter: PbosPersistenceAdapter, outletId: string, orgId?:number) {
   const state = await getPbosOperationalState(outletId, { adapter });
-  const repository = new PbosPosRepository(adapter, outletId);
+  const repository = new PbosPosRepository(adapter, outletId, orgId);
   const [held, credits, settings] = await Promise.all([
     repository.heldBills(), repository.creditNotes(), repository.printer(),
   ]);
@@ -46,27 +46,29 @@ export async function posWorkspace(adapter: PbosPersistenceAdapter, outletId: st
 }
 export async function holdCart(adapter: PbosPersistenceAdapter, outletId: string, uid: string, input: {
   id: string; label: string; orderType: HeldBill['orderType']; tableNumber?: string; discountPercent: number; lines: HeldBill['lines'];
-}) {
+}, orgId?: number) {
+  if (orgId === undefined && adapter.driverName !== 'test_in_memory') throw new PbosPersistenceError('ORGANISATION_SCOPE_DENIED','Verified organisation required.',403);
   if (!/^[\w-]{1,100}$/.test(input.id) || !Array.isArray(input.lines) || !input.lines.length || input.lines.length > 100 ||
     !Number.isFinite(input.discountPercent) || input.discountPercent < 0 || input.discountPercent > 100 ||
     !['DINE_IN','TAKEAWAY','DELIVERY','QR_TABLE','ONLINE'].includes(input.orderType)) throw new PbosPersistenceError('INVALID_HELD_CART', 'Invalid held cart.', 422);
   if (input.lines.some((l) => !l.productId || !Number.isInteger(l.qty) || l.qty < 1 || l.qty > 500 || !Array.isArray(l.modifierIds))) throw new PbosPersistenceError('INVALID_HELD_CART', 'Invalid held cart line.', 422);
-  const id = `${outletId}__${input.id}`;
+  const id = orgId === undefined ? `${outletId}__${input.id}` : `${orgId}__${outletId}__${input.id}`;
   return adapter.runTransaction(async (tx) => {
     const existing = await tx.get<any>(C.heldBills, id);
     if (existing) {
-      if (existing.createdByUid !== uid || existing.status !== 'held') throw new PbosPersistenceError('HELD_BILL_CONFLICT', 'Held bill key already used.', 409);
+      if (existing.orgId !== orgId || existing.outletId !== outletId || existing.createdByUid !== uid || existing.status !== 'held') throw new PbosPersistenceError('HELD_BILL_CONFLICT', 'Held bill key already used.', 409);
       return existing;
     }
-    const held = { ...input, id, tableNumber: input.tableNumber || '', outletId, createdByUid: uid,
+    const held = { ...input, id, tableNumber: input.tableNumber || '', outletId, ...(orgId !== undefined ? {orgId} : {}), createdByUid: uid,
       createdAt: new Date().toISOString(), status: 'held' };
     tx.create(C.heldBills, id, held); return held;
   });
 }
-export async function cancelHeldCart(adapter: PbosPersistenceAdapter, outletId: string, id: string, uid: string) {
+export async function cancelHeldCart(adapter: PbosPersistenceAdapter, outletId: string, id: string, uid: string, orgId?: number) {
+  if (orgId === undefined && adapter.driverName !== 'test_in_memory') throw new PbosPersistenceError('ORGANISATION_SCOPE_DENIED','Verified organisation required.',403);
   return adapter.runTransaction(async (tx) => {
     const held = await tx.get<any>(C.heldBills, id);
-    if (!held || held.outletId !== outletId) throw new PbosPersistenceError('HELD_BILL_NOT_FOUND', 'Held bill not found.', 404);
+    if (!held || held.outletId !== outletId || held.orgId !== orgId) throw new PbosPersistenceError('HELD_BILL_NOT_FOUND', 'Held bill not found.', 404);
     if (held.status !== 'held') throw new PbosPersistenceError('HELD_BILL_CONFLICT', 'Held bill already checked out.', 409);
     tx.set(C.heldBills, id, { ...held, status: 'cancelled', cancelledByUid: uid, updatedAt: new Date().toISOString() });
   });
