@@ -145,7 +145,6 @@ test('3. Zero-fabrication invariants: disconnected Search Console/Bing return nu
     sourceChannel: 'pos_counter',
     paymentMode: 'upi',
     paymentStatus: 'confirmed',
-    shiftId: 'shift_test_1',
     items: [{ sku: 'PG-002', qty: 2 }],
     customerPhone: '+919111111111',
     customerName: 'Meena',
