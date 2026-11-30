@@ -202,7 +202,17 @@ test('2. PBOS Internal Workflows #1, #2, #7 & Offline POS Sync with strict dupli
     createdByRole: 'cashier',
     offlineBills: [
       {
-        idempotencyKey: 'bill-key-001', // duplicate of already synced
+        idempotencyKey: 'bill-key-001', // exact retry of already synced
+        offlineCreatedAt: new Date().toISOString(),
+        paymentMode: 'upi',
+        paymentStatus: 'confirmed',
+        customerName: 'Arun Kumar',
+        customerPhone: '+919876543210',
+        whatsappOptIn: true,
+        items: [{ sku: 'PG-001', qty: 10 }],
+      },
+      {
+        idempotencyKey: 'bill-key-001', // conflicting reuse must be rejected
         offlineCreatedAt: new Date().toISOString(),
         paymentMode: 'cash',
         items: [{ sku: 'PG-001', qty: 1 }],
@@ -219,6 +229,7 @@ test('2. PBOS Internal Workflows #1, #2, #7 & Offline POS Sync with strict dupli
   });
   assert.equal(offlineSync.syncedCount, 1);
   assert.equal(offlineSync.duplicateSkippedCount, 1);
+  assert.ok(offlineSync.acknowledgments.some(a=>a.status==='rejected'&&a.code==='CHECKOUT_REPLAY_CONFLICT'));
   assert.equal((await getPbosOperationalState('valayapatty-main')).analytics.totalBills, 2);
 
   // Shift closing records blind cashier submission + variance
