@@ -95,6 +95,8 @@ export type PbosWhatsappReceiptStatus =
   | 'skipped_no_opt_in';
 
 export interface PbosBillRecord {
+  /** Legacy records may lack verified organisation ownership. */
+  orgId?: string;
   costingStatus?: 'complete' | 'incomplete';
   commercialSale?: Sale;
   inventoryAllocations?: Array<{ ingredientCode: string; lotId: string; quantity: number; unitCostInr: number; purchasedAt: string; expiryDate: string }>;
