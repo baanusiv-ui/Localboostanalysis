@@ -59,7 +59,7 @@ export function useCanonicalPos(outletId: string, role: WorkspaceRole) {
       await vault.enqueue(payload); captured = true; setPendingCount((await vault.list()).length);
       if (!navigator.onLine) return { ok: false, queued: true, error: 'Payment capture encrypted on this device; synchronize before issuing a receipt.' };
       const result = await run<any>('/bills', payload);
-      if (!result.bill?.billId || result.bill.idempotencyKey !== payload.idempotencyKey || result.bill.outletId !== outletId) throw new Error('Durable acknowledgment missing; encrypted record retained.');
+      if (!result.bill?.billId || result.bill.idempotencyKey !== payload.idempotencyKey || result.bill.outletId !== outletId || result.bill.orgId !== payload.orgId || result.bill.paymentStatus !== 'confirmed' || result.bill.commercialSale?.paymentStatus !== 'PAID' || result.bill.commercialSale?.cashierUid !== uid) throw new Error('Durable acknowledgment missing; encrypted record retained.');
       await vault.acknowledge([{ idempotencyKey: payload.idempotencyKey, status: 'committed', billId: result.bill.billId }], [payload.idempotencyKey]);
       setPendingCount((await vault.list()).length); await refresh();
       return { ok: true, sale: result.bill.commercialSale as Sale };

@@ -1879,6 +1879,7 @@ export async function syncOfflineBillsBatch(params: {
       whatsappDispatcher: params.whatsappDispatcher,
       idToken: params.idToken,
     });
+    if(offlineBill.paymentStatus==='confirmed'&&(res.bill.paymentStatus!=='confirmed'||(offlineBill.commercial&&res.bill.commercialSale?.paymentStatus!=='PAID')))throw new PbosPersistenceError('OFFLINE_PAYMENT_STATE_CONFLICT','Original bill is not a confirmed sale; retain capture for reconciliation.',409);
     if (res.duplicate) duplicateSkippedCount += 1;
     else syncedCount += 1;
     bills.push(res.bill);
