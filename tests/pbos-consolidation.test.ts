@@ -136,7 +136,8 @@ test('1. PBOS 7-role RBAC & outlet isolation block cashiers from finance and cus
     requestedOutletId: 'salem-branch-2',
     assignedOutletIds: ['valayapatty-main'],
   });
-  assert.equal(allowedOwnerOutlet.allowed, true);
+  assert.equal(allowedOwnerOutlet.allowed, false);
+  assert.equal(verifyOutletAccess({ role: 'owner', requestedOutletId: 'salem-branch-2', authorizedOutletIds: ['salem-branch-2'] }).allowed, true);
 });
 
 test('2. PBOS Internal Workflows #1, #2, #7 & Offline POS Sync with strict duplicate prevention', async () => {
