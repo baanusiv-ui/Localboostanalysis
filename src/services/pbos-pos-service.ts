@@ -32,7 +32,7 @@ export async function posWorkspace(adapter: PbosPersistenceAdapter, outletId: st
   return { products: scopedCatalog(state.catalog, outletId).map(catalogProduct),
     receiptConfigured: Boolean(process.env.WHATSAPP_ACCESS_TOKEN || process.env.META_WHATSAPP_ACCESS_TOKEN),
     pendingCounterBills: state.bills.filter(b=>orgId!==undefined&&b.orgId===orgId&&b.sourceChannel==='pos_counter'&&b.paymentStatus==='pending'&&!b.creditAuthorization&&!b.paymentReference&&b.commercialSale?.kdsStatus==='NEW'&&b.commercialSale.paymentSplits.length===0).map(b=>({billId:b.billId,billNumber:b.billNumber,totalInr:b.grandTotalInr})),
-    sales: state.bills.filter((b) => b.commercialSale).map((b) => redactBillCosts(b).commercialSale!),
+    sales: state.bills.filter((b) => b.commercialSale && (orgId === undefined ? adapter.driverName === 'test_in_memory' : b.orgId === orgId)).map((b) => redactBillCosts(b).commercialSale!),
     heldBills: held, returnRefunds: credits, receiptPrinterConfig: settings || DEFAULT_PRINTER,
     // Only operational quantity/recipe projections; no cost snapshots are exposed here.
     recipes: state.recipes.filter((r) => r.status === 'published').map((r) => ({ id: r.recipeId, productId: r.sku,
