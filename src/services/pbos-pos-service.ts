@@ -23,7 +23,7 @@ export function redactBillCosts(bill: PbosBillRecord): PbosBillRecord {
   const { inventoryAllocations, ...safe } = bill;
   return { ...safe, commercialSale: { ...sale, items } as Sale };
 }
-export async function posWorkspace(adapter: PbosPersistenceAdapter, outletId: string) {
+export async function posWorkspace(adapter: PbosPersistenceAdapter, outletId: string, orgId?:number) {
   const state = await getPbosOperationalState(outletId, { adapter });
   const repository = new PbosPosRepository(adapter, outletId);
   const [held, credits, settings] = await Promise.all([
@@ -31,6 +31,7 @@ export async function posWorkspace(adapter: PbosPersistenceAdapter, outletId: st
   ]);
   return { products: scopedCatalog(state.catalog, outletId).map(catalogProduct),
     receiptConfigured: Boolean(process.env.WHATSAPP_ACCESS_TOKEN || process.env.META_WHATSAPP_ACCESS_TOKEN),
+    pendingCounterBills: state.bills.filter(b=>orgId!==undefined&&b.orgId===orgId&&b.sourceChannel==='pos_counter'&&b.paymentStatus==='pending'&&!b.creditAuthorization&&!b.paymentReference&&b.commercialSale?.kdsStatus==='NEW'&&b.commercialSale.paymentSplits.length===0).map(b=>({billId:b.billId,billNumber:b.billNumber,totalInr:b.grandTotalInr})),
     sales: state.bills.filter((b) => b.commercialSale).map((b) => redactBillCosts(b).commercialSale!),
     heldBills: held, returnRefunds: credits, receiptPrinterConfig: settings || DEFAULT_PRINTER,
     // Only operational quantity/recipe projections; no cost snapshots are exposed here.

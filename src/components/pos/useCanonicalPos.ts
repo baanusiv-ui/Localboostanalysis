@@ -16,6 +16,8 @@ export function useCanonicalPos(outletId: string, role: WorkspaceRole) {
   const uid = auth.currentUser?.uid;
   const loadGeneration = useRef(0);
   const captureInFlight = useRef(false);
+  const cancellationInFlight=useRef(false);
+  const [cancelling,setCancelling]=useState(false);
   const holdAttempt = useRef<{ fingerprint: string; id: string } | null>(null);
   const vault = useMemo(() => uid ? new EncryptedOfflineBillQueue(uid, outletId) : null, [uid, outletId]);
   const refresh = useCallback(async () => {
@@ -70,7 +72,15 @@ export function useCanonicalPos(outletId: string, role: WorkspaceRole) {
       return { ...fail(err), queued: captured };
     } finally { captureInFlight.current = false; }
   };
-  return { snapshot, loading, error, notice, pendingCount, refresh, sync, completePosSale, actorKey: `${uid}:${snapshot?.orgId}:${outletId}`,
+  const canCancelPending=hasPbosPermission(role,'billing:create')&&['owner','manager','cashier'].includes(role);
+  const cancelPending=async(id:string)=>{
+    if(!canCancelPending||cancellationInFlight.current)return false;
+    cancellationInFlight.current=true;setCancelling(true);setError('');
+    try{await run('/bills/'+encodeURIComponent(id)+'/cancel-pending',{});setNotice('Unpaid bill cancelled. Reserved stock and held cart released.');await refresh();return true;}
+    catch(err){fail(err);return false;}
+    finally{cancellationInFlight.current=false;setCancelling(false);}
+  };
+  return { canCancelPending,cancelPending,cancelling,snapshot, loading, error, notice, pendingCount, refresh, sync, completePosSale, actorKey: `${uid}:${snapshot?.orgId}:${outletId}`,
     canRefund: hasPbosPermission(role, 'finance:reconcile'), selectedBranchId: outletId, language, setLanguage,
     ...(snapshot || {}), customers: [] as Array<{ id: string; phone: string; name: string; whatsappConsent: boolean }>,
     whatsappConfig: { enabled: snapshot?.receiptConfigured === true },

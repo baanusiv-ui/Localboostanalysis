@@ -259,7 +259,7 @@ pbosProtectedRouter.post('/pos/bank-match', requirePbosPermission('finance:recon
 });
 
 pbosProtectedRouter.get('/pos/workspace', requirePbosPermission('billing:read'), async (req: AuthRequest, res) => {
-  try { res.json({ ...await posWorkspace(resolvePbosPersistenceAdapter(req.idToken), req.outletId!), orgId: req.organisationId }); }
+  try { res.json({ ...await posWorkspace(resolvePbosPersistenceAdapter(req.idToken), req.outletId!, req.organisationId), orgId: req.organisationId }); }
   catch (err: any) { res.status(resolveRouteErrorStatus(err, 503)).json({ error: err.message, code: err.code }); }
 });
 pbosProtectedRouter.post('/pos/held', requirePbosPermission('billing:create'), async (req: AuthRequest, res) => {

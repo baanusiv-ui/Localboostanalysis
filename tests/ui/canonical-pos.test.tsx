@@ -407,3 +407,10 @@ test('native refund versus blind close race cannot debit a closed drawer or omit
  if(note)expect(note.cashShiftId).toBe(shift.id);
  const journal=await adapter.queryDocs<any>(C.journalEntries);for(const row of journal)expect(row.data.totalDebitPaise).toBe(row.data.totalCreditPaise);
 });
+
+test('pending cancellation endpoint rejects accountant and foreign outlet requests',async()=>{
+ for(const [token,outlet] of [['finance-fixture-token','valayapatty-main'],['controlled-fixture-token','other-outlet']]){
+  const response=await nodeFetch(base+'/api/v1/pbos/bills/nonexistent/cancel-pending',{method:'POST',headers:{Authorization:'Bearer '+token,'X-Outlet-Id':outlet,'Content-Type':'application/json'},body:'{}'});
+  expect(response.status).toBe(403);
+ }
+});
