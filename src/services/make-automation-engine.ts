@@ -2402,7 +2402,8 @@ class MakeDaily6AmScheduler {
           restaurantId: 1,
         });
       } catch {
-        // Silent in environments without GEMINI_API_KEY or Firebase Admin creds
+        // Avoid logging credentials or provider response bodies.
+        console.error('[make-scheduler] Daily content check failed; retry on next tick.');
       } finally {
         this.running = false;
       }
@@ -2411,6 +2412,7 @@ class MakeDaily6AmScheduler {
       void runTick();
     }, 10 * 60 * 1000);
     this.timer.unref?.();
+    void runTick();
   }
 
   stop() {
