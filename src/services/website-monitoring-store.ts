@@ -3,7 +3,8 @@ import type {PbosPersistenceAdapter} from './pbos-firestore-store.ts';
 import type {WebsiteMonitorJob} from '../config/websiteMonitoringSchedule.ts';
 export const MONITOR_COLLECTION='pbosWebsiteMonitorRuns';
 export interface MonitorScope {organizationId:string;outletId:string;websiteId:string}
-type Run={scope:MonitorScope;key:string;job:WebsiteMonitorJob;status:'running'|'completed'|'failed';token:string;attempt:number;leaseUntil:number;updatedAt:number;result?:{score:number|null;available:boolean|null}};
+export type MonitorResult={score:number|null;available:boolean|null;measurements?:import('../config/pageSpeedEvidence.ts').PageSpeedMeasurement[]};
+type Run={scope:MonitorScope;key:string;job:WebsiteMonitorJob;status:'running'|'completed'|'failed';token:string;attempt:number;leaseUntil:number;updatedAt:number;result?:MonitorResult};
 function id(scope:MonitorScope,key:string){
  if(![scope.organizationId,scope.outletId,scope.websiteId].every(v=>typeof v==='string'&&v.trim())||!/^\d{4}-\d{2}-\d{2}:(availability|performance|summary)$/.test(key))throw new Error('Invalid monitor scope or key');
  return createHash('sha256').update(JSON.stringify([scope.organizationId,scope.outletId,scope.websiteId,key])).digest('hex');

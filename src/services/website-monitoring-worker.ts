@@ -1,12 +1,14 @@
 import type {PbosPersistenceAdapter} from './pbos-firestore-store.ts';
-import {claimMonitorRun,finishMonitorRun,type MonitorScope} from './website-monitoring-store.ts';
+import {claimMonitorRun,finishMonitorRun,type MonitorScope,type MonitorResult} from './website-monitoring-store.ts';
 import {dueWebsiteMonitorJobs,type WebsiteMonitorJob} from '../config/websiteMonitoringSchedule.ts';
 export interface MonitorProvider {
- measure(scope:MonitorScope,job:WebsiteMonitorJob,signal:AbortSignal):Promise<{score:number|null;available:boolean|null}>;
+ supportedJobs?:readonly WebsiteMonitorJob[];
+ measure(scope:MonitorScope,job:WebsiteMonitorJob,signal:AbortSignal):Promise<MonitorResult>;
 }
 export async function runWebsiteMonitoring(store:PbosPersistenceAdapter,scope:MonitorScope,provider:MonitorProvider,clock:()=>number=Date.now){
  const outcomes:{key:string;status:'skipped'|'completed'|'failed'|'lease-lost'}[]=[];
  for(const {key,job} of dueWebsiteMonitorJobs(new Date(clock()))){
+  if(provider.supportedJobs&&!provider.supportedJobs.includes(job)){outcomes.push({key,status:'skipped'});continue;}
   const claim=await claimMonitorRun(store,scope,key,job,clock());
   if(!claim){outcomes.push({key,status:'skipped'});continue;}
   const controller=new AbortController();
