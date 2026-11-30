@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { summarizeTechnicalAudit } from '../../config/technicalGrowthAudit';
 import { localProfileReadiness } from '../../config/growthProfileEvidence';
 import { GROWTH_DISCIPLINES } from '../../config/growthDisciplines';
 import { apiRequest, type DataIntelligenceOverviewResponse } from '../../lib/api';
@@ -16,6 +17,7 @@ export default function GrowthOverview({restaurantId}:{restaurantId:number}) {
  },[restaurantId,preset]);
  const d=data?.deterministic;
  const local=localProfileReadiness(d?.gbp);
+ const technical=summarizeTechnicalAudit([]);
  const metrics=[['Website users',d?.kpis.websiteTrafficUsers],['GBP interactions',d?.kpis.gbpTotalInteractions],['Meta reach',d?.kpis.metaTotalReach],['Average customer rating',d?.kpis.customerAverageRating]] as const;
  return <section className="space-y-4" aria-labelledby="growth-heading">
  <h2 id="growth-heading" className="text-xl font-semibold">Digital Growth Intelligence</h2>
@@ -36,6 +38,7 @@ export default function GrowthOverview({restaurantId}:{restaurantId:number}) {
  {!d.ga4.searchConsoleConnected&&<li>Search Console data is not available in this service; verify indexing and search performance separately.</li>}
  </ul>}
  </section>
+ <details className="rounded-xl border p-4"><summary className="font-semibold">Technical website audit checklist</summary><p className="text-sm">Evidence coverage: {technical.measured}/{technical.total}. No website audit provider is connected to this checklist.</p><ul className="space-y-1">{technical.checks.map(c=><li key={c.check} className="flex justify-between"><span>{c.check}</span><span>Not measured</span></li>)}</ul></details>
  <p>Analytics above use the existing Data Intelligence service. Individual discipline readiness requires separate verified audit evidence.</p>
  <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
  {GROWTH_DISCIPLINES.map(([name,group])=><article key={name} className="rounded-xl border p-4"><h3 className="font-semibold">{name}</h3><p className="text-sm capitalize">{group}</p><p className="mt-2 text-sm">{name==='LSEO'&&local?`GBP completeness: ${local.completeness}% · Full-completeness check: ${local.score===100?'Passed':'Not passed'} · ${local.observedAt.slice(0,10)}`:'Discipline audit evidence not yet available'}</p>{name==='LSEO'&&local&&<p className="text-xs">One profile check only; not an overall local SEO score.</p>}</article>)}
