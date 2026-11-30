@@ -45,20 +45,13 @@ export const ROUTE_REGISTRY: Record<string, RouteRegistryEntry> = {
     mappedComponents: ['EcosystemConnectionsModule'],
   },
 
-  // 2. Billing (3)
+  // 2. Billing (2)
   'billing:pos_counter': {
     routeId: 'billing:pos_counter',
     section: 'billing',
     subTab: 'pos_counter',
     label: 'POS Billing & Bill QR',
     mappedComponents: ['CanonicalPosBillingModule', 'OriginalPosBilling'],
-  },
-  'billing:falooda_pos': {
-    routeId: 'billing:falooda_pos',
-    section: 'billing',
-    subTab: 'falooda_pos',
-    label: 'Specialty Counter POS',
-    mappedComponents: ['FaloodaPosModule'],
   },
   'billing:device_sync': {
     routeId: 'billing:device_sync',
