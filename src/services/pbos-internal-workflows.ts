@@ -112,7 +112,9 @@ export interface PbosBillRecord {
   orderId: string | null;
   sourceChannel: 'pos_counter' | 'pos_offline' | 'website' | 'whatsapp';
   paymentMode: 'upi' | 'cash' | 'card' | 'split';
-  paymentStatus: 'confirmed' | 'pending' | 'refunded';
+  paymentStatus: 'confirmed' | 'pending' | 'refunded' | 'cancelled';
+  cancelledAt?: string;
+  heldBillId?: string;
   paymentReference?: string | null;
   confirmedAt?: string | null;
   customerName: string;
@@ -1322,6 +1324,7 @@ export async function recordBillAndRunWorkflows(params: {
       createdAt: nowIso,
       offlineCreatedAt: params.offlineCreatedAt || null,
       inventoryAllocations: allocations,
+      ...(params.commercial?.heldBillId ? {heldBillId:params.commercial.heldBillId}:{}),
       costingStatus: lines.every((line) => recipeBySku.get(line.sku)?.status === 'published' && recipeBySku.get(line.sku)!.bomIngredients.length > 0) ? 'complete' : 'incomplete',
     };
     if (commercial) {
@@ -2917,4 +2920,47 @@ export async function seedInactiveCustomerForTest(params: {
   };
   await adapter.setDoc(C.loyaltyCustomers, customerKey, profile);
   return profile;
+}
+
+/** Internal counter cancellation. Only unpaid, unprepared bills may release reserved stock. */
+export async function cancelPendingCounterBill(adapter:PbosPersistenceAdapter,scope:{orgId:number;outletId:string;uid:string},billId:string){
+ return adapter.runTransaction(async tx=>{
+  const fail=(message:string):never=>{throw new PbosPersistenceError('PENDING_CANCEL_CONFLICT',message,409);};
+  const bill=await tx.get<PbosBillRecord>(C.bills,billId);
+  if(!bill||bill.orgId!==scope.orgId||bill.outletId!==scope.outletId||bill.sourceChannel!=='pos_counter')return fail('Scoped counter bill required.');
+  if(bill.paymentStatus==='cancelled')return bill;
+  const sale=bill.commercialSale;
+  if(bill.paymentStatus!=='pending'||bill.creditAuthorization||!sale||sale.kdsStatus!=='NEW'||sale.paymentSplits.length||bill.paymentReference)return fail('Only unpaid and unprepared counter bills may be cancelled.');
+  if(await tx.get(C.gstRegisters,billId)||await tx.get(C.journalEntries,'je_sale_'+billId))return fail('Posted sale requires reconciliation.');
+  const order=bill.orderId?await tx.get<PbosOrderRecord>(C.orders,bill.orderId):null;
+  if(!order||order.outletId!==scope.outletId||order.linkedBillId!==billId||order.status!=='requested')return fail('Order is not an unprepared pending order.');
+  const held=bill.heldBillId?await tx.get<any>(C.heldBills,bill.heldBillId):null;
+  if(bill.heldBillId&&(!held||held.outletId!==scope.outletId||held.billId!==billId||held.status!=='billed'))return fail('Held bill requires reconciliation.');
+  const now=new Date().toISOString();
+  const batches=new Map<string,PbosInventoryBatch>();
+  for(const allocation of bill.inventoryAllocations||[]){
+   const id=inventoryDocId(scope.outletId,allocation.ingredientCode);
+   const existing=batches.get(id)||await tx.get<PbosInventoryBatch>(C.inventory,id);
+   if(!existing||existing.outletId!==scope.outletId||existing.ingredientCode!==allocation.ingredientCode||!Number.isFinite(allocation.quantity)||allocation.quantity<=0||!Number.isSafeInteger(allocation.consumedValuePaise)||allocation.consumedValuePaise!<0)return fail('Original stock allocation requires reconciliation.');
+   const batch=structuredClone(existing);
+   const lot=batch.lots.find(l=>l.lotId===allocation.lotId);
+   if(lot){
+    if(lot.unitCostInr!==allocation.unitCostInr||lot.expiryDate!==allocation.expiryDate||lot.purchasedAt!==allocation.purchasedAt)return fail('Original lot metadata differs.');
+    lot.remainingValuePaise=sumPaise([lot.remainingValuePaise??calculateBatchCostPaise(lot.quantity,lot.unitCostInr),allocation.consumedValuePaise!]);
+    lot.quantity=scaledToQuantity(quantityToScaled(lot.quantity)+quantityToScaled(allocation.quantity));
+   }else{
+    const {ingredientCode,consumedValuePaise,...original}=allocation;
+    batch.lots.push({...original,remainingValuePaise:consumedValuePaise});
+   }
+   batch.totalQuantity=batch.lots.filter(l=>!l.expiryDate||l.expiryDate.slice(0,10)>=now.slice(0,10)).reduce((sum,l)=>sum+l.quantity,0);
+   batch.updatedAt=now;batches.set(id,batch);
+  }
+  const cancelled:PbosBillRecord={...bill,paymentStatus:'cancelled',cancelledAt:now,commercialSale:{...sale,kdsStatus:'CANCELLED'}};
+  for(const [id,batch] of batches)tx.set(C.inventory,id,batch);
+  if(held)tx.set(C.heldBills,bill.heldBillId!,{...held,status:'held',billId:null,updatedAt:now});
+  tx.set(C.orders,order.orderId,{...order,status:'cancelled',updatedAt:now,statusHistory:[...order.statusHistory,{status:'cancelled',at:now}]});
+  tx.set(C.bills,billId,cancelled);
+  tx.create(C.stockMovements,'pending_cancel_'+billId,{outletId:scope.outletId,orgId:scope.orgId,billId,kind:'pending_reservation_release',allocations:bill.inventoryAllocations||[],recordedByUid:scope.uid,createdAt:now});
+  return cancelled;
+ });
 }

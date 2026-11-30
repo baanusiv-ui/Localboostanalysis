@@ -202,3 +202,17 @@ test('counter applied tenders reject overflow, malformed arrays and pending over
  assert.equal(priceCommercialCheckout([row(product)],{...checkout,tenders:[{method:'CASH',amountPaise:2000}]},false).payment.paidPaise,2000);
  assert.throws(()=>priceCommercialCheckout([row(product)],checkout,true));
 });
+
+test('unpaid counter cancellation is atomic, replay safe and cannot be confirmed',async()=>{
+ const adapter=await fixture();
+ const base=bill('cancel-unpaid');
+ const pending=await recordBillAndRunWorkflows({...base,adapter,orgId:1,sourceChannel:'pos_counter',paymentStatus:'pending',commercial:{...base.commercial,tenders:[]}});
+ const {cancelPendingCounterBill}=await import('../src/services/pbos-internal-workflows.ts');
+ const scope={orgId:1,outletId:'valayapatty-main',uid:'cashier-a'};
+ const cancelled=await cancelPendingCounterBill(adapter,scope,pending.bill.billId);
+ assert.equal(cancelled.paymentStatus,'cancelled');
+ assert.equal((await cancelPendingCounterBill(adapter,scope,pending.bill.billId)).cancelledAt,cancelled.cancelledAt);
+ await assert.rejects(confirmBillPayment({adapter,billId:pending.bill.billId,tenders:base.commercial.tenders}));
+ assert.equal((await adapter.queryDocs(C.journalEntries)).length,0);
+ assert.equal((await adapter.queryDocs(C.gstRegisters)).length,0);
+});
