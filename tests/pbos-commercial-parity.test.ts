@@ -216,3 +216,17 @@ test('unpaid counter cancellation is atomic, replay safe and cannot be confirmed
  assert.equal((await adapter.queryDocs(C.journalEntries)).length,0);
  assert.equal((await adapter.queryDocs(C.gstRegisters)).length,0);
 });
+
+test('cancelled pending checkout reopens held cart for a fresh paid checkout',async()=>{
+ const adapter=await fixture();
+ const held=await holdCart(adapter,'valayapatty-main','cashier-a',{id:'held-cancel',label:'Counter',orderType:'DINE_IN',discountPercent:0,lines:[{productId:product.id,qty:1,modifierIds:[]}]});
+ const base=bill('held-pending',held.id);
+ const pending=await recordBillAndRunWorkflows({...base,adapter,orgId:1,sourceChannel:'pos_counter',paymentStatus:'pending',commercial:{...base.commercial,tenders:[]}});
+ const {cancelPendingCounterBill}=await import('../src/services/pbos-internal-workflows.ts');
+ await cancelPendingCounterBill(adapter,{orgId:1,outletId:'valayapatty-main',uid:'cashier-a'},pending.bill.billId);
+ assert.equal((await adapter.getDoc<any>(C.heldBills,held.id))?.status,'held');
+ const paid=await recordBillAndRunWorkflows({...bill('held-paid-after-cancel',held.id),adapter,orgId:1});
+ assert.equal(paid.bill.paymentStatus,'confirmed');
+ assert.equal((await adapter.getDoc<any>(C.heldBills,held.id))?.billId,paid.bill.billId);
+ assert.equal((await adapter.queryDocs(C.gstRegisters)).length,1);
+});

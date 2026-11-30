@@ -2956,9 +2956,16 @@ export async function cancelPendingCounterBill(adapter:PbosPersistenceAdapter,sc
    batch.updatedAt=now;batches.set(id,batch);
   }
   const cancelled:PbosBillRecord={...bill,paymentStatus:'cancelled',cancelledAt:now,commercialSale:{...sale,kdsStatus:'CANCELLED'}};
+  const allBills=(await tx.list<PbosBillRecord>(C.bills,{field:'outletId',value:scope.outletId})).map(r=>r.data);
+  const allOrders=(await tx.list<PbosOrderRecord>(C.orders,{field:'outletId',value:scope.outletId})).map(r=>r.data);
+  const cancelledOrder:PbosOrderRecord={...order,status:'cancelled',updatedAt:now,statusHistory:[...order.statusHistory,{status:'cancelled',at:now}]};
+  const shift=sale.shiftId?await tx.get<any>(C.shifts,sale.shiftId):null;
+  if(sale.shiftId&&(!shift||shift.orgId!==scope.orgId||shift.outletId!==scope.outletId||shift.status!=='OPEN'))return fail('Original drawer requires reconciliation.');
   for(const [id,batch] of batches)tx.set(C.inventory,id,batch);
+  if(shift)tx.set(C.shifts,sale.shiftId,{...shift,ledgerRevision:(shift.ledgerRevision||0)+1});
+  tx.set(C.analytics,scope.outletId,computeAnalyticsSnapshot(scope.outletId,allBills.map(b=>b.billId===billId?cancelled:b),allOrders.map(o=>o.orderId===order.orderId?cancelledOrder:o)));
   if(held)tx.set(C.heldBills,bill.heldBillId!,{...held,status:'held',billId:null,updatedAt:now});
-  tx.set(C.orders,order.orderId,{...order,status:'cancelled',updatedAt:now,statusHistory:[...order.statusHistory,{status:'cancelled',at:now}]});
+  tx.set(C.orders,order.orderId,cancelledOrder);
   tx.set(C.bills,billId,cancelled);
   tx.create(C.stockMovements,'pending_cancel_'+billId,{outletId:scope.outletId,orgId:scope.orgId,billId,kind:'pending_reservation_release',allocations:bill.inventoryAllocations||[],recordedByUid:scope.uid,createdAt:now});
   return cancelled;
