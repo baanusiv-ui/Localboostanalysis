@@ -37,6 +37,8 @@ function invokeMiddleware(
     headers: {},
     query: {},
     body: {},
+    organisationId: 500,
+    authorizedOutletIds: ['valayapatty-main'],
     ...reqOverrides,
   } as AuthRequest;
   const res = {
@@ -423,4 +425,7 @@ test('7. Growth RBAC denies customer & cashier, fails closed without outlet memb
     true
   );
   assert.equal(invokeMiddleware(manageMw, { memberRole: 'owner' }).nextCalled, true);
+  assert.equal(invokeMiddleware(manageMw, { memberRole: 'owner', authorizedOutletIds: [] }).statusCode, 403);
+  assert.equal(invokeMiddleware(readMw, { memberRole: 'viewer', assignedOutletIds: ['valayapatty-main'], authorizedOutletIds: [] }).statusCode, 403);
+  assert.equal(invokeMiddleware(manageMw, { memberRole: 'marketing_staff', assignedOutletIds: ['valayapatty-main'], authorizedOutletIds: ['other-outlet'] }).statusCode, 403);
 });
