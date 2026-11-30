@@ -3,9 +3,12 @@
   "private": true,
   "version": "0.0.0",
   "type": "module",
+  "engines": {
+    "node": "24.x"
+  },
   "scripts": {
     "dev": "tsx server.ts",
-    "start": "node server.ts",
+    "start": "node --import tsx server.ts",
     "build": "vite build",
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
@@ -16,6 +19,7 @@
     "test:ui": "firebase emulators:exec --config firebase.emulator.json --project demo-pbos-parity --only firestore \"vitest run --config vitest.ui.config.ts\"",
     "test:original-pos": "vitest run --config vitest.original.config.ts",
     "test:emulator": "firebase emulators:exec --config firebase.emulator.json --project demo-pbos-parity --only firestore \"tsx --test tests/emulator/pbos-firestore.test.ts\"",
+    "test": "firebase emulators:exec --config firebase.emulator.json --project demo-pbos-parity --only auth,firestore \"node scripts/run-full-regression.mjs\"",
     "test:scheduler": "tsx --test tests/pbos-make-scheduler-resilience.test.ts"
   },
   "dependencies": {
@@ -37,6 +41,7 @@
     "motion": "^12.23.24",
     "pg": "^8.23.1",
     "qrcode": "^1.5.4",
+    "tsx": "^4.21.0",
     "react": "^19.0.1",
     "react-dom": "^19.0.1",
     "recharts": "^3.10.1",
@@ -57,7 +62,6 @@
     "firebase-tools": "^15.37.0",
     "jsdom": "^31.0.1",
     "tailwindcss": "^4.3.3",
-    "tsx": "^4.21.0",
     "typescript": "^7.0.2",
     "vite-plugin-pwa": "^2.0.0",
     "vitest": "^5.1.2"
