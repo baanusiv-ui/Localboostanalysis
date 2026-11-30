@@ -359,7 +359,9 @@ test('Bank reconciliation CSV parsing, PG fee deduction, reversible matching & G
   assert.equal(stmts.profitAndLoss.operatingExpenses.marketingPaise, 2000);
 
   // Revert bank match
-  const reverted = await revertBankMatch(adapter, OUTLET_ID, 'manager-1', txRow.id, 'Wrong settlement batch matched');
+  await assert.rejects(revertBankMatch(adapter, {...owner, orgId:12}, txRow.id, 'Cross tenant reversal'));
+  await assert.rejects(revertBankMatch(adapter, scope('manager-1','manager'), txRow.id, 'Unauthorized reversal'));
+  const reverted = await revertBankMatch(adapter, owner, txRow.id, 'Wrong settlement batch matched');
   assert.equal(reverted.status, 'UNMATCHED');
 
   stmts = await getFinancialStatements(adapter, owner);
@@ -368,6 +370,7 @@ test('Bank reconciliation CSV parsing, PG fee deduction, reversible matching & G
   assert.equal(stmts.balanceSheet.currentAssets.bankAccountPaise, 0);
 
   // Issue refund on another sale to verify credit note in GST report
+  await openShift(adapter, scope('c1','cashier'), {cashierUid:'c1', cashierName:'Fixture cashier', deviceId:'fixture-refund', openingCashPaise:0, openingPettyCashPaise:0, configuredPettyFloatPaise:0});
   const sale2 = await recordBillAndRunWorkflows({
     adapter,
     orgId: ORG_ID,
@@ -390,14 +393,16 @@ test('Bank reconciliation CSV parsing, PG fee deduction, reversible matching & G
     billId: sale2.bill.billId,
     reason: 'Wrong order',
     refundMethod: 'CASH',
-  });
+  }, ORG_ID);
 
-  const gstReport = await getGstComplianceReport(adapter, { outletId: OUTLET_ID });
-  assert.equal(gstReport.gstr1.b2cSmallInvoicesCount, 2);
+  const gstReport = await getGstComplianceReport(adapter, owner);
+  assert.equal(gstReport.gstr1.invoiceCount, 2);
   assert.equal(gstReport.gstr1.creditNotesCount, 1);
   // Net taxable + tax across both sales minus refund should equal sale1 total (100000 paise)
   assert.equal(gstReport.gstr1.totalInvoiceValuePaise, 100000);
-  assert.equal(gstReport.gstr1.hsnSummary[0].hsn, '2106');
+  assert.equal(gstReport.gstr1.classificationStatus, 'UNVERIFIED');
+  assert.equal(gstReport.filingReady, false);
+  assert.equal(gstReport.gstr1.totalCgstPaise + gstReport.gstr1.totalSgstPaise, gstReport.gstr1.totalTaxPaise);
 
   // Verify CSV exports
   const gstr1Csv = generateFinanceCsvExport('gstr1', gstReport);
