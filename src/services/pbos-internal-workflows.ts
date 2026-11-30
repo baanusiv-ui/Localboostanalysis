@@ -111,7 +111,7 @@ export interface PbosBillRecord {
   billNumber: string;
   outletId: string;
   orderId: string | null;
-  sourceChannel: 'pos_counter' | 'pos_offline' | 'website' | 'whatsapp';
+  sourceChannel: 'pos_counter' | 'pos_offline' | 'website' | 'whatsapp' | 'falooda_pos';
   paymentMode: 'upi' | 'cash' | 'card' | 'split';
   paymentStatus: 'confirmed' | 'pending' | 'refunded' | 'cancelled';
   cancelledAt?: string;
@@ -981,7 +981,7 @@ export async function recordBillAndRunWorkflows(params: {
   /** Internal verified finance context only; never bind from request JSON. */
   authorizedCredit?: { context:FinanceContext; customerId:string };
   orderId?: string | null;
-  sourceChannel?: 'pos_counter' | 'pos_offline' | 'website' | 'whatsapp';
+  sourceChannel?: 'pos_counter' | 'pos_offline' | 'website' | 'whatsapp' | 'falooda_pos';
   paymentMode: 'upi' | 'cash' | 'card' | 'split';
   paymentStatus?: 'confirmed' | 'pending';
   paymentReference?: string | null;
