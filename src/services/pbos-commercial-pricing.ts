@@ -80,3 +80,16 @@ export function priceCommercialCheckout(catalog: PbosMenuProductCatalogEntry[], 
   if (confirmed && ((totals.totalPaise > 0 && !payment.valid) || payment.paidPaise !== totals.totalPaise)) invalid('Applied tenders must equal the exact bill total.');
   return { totals, lines, payment, tenders };
 }
+
+/** Internal credit quote only. Authorization and exposure must be read and
+ * checked in the canonical billing transaction before posting any sale. */
+export function priceCommercialCreditCheckout(catalog:PbosMenuProductCatalogEntry[],request:CommercialCheckout,credit:{limitPaise:number;existingExposurePaise:number}){
+ const priced=priceCommercialCheckout(catalog,request,false);
+ const {totalPaise}=priced.totals;
+ const paid=priced.tenders.reduce((sum,t)=>sum+BigInt(t.amountPaise),0n);
+ if(!Number.isSafeInteger(credit.limitPaise)||credit.limitPaise<=0||!Number.isSafeInteger(credit.existingExposurePaise)||credit.existingExposurePaise<0)invalid('Invalid authorized credit limit or exposure.');
+ const outstanding=BigInt(totalPaise)-paid;
+ if(outstanding<=0n)invalid('Credit checkout requires a positive unpaid balance.');
+ if(BigInt(credit.existingExposurePaise)+outstanding>BigInt(credit.limitPaise))invalid('Customer credit limit exceeded.');
+ return {...priced,paidPaise:Number(paid),outstandingPaise:Number(outstanding)};
+}
