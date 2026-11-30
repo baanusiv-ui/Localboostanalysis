@@ -1,10 +1,5 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {dueWebsiteJobs,performanceDeterioration} from '../src/config/websiteMonitoringSchedule.ts';
-test('IST Monday schedule is disabled by default and filters completed jobs',()=>{
- const now=new Date('2026-11-30T00:30:00Z');
- assert.deepEqual(dueWebsiteJobs(now,new Set()),[]);
- assert.deepEqual(dueWebsiteJobs(now,new Set(),true).map(j=>j.id),['availability','pagespeed']);
- assert.deepEqual(dueWebsiteJobs(now,new Set(['2026-11-30:availability']),true).map(j=>j.id),['pagespeed']);
-});
-test('deterioration requires valid comparable scores',()=>{assert.equal(performanceDeterioration(null,50),null);assert.equal(performanceDeterioration(90,80)?.alert,true);assert.equal(performanceDeterioration(90,85)?.alert,false);});
+import {dueWebsiteMonitorJobs,performanceDeterioration} from '../src/config/websiteMonitoringSchedule.ts';
+test('IST schedule uses stable daily keys and Monday thresholds',()=>{assert.deepEqual(dueWebsiteMonitorJobs(new Date('2026-11-30T00:00:00Z')),[{job:'availability',key:'2026-11-30:availability'}]);assert.equal(dueWebsiteMonitorJobs(new Date('2026-11-30T01:30:00Z')).length,3);assert.equal(dueWebsiteMonitorJobs(new Date('2026-12-01T01:30:00Z')).length,1);});
+test('deterioration requires two valid comparable scores',()=>{assert.equal(performanceDeterioration(90,80),true);assert.equal(performanceDeterioration(90,81),false);assert.equal(performanceDeterioration(null,0),false);});
