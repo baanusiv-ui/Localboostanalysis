@@ -1,0 +1,7 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createInMemoryPbosAdapter} from '../src/services/pbos-firestore-store.ts';
+import {claimMonitorRun,finishMonitorRun} from '../src/services/website-monitoring-store.ts';
+const scope={organizationId:'org',outletId:'outlet',websiteId:'site'},key='2026-11-30:availability';
+test('concurrent claims are exclusive and completed jobs cannot repeat',async()=>{const store=createInMemoryPbosAdapter();const claims=await Promise.all([claimMonitorRun(store,scope,key,'availability',0),claimMonitorRun(store,scope,key,'availability',0)]);assert.equal(claims.filter(Boolean).length,1);const claim=claims.find(Boolean)!;assert.equal(await finishMonitorRun(store,scope,key,claim.token,1,{score:null,available:true}),true);assert.equal(await claimMonitorRun(store,scope,key,'availability',400000),null);assert.ok(await claimMonitorRun(store,{...scope,organizationId:'other'},key,'availability',400000));});
+test('expired worker cannot complete replacement claim',async()=>{const store=createInMemoryPbosAdapter();const a=(await claimMonitorRun(store,scope,key,'availability',0))!;const b=(await claimMonitorRun(store,scope,key,'availability',300001))!;assert.equal(b.attempt,2);assert.equal(await finishMonitorRun(store,scope,key,a.token,300002,{score:null,available:true}),false);assert.equal(await finishMonitorRun(store,scope,key,b.token,300002,null),true);assert.equal(await claimMonitorRun(store,scope,key,'availability',300003),null);});
