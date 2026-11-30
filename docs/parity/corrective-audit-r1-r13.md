@@ -11,3 +11,5 @@ R1: legacy sale journal now posts unpaid credit/partial balances to customer rec
 R2: legacy journal now fails closed on LOYALTY tender rather than inventing cash; regression test added. Existing discount calculation unchanged. Active caller compatibility, atomic points debit and refund restoration remain unverified. CI pending; not a complete R2 resolution.
 
 R7: canonical GET /finance/ledger uses getFinanceLedger, validates balanced scoped journals, filters IST business dates, reconciles GST and COGS, suppresses incomplete profitability. Corrected interest classification: account 6750 excluded from EBITDA and deducted from net profit, exposed as interestExpensePaise. UI compatibility and regression execution pending; legacy callers still require verification.
+
+R8: canonical approved SLM/WDV schedule retained. Reject completed schedules with unexplained remaining depreciable balance; retain existing zero-charge final true-up exception. Added focused regression cases. Historical period-gap provenance and legacy caller migration remain open. CI pending.

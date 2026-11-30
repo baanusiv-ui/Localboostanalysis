@@ -21,6 +21,7 @@ export function quoteAssetDepreciation(asset:{id:string;purchaseDate:string;purc
   const posted=(asset.depreciationPeriods||[]).map(monthIndex).filter(p=>p>=start).sort((a,b)=>a-b);
   if(posted.some((p,i)=>p!==start+i&&!(i===posted.length-1&&p===end)))throw new Error('Asset schedule has missing or duplicate periods');
   let next=posted.at(-1)===end?end+1:start+posted.length;const remaining=cost-accumulated-residual;
+  if(next>end && remaining>0n)throw new Error('Completed asset schedule retains an unexplained depreciable balance');
   if(next>end||remaining===0n)return null;
   let annual:bigint;
   if(s.method==='SLM')annual=roundRatio(cost-residual,BigInt(s.usefulLifeYears));
