@@ -1363,7 +1363,7 @@ export async function runDaily6AmIstContentCheck(params: {
       idempotencyKey: idemDocId, outletId, status: 'completed',
       contentQueueItemId: result.item.id, createdAt: new Date().toISOString(),
     });
-    if (current) tx.set(C.makeConfig, outletId, { ...current, lastDailyBatchIstDate: istDate, updatedAt: new Date().toISOString() });
+    tx.set(C.makeConfig, outletId, { ...(current ?? cfg), lastDailyBatchIstDate: istDate, updatedAt: new Date().toISOString() });
     return true;
   });
   if (!committed) return { executed: false, skippedReason: 'lease_lost_or_disabled', istDate };
