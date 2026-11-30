@@ -1,0 +1,32 @@
+name: PBOS integration audit
+on:
+  push:
+    branches: [pbos-integration-validation]
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Audit merge
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/pbos-audit"
+          report="$RUNNER_TEMP/pbos-audit"
+          git rev-parse HEAD > "$report/integration-head.txt"
+          target=94aef3e01a2a3ec4fe3a64aefa3244d8b80f828d
+          git rev-parse "$target" > "$report/feature-head.txt"
+          git -c user.name=Audit -c user.email=audit@example.invalid merge --no-commit --no-ff "$target" > "$report/merge.log" 2>&1 || true
+          git diff --name-only --diff-filter=U > "$report/conflicting-files.txt"
+          git ls-files -u > "$report/conflict-stages.txt"
+          git merge --abort || true
+          cat "$report/conflicting-files.txt"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pbos-integration-audit
+          path: ${{ runner.temp }}/pbos-audit
+          retention-days: 3
