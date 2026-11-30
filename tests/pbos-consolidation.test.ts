@@ -524,7 +524,7 @@ test('Canonical finance routes fail closed and use verified scope only', () => {
     const req={organisationId:101,outletId:'valayapatty-main',memberRole:'owner',user:{uid:'verified-owner'},body:{organisationId:999,outletId:'other'}} as unknown as AuthRequest;
     assert.throws(()=>canonicalFinanceContext(req), /not enabled/);
     process.env.PBOS_CANONICAL_FINANCE_ENABLED='1';
-    assert.throws(()=>canonicalFinanceContext({...req,organisationId:undefined}), /Verified finance scope/);
+    assert.throws(()=>canonicalFinanceContext({...req,organisationId:undefined} as unknown as AuthRequest), /Verified finance scope/);
     const c=canonicalFinanceContext(req);
     assert.equal(c.orgId,101);
     assert.equal(c.outletId,'valayapatty-main');
