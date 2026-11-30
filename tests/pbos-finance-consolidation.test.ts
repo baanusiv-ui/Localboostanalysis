@@ -10,13 +10,10 @@ import {
 } from '../src/services/pbos-internal-workflows.ts';
 import {
   openShift,
-  getOrCreateActiveShift,
   closeShift,
-  formatWhatsAppShiftClosingReport,
+  getCashierShift,
 } from '../src/services/pbos-shift-service.ts';
 import {
-  recordPettyCashExpense,
-  decidePettyCashExpense,
   recordDailyExpense,
   recordInvestmentTransaction,
   getGeneralLedger,
@@ -31,10 +28,14 @@ import {
   revertBankMatch,
   saveBankAccount,
 } from '../src/services/pbos-bank-reconciliation.ts';
+import { submitPettyExpense, decidePettyExpense } from '../src/services/pbos-shift-accounting.ts';
 import { refundCommercialBill } from '../src/services/pbos-pos-service.ts';
 import type { Product } from '../src/domain/pos/types/domain.ts';
 
 const OUTLET_ID = 'valayapatty-main';
+const ORG_ID = 11;
+const scope = (uid: string, role: string) => ({orgId: ORG_ID, outletId: OUTLET_ID, uid, role, assignedOutletIds: [OUTLET_ID], authorizedOutletIds: [OUTLET_ID]});
+const owner = scope('owner-1', 'owner');
 
 const sampleProduct: Product = {
   id: 'prod-paanagam-1',
@@ -90,9 +91,10 @@ test('Canonical multi-channel ledger consolidates Counter, Website & WhatsApp sa
   const adapter = await setupFixture();
 
   // Open an active shift first
-  const shift = await openShift(adapter, {
-    outletId: OUTLET_ID,
+  const shift = await openShift(adapter, scope('cashier-01', 'cashier'), {
     cashierUid: 'cashier-01',
+    deviceId: 'fixture-terminal',
+    configuredPettyFloatPaise: 200000,
     cashierName: 'Karthik',
     openingCashPaise: 300000,
     openingPettyCashPaise: 200000,
@@ -101,6 +103,7 @@ test('Canonical multi-channel ledger consolidates Counter, Website & WhatsApp sa
   // 1. Counter POS Sale (CASH ₹50 + Card ₹10 modifier = ₹60)
   const counterSale = await recordBillAndRunWorkflows({
     adapter,
+    orgId: ORG_ID,
     outletId: OUTLET_ID,
     sourceChannel: 'pos_counter',
     paymentMode: 'split',
@@ -121,12 +124,12 @@ test('Canonical multi-channel ledger consolidates Counter, Website & WhatsApp sa
   });
 
   assert.equal(counterSale.bill.commercialSale?.shiftId, shift.id);
-  assert.equal(counterSale.bill.shiftId, shift.id);
   assert.equal(counterSale.bill.commercialSale?.totalPaise, 6000);
 
   // 2. Website Order Sale
   const webSale = await recordBillAndRunWorkflows({
     adapter,
+    orgId: ORG_ID,
     outletId: OUTLET_ID,
     sourceChannel: 'website',
     paymentMode: 'upi',
@@ -140,6 +143,7 @@ test('Canonical multi-channel ledger consolidates Counter, Website & WhatsApp sa
   // 3. WhatsApp Order Sale
   const waSale = await recordBillAndRunWorkflows({
     adapter,
+    orgId: ORG_ID,
     outletId: OUTLET_ID,
     sourceChannel: 'whatsapp',
     paymentMode: 'cash',
@@ -153,6 +157,7 @@ test('Canonical multi-channel ledger consolidates Counter, Website & WhatsApp sa
   // 4. Idempotency check (replaying counterSale should NOT create duplicate bill/journals)
   const replaySale = await recordBillAndRunWorkflows({
     adapter,
+    orgId: ORG_ID,
     outletId: OUTLET_ID,
     sourceChannel: 'pos_counter',
     paymentMode: 'split',
@@ -175,7 +180,7 @@ test('Canonical multi-channel ledger consolidates Counter, Website & WhatsApp sa
   assert.equal((await adapter.queryDocs(C.bills)).length, 3);
 
   // Verify General Ledger balance
-  const gl = await getGeneralLedger(adapter, { outletId: OUTLET_ID });
+  const gl = await getGeneralLedger(adapter, owner);
   assert.equal(gl.trialBalance.balanced, true);
   assert.equal(gl.trialBalance.totalDebitPaise, gl.trialBalance.totalCreditPaise);
 });
@@ -184,9 +189,10 @@ test('Blind shift closing, denomination count, fixed petty cash float & replenis
   const adapter = await setupFixture();
 
   // 1. Open Shift with ₹3,000 sales float and ₹2,000 petty float
-  const shift = await openShift(adapter, {
-    outletId: OUTLET_ID,
+  const shift = await openShift(adapter, scope('cashier-02', 'cashier'), {
     cashierUid: 'cashier-02',
+    deviceId: 'fixture-terminal',
+    configuredPettyFloatPaise: 200000,
     cashierName: 'Priya',
     openingCashPaise: 300000,
     openingPettyCashPaise: 200000,
@@ -195,6 +201,7 @@ test('Blind shift closing, denomination count, fixed petty cash float & replenis
   // 2. Record ₹500 cash sale inside this shift
   await recordBillAndRunWorkflows({
     adapter,
+    orgId: ORG_ID,
     outletId: OUTLET_ID,
     sourceChannel: 'pos_counter',
     paymentMode: 'cash',
@@ -202,7 +209,6 @@ test('Blind shift closing, denomination count, fixed petty cash float & replenis
     idempotencyKey: 'shift-sale-1',
     createdByUid: 'cashier-02',
     createdByRole: 'cashier',
-    shiftId: shift.id,
     items: [{ sku: 'PG-001', qty: 10 }],
     commercial: {
       lines: [{ sku: 'PG-001', qty: 10 }],
@@ -213,24 +219,17 @@ test('Blind shift closing, denomination count, fixed petty cash float & replenis
   });
 
   // 3. Record ₹250 petty cash expense voucher and approve it
-  const voucher = await recordPettyCashExpense(adapter, {
-    outletId: OUTLET_ID,
+  const voucher = await submitPettyExpense(adapter, OUTLET_ID, 'cashier-02', {
+    id: 'fixture-voucher',
     shiftId: shift.id,
     category: 'Milk & Perishables',
     payee: 'Local Dairy',
     description: 'Emergency milk packets',
     amountPaise: 25000,
-    createdByUid: 'cashier-02',
-    createdByName: 'Priya',
-  });
+  }, ORG_ID);
   assert.equal(voucher.approvalStatus, 'PENDING');
 
-  const approved = await decidePettyCashExpense(adapter, {
-    outletId: OUTLET_ID,
-    expenseId: voucher.id,
-    decision: 'APPROVED',
-    approvedBy: 'Manager Siva',
-  });
+  const approved = await decidePettyExpense(adapter, OUTLET_ID, 'manager-1', voucher.id, true, ORG_ID);
   assert.equal(approved.approvalStatus, 'APPROVED');
 
   // 4. Close shift blindly:
@@ -238,49 +237,31 @@ test('Blind shift closing, denomination count, fixed petty cash float & replenis
   // Suppose cashier counts 7 x ₹500 notes = 350000 (exact)
   // Expected petty cash = 200000 - 25000 = 175000 (₹1,750)
   // Replenishment target = 200000 - 175000 = 25000 (₹250 internal transfer 1010 -> 1020)
-  const closingRes = await closeShift(adapter, {
-    shiftId: shift.id,
-    outletId: OUTLET_ID,
-    cashierUid: 'cashier-02',
-    denominations: { c500: 7, c200: 0, c100: 0, c50: 0, c20: 0, c10: 0, c5: 0, c2: 0, c1: 0 },
-    countedPettyCashPaise: 175000,
-    configuredPettyFloatPaise: 200000,
-  });
-
-  // Cashier view must strictly hide expected balances
-  assert.equal('expectedSalesCashPaise' in closingRes.cashierView, false);
-  assert.equal('expectedPettyCashPaise' in closingRes.cashierView, false);
-  assert.equal(closingRes.cashierView.cashVariancePaise, 0);
-  assert.equal(closingRes.cashierView.pettyCashVariancePaise, 0);
-  assert.equal(closingRes.cashierView.replenishmentPaise, 25000);
-
-  // Management report has full audit numbers
-  assert.equal(closingRes.managementReport.expectedSalesCashPaise, 350000);
-  assert.equal(closingRes.managementReport.cashSalesPaise, 50000);
-  assert.equal(closingRes.managementReport.approvedPettyExpensesPaise, 25000);
-  assert.equal(closingRes.managementReport.replenishmentPaise, 25000);
-
-  // Duplicate shift close must be blocked (409)
-  await assert.rejects(
-    closeShift(adapter, {
-      shiftId: shift.id,
-      outletId: OUTLET_ID,
-      cashierUid: 'cashier-02',
-      denominations: { c500: 7, c200: 0, c100: 0, c50: 0, c20: 0, c10: 0, c5: 0, c2: 0, c1: 0 },
-      countedPettyCashPaise: 175000,
-    }),
-    (err: any) => err.code === 'SHIFT_ALREADY_CLOSED'
-  );
-
-  // Check WhatsApp report formatting
-  const waText = formatWhatsAppShiftClosingReport(closingRes.managementReport);
-  assert.ok(waText.includes('PAANAGAM SHIFT CLOSING REPORT'));
-  assert.ok(waText.includes(shift.id));
+  const cashier = scope('cashier-02', 'cashier');
+  const openView = await getCashierShift(adapter, cashier, shift.id);
+  assert.equal('expectedSalesCashPaise' in openView, false);
+  const count = { shiftId: shift.id, denominations: {500: 7, 200: 0, 100: 0, 50: 0, 20: 0, 10: 0, coinsPaise: 0}, countedPettyCashPaise: 175000 };
+  const closingRes = await closeShift(adapter, cashier, count);
+  assert.equal('expectedSalesCashPaise' in closingRes, false);
+  assert.equal('expectedPettyCashPaise' in closingRes, false);
+  assert.equal(closingRes.cashVariancePaise, 0);
+  assert.equal(closingRes.pettyCashVariancePaise, 0);
+  const management = await getCashierShift(adapter, owner, shift.id);
+  assert.ok('expectedSalesCashPaise' in management);
+  assert.equal(management.expectedSalesCashPaise, 350000);
+  assert.equal(management.expectedPettyCashPaise, 175000);
+  assert.equal(management.replenishmentPaise, 25000);
+  const journalCount = (await adapter.queryDocs(C.journalEntries)).length;
+  assert.deepEqual(await closeShift(adapter, cashier, count), closingRes);
+  assert.equal((await adapter.queryDocs(C.journalEntries)).length, journalCount);
+  await assert.rejects(getCashierShift(adapter, {...owner, orgId: 12}, shift.id));
+  const events = await adapter.queryDocs<any>(C.internalEvents);
+  assert.ok(events.some(e => e.data.workflow === 'shift_closing_to_admin_report' && e.data.shiftId === shift.id));
 
   // Verify accounting:
   // Petty cash expense (25000) is counted ONCE in operating expenses (Account 6400),
   // NOT twice from the replenishment journal (which is Debit 1020, Credit 1010).
-  const statements = await getFinancialStatements(adapter, { outletId: OUTLET_ID });
+  const statements = await getFinancialStatements(adapter, owner);
   assert.equal(statements.trialBalance.balanced, true);
   assert.equal(statements.balanceSheet.balanced, true);
   assert.equal(statements.profitAndLoss.operatingExpenses.maintenancePaise, 25000);
@@ -329,6 +310,7 @@ test('Financial statements, capital investments, daily operating expenses & Bala
   // Record Sale ₹1,000 (UPI)
   await recordBillAndRunWorkflows({
     adapter,
+    orgId: ORG_ID,
     outletId: OUTLET_ID,
     sourceChannel: 'pos_counter',
     paymentMode: 'upi',
@@ -345,7 +327,7 @@ test('Financial statements, capital investments, daily operating expenses & Bala
     },
   });
 
-  const stmts = await getFinancialStatements(adapter, { outletId: OUTLET_ID });
+  const stmts = await getFinancialStatements(adapter, owner);
   assert.equal(stmts.trialBalance.balanced, true);
   assert.equal(stmts.balanceSheet.balanced, true);
   assert.equal(stmts.balanceSheet.equity.capitalPaise, 50000000);
@@ -373,6 +355,7 @@ test('Bank reconciliation CSV parsing, PG fee deduction, reversible matching & G
   // Record ₹1,000 UPI sale (100000 paise)
   const sale = await recordBillAndRunWorkflows({
     adapter,
+    orgId: ORG_ID,
     outletId: OUTLET_ID,
     sourceChannel: 'pos_counter',
     paymentMode: 'upi',
@@ -412,7 +395,7 @@ test('Bank reconciliation CSV parsing, PG fee deduction, reversible matching & G
   assert.equal(matched.status, 'MATCHED');
 
   // Verify Clearing Receivable (1040) is zeroed and PG Fee (6500) is 2000 paise
-  let stmts = await getFinancialStatements(adapter, { outletId: OUTLET_ID });
+  let stmts = await getFinancialStatements(adapter, owner);
   assert.equal(stmts.trialBalance.balanced, true);
   assert.equal(stmts.balanceSheet.currentAssets.clearingReceivablePaise, 0);
   assert.equal(stmts.balanceSheet.currentAssets.bankAccountPaise, 98000);
@@ -422,7 +405,7 @@ test('Bank reconciliation CSV parsing, PG fee deduction, reversible matching & G
   const reverted = await revertBankMatch(adapter, OUTLET_ID, 'manager-1', txRow.id, 'Wrong settlement batch matched');
   assert.equal(reverted.status, 'UNMATCHED');
 
-  stmts = await getFinancialStatements(adapter, { outletId: OUTLET_ID });
+  stmts = await getFinancialStatements(adapter, owner);
   assert.equal(stmts.trialBalance.balanced, true);
   assert.equal(stmts.balanceSheet.currentAssets.clearingReceivablePaise, 100000);
   assert.equal(stmts.balanceSheet.currentAssets.bankAccountPaise, 0);
@@ -430,6 +413,7 @@ test('Bank reconciliation CSV parsing, PG fee deduction, reversible matching & G
   // Issue refund on another sale to verify credit note in GST report
   const sale2 = await recordBillAndRunWorkflows({
     adapter,
+    orgId: ORG_ID,
     outletId: OUTLET_ID,
     sourceChannel: 'pos_counter',
     paymentMode: 'cash',
