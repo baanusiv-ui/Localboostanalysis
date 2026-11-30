@@ -1,0 +1,27 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createInMemoryPbosAdapter} from '../src/services/pbos-firestore-store.ts';
+import {createWebsiteMonitoringAccess} from '../src/services/website-monitoring-access.ts';
+import {createVerifiedWebsiteLookup,websiteRegistryKey,WEBSITE_REGISTRY_COLLECTION} from '../src/services/website-monitoring-registry.ts';
+const scope={organizationId:'1',outletId:'outlet',websiteId:'site'};
+const actor={role:'owner',organizationId:1,authorizedOutletIds:['outlet']};
+test('monitoring access and registry integration rejects invalid evidence and isolates configuration',async()=>{
+ const store=createInMemoryPbosAdapter();
+ const access=createWebsiteMonitoringAccess(store,createVerifiedWebsiteLookup(store,()=>100));
+ const key=websiteRegistryKey(scope);
+ const record={scope,url:'https://example.com/',verified:true,verifiedAt:10,expiresAt:200};
+ await assert.rejects(access.save(actor,scope,true));
+ await store.setDoc(WEBSITE_REGISTRY_COLLECTION,key,record);
+ assert.equal((await access.save(actor,scope,true)).enabled,true);
+ for(const role of ['cashier','manager','customer'])await assert.rejects(access.read({...actor,role},scope));
+ await assert.rejects(access.read({...actor,organizationId:2},scope));
+ await assert.rejects(access.read({...actor,authorizedOutletIds:[]},scope));
+ await assert.rejects(access.save(actor,{...scope,websiteId:'other'},true));
+ assert.equal((await access.save(actor,scope,false)).enabled,false);
+ await store.setDoc(WEBSITE_REGISTRY_COLLECTION,key,{...record,expiresAt:100});
+ await assert.rejects(access.save(actor,scope,true));
+ await store.setDoc(WEBSITE_REGISTRY_COLLECTION,key,{...record,revokedAt:90});
+ await assert.rejects(access.save(actor,scope,true));
+ await store.setDoc(WEBSITE_REGISTRY_COLLECTION,key,record);
+ assert.equal((await access.read(actor,scope))?.enabled,false);
+});
