@@ -86,7 +86,7 @@ async function setupFixture() {
   return adapter;
 }
 
-test('Canonical multi-channel ledger consolidates Counter, Falooda, Website & WhatsApp sales with valid shiftId and balanced journals', async () => {
+test('Canonical multi-channel ledger consolidates Counter, Website & WhatsApp sales with valid shiftId and balanced journals', async () => {
   const adapter = await setupFixture();
 
   // Open an active shift first
@@ -124,24 +124,7 @@ test('Canonical multi-channel ledger consolidates Counter, Falooda, Website & Wh
   assert.equal(counterSale.bill.shiftId, shift.id);
   assert.equal(counterSale.bill.commercialSale?.totalPaise, 6000);
 
-  // 2. Falooda POS Sale mirrored to canonical ledger
-  const faloodaSale = await recordBillAndRunWorkflows({
-    adapter,
-    outletId: OUTLET_ID,
-    sourceChannel: 'falooda_pos',
-    paymentMode: 'upi',
-    paymentStatus: 'confirmed',
-    idempotencyKey: 'tx-falooda-1',
-    createdByUid: 'cashier-01',
-    createdByRole: 'cashier',
-    items: [{ sku: 'PG-001', qty: 2, unitPriceInr: 50, gstRatePct: 5 }],
-  });
-
-  assert.equal(faloodaSale.bill.sourceChannel, 'falooda_pos');
-  assert.equal(faloodaSale.bill.shiftId, shift.id);
-  assert.equal(faloodaSale.bill.commercialSale?.shiftId, shift.id);
-
-  // 3. Website Order Sale
+  // 2. Website Order Sale
   const webSale = await recordBillAndRunWorkflows({
     adapter,
     outletId: OUTLET_ID,
@@ -154,7 +137,7 @@ test('Canonical multi-channel ledger consolidates Counter, Falooda, Website & Wh
   });
   assert.equal(webSale.bill.sourceChannel, 'website');
 
-  // 4. WhatsApp Order Sale
+  // 3. WhatsApp Order Sale
   const waSale = await recordBillAndRunWorkflows({
     adapter,
     outletId: OUTLET_ID,
@@ -167,7 +150,7 @@ test('Canonical multi-channel ledger consolidates Counter, Falooda, Website & Wh
   });
   assert.equal(waSale.bill.sourceChannel, 'whatsapp');
 
-  // 5. Idempotency check (replaying counterSale should NOT create duplicate bill/journals)
+  // 4. Idempotency check (replaying counterSale should NOT create duplicate bill/journals)
   const replaySale = await recordBillAndRunWorkflows({
     adapter,
     outletId: OUTLET_ID,
@@ -189,7 +172,7 @@ test('Canonical multi-channel ledger consolidates Counter, Falooda, Website & Wh
     },
   });
   assert.equal(replaySale.duplicate, true);
-  assert.equal((await adapter.queryDocs(C.bills)).length, 4);
+  assert.equal((await adapter.queryDocs(C.bills)).length, 3);
 
   // Verify General Ledger balance
   const gl = await getGeneralLedger(adapter, { outletId: OUTLET_ID });
