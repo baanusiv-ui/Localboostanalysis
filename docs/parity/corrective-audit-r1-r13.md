@@ -13,3 +13,5 @@ R2: legacy journal now fails closed on LOYALTY tender rather than inventing cash
 R7: canonical GET /finance/ledger uses getFinanceLedger, validates balanced scoped journals, filters IST business dates, reconciles GST and COGS, suppresses incomplete profitability. Corrected interest classification: account 6750 excluded from EBITDA and deducted from net profit, exposed as interestExpensePaise. UI compatibility and regression execution pending; legacy callers still require verification.
 
 R8: canonical approved SLM/WDV schedule retained. Reject completed schedules with unexplained remaining depreciable balance; retain existing zero-charge final true-up exception. Added focused regression cases. Historical period-gap provenance and legacy caller migration remain open. CI pending.
+
+R12: legacy POS allocates net discounts using cumulative integer proportional rounding and recalculates discounted line GST at each applicable rate. Invoice tax equals sum of line tax. No-discount behavior retained. Added mixed-rate and full-discount tests. Canonical register/journal integration and downstream line-total consumers require verification; CI pending.

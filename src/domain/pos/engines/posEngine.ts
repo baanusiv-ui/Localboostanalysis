@@ -110,9 +110,25 @@ export function calculatePosTotals(
 
   const clampedPct = Math.max(0, Math.min(100, discountPercent));
   const pctDiscountPaise = safePaise(roundedRatio(exactInteger(rawSubtotalPaise) * percentBasisPoints(clampedPct), 10000n));
-  const discountPaise = Math.min(rawSubtotalPaise, pctDiscountPaise + Math.max(0, loyaltyRedeemPaise));
+  const discountPaise = safePaise([exactInteger(rawSubtotalPaise), exactInteger(pctDiscountPaise) + exactInteger(Math.max(0, loyaltyRedeemPaise))].reduce((a,b)=>a<b?a:b));
 
-  const adjustedTaxPaise = rawSubtotalPaise > 0 ? safePaise(roundedRatio(exactInteger(totalTaxPaise) * exactInteger(rawSubtotalPaise - discountPaise), exactInteger(rawSubtotalPaise))) : totalTaxPaise;
+  // Allocate the net discount by cumulative proportional rounding, preserving every paise.
+  let cumulativeNet = 0n;
+  let allocated = 0n;
+  if (discountPaise > 0) {
+    for (const item of computedItems) {
+      const net = exactInteger(item.lineTotalPaise - item.taxPaise);
+      cumulativeNet += net;
+      const target = roundedRatio(cumulativeNet * exactInteger(discountPaise), exactInteger(rawSubtotalPaise));
+      const lineDiscount = target - allocated;
+      allocated = target;
+      if (lineDiscount === 0n) continue;
+      const discountedNet = net - lineDiscount;
+      item.taxPaise = safePaise(roundedRatio(discountedNet * percentBasisPoints(item.taxRatePercent), 10000n));
+      item.lineTotalPaise = safePaise(discountedNet + exactInteger(item.taxPaise));
+    }
+  }
+  const adjustedTaxPaise = discountPaise === 0 ? totalTaxPaise : safePaise(computedItems.reduce((sum, item) => sum + exactInteger(item.taxPaise), 0n));
   const totalPaise = safePaise(exactInteger(rawSubtotalPaise - discountPaise) + exactInteger(adjustedTaxPaise));
 
   return {
