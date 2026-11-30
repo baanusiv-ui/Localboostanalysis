@@ -1,3 +1,5 @@
+import {createWebsiteMonitoringAccess} from '../services/website-monitoring-access.ts';
+import {createVerifiedWebsiteLookup} from '../services/website-monitoring-registry.ts';
 import { openCashierShift, getCashierShift, closeCashierShift } from '../services/pbos-shift-service.ts';
 import { recordPettyCashEntry } from '../services/pbos-finance-service.ts';
 import { reconcileBankBatch } from '../services/pbos-bank-reconciliation.ts';
@@ -141,6 +143,20 @@ pbosProtectedRouter.use((req: AuthRequest, res, next) => {
     return res.status(403).json({ code: 'ORGANISATION_SCOPE_DENIED', error: 'Verified organisation scope required.' });
   }
   next();
+});
+// Monitoring configuration is restricted to verified owner/admin and registered websites.
+function monitoringContext(req:AuthRequest){
+ const store=resolvePbosPersistenceAdapter(req.idToken);
+ return {service:createWebsiteMonitoringAccess(store,createVerifiedWebsiteLookup(store)),actor:{role:req.memberRole!,organizationId:req.organisationId!,authorizedOutletIds:req.authorizedOutletIds||[]},scope:{organizationId:String(req.organisationId),outletId:req.outletId!,websiteId:String(req.params.websiteId)}};
+}
+pbosProtectedRouter.get('/growth/monitoring/:websiteId',requirePbosPermission('settings:governance'),async(req:AuthRequest,res)=>{
+ try{const {service,actor,scope}=monitoringContext(req);res.json({config:await service.read(actor,scope)});}
+ catch{res.status(403).json({error:'Monitoring configuration unavailable or access denied'});}
+});
+pbosProtectedRouter.put('/growth/monitoring/:websiteId',requirePbosPermission('settings:governance'),async(req:AuthRequest,res)=>{
+ if(typeof req.body?.enabled!=='boolean')return res.status(422).json({error:'Explicit boolean enabled required'});
+ try{const {service,actor,scope}=monitoringContext(req);res.json({config:await service.save(actor,scope,req.body.enabled)});}
+ catch{res.status(403).json({error:'Monitoring configuration unavailable or access denied'});}
 });
 function requireBankApprover(req: AuthRequest, res: Response, next: NextFunction) {
   if (!['owner', 'accountant'].includes(String(req.memberRole || '').toLowerCase())) return res.status(403).json({ code: 'BANK_APPROVAL_DENIED', error: 'Only an owner or accountant can approve bank changes.' });
