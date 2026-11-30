@@ -13,6 +13,8 @@
  *     NEVER leaks internal costs, BOMs, staff data, or financial balances.
  */
 
+import { reconcileBankBatch, reverseCanonicalBankBatch } from '../services/pbos-canonical-bank-settlement.ts';
+import type { FinanceContext } from '../services/pbos-finance-scope.ts';
 import { Router, type Request, type Response, type NextFunction } from 'express';
 import { requireAuth, type AuthRequest } from '../middleware/auth.ts';
 import {
@@ -151,6 +153,22 @@ export function requirePbosPermission(permission: PbosPermission) {
 
 export const pbosProtectedRouter = Router();
 pbosProtectedRouter.use(requireAuth);
+/** Canonical writes are opt-in until historical ownership and ledger migration are verified. */
+export function canonicalFinanceContext(req: AuthRequest): FinanceContext {
+  if (process.env.PBOS_CANONICAL_FINANCE_ENABLED !== '1') throw new PbosPersistenceError('CANONICAL_FINANCE_DISABLED','Canonical finance is not enabled',503);
+  const orgId = req.organisationId;
+  if (typeof orgId !== 'number' || !Number.isSafeInteger(orgId) || !req.user?.uid || !req.outletId || !req.memberRole) throw new PbosPersistenceError('FINANCE_SCOPE_DENIED','Verified finance scope required',403);
+  return {orgId,outletId:req.outletId,uid:req.user.uid,role:req.memberRole,assignedOutletIds:req.assignedOutletIds,authorizedOutletIds:req.authorizedOutletIds};
+}
+pbosProtectedRouter.post('/finance/canonical/bank-settlements', requirePbosPermission('finance:reconcile'), async (req: AuthRequest,res) => {
+  try { const c=canonicalFinanceContext(req); res.status(201).json(await reconcileBankBatch(resolvePbosPersistenceAdapter(req.idToken),c,req.body ?? {})); }
+  catch(err:any){res.status(resolveRouteErrorStatus(err,500)).json({error:err.message,code:err.code});}
+});
+pbosProtectedRouter.post('/finance/canonical/bank-settlements/:id/reverse', requirePbosPermission('finance:reconcile'), async (req: AuthRequest,res) => {
+  try { const c=canonicalFinanceContext(req); res.json(await reverseCanonicalBankBatch(resolvePbosPersistenceAdapter(req.idToken),c,String(req.params.id),req.body?.reason)); }
+  catch(err:any){res.status(resolveRouteErrorStatus(err,500)).json({error:err.message,code:err.code});}
+});
+
 pbosProtectedRouter.get('/pos/bank-reconciliation', requirePbosPermission('finance:reconcile'), async (req: AuthRequest, res) => {
   try {
     const adapter = resolvePbosPersistenceAdapter(req.idToken);
