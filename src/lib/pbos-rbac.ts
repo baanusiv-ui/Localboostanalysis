@@ -92,6 +92,7 @@ export type PbosNavSectionId =
   | 'finance'
   | 'recipes_sop'
   | 'staff_operations'
+  | 'facilities_utilities'
   | 'website_management'
   | 'customers_loyalty'
   | 'marketing'
@@ -263,6 +264,7 @@ export const PBOS_SECTION_REQUIRED_PERMISSION: Record<PbosNavSectionId, PbosPerm
   finance: 'finance:read',
   recipes_sop: 'recipes_sop:read',
   staff_operations: 'staff_operations:shift_close',
+  facilities_utilities: 'settings:read',
   website_management: 'website:read',
   customers_loyalty: 'customers_loyalty:read',
   marketing: 'marketing:read',
