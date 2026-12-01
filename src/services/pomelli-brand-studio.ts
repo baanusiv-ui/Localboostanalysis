@@ -1,6 +1,7 @@
 import dns from 'node:dns/promises';
 import net from 'node:net';
 import { GoogleGenAI, Type } from '@google/genai';
+import { executeAIRouterJson, shouldUseAIRouterForText } from './airouter-provider.ts';
 
 export interface BusinessDnaProfile {
   brandName: string;
@@ -60,10 +61,34 @@ const MAX_HTML_BYTES = 200_000;
 const POMELLI_TEXT_MODEL = 'gemini-4-hydrogen';
 
 function createGeminiClient(): GoogleGenAI {
+  if (shouldUseAIRouterForText()) {
+    return {
+      models: {
+        generateContent: async (reqParams: any) => {
+          const schemaKeys = Object.keys(reqParams?.config?.responseSchema?.properties || {});
+          const schemaHint =
+            schemaKeys.length > 0
+              ? `\nReturn strictly valid JSON with keys: ${schemaKeys.join(', ')}.`
+              : '\nReturn strictly valid JSON only.';
+          const res = await executeAIRouterJson<any>({
+            systemPrompt: `${String(reqParams?.config?.systemInstruction || 'You are a senior hospitality brand director.')}${schemaHint}`,
+            userPrompt:
+              typeof reqParams?.contents === 'string'
+                ? reqParams.contents
+                : JSON.stringify(reqParams?.contents),
+            temperature: 0.35,
+            maxTokens: 2048,
+          });
+          return { text: res.rawText || JSON.stringify(res.parsed) };
+        },
+      },
+    } as unknown as GoogleGenAI;
+  }
+
   const apiKey = String(process.env.GEMINI_API_KEY || '').trim();
   if (!apiKey) {
     throw new Error(
-      'GEMINI_API_KEY is not configured on the server. Add your Gemini API key in Settings > Secrets.'
+      'AIROUTER_API_KEY / GEMINI_API_KEY is not configured on the server. Configure AIROUTER_API_KEY in Settings.'
     );
   }
   return new GoogleGenAI({
@@ -225,7 +250,7 @@ export async function scanPublicWebsiteForBrandSignals(
     redirect: 'manual',
     signal: AbortSignal.timeout(7000),
     headers: {
-      'User-Agent': 'LocalBoost-BrandDNA-Scanner/1.0',
+      'User-Agent': 'PaanagamIntelligence-BrandDNA-Scanner/1.0',
       Accept: 'text/html,application/xhtml+xml;q=0.9,*/*;q=0.5',
     },
   });

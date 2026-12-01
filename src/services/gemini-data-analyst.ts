@@ -8,6 +8,7 @@ import {
   scrubPiiForGemini,
 } from './data-intelligence-connectors.ts';
 import { redactSensitiveText } from './ai-provider.ts';
+import { executeAIRouterJson, shouldUseAIRouterForText } from './airouter-provider.ts';
 import {
   SOCIAL_POST_CONTENT_TAGS,
   normalizeSocialPostContentTag,
@@ -211,7 +212,7 @@ export function getGeminiAnalystModelConfig(): GeminiAnalystModelConfig {
   return {
     primaryModel,
     fallbackModel,
-    apiKeyConfigured: Boolean((process.env.GEMINI_API_KEY || '').trim()),
+    apiKeyConfigured: shouldUseAIRouterForText() || Boolean((process.env.GEMINI_API_KEY || '').trim()),
     cacheTtlMs,
     maxRetries,
   };
@@ -619,6 +620,7 @@ export interface GeminiInvokerLike {
     promptTokens: number | null;
     completionTokens: number | null;
     totalTokens: number | null;
+    model?: string;
   }>;
 }
 
@@ -633,11 +635,33 @@ class LiveGoogleGenAiInvoker implements GeminiInvokerLike {
     promptTokens: number | null;
     completionTokens: number | null;
     totalTokens: number | null;
+    model?: string;
   }> {
+    if (shouldUseAIRouterForText()) {
+      const schemaKeys = Object.keys(params.responseSchema?.properties || {});
+      const schemaHint =
+        schemaKeys.length > 0
+          ? `\nReturn valid JSON with exact top-level keys: ${schemaKeys.join(', ')}.`
+          : '\nReturn valid JSON only.';
+      const res = await executeAIRouterJson<any>({
+        systemPrompt: `${params.systemInstruction}${schemaHint}`,
+        userPrompt: params.prompt,
+        temperature: 0.25,
+        maxTokens: 2048,
+      });
+      return {
+        parsed: res.parsed,
+        promptTokens: res.usage.promptTokens || null,
+        completionTokens: res.usage.completionTokens || null,
+        totalTokens: res.usage.totalTokens || null,
+        model: `airouter/${res.model}`,
+      };
+    }
+
     const apiKey = (process.env.GEMINI_API_KEY || '').trim();
     if (!apiKey) {
       const err: any = new Error(
-        'GEMINI_API_KEY is not configured on the backend server. Configure GEMINI_API_KEY in server environment variables to run Gemini Data Analysis.'
+        'AIROUTER_API_KEY / GEMINI_API_KEY is not configured on the backend server. Configure AIROUTER_API_KEY in server environment variables to run AI Data Analysis.'
       );
       err.status = 503;
       err.code = 'GEMINI_NOT_CONFIGURED';
@@ -738,11 +762,12 @@ export class GeminiDataAnalystService {
             responseSchema: params.responseSchema,
           });
           const durationMs = Date.now() - startMs;
+          const resolvedModel = out.model || model;
           return {
             parsed: out.parsed,
             execution: {
               requestId,
-              model,
+              model: resolvedModel,
               fallbackUsed,
               fallbackReason,
               attemptCount,
@@ -751,7 +776,7 @@ export class GeminiDataAnalystService {
               promptTokens: out.promptTokens,
               completionTokens: out.completionTokens,
               totalTokens: out.totalTokens,
-              estimatedCostUsd: estimateGeminiCost(model, out.promptTokens, out.completionTokens),
+              estimatedCostUsd: estimateGeminiCost(resolvedModel, out.promptTokens, out.completionTokens),
               module: params.module,
               scheduleCadence: params.scheduleCadence || null,
               periodKey: params.periodKey || null,

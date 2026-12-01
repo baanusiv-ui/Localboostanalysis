@@ -394,7 +394,7 @@ export function GrowthIntelligenceNativeView({
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = `localboost-intelligence-${restaurant.id}-${new Date().toISOString().slice(0, 10)}.${format}`;
+    link.download = `paanagam-intelligence-${restaurant.id}-${new Date().toISOString().slice(0, 10)}.${format}`;
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);

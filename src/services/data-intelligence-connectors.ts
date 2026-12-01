@@ -1763,7 +1763,7 @@ export function buildCompetitorSnapshot(params: {
     },
     note:
       formatted.length > 0
-        ? `Grounded strictly in ${formatted.length} verified competitor records stored in LocalBoost.`
+        ? `Grounded strictly in ${formatted.length} verified competitor records stored in Paanagam Intelligence.`
         : 'No verified competitors recorded in Competitor Watch. Competitor metrics are never fabricated.',
   };
 }
@@ -1857,7 +1857,7 @@ export function buildDeterministicDataIntelligence(params: {
     },
     internal: {
       source: 'internal',
-      label: 'LocalBoost Internal & POS',
+      label: 'Paanagam Intelligence Internal & POS',
       connected:
         internal.campaignsTotal > 0 ||
         internal.contentPublishedCount > 0 ||

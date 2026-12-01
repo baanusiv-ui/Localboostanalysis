@@ -32,6 +32,10 @@ import {
   type AiTaskType,
 } from '../services/ai-provider.ts';
 import {
+  discoverAIRouterModelsDetailed,
+  getAIRouterBaseUrl,
+} from '../services/airouter-provider.ts';
+import {
   assembleContentStudioWorkspace,
   runContentStudioReviewFeedbackAnalysis,
   runPainPointIntelligence,
@@ -101,23 +105,26 @@ contentStudioRouter.get(
 
       const rawState = await getAiAdminState({ restaurantId, ownerUid: uid, idToken: token });
       const byProvider: Record<string, { calls: number; tokens: number; errors: number; avgLatencyMs: number }> = {
+        airouter: { calls: 0, tokens: 0, errors: 0, avgLatencyMs: 0 },
         openrouter: { calls: 0, tokens: 0, errors: 0, avgLatencyMs: 0 },
         gemini: { calls: 0, tokens: 0, errors: 0, avgLatencyMs: 0 },
         openai: { calls: 0, tokens: 0, errors: 0, avgLatencyMs: 0 },
       };
       for (const r of rawState.telemetry.recentRuns) {
-        const rawProv = String(r.provider || 'openrouter').toLowerCase();
-        const p = rawProv.includes('openrouter')
-          ? 'openrouter'
-          : rawProv.includes('openai')
-            ? 'openai'
-            : 'gemini';
+        const rawProv = String(r.provider || 'airouter').toLowerCase();
+        const p = rawProv.includes('airouter')
+          ? 'airouter'
+          : rawProv.includes('openrouter')
+            ? 'openrouter'
+            : rawProv.includes('openai')
+              ? 'openai'
+              : 'gemini';
         byProvider[p].calls += 1;
         byProvider[p].tokens += Number(r.tokensUsed || 0);
         if (r.status === 'error') byProvider[p].errors += 1;
         byProvider[p].avgLatencyMs += Number(r.durationMs || 0);
       }
-      for (const p of ['openrouter', 'gemini', 'openai']) {
+      for (const p of ['airouter', 'openrouter', 'gemini', 'openai']) {
         if (byProvider[p].calls > 0) {
           byProvider[p].avgLatencyMs = Math.round(byProvider[p].avgLatencyMs / byProvider[p].calls);
         }
@@ -153,6 +160,17 @@ contentStudioRouter.get(
           sunburstEndpoint: `${rawState.environmentProfile.openrouterBaseUrl}/images`,
         },
         providers: {
+          airouter: {
+            configured: rawState.credentials.airouter.status === 'configured',
+            keyStatus: rawState.credentials.airouter.keyStatus,
+            defaultModel: rawState.credentials.airouter.model,
+            keyEnvVar: 'AIROUTER_API_KEY',
+            maskedKey: rawState.credentials.airouter.maskedKey,
+            keySource: rawState.credentials.airouter.status === 'missing' ? 'none' : 'env',
+            baseUrl: rawState.credentials.airouter.baseUrl || getAIRouterBaseUrl(),
+            modelsCount: rawState.credentials.airouter.modelsCount,
+            error: rawState.credentials.airouter.error || null,
+          },
           openrouter: {
             configured: rawState.credentials.openrouter.status === 'configured',
             defaultModel: rawState.credentials.openrouter.model,
@@ -207,6 +225,8 @@ contentStudioRouter.get(
           description: t.description,
           recommendedOpenRouterModel: t.defaultModel,
         })),
+        availableAIRouterModels: rawState.availableAIRouterModels,
+        airouterMeta: rawState.airouterMeta,
         availableOpenRouterModels: rawState.availableOpenRouterModels.map((m) => ({
           id: m.id,
           label: m.label,
@@ -250,6 +270,7 @@ contentStudioRouter.put(
       const {
         primaryProvider,
         alternateProvider,
+        airouterModel,
         openrouterModel,
         geminiModel,
         openaiModel,
@@ -273,16 +294,21 @@ contentStudioRouter.put(
         ownerUid: uid,
         idToken: token,
         primaryProvider:
-          normPrimary === 'openrouter' || normPrimary === 'openai' || normPrimary === 'gemini'
+          normPrimary === 'airouter' ||
+          normPrimary === 'openrouter' ||
+          normPrimary === 'openai' ||
+          normPrimary === 'gemini'
             ? (normPrimary as AiProviderName)
             : undefined,
         alternateProvider:
+          normAlt === 'airouter' ||
           normAlt === 'openrouter' ||
           normAlt === 'openai' ||
           normAlt === 'gemini' ||
           normAlt === 'none'
             ? (normAlt as AiFallbackProviderName)
             : undefined,
+        airouterModel: typeof airouterModel === 'string' ? airouterModel : undefined,
         openrouterModel: typeof openrouterModel === 'string' ? openrouterModel : undefined,
         geminiModel: typeof geminiModel === 'string' ? geminiModel : undefined,
         openaiModel: typeof openaiModel === 'string' ? openaiModel : undefined,
@@ -359,6 +385,7 @@ contentStudioRouter.post(
       if (!restaurant) return res.status(404).json({ error: 'Restaurant not found.' });
 
       const targetProvider =
+        req.body?.provider === 'airouter' ||
         req.body?.provider === 'openrouter' ||
         req.body?.provider === 'gemini' ||
         req.body?.provider === 'openai'
@@ -420,16 +447,50 @@ contentStudioRouter.post(
       const restaurant = await verifyRestaurantTenant(restaurantId, req.organisationId!, token);
       if (!restaurant) return res.status(404).json({ error: 'Restaurant not found.' });
 
-      const catalogue = await discoverOpenRouterModels(true);
+      const [catalogue, airouterCatalogue] = await Promise.all([
+        discoverOpenRouterModels(true),
+        discoverAIRouterModelsDetailed(undefined, true),
+      ]);
       res.json({
+        success: true,
         source: catalogue.source,
         fetchedAt: catalogue.fetchedAt,
         totalDiscovered: catalogue.models.length,
         error: catalogue.error || null,
         models: catalogue.models,
+        airouter: {
+          ok: airouterCatalogue.ok,
+          keyStatus: airouterCatalogue.keyStatus,
+          baseUrl: airouterCatalogue.baseUrl,
+          fetchedAt: airouterCatalogue.fetchedAt,
+          totalDiscovered: airouterCatalogue.models.length,
+          error: airouterCatalogue.error,
+          models: airouterCatalogue.models,
+        },
       });
     } catch (err: any) {
-      return handleAiRouteError(res, err, 'Failed to refresh OpenRouter model catalogue.');
+      return handleAiRouteError(res, err, 'Failed to refresh AI model catalogue.');
+    }
+  }
+);
+
+contentStudioRouter.get(
+  '/restaurants/:restaurantId/ai-admin/airouter/models',
+  requireAuth,
+  requireRole(['owner', 'manager']),
+  aiAdminHealthRateLimiter,
+  async (req: AuthRequest, res: Response) => {
+    try {
+      const restaurantId = Number(req.params.restaurantId);
+      const token = req.idToken!;
+      const restaurant = await verifyRestaurantTenant(restaurantId, req.organisationId!, token);
+      if (!restaurant) return res.status(404).json({ error: 'Restaurant not found.' });
+
+      const forceRefresh = req.query.refresh === '1' || req.query.refresh === 'true';
+      const discovery = await discoverAIRouterModelsDetailed(undefined, forceRefresh);
+      res.json(discovery);
+    } catch (err: any) {
+      return handleAiRouteError(res, err, 'Failed to retrieve AIRouter models.');
     }
   }
 );
@@ -453,7 +514,12 @@ contentStudioRouter.post(
         idToken: token,
         modelOverride: typeof req.body?.model === 'string' ? req.body.model.trim() : undefined,
       });
-      res.json(result);
+      res.json({
+        ...result,
+        success: result.ok,
+        output: result.preview,
+        latencyMs: result.durationMs,
+      });
     } catch (err: any) {
       return handleAiRouteError(res, err, 'Text generation diagnostic test failed.');
     }

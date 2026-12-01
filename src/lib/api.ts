@@ -2369,9 +2369,9 @@ export interface FreeModelStatusInfo {
 }
 
 export interface AiProviderHealthItem {
-  provider: 'openrouter' | 'gemini' | 'openai';
+  provider: 'airouter' | 'openrouter' | 'gemini' | 'openai';
   configured: boolean;
-  keyStatus: 'configured' | 'missing';
+  keyStatus: 'configured' | 'missing' | 'connected' | 'invalid';
   maskedKey?: string;
   model: string;
   isFreeModel?: boolean;
@@ -2382,12 +2382,19 @@ export interface AiProviderHealthItem {
   message: string;
 }
 
+export interface AIRouterModelOption {
+  id: string;
+  label: string;
+  ownedBy?: string;
+}
+
 export interface AiAdminStateResponse {
   config: {
     id: number;
     restaurantId: number;
-    primaryProvider: 'openrouter' | 'gemini' | 'openai';
-    alternateProvider: 'openrouter' | 'gemini' | 'openai' | 'none';
+    primaryProvider: 'airouter' | 'openrouter' | 'gemini' | 'openai';
+    alternateProvider: 'airouter' | 'openrouter' | 'gemini' | 'openai' | 'none';
+    airouterModel?: string;
     openrouterModel: string;
     geminiModel: string;
     geminiImageModel: string;
@@ -2418,6 +2425,7 @@ export interface AiAdminStateResponse {
   };
   environmentProfile?: {
     environment: 'local' | 'production';
+    airouterBaseUrl?: string;
     openrouterBaseUrl: string;
     openrouterSiteUrl: string;
     openrouterAppName: string;
@@ -2428,6 +2436,17 @@ export interface AiAdminStateResponse {
     logLevel: string;
   };
   providers: {
+    airouter?: {
+      configured: boolean;
+      keyStatus?: 'connected' | 'missing' | 'invalid';
+      defaultModel: string;
+      keyEnvVar: string;
+      maskedKey?: string;
+      keySource?: string;
+      baseUrl?: string;
+      modelsCount?: number;
+      error?: string | null;
+    };
     openrouter: {
       configured: boolean;
       defaultModel: string;
@@ -2456,13 +2475,22 @@ export interface AiAdminStateResponse {
       keySource?: string;
     };
   };
+  availableAIRouterModels?: AIRouterModelOption[];
+  airouterMeta?: {
+    keyStatus: 'connected' | 'missing' | 'invalid';
+    baseUrl: string;
+    fetchedAt: string;
+    totalDiscovered: number;
+    error: string | null;
+  };
   health: {
     checkedAt: string;
-    primaryProvider: 'openrouter' | 'gemini' | 'openai';
-    alternateProvider: 'openrouter' | 'gemini' | 'openai' | 'none';
+    primaryProvider: 'airouter' | 'openrouter' | 'gemini' | 'openai';
+    alternateProvider: 'airouter' | 'openrouter' | 'gemini' | 'openai' | 'none';
     fallbackEnabled: boolean;
     freeModelStatus?: FreeModelStatusInfo;
     providers: {
+      airouter?: AiProviderHealthItem;
       openrouter?: AiProviderHealthItem;
       gemini: AiProviderHealthItem;
       openai: AiProviderHealthItem;
@@ -2822,7 +2850,7 @@ export interface DailyCampaignRecommendationRecord {
   publishNote: string | null;
   antiDeceptionPassed: boolean;
   cooldownDaysApplied: number;
-  requestedCaptionProvider?: 'auto' | 'openrouter' | 'gemini' | 'openai';
+  requestedCaptionProvider?: 'auto' | 'openrouter' | 'gemini' | 'openai' | 'airouter' | string;
   provider: string;
   model: string;
   fallbackUsed: boolean;
@@ -3978,12 +4006,14 @@ export function setActiveOrganisationHeader(orgId: number | null) {
 export class ApiRequestError extends Error {
   status: number;
   code?: string;
+  data?: any;
 
-  constructor(message: string, status: number, code?: string) {
+  constructor(message: string, status: number, code?: string, data?: any) {
     super(message);
     this.name = 'ApiRequestError';
     this.status = status;
     this.code = code;
+    this.data = data;
   }
 }
 
@@ -4052,7 +4082,7 @@ export async function apiRequest<T>(
       res.status === 401 && (!rawMsg || /^authentication error$/i.test(rawMsg))
         ? 'Your sign-in session expired. Please refresh the page or sign in again.'
         : rawMsg || `Request failed (${res.status})`;
-    throw new ApiRequestError(message, res.status, errorCode);
+    throw new ApiRequestError(message, res.status, errorCode, data);
   }
   return data as T;
 }

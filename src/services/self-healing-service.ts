@@ -865,3 +865,25 @@ export function getMasterSchedulerHeartbeat(): {
     lastBackgroundSummary,
   };
 }
+
+export async function inspectMarketingOsSelfHealing(outletId: string) {
+  const { PBOS_FIRESTORE_COLLECTIONS: C, resolvePbosPersistenceAdapter } = await import(
+    './pbos-firestore-store.ts'
+  );
+  const adapter = resolvePbosPersistenceAdapter();
+  const [outboxDocs, usageDocs] = await Promise.all([
+    adapter.queryDocs<Record<string, any>>(C.marketingOutbox, { field: 'outletId', value: outletId }).catch(() => []),
+    adapter.queryDocs<Record<string, any>>(C.aiUsage, { field: 'outletId', value: outletId }).catch(() => []),
+  ]);
+  const unknownDeliveryJobs = outboxDocs.filter((d) => d.data.status === 'unknown_delivery_status').length;
+  const failedJobs = outboxDocs.filter((d) => d.data.status === 'delivery_failed').length;
+  const quotaExceeded = usageDocs.some((d) => d.data.quotaExceeded === true);
+  return {
+    outletId,
+    unknownDeliveryJobs,
+    failedJobs,
+    quotaExceeded,
+    status: unknownDeliveryJobs > 0 || failedJobs > 0 || quotaExceeded ? 'Action Required' : 'Healthy',
+    checkedAt: new Date().toISOString(),
+  };
+}

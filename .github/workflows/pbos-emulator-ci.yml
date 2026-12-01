@@ -2,7 +2,7 @@ name: PBOS Emulator CI
 on:
   workflow_dispatch:
   push:
-    branches: [pbos-full-module-parity, pbos-main-reconciliation]
+    branches: [pbos-full-module-parity, pbos-main-reconciliation, pbos-certified-059e3e8]
   pull_request:
     branches: [pbos-full-module-parity, main]
     types: [opened, synchronize, reopened]

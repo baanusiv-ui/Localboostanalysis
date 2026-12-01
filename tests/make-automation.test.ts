@@ -11,10 +11,13 @@ import {
 } from '../src/services/pbos-firestore-store.ts';
 import { decideGrowthContentQueueItem } from '../src/services/digital-growth-engine.ts';
 import {
+  DEFAULT_MAKE_SCENARIO_ID,
+  DEFAULT_MAKE_WEBHOOK_URL,
   dispatchApprovedContentToMake,
   generateSocialPostWriterPackage,
   getImportableMakeBlueprints,
   getMakeAutomationWorkspace,
+  getOrCreateMakeConfig,
   handleMakeAnalyticsCallback,
   handleMakeExecutionCallback,
   MAKE_FREE_PLAN_LIMITS,
@@ -25,6 +28,7 @@ import {
   validateMakeWebhookUrl,
   verifyInboundMakeCallbackAuth,
   verifyMakeWorkflowScope,
+  resolveMakeServerCredentials,
 } from '../src/services/make-automation-engine.ts';
 
 function createMockPostWriterAi(capturePrompt?: (prompt: string) => void) {
@@ -184,6 +188,13 @@ test('4. Daily 6:00 AM IST scheduler runs once per IST date after 06:00 IST and 
   setPbosPersistenceAdapterForTests(adapter);
 
   try {
+    await updateMakeAutomationConfig({
+      outletId: 'valayapatty-main',
+      actorUid: 'owner_1',
+      patch: { autoDaily6AmIstEnabled: true },
+      adapter,
+    });
+
     // 00:29 UTC = 05:59 IST -> too early
     const before6 = await runDaily6AmIstContentCheck({
       outletId: 'valayapatty-main',
@@ -275,9 +286,9 @@ test('5. Dry-run Make webhook handshake, approval gate, idempotent live dispatch
       adapter,
     });
     assert.equal(connTest.ok, true);
-    assert.equal(connTest.connected, true);
+    assert.equal(connTest.webhookAccepted, true);
     assert.equal(connTest.dryRun, true);
-    assert.equal(connTest.job.status, 'dry_run_passed');
+    assert.equal(connTest.job.status, 'webhook_accepted');
     assert.equal(receivedRequests[0]?.body?.dryRun, true);
     assert.ok(String(receivedRequests[0]?.headers['x-paanagam-signature']).startsWith('sha256='));
 
@@ -512,3 +523,143 @@ test('5. Dry-run Make webhook handshake, approval gate, idempotent live dispatch
     await new Promise<void>((resolve) => server.close(() => resolve()));
   }
 });
+
+test('6. Uses active default Webhook URL & Scenario ID 10258030, migrates retired config, rejects Scenario ID as token, and logs HTTP 410/200 cleanly', async () => {
+  const adapter = createInMemoryPbosAdapter();
+  setPbosPersistenceAdapterForTests(adapter);
+
+  try {
+    // Default config uses the active Webhook URL and Scenario ID 10258030
+    const initialCfg = await getOrCreateMakeConfig({
+      outletId: 'valayapatty-main',
+      adapter,
+    });
+    assert.equal(resolveMakeServerCredentials(initialCfg).webhookUrl, DEFAULT_MAKE_WEBHOOK_URL);
+    assert.equal(initialCfg.scenarioId, DEFAULT_MAKE_SCENARIO_ID);
+    assert.equal(resolveMakeServerCredentials(initialCfg).webhookUrl, 'https://hook.eu2.make.com/u915uzopwskyltid3vk1nsmm5db1y08o');
+    assert.equal(initialCfg.scenarioId, '10258030');
+
+    // Persisted deprecated config (vf2z... / 10237607) auto-migrates cleanly to active config
+    await adapter.setDoc(C.makeConfig, 'valayapatty-main', {
+      ...initialCfg,
+      webhookUrl: 'https://hook.eu2.make.com/vf2zmus79yh32z8krhgm8kkh2pjjt0il',
+      scenarioId: '10237607',
+      scenarioStatus: 'error',
+      lastErrorMessage: 'Make webhook returned HTTP 410: Webhook is no longer active.',
+    });
+    const migratedCfg = await getOrCreateMakeConfig({
+      outletId: 'valayapatty-main',
+      adapter,
+    });
+    assert.equal(resolveMakeServerCredentials(migratedCfg).webhookUrl, DEFAULT_MAKE_WEBHOOK_URL);
+    assert.equal(migratedCfg.scenarioId, DEFAULT_MAKE_SCENARIO_ID);
+    assert.equal(migratedCfg.scenarioStatus, 'draft');
+    assert.equal(migratedCfg.lastErrorMessage, null);
+
+    // Reject setting Outbound Webhook Auth Token to Scenario ID (10258030)
+    await assert.rejects(
+      () =>
+        updateMakeAutomationConfig({
+          outletId: 'valayapatty-main',
+          actorUid: 'owner_1',
+          patch: {
+            webhookUrl: DEFAULT_MAKE_WEBHOOK_URL,
+            scenarioId: DEFAULT_MAKE_SCENARIO_ID,
+            webhookAuthToken: DEFAULT_MAKE_SCENARIO_ID,
+          },
+          adapter,
+        }),
+      (err: any) => err?.code === 'INVALID_MAKE_AUTH_TOKEN' && err?.statusCode === 400
+    );
+
+    // Save valid config with a separate token, then clear it
+    const saved = await updateMakeAutomationConfig({
+      outletId: 'valayapatty-main',
+      actorUid: 'owner_1',
+      patch: {
+        webhookUrl: DEFAULT_MAKE_WEBHOOK_URL,
+        scenarioId: DEFAULT_MAKE_SCENARIO_ID,
+        webhookAuthToken: 'separate_make_secret_token',
+      },
+      adapter,
+    });
+    assert.equal(saved.config.hasWebhookAuthToken, true);
+    assert.equal(saved.config.authTokenMatchesScenarioId, false);
+
+    const configured = await updateMakeAutomationConfig({
+      outletId: 'valayapatty-main',
+      actorUid: 'owner_1',
+      patch: {
+        webhookUrl: DEFAULT_MAKE_WEBHOOK_URL,
+        scenarioId: DEFAULT_MAKE_SCENARIO_ID,
+        webhookAuthToken: 'valid_test_token',
+        rotateCallbackSecret: true,
+        scenarioStatus: 'active',
+      },
+      adapter,
+    });
+    assert.equal(configured.config.hasWebhookAuthToken, true);
+    assert.equal(configured.config.hasCallbackSecret, true);
+
+    // Simulate Make.com HTTP 410 "Webhook is no longer active." dry-run response
+    const res410 = await testMakeConnection({
+      outletId: 'valayapatty-main',
+      actorUid: 'owner_1',
+      webhookUrlOverride: DEFAULT_MAKE_WEBHOOK_URL,
+      dryRun: true,
+      adapter,
+      fetchImpl: (async () => ({
+        status: 410,
+        ok: false,
+        headers: new Headers(),
+        text: async () => 'Webhook is no longer active.',
+      })) as any,
+    });
+
+    assert.equal(res410.ok, false);
+    assert.equal(res410.connected, false);
+    assert.equal(res410.dryRun, true);
+    assert.equal(res410.httpStatus, 410);
+    assert.equal(res410.job.status, 'failed');
+    assert.equal(res410.job.creditsEstimated, 0);
+    assert.equal(res410.job.creditsReported, null);
+    assert.ok(res410.message.includes('HTTP 410'));
+    assert.ok(res410.message.includes('10258030'));
+
+    // Simulate HTTP 200 dry-run success on active webhook
+    const res200 = await testMakeConnection({
+      outletId: 'valayapatty-main',
+      actorUid: 'owner_1',
+      webhookUrlOverride: DEFAULT_MAKE_WEBHOOK_URL,
+      dryRun: true,
+      adapter,
+      fetchImpl: (async () => ({
+        status: 200,
+        ok: true,
+        headers: new Headers(),
+        text: async () => JSON.stringify({ status: 'completed' }),
+      })) as any,
+    });
+    assert.equal(res200.ok, true);
+    assert.equal(res200.webhookAccepted, true);
+    assert.equal(res200.httpStatus, 200);
+    assert.equal(res200.job.status, 'webhook_accepted');
+
+    const ws = await getMakeAutomationWorkspace({
+      outletId: 'valayapatty-main',
+      appBaseUrl: 'https://paanagam.local',
+      adapter,
+    });
+    assert.equal(ws.executionHistory.length, 2);
+    assert.equal(ws.errorLogs.length, 1);
+    assert.equal(ws.scenarioReadiness.lastDryRunPassed, true);
+    assert.equal(ws.scenarioReadiness.overallReady, true);
+    assert.equal(ws.config.webhookUrl, '');
+    assert.equal(ws.config.webhookConfigured, true);
+    assert.ok(ws.config.webhookUrlMasked && ws.config.webhookUrlMasked.includes('hook.eu2.make.com'));
+    assert.equal(ws.config.scenarioId, DEFAULT_MAKE_SCENARIO_ID);
+  } finally {
+    setPbosPersistenceAdapterForTests(null);
+  }
+});
+

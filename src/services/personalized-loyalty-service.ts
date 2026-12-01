@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import { GoogleGenAI } from '@google/genai';
+import { executeAIRouterJson, shouldUseAIRouterForText } from './airouter-provider.ts';
 import type {
   CommunicationPreferenceRecord,
   CustomerRecord,
@@ -285,26 +286,44 @@ export async function buildPersonalizedLoyaltyUpgrade(params: {
     });
   }
 
-  // Optional Gemini 4 Hydrogen bilingual copy enrichment (strictly cannot alter discountValueInr, eligibility, or consent)
+  // Optional AI bilingual copy enrichment (strictly cannot alter discountValueInr, eligibility, or consent)
+  const useAIRouter = shouldUseAIRouterForText();
   const apiKey = String(process.env.GEMINI_API_KEY || '').trim();
-  if (params.useGeminiCopy && apiKey && recommendations.length > 0) {
+  if (params.useGeminiCopy && (useAIRouter || apiKey) && recommendations.length > 0) {
     try {
-      const ai = new GoogleGenAI({
-        apiKey,
-        httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
-      });
       const sample = recommendations.slice(0, 5).map((r) => ({
         recommendationId: r.recommendationId,
         rewardCategory: r.rewardCategory,
         discountValueInr: r.discountValueInr,
         titleEn: r.titleEn,
       }));
-      const res = await ai.models.generateContent({
-        model: 'gemini-4-hydrogen',
-        contents: `Polish the warm South Indian café bilingual copy (keep exact INR amounts unchanged) for these Paanagam Café loyalty perks. Return JSON array [{ "recommendationId", "titleEn", "titleTa", "descriptionEn", "descriptionTa" }]: ${JSON.stringify(sample)}`,
-        config: { responseMimeType: 'application/json' },
-      });
-      const polished = JSON.parse(String(res.text || '[]'));
+      const prompt = `Polish the warm South Indian café bilingual copy (keep exact INR amounts unchanged) for these Paanagam Café loyalty perks. Return JSON array [{ "recommendationId", "titleEn", "titleTa", "descriptionEn", "descriptionTa" }]: ${JSON.stringify(sample)}`;
+      let polished: any;
+      if (useAIRouter) {
+        const routerRes = await executeAIRouterJson<any>({
+          systemPrompt:
+            'You are a bilingual Tamil and English hospitality copy editor. Return a JSON array of objects with keys: recommendationId, titleEn, titleTa, descriptionEn, descriptionTa.',
+          userPrompt: prompt,
+          temperature: 0.3,
+          maxTokens: 900,
+        });
+        polished = Array.isArray(routerRes.parsed)
+          ? routerRes.parsed
+          : Array.isArray(routerRes.parsed?.items)
+            ? routerRes.parsed.items
+            : [];
+      } else {
+        const ai = new GoogleGenAI({
+          apiKey,
+          httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
+        });
+        const res = await ai.models.generateContent({
+          model: 'gemini-4-hydrogen',
+          contents: prompt,
+          config: { responseMimeType: 'application/json' },
+        });
+        polished = JSON.parse(String(res.text || '[]'));
+      }
       if (Array.isArray(polished)) {
         for (const p of polished) {
           const target = recommendations.find((r) => r.recommendationId === p.recommendationId);

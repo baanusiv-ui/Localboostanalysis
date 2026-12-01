@@ -17,13 +17,16 @@ import {
   type SyncStatusSummaryResponse,
 } from '../lib/api';
 import { ResponsiveTableContainer } from './ResponsiveTableContainer';
+import { PrinterConfigurationPanel } from './pos/PrinterConfigurationPanel';
 
 export function DeviceAndSyncAdminPanel({
   restaurantId,
+  outletId = 'valayapatty-main',
   userRole,
   onUpdated,
 }: {
   restaurantId: number;
+  outletId?: string;
   userRole: 'owner' | 'manager' | 'operator';
   onUpdated?: () => Promise<void>;
 }) {
@@ -166,7 +169,10 @@ export function DeviceAndSyncAdminPanel({
   };
 
   return (
-    <div className="bg-white border border-slate-200 rounded-lg p-5 space-y-5">
+    <div className="space-y-6">
+      <PrinterConfigurationPanel outletId={outletId} canManage={canManage} />
+
+      <div className="bg-white border border-slate-200 rounded-lg p-5 space-y-5">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-b border-slate-100 pb-4">
         <div>
           <div className="flex items-center gap-2">
@@ -489,6 +495,7 @@ export function DeviceAndSyncAdminPanel({
           </div>
         )}
       </div>
+    </div>
     </div>
   );
 }
