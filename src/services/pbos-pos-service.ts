@@ -11,10 +11,69 @@ import { catalogProduct, scopedCatalog, type CommercialCheckout } from './pbos-c
 import { getPbosOperationalState, computeAnalyticsSnapshot, type PbosOrderRecord, type PbosBillRecord, type PbosInventoryBatch } from './pbos-internal-workflows.ts';
 
 export const DEFAULT_PRINTER: ReceiptPrinterConfig = {
-  printerName: 'Browser receipt printer', paperWidthMm: 80, connectionType: 'BROWSER_PRINT', networkIp: '',
-  headerEnglish: 'Paanagam Café', headerTamil: 'பானகம் கஃபே', gstin: '', footerNote: 'Thank you · நன்றி',
-  autoPrintOnSale: false, kickCashDrawer: false, gatewayConnected: false,
+  printerName: 'Browser receipt printer',
+  paperWidthMm: 80,
+  connectionType: 'BROWSER_PRINT',
+  networkIp: '',
+  headerEnglish: 'Paanagam Café',
+  headerTamil: 'பானகம் கஃபே',
+  gstin: '',
+  footerNote: 'Thank you · நன்றி',
+  autoPrintOnSale: false,
+  kickCashDrawer: false,
+  gatewayConnected: false,
+  printDensity: 4,
+  autoCut: true,
+  autoCutMode: 'PARTIAL',
+  feedLinesBeforeCut: 3,
+  bluetoothDeviceAddress: '',
+  bluetoothDeviceName: '',
+  usbVendorId: null,
+  usbProductId: null,
+  usbBaudRate: 9600,
+  copies: 1,
 };
+
+export function normalizePrinterConfig(raw?: Partial<ReceiptPrinterConfig> | null): ReceiptPrinterConfig {
+  const merged = { ...DEFAULT_PRINTER, ...(raw || {}) };
+  const validConn = ['BLUETOOTH_CLASSIC', 'USB_SERIAL', 'BROWSER_PRINT', 'USB_ESC_POS', 'NETWORK_IP'];
+  const connectionType = validConn.includes(String(merged.connectionType))
+    ? (merged.connectionType === 'USB_ESC_POS' ? 'USB_SERIAL' : merged.connectionType)
+    : DEFAULT_PRINTER.connectionType;
+  const densityNum = Number(merged.printDensity);
+  const printDensity = Number.isFinite(densityNum) ? Math.min(8, Math.max(1, Math.round(densityNum))) : 4;
+  const feedNum = Number(merged.feedLinesBeforeCut);
+  const feedLinesBeforeCut = Number.isFinite(feedNum) ? Math.min(8, Math.max(0, Math.round(feedNum))) : 3;
+  const baudCandidates = [9600, 19200, 38400, 57600, 115200] as const;
+  const usbBaudRate = baudCandidates.includes(Number(merged.usbBaudRate) as any)
+    ? (Number(merged.usbBaudRate) as ReceiptPrinterConfig['usbBaudRate'])
+    : 9600;
+  return {
+    ...merged,
+    paperWidthMm: merged.paperWidthMm === 58 ? 58 : 80,
+    connectionType,
+    printDensity,
+    autoCut: merged.autoCut !== false,
+    autoCutMode: merged.autoCutMode === 'FULL' ? 'FULL' : 'PARTIAL',
+    feedLinesBeforeCut,
+    bluetoothDeviceAddress: String(merged.bluetoothDeviceAddress || '').trim().toUpperCase().slice(0, 32),
+    bluetoothDeviceName: String(merged.bluetoothDeviceName || '').trim().slice(0, 120),
+    usbVendorId: merged.usbVendorId != null && Number.isInteger(Number(merged.usbVendorId)) ? Number(merged.usbVendorId) : null,
+    usbProductId: merged.usbProductId != null && Number.isInteger(Number(merged.usbProductId)) ? Number(merged.usbProductId) : null,
+    usbBaudRate,
+    copies: merged.copies === 2 ? 2 : 1,
+    autoPrintOnSale: Boolean(merged.autoPrintOnSale),
+    kickCashDrawer: connectionType !== 'BROWSER_PRINT' && Boolean(merged.kickCashDrawer),
+    gatewayConnected: false,
+  };
+}
+
+export async function getPrinterConfig(adapter: PbosPersistenceAdapter, outletId: string): Promise<ReceiptPrinterConfig> {
+  const repository = new PbosPosRepository(adapter, outletId);
+  const stored = await repository.printer();
+  return normalizePrinterConfig(stored);
+}
+
 export function redactBillCosts(bill: PbosBillRecord): PbosBillRecord {
   if (!bill.commercialSale) { const { inventoryAllocations, ...safe } = bill; return safe; }
   const { cogsPaise, historicalProfitSnapshot, ...sale } = bill.commercialSale;
@@ -33,7 +92,7 @@ export async function posWorkspace(adapter: PbosPersistenceAdapter, outletId: st
     receiptConfigured: Boolean(process.env.WHATSAPP_ACCESS_TOKEN || process.env.META_WHATSAPP_ACCESS_TOKEN),
     pendingCounterBills: state.bills.filter(b=>orgId!==undefined&&b.orgId===orgId&&b.sourceChannel==='pos_counter'&&b.paymentStatus==='pending'&&!b.creditAuthorization&&!b.paymentReference&&b.commercialSale?.kdsStatus==='NEW'&&b.commercialSale.paymentSplits.length===0).map(b=>({billId:b.billId,billNumber:b.billNumber,totalInr:b.grandTotalInr})),
     sales: state.bills.filter((b) => b.commercialSale && (orgId === undefined ? adapter.driverName === 'test_in_memory' : b.orgId === orgId)).map((b) => redactBillCosts(b).commercialSale!),
-    heldBills: held, returnRefunds: credits, receiptPrinterConfig: settings || DEFAULT_PRINTER,
+    heldBills: held, returnRefunds: credits, receiptPrinterConfig: normalizePrinterConfig(settings),
     // Only operational quantity/recipe projections; no cost snapshots are exposed here.
     recipes: state.recipes.filter((r) => r.status === 'published').map((r) => ({ id: r.recipeId, productId: r.sku,
       version: r.version, approved: true, yieldPortions: r.yieldServings, packagingCostPaise: 0, energyAllocationPaise: 0,
@@ -142,13 +201,96 @@ export async function refundCommercialBill(adapter: PbosPersistenceAdapter, outl
     return record;
   });
 }
-export async function savePrinter(adapter: PbosPersistenceAdapter, outletId: string, input: ReceiptPrinterConfig) {
-  if (![58,80].includes(input.paperWidthMm) || input.connectionType !== 'BROWSER_PRINT' || input.gatewayConnected || input.kickCashDrawer) {
-    throw new PbosPersistenceError('PRINTER_GATEWAY_REQUIRED', 'Only browser printing is available until authorized hardware is connected.', 422);
+export async function savePrinter(adapter: PbosPersistenceAdapter, outletId: string, input: Partial<ReceiptPrinterConfig>) {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) {
+    throw new PbosPersistenceError('INVALID_PRINTER_CONFIG', 'Printer configuration must be an object.', 422);
   }
-  const setting = { ...DEFAULT_PRINTER, paperWidthMm: input.paperWidthMm,
-    headerEnglish: String(input.headerEnglish || '').slice(0,200), headerTamil: String(input.headerTamil || '').slice(0,200),
-    gstin: String(input.gstin || '').slice(0,20), footerNote: String(input.footerNote || '').slice(0,300),
-    autoPrintOnSale: Boolean(input.autoPrintOnSale), outletId };
-  await adapter.setDoc(C.posSettings, `${outletId}__printer`, setting); return setting;
+  if (input.gatewayConnected === true) {
+    throw new PbosPersistenceError('PRINTER_GATEWAY_REQUIRED', 'Gateway connectivity cannot be asserted by a client.', 422);
+  }
+  const allowedConnections = ['BLUETOOTH_CLASSIC', 'USB_SERIAL', 'BROWSER_PRINT', 'USB_ESC_POS'] as const;
+  const rawConn = input.connectionType || DEFAULT_PRINTER.connectionType;
+  if (!allowedConnections.includes(rawConn as any)) {
+    throw new PbosPersistenceError(
+      'INVALID_PRINTER_CONNECTION',
+      'Supported printer connection modes are BLUETOOTH_CLASSIC, USB_SERIAL, and BROWSER_PRINT.',
+      422
+    );
+  }
+  const paperWidthMm = Number(input.paperWidthMm ?? DEFAULT_PRINTER.paperWidthMm);
+  if (paperWidthMm !== 58 && paperWidthMm !== 80) {
+    throw new PbosPersistenceError('INVALID_PAPER_WIDTH', 'Paper width must be 58mm or 80mm.', 422);
+  }
+  const densityRaw = input.printDensity !== undefined ? Number(input.printDensity) : DEFAULT_PRINTER.printDensity!;
+  if (!Number.isInteger(densityRaw) || densityRaw < 1 || densityRaw > 8) {
+    throw new PbosPersistenceError('INVALID_PRINT_DENSITY', 'Print density must be an integer between 1 and 8.', 422);
+  }
+  const feedLinesRaw =
+    input.feedLinesBeforeCut !== undefined ? Number(input.feedLinesBeforeCut) : DEFAULT_PRINTER.feedLinesBeforeCut!;
+  if (!Number.isInteger(feedLinesRaw) || feedLinesRaw < 0 || feedLinesRaw > 8) {
+    throw new PbosPersistenceError('INVALID_FEED_LINES', 'Feed lines before cut must be between 0 and 8.', 422);
+  }
+  const autoCutMode = input.autoCutMode === 'FULL' ? 'FULL' : 'PARTIAL';
+  const btAddress = String(input.bluetoothDeviceAddress || '').trim().toUpperCase();
+  if (btAddress && !/^([0-9A-F]{2}:){5}[0-9A-F]{2}$/.test(btAddress)) {
+    throw new PbosPersistenceError(
+      'INVALID_BLUETOOTH_MAC',
+      'Bluetooth MAC address must use XX:XX:XX:XX:XX:XX format.',
+      422
+    );
+  }
+  const allowedBauds = [9600, 19200, 38400, 57600, 115200];
+  const usbBaudRate =
+    input.usbBaudRate !== undefined ? Number(input.usbBaudRate) : (DEFAULT_PRINTER.usbBaudRate as number);
+  if (!allowedBauds.includes(usbBaudRate)) {
+    throw new PbosPersistenceError(
+      'INVALID_USB_BAUD_RATE',
+      'USB serial baud rate must be 9600, 19200, 38400, 57600, or 115200.',
+      422
+    );
+  }
+  const normalizedConnection = rawConn === 'USB_ESC_POS' ? 'USB_SERIAL' : rawConn;
+  const usbVendorId =
+    input.usbVendorId != null && String(input.usbVendorId) !== ''
+      ? Number(input.usbVendorId)
+      : null;
+  const usbProductId =
+    input.usbProductId != null && String(input.usbProductId) !== ''
+      ? Number(input.usbProductId)
+      : null;
+  if (
+    (usbVendorId !== null && (!Number.isInteger(usbVendorId) || usbVendorId < 0 || usbVendorId > 65535)) ||
+    (usbProductId !== null && (!Number.isInteger(usbProductId) || usbProductId < 0 || usbProductId > 65535))
+  ) {
+    throw new PbosPersistenceError('INVALID_USB_IDS', 'USB Vendor ID and Product ID must be valid 16-bit integers.', 422);
+  }
+
+  const setting: ReceiptPrinterConfig & { outletId: string } = {
+    ...DEFAULT_PRINTER,
+    printerName: String(input.printerName || DEFAULT_PRINTER.printerName).trim().slice(0, 120) || DEFAULT_PRINTER.printerName,
+    paperWidthMm: paperWidthMm as 58 | 80,
+    connectionType: normalizedConnection,
+    networkIp: '',
+    headerEnglish: String(input.headerEnglish ?? DEFAULT_PRINTER.headerEnglish).slice(0, 200),
+    headerTamil: String(input.headerTamil ?? DEFAULT_PRINTER.headerTamil).slice(0, 200),
+    gstin: String(input.gstin ?? '').trim().slice(0, 20),
+    footerNote: String(input.footerNote ?? DEFAULT_PRINTER.footerNote).slice(0, 300),
+    autoPrintOnSale: Boolean(input.autoPrintOnSale),
+    kickCashDrawer: normalizedConnection !== 'BROWSER_PRINT' && Boolean(input.kickCashDrawer),
+    gatewayConnected: false,
+    printDensity: densityRaw,
+    autoCut: input.autoCut !== false,
+    autoCutMode,
+    feedLinesBeforeCut: feedLinesRaw,
+    bluetoothDeviceAddress: btAddress,
+    bluetoothDeviceName: String(input.bluetoothDeviceName || '').trim().slice(0, 120),
+    usbVendorId,
+    usbProductId,
+    usbBaudRate: usbBaudRate as ReceiptPrinterConfig['usbBaudRate'],
+    copies: input.copies === 2 ? 2 : 1,
+    updatedAt: new Date().toISOString(),
+    outletId,
+  };
+  await adapter.setDoc(C.posSettings, `${outletId}__printer`, setting);
+  return setting;
 }
