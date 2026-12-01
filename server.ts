@@ -307,7 +307,7 @@ app.get('/api/health/ai', (_req, res) => {
   res.json({
     status: 'ok',
     checkedAt: new Date().toISOString(),
-    provider: aiSummary.primaryProvider,
+    provider: aiSummary.provider,
     model: aiSummary.model,
     environment: aiSummary.environment,
     connectionStatus: aiSummary.airouterConfigured || aiSummary.geminiConfigured ? 'configured' : 'missing',

@@ -533,6 +533,10 @@ masterUpgradeRouter.get(
                 typeof latestPosMetrics.paymentReconciliationNote === 'string'
                   ? latestPosMetrics.paymentReconciliationNote
                   : null,
+              dailyTargetInr:
+                typeof latestPosMetrics.dailyTargetInr === 'number'
+                  ? latestPosMetrics.dailyTargetInr
+                  : 25000,
             }
           : {
               available: false,
@@ -547,6 +551,7 @@ masterUpgradeRouter.get(
               wastageInr: null,
               inventoryAlertsCount: null,
               paymentReconciliationNote: null,
+              dailyTargetInr: 25000,
             },
         aiRecommendations: openRecommendations
           .filter((r) => String(r.status || 'open') === 'open')
