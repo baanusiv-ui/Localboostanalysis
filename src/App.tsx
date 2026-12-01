@@ -41,6 +41,21 @@ import {
 import { NAV_SECTIONS, type MainSectionId } from './config/navigation';
 import { resolveNavigationTarget, type PrimarySectionId } from './config/routeRegistry';
 
+const MakeAutomationModule = lazy(() =>
+  import('./components/modules/MakeAutomationModule').then((m) => ({
+    default: m.MakeAutomationModule,
+  }))
+);
+const MarketingOsModule = lazy(() =>
+  import('./components/modules/MarketingOsModule').then((m) => ({
+    default: m.MarketingOsModule,
+  }))
+);
+const DigitalGrowthDashboard = lazy(() =>
+  import('./components/growth/DigitalGrowthDashboard').then((m) => ({
+    default: m.DigitalGrowthDashboard,
+  }))
+);
 const GrowthOverview = lazy(() => import('./components/modules/GrowthOverview'));
 
 clearLegacyGoogleOAuthClientCache();
@@ -913,6 +928,12 @@ function AuthenticatedApp() {
         );
 
       // 10. MARKETING (3 sub-tabs)
+      case 'marketing:marketing_os':
+        return (
+          <MarketingOsModule
+            onNavigate={handleLegacyOrPaletteNavigate}
+          />
+        );
       case 'marketing:meta_social':
         return (
           <div className="space-y-6">
@@ -994,6 +1015,19 @@ function AuthenticatedApp() {
       // 12. SEO AND GEO (4 sub-tabs)
       case 'seo_geo:growth_overview':
         return <GrowthOverview key={restaurantId} restaurantId={restaurantId} />;
+      case 'seo_geo:digital_growth':
+        return (
+          <DigitalGrowthDashboard
+            restaurantId={restaurantId}
+            workspace={workspace}
+            userRole={legacyRole}
+            canManage={canManage}
+            onRefresh={refreshWorkspace}
+            onNavigate={handleLegacyOrPaletteNavigate}
+            gmbConnectionStatus={gmbConnectionStatus}
+            onGmbConnectionStatusChange={setGmbConnectionStatus}
+          />
+        );
       case 'seo_geo:gbp':
         return (
           <div className="space-y-6">
@@ -1064,6 +1098,8 @@ function AuthenticatedApp() {
         );
       case 'automations:system_diagnostics':
         return <MasterSystemHealthModule restaurantId={restaurantId} />;
+      case 'automations:make_automation':
+        return <MakeAutomationModule restaurantId={restaurantId} canManage={canManage} onRefreshGrowth={refreshWorkspace} />;
       case 'automations:failures':
         return (
           <EcosystemConnectionsModule

@@ -178,6 +178,13 @@ export const ROUTE_REGISTRY: Record<string, RouteRegistryEntry> = {
   },
 
   // 10. Marketing (3)
+  'marketing:marketing_os': {
+    routeId: 'marketing:marketing_os',
+    section: 'marketing',
+    subTab: 'marketing_os',
+    label: 'AI Marketing OS',
+    mappedComponents: ['MarketingOsModule'],
+  },
   'marketing:meta_social': {
     routeId: 'marketing:meta_social',
     section: 'marketing',
@@ -225,6 +232,13 @@ export const ROUTE_REGISTRY: Record<string, RouteRegistryEntry> = {
 
   // 12. SEO and GEO (4)
   'seo_geo:growth_overview': { routeId: 'seo_geo:growth_overview', section: 'seo_geo', subTab: 'growth_overview', label: 'Growth Overview', mappedComponents: ['GrowthOverview'] },
+  'seo_geo:digital_growth': {
+    routeId: 'seo_geo:digital_growth',
+    section: 'seo_geo',
+    subTab: 'digital_growth',
+    label: 'Digital Growth Hub',
+    mappedComponents: ['DigitalGrowthDashboard'],
+  },
   'seo_geo:gbp': {
     routeId: 'seo_geo:gbp',
     section: 'seo_geo',
@@ -275,6 +289,13 @@ export const ROUTE_REGISTRY: Record<string, RouteRegistryEntry> = {
     subTab: 'system_diagnostics',
     label: 'Self-Healing & Diagnostics',
     mappedComponents: ['MasterSystemHealthModule'],
+  },
+  'automations:make_automation': {
+    routeId: 'automations:make_automation',
+    section: 'automations',
+    subTab: 'make_automation',
+    label: 'Make.com Social Automation',
+    mappedComponents: ['MakeAutomationModule'],
   },
   'automations:failures': {
     routeId: 'automations:failures',
@@ -458,6 +479,8 @@ const LEGACY_ROUTE_REDIRECTS: Record<string, ResolvedNavTarget> = {
   competitors: { section: 'seo_geo', subTab: 'seo' },
   connections_hub: { section: 'executive_dashboard', subTab: 'connection_health' },
   governance: { section: 'settings', subTab: 'users_and_permissions' },
+  digital_growth: { section: 'seo_geo', subTab: 'digital_growth' },
+  'marketing:whatsapp': { section: 'whatsapp_communications', subTab: 'whatsapp_inbox' },
   restaurant_profile: { section: 'settings', subTab: 'business_profile' },
 };
 

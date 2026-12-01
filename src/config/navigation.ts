@@ -282,6 +282,11 @@ export const NAV_SECTIONS: NavSectionConfig[] = [
     allowedRoles: ['owner', 'administrator', 'manager', 'marketing_staff', 'viewer'],
     subTabs: [
       {
+        id: 'marketing_os',
+        label: 'AI Marketing OS',
+        description: '20-Skill Gemini Router, Brand Guardian, Transactional Outbox & 10 Make Scenarios',
+      },
+      {
         id: 'meta_social',
         label: 'Facebook & Instagram',
         description: 'Social performance, AI Content Studio, and Meta campaigns',
@@ -341,6 +346,11 @@ export const NAV_SECTIONS: NavSectionConfig[] = [
         description: '19 optimization disciplines and evidence availability',
       },
       {
+        id: 'digital_growth',
+        label: 'Digital Growth Hub',
+        description: 'Unified 19-discipline Growth, Search, GEO/AEO, Voice, CRO, ORM & Retention Engine',
+      },
+      {
         id: 'gbp',
         label: 'Google Business Profile & Reviews',
         description: 'GBP health, Gemini sentiment analysis, and bilingual review replies',
@@ -386,6 +396,11 @@ export const NAV_SECTIONS: NavSectionConfig[] = [
         id: 'system_diagnostics',
         label: 'Self-Healing & Diagnostics',
         description: 'Runtime health, anomaly detection, and automatic recovery',
+      },
+      {
+        id: 'make_automation',
+        label: 'Make.com Social Automation',
+        description: 'Event-driven Make webhooks, 6 AM IST Gemini Post Writer, blueprints, and Free-Plan monitor',
       },
       {
         id: 'failures',

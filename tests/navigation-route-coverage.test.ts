@@ -56,6 +56,10 @@ function runNavigationRouteCoverageTests() {
   );
 
   assert.equal(NAV_SECTIONS.find(s => s.id === 'seo_geo')?.defaultSubTab, 'growth_overview');
+  for (const [section, subTab] of [['marketing', 'marketing_os'], ['seo_geo', 'digital_growth'], ['automations', 'make_automation']] as const) {
+    assert.ok(NAV_SECTIONS.find(s => s.id === section)?.subTabs.some(t => t.id === subTab));
+    assert.ok(ROUTE_REGISTRY[`${section}:${subTab}`]);
+  }
   assert.ok(ROUTE_REGISTRY['seo_geo:growth_overview']);
 
   // Verify official Paanagam colour tokens
