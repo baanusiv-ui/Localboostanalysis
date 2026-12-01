@@ -578,7 +578,7 @@ test('18-21. Backup excludes duplicate payloads, secrets are redacted, prompt re
   assert.equal(promptDump.includes('LocalBoost'), false, 'Prompt registry must not contain legacy LocalBoost branding');
 
   // 14-section PBOS navigation & colour palette check
-  assert.equal(NAV_SECTIONS.length, 14);
+  assert.equal(NAV_SECTIONS.length, 15);
   assert.equal(PAANAGAM_BRAND_COLORS.warmIvory, '#FFF8E7');
   assert.equal(PAANAGAM_BRAND_COLORS.darkWalnut, '#3E2723');
 });

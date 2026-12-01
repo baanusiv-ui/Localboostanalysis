@@ -154,6 +154,50 @@ export const ROUTE_REGISTRY: Record<string, RouteRegistryEntry> = {
     mappedComponents: ['PublicValayapattyCafePage'],
   },
 
+  // Facilities & Utilities (6)
+  'facilities_utilities:equipment_register': {
+    routeId: 'facilities_utilities:equipment_register',
+    section: 'facilities_utilities',
+    subTab: 'equipment_register',
+    label: 'Equipment Register',
+    mappedComponents: ['FacilitiesAndUtilitiesModule'],
+  },
+  'facilities_utilities:eb_electricity': {
+    routeId: 'facilities_utilities:eb_electricity',
+    section: 'facilities_utilities',
+    subTab: 'eb_electricity',
+    label: 'EB Electricity',
+    mappedComponents: ['FacilitiesAndUtilitiesModule'],
+  },
+  'facilities_utilities:smart_plugs_iot': {
+    routeId: 'facilities_utilities:smart_plugs_iot',
+    section: 'facilities_utilities',
+    subTab: 'smart_plugs_iot',
+    label: 'Smart Plugs & IoT',
+    mappedComponents: ['FacilitiesAndUtilitiesModule'],
+  },
+  'facilities_utilities:cctv_nvr': {
+    routeId: 'facilities_utilities:cctv_nvr',
+    section: 'facilities_utilities',
+    subTab: 'cctv_nvr',
+    label: 'CCTV & NVR',
+    mappedComponents: ['FacilitiesAndUtilitiesModule'],
+  },
+  'facilities_utilities:gas_water_utilities': {
+    routeId: 'facilities_utilities:gas_water_utilities',
+    section: 'facilities_utilities',
+    subTab: 'gas_water_utilities',
+    label: 'Gas, Water & Utilities',
+    mappedComponents: ['FacilitiesAndUtilitiesModule'],
+  },
+  'facilities_utilities:compliance_licences': {
+    routeId: 'facilities_utilities:compliance_licences',
+    section: 'facilities_utilities',
+    subTab: 'compliance_licences',
+    label: 'Compliance & Licences',
+    mappedComponents: ['FacilitiesAndUtilitiesModule'],
+  },
+
   // 9. Customers and Loyalty (3)
   'customers_loyalty:crm': {
     routeId: 'customers_loyalty:crm',
