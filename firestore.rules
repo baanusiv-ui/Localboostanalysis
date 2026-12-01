@@ -5,6 +5,29 @@ service cloud.firestore {
     match /pbos_cashier_shifts/{shiftId} { allow read, write: if false; }
     match /pbos_petty_cash_entries/{entryId} { allow read, write: if false; }
     match /pbos_bank_settlements/{settlementId} { allow read, write: if false; }
+    // Marketing and procurement records are server-owned; use authorized PBOS API routes.
+    match /pbosMarketingSkills/{docId} { allow read, write: if false; }
+    match /pbosSkillVersions/{docId} { allow read, write: if false; }
+    match /pbosSkillExecutions/{docId} { allow read, write: if false; }
+    match /pbosBrandKnowledge/{docId} { allow read, write: if false; }
+    match /pbosMarketingContent/{docId} { allow read, write: if false; }
+    match /pbosContentCalendar/{docId} { allow read, write: if false; }
+    match /pbosMarketingCampaigns/{docId} { allow read, write: if false; }
+    match /pbosCreativeAssets/{docId} { allow read, write: if false; }
+    match /pbosMarketingApprovals/{docId} { allow read, write: if false; }
+    match /pbosAutomationJobs/{docId} { allow read, write: if false; }
+    match /pbosAutomationRuns/{docId} { allow read, write: if false; }
+    match /pbosMarketingOutbox/{docId} { allow read, write: if false; }
+    match /pbosDeliveryEvents/{docId} { allow read, write: if false; }
+    match /pbosMarketingMetrics/{docId} { allow read, write: if false; }
+    match /pbosCompetitorSnapshots/{docId} { allow read, write: if false; }
+    match /pbosSentimentInsights/{docId} { allow read, write: if false; }
+    match /pbosLoyaltyRecommendations/{docId} { allow read, write: if false; }
+    match /pbosSeoGeoReports/{docId} { allow read, write: if false; }
+    match /pbosMarketingAuditLogs/{docId} { allow read, write: if false; }
+    match /pbosIntegrationStatus/{docId} { allow read, write: if false; }
+    match /pbosAiUsage/{docId} { allow read, write: if false; }
+    match /pbosProcurementAlerts/{docId} { allow read, write: if false; }
     // Global default-deny safety net
     match /{document=**} {
       allow read, write: if false;

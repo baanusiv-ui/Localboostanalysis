@@ -91,3 +91,24 @@ test('WhatsApp rules preserve immutable message evidence, permit operational rec
   await assertFails(updateDoc(doc(foreign,ref.path),{status:'read'}));await assertFails(deleteDoc(doc(foreign,ref.path)));
   const stored=await getDoc(ref);assert.equal(stored.data()?.body,row.body);assert.equal(stored.data()?.wamid,row.wamid);assert.equal(stored.data()?.status,'delivered');
 });
+
+
+test('marketing and procurement collections deny direct client access while Admin API persistence remains available', async () => {
+  const collections = [C.marketingSkills, C.skillVersions, C.skillExecutions, C.brandKnowledge, C.marketingContent, C.contentCalendar, C.marketingCampaigns, C.creativeAssets, C.marketingApprovals, C.automationJobs, C.automationRuns, C.marketingOutbox, C.deliveryEvents, C.marketingMetrics, C.competitorSnapshots, C.sentimentInsights, C.loyaltyRecommendations, C.seoGeoReports, C.marketingAuditLogs, C.integrationStatus, C.aiUsage, C.procurementAlerts];
+  const contexts = [env.unauthenticatedContext(), env.authenticatedContext('marketing-staff', { email: 'marketing@example.test', email_verified: true }), env.authenticatedContext('owner', { email: 'psivakumar1974@gmail.com', email_verified: true })];
+  for (const col of collections) {
+    const id = 'server-owned-regression-fixture';
+    await adapter.setDoc(col, id, { outletId: 'valayapatty-main', status: 'draft' });
+    try {
+      for (const ctx of contexts) {
+        const client = ctx.firestore();
+        const ref = doc(client, col, id);
+        await assertFails(getDoc(ref));
+        await assertFails(setDoc(doc(client, col, 'forged-record'), { outletId: 'other', status: 'approved' }));
+        await assertFails(updateDoc(ref, { status: 'approved' }));
+        await assertFails(deleteDoc(ref));
+      }
+      assert.equal((await adapter.getDoc(col, id))?.status, 'draft');
+    } finally { await adapter.deleteDoc(col, id); }
+  }
+});
