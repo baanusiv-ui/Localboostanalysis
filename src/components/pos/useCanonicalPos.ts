@@ -93,7 +93,14 @@ export function useCanonicalPos(outletId: string, role: WorkspaceRole) {
       try { const result = await run<{ record: ReturnRefundRecord }>('/pos/refunds', { ...input, billId: input.saleId }); await refresh(); return { ok: true, ...result }; }
       catch (err) { return fail(err); }
     },
-    updateReceiptPrinterConfig: async (config: ReceiptPrinterConfig) => { await run('/pos/printer', config, 'PUT'); await refresh(); },
+    updateReceiptPrinterConfig: async (config: ReceiptPrinterConfig) => {
+      const res = await run<{ config: ReceiptPrinterConfig }>('/pos/printer', config, 'PUT');
+      if (res?.config) {
+        const { saveLocalPrinterConfig } = await import('../../lib/thermal-printer');
+        saveLocalPrinterConfig(outletId, res.config);
+      }
+      await refresh();
+    },
     sendWhatsAppReceipt: async (input: { sale: Sale; phoneInput: string; consentGiven: boolean; format: string; language: string }): Promise<{ ok: boolean; error?: string; item?: any }> => {
       try {
         if (!['TEXT','LINK'].includes(input.format)) throw new Error('Use Text or Link for WhatsApp; download the PDF receipt separately.');

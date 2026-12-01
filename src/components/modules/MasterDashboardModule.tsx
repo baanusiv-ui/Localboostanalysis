@@ -9,6 +9,7 @@ import {
   ShieldCheck,
   Sparkles,
   Store,
+  TrendingUp,
 } from 'lucide-react';
 import {
   Bar,
@@ -56,6 +57,15 @@ interface MasterDashboardPayload {
   openingCountdownDays: number | null;
   placeCard: PlaceCardData;
   posPerformance?: PosPerformanceSummary;
+  growthOpportunity?: {
+    title: string;
+    category: string;
+    impact: string;
+    summary: string;
+    actionLabel: string;
+    targetModule: string;
+    targetSubTab: string;
+  };
   aiRecommendations?: string[];
   kpis: {
     googleRating: number | null;
@@ -188,7 +198,7 @@ export function MasterDashboardModule({
         );
         setBriefing(res.briefing);
       } catch (err: any) {
-        setError(err?.message || 'Unable to generate Gemini AI Daily Briefing.');
+        setError(err?.message || 'Unable to generate Paanagam AI Daily Briefing.');
       } finally {
         setBriefingLoading(false);
       }
@@ -325,7 +335,7 @@ export function MasterDashboardModule({
               </div>
               <button
                 type="button"
-                onClick={() => onNavigateTarget('connectivity', 'ecosystem')}
+                onClick={() => onNavigateTarget('automations', 'active_workflows')}
                 className="inline-flex items-center gap-1 text-xs font-medium text-[#C66A32] dark:text-[#D6A437] hover:underline cursor-pointer"
               >
                 <span>POS Connection</span>
@@ -388,9 +398,9 @@ export function MasterDashboardModule({
           <section className="space-y-4">
             <PlaceCard
               data={data.placeCard}
-              onViewReviews={() => onNavigateTarget('marketing', 'gmb')}
-              onAnalyseCompetitors={() => onNavigateTarget('marketing', 'seo')}
-              onGenerateGrowthRecommendations={() => onNavigateTarget('analysis', 'data_intelligence')}
+              onViewReviews={() => onNavigateTarget('seo_geo', 'gbp')}
+              onAnalyseCompetitors={() => onNavigateTarget('seo_geo', 'seo')}
+              onGenerateGrowthRecommendations={() => onNavigateTarget('executive_dashboard', 'data_intelligence')}
               onEditProfile={() => onNavigateTarget('settings', 'business_profile')}
             />
 
@@ -511,7 +521,7 @@ export function MasterDashboardModule({
                 )}
                 <button
                   type="button"
-                  onClick={() => onNavigateTarget('marketing', 'whatsapp')}
+                  onClick={() => onNavigateTarget('whatsapp_communications', 'whatsapp_inbox')}
                   className="inline-flex items-center gap-1 text-xs font-medium text-[#C66A32] dark:text-[#D6A437] hover:underline cursor-pointer"
                 >
                   <span>Open WhatsApp Inbox</span>
@@ -534,17 +544,54 @@ export function MasterDashboardModule({
             </div>
           </section>
 
-          {/* 5. Gemini AI Recommendations & 6. Priority Business Alerts */}
+          {/* Growth Opportunity Card */}
+          {data.growthOpportunity && (
+            <section className="rounded-xl border border-[#D6A437]/50 dark:border-[#D6A437]/40 bg-[#FFF8E7] dark:bg-[#221712] p-5 shadow-sm space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  <div className="w-9 h-9 rounded-lg bg-[#D6A437]/20 text-[#C66A32] dark:text-[#D6A437] flex items-center justify-center shrink-0">
+                    <TrendingUp className="w-4 h-4" />
+                  </div>
+                  <div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-[11px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded bg-[#D6A437]/25 text-[#3B261C] dark:text-[#FFF8E7]">
+                        {data.growthOpportunity.category}
+                      </span>
+                      <span className="text-[11px] font-medium text-[#6B5142] dark:text-[#D4C2AD]">
+                        Impact: {data.growthOpportunity.impact}
+                      </span>
+                    </div>
+                    <h3 className="font-display text-base font-bold text-[#3B261C] dark:text-[#FFF8E7] mt-1">
+                      Growth Opportunity: {data.growthOpportunity.title}
+                    </h3>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => onNavigateTarget(data.growthOpportunity!.targetModule, data.growthOpportunity!.targetSubTab)}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#3B261C] hover:bg-[#4F3528] dark:bg-[#D6A437] dark:hover:bg-[#C6922B] text-[#FFF8E7] dark:text-[#17100C] text-xs font-semibold shadow-sm transition-colors cursor-pointer"
+                >
+                  <span>{data.growthOpportunity.actionLabel}</span>
+                  <ArrowUpRight className="w-3.5 h-3.5" />
+                </button>
+              </div>
+              <p className="text-xs text-[#6B5142] dark:text-[#D4C2AD] leading-relaxed">
+                {data.growthOpportunity.summary}
+              </p>
+            </section>
+          )}
+
+          {/* 5. AI Growth Recommendations & 6. Priority Business Alerts */}
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
             <section className="rounded-xl border border-[#E8DEC8] dark:border-[#3E2B21] bg-white dark:bg-[#221712] p-5 space-y-3">
               <div className="flex items-center justify-between gap-2">
                 <h3 className="font-display text-sm font-semibold text-[#3B261C] dark:text-[#FFF8E7] flex items-center gap-2">
                   <Sparkles className="w-4 h-4 text-[#C66A32] dark:text-[#D6A437]" />
-                  <span>5. Gemini AI Recommendations</span>
+                  <span>5. AI Growth Recommendations</span>
                 </h3>
                 <button
                   type="button"
-                  onClick={() => onNavigateTarget('overview', 'daily_briefing')}
+                  onClick={() => onNavigateTarget('executive_dashboard', 'data_intelligence')}
                   className="text-xs font-medium text-[#C66A32] dark:text-[#D6A437] hover:underline cursor-pointer"
                 >
                   Open Daily Briefing →
@@ -555,7 +602,7 @@ export function MasterDashboardModule({
                   ? data.aiRecommendations
                   : [
                       'Open Daily Briefing for Tamil & English executive recommendations grounded in live telemetry.',
-                      'Use Analysis > New menu lab to test Gemini recipe concepts with SOP BOM costing before publishing.',
+                      'Use Recipes & SOP > New Menu Lab to test AI recipe concepts with SOP BOM costing before publishing.',
                     ]
                 ).map((rec, idx) => (
                   <li key={idx} className="flex items-start gap-2 rounded-lg bg-[#FFF8E7]/60 dark:bg-[#2C1E17] p-2.5">
@@ -574,7 +621,7 @@ export function MasterDashboardModule({
                 </h3>
                 <button
                   type="button"
-                  onClick={() => onNavigateTarget('connectivity', 'system_diagnostics')}
+                  onClick={() => onNavigateTarget('automations', 'system_diagnostics')}
                   className="text-xs font-medium text-[#C66A32] dark:text-[#D6A437] hover:underline cursor-pointer"
                 >
                   Diagnostics →
@@ -608,7 +655,7 @@ export function MasterDashboardModule({
 
           <ApplicationHealthSummary
             restaurantId={restaurantId}
-            onNavigateProjectConnections={() => onNavigateTarget('connectivity', 'ecosystem')}
+            onNavigateProjectConnections={() => onNavigateTarget('automations', 'active_workflows')}
           />
         </>
       )}
@@ -624,7 +671,7 @@ export function MasterDashboardModule({
                   <span>Paanagam AI Daily Briefing (தமிழ் &amp; English)</span>
                 </h2>
                 <p className="text-xs text-[#6B5142] dark:text-[#D4C2AD] mt-1">
-                  Powered by built-in server-side Gemini · Separates verified telemetry from AI recommendations
+                  Powered by Paanagam Intelligence AI · Separates verified telemetry from AI recommendations
                 </p>
               </div>
               <button
@@ -756,7 +803,7 @@ export function MasterDashboardModule({
             </p>
             <button
               type="button"
-              onClick={() => onNavigateTarget('marketing', 'gmb')}
+              onClick={() => onNavigateTarget('seo_geo', 'gbp')}
               className="px-4 py-2 min-h-[40px] rounded-lg bg-[#3B261C] text-[#FFF8E7] dark:bg-[#D6A437] dark:text-[#17100C] text-xs font-medium cursor-pointer"
             >
               Open GMB &amp; Reviews
@@ -790,7 +837,7 @@ export function MasterDashboardModule({
             </p>
             <button
               type="button"
-              onClick={() => onNavigateTarget('connectivity', 'ecosystem')}
+              onClick={() => onNavigateTarget('automations', 'active_workflows')}
               className="px-4 py-2 min-h-[40px] rounded-lg bg-[#C66A32] text-white text-xs font-medium cursor-pointer"
             >
               Open Ecosystem Registry
@@ -824,7 +871,7 @@ export function MasterDashboardModule({
             </h3>
             <button
               type="button"
-              onClick={() => onNavigateTarget('connectivity', 'system_diagnostics')}
+              onClick={() => onNavigateTarget('automations', 'system_diagnostics')}
               className="text-xs font-medium text-[#C66A32] dark:text-[#D6A437] hover:underline cursor-pointer"
             >
               Open System Diagnostics →
@@ -854,13 +901,13 @@ export function MasterDashboardModule({
                   type="button"
                   onClick={() => {
                     if (s.provider.startsWith('google_')) {
-                      onNavigateTarget('connectivity', 'google_services');
+                      onNavigateTarget('seo_geo', 'google_services');
                     } else if (s.provider.startsWith('meta_')) {
-                      onNavigateTarget('connectivity', 'meta_services');
+                      onNavigateTarget('marketing', 'meta_connections');
                     } else if (s.provider === 'whatsapp_cloud_api') {
-                      onNavigateTarget('connectivity', 'whatsapp_services');
+                      onNavigateTarget('whatsapp_communications', 'whatsapp_setup');
                     } else {
-                      onNavigateTarget('connectivity', 'ecosystem');
+                      onNavigateTarget('automations', 'active_workflows');
                     }
                   }}
                   className="text-xs font-medium text-[#3B261C] dark:text-[#FFF8E7] underline shrink-0 cursor-pointer"

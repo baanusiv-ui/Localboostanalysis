@@ -52,6 +52,7 @@ interface MakeWorkspaceResponse {
     authMode: MakeAuthMode;
     hasWebhookAuthToken: boolean;
     authTokenPreview: string | null;
+    authTokenMatchesScenarioId?: boolean;
     hasCallbackSecret: boolean;
     callbackSecretPreview: string | null;
     scenarioId: string;
@@ -168,6 +169,9 @@ export interface MakeAutomationModuleProps {
   onRefreshGrowth?: () => Promise<void> | void;
 }
 
+const MAKE_WEBHOOK_PLACEHOLDER = 'https://hook.eu2.make.com/...';
+const DEFAULT_MAKE_SCENARIO_ID = '10258030';
+
 const cardClass =
   'rounded-xl border border-[#E8DEC8] dark:border-[#3E2B21] bg-white dark:bg-[#231812] p-4';
 
@@ -212,9 +216,9 @@ export function MakeAutomationModule({
   const [analyticsWebhookUrl, setAnalyticsWebhookUrl] = useState('');
   const [authMode, setAuthMode] = useState<MakeAuthMode>('hmac_and_bearer');
   const [webhookAuthToken, setWebhookAuthToken] = useState('');
-  const [scenarioId, setScenarioId] = useState('');
+  const [scenarioId, setScenarioId] = useState(DEFAULT_MAKE_SCENARIO_ID);
   const [scenarioName, setScenarioName] = useState('');
-  const [scenarioStatus, setScenarioStatus] = useState<MakeScenarioStatus>('not_configured');
+  const [scenarioStatus, setScenarioStatus] = useState<MakeScenarioStatus>('draft');
   const [activeScenariosCount, setActiveScenariosCount] = useState(1);
   const [autoDaily6Am, setAutoDaily6Am] = useState(true);
   const [preferredLanguage, setPreferredLanguage] = useState<'bilingual' | 'ta' | 'en' | 'tanglish'>('bilingual');
@@ -246,7 +250,7 @@ export function MakeAutomationModule({
       setWebhookUrl(res.config.webhookUrl || '');
       setAnalyticsWebhookUrl(res.config.analyticsWebhookUrl || '');
       setAuthMode(res.config.authMode);
-      setScenarioId(res.config.scenarioId || '');
+      setScenarioId(res.config.scenarioId || DEFAULT_MAKE_SCENARIO_ID);
       setScenarioName(res.config.scenarioName || '');
       setScenarioStatus(res.config.scenarioStatus);
       setActiveScenariosCount(res.config.activeScenariosCount);
@@ -291,7 +295,6 @@ export function MakeAutomationModule({
     try {
       const payload: Record<string, unknown> = {
         outletId,
-        webhookUrl: webhookUrl.trim(),
         analyticsWebhookUrl: analyticsWebhookUrl.trim(),
         authMode,
         scenarioId: scenarioId.trim(),
@@ -304,8 +307,21 @@ export function MakeAutomationModule({
           targetPlatforms.length > 0 ? targetPlatforms : ['facebook', 'instagram', 'google_business'],
         rotateCallbackSecret: rotateSecret,
       };
-      if (webhookAuthToken.trim()) {
-        payload.webhookAuthToken = webhookAuthToken.trim();
+      if (webhookUrl.trim()) {
+        payload.webhookUrl = webhookUrl.trim();
+      }
+      const trimmedToken = webhookAuthToken.trim();
+      const trimmedScenarioId = scenarioId.trim();
+      if (trimmedToken && trimmedScenarioId && trimmedToken === trimmedScenarioId) {
+        setBanner({
+          kind: 'error',
+          text: `Outbound Webhook Auth Token must not be set to the Make Scenario ID (${trimmedScenarioId}). Leave it blank or enter a separate secret token.`,
+        });
+        setSaving(false);
+        return;
+      }
+      if (trimmedToken) {
+        payload.webhookAuthToken = trimmedToken;
       }
       const res = await apiRequest<{
         ok: boolean;
@@ -336,6 +352,32 @@ export function MakeAutomationModule({
     }
   };
 
+  const handleClearAuthToken = async () => {
+    if (!canManage) return;
+    setSaving(true);
+    setBanner(null);
+    try {
+      await apiRequest<{ ok: boolean }>('/api/v1/pbos/make/config', {
+        method: 'PATCH',
+        body: JSON.stringify({
+          outletId,
+          clearWebhookAuthToken: true,
+        }),
+      });
+      setWebhookAuthToken('');
+      setBanner({
+        kind: 'success',
+        text: 'Cleared stored Outbound Webhook Auth Token.',
+      });
+      await loadWorkspace();
+      await onRefreshGrowth?.();
+    } catch (err: any) {
+      setBanner({ kind: 'error', text: err?.message || 'Failed to clear Outbound Webhook Auth Token.' });
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const handleDryRunTest = async () => {
     if (!canManage) return;
     setTesting(true);
@@ -343,13 +385,17 @@ export function MakeAutomationModule({
     try {
       const res = await apiRequest<{ ok: boolean; message: string }>('/api/v1/pbos/make/test-connection', {
         method: 'POST',
-        body: JSON.stringify({ outletId, webhookUrl: webhookUrl.trim() }),
+        body: JSON.stringify({
+          outletId,
+          ...(webhookUrl.trim() ? { webhookUrl: webhookUrl.trim() } : {}),
+        }),
       });
       setBanner({ kind: res.ok ? 'success' : 'error', text: res.message });
       await loadWorkspace();
       await onRefreshGrowth?.();
     } catch (err: any) {
       setBanner({ kind: 'error', text: err?.message || 'Dry-run connection check failed.' });
+      await loadWorkspace();
     } finally {
       setTesting(false);
     }
@@ -613,12 +659,15 @@ export function MakeAutomationModule({
 
           <div className="space-y-3 text-xs">
             <label className="block space-y-1">
-              <span className="font-medium">Make Publish Router Custom Webhook URL</span>
+              <span className="font-medium">
+                Make Publish Router Custom Webhook URL{' '}
+                {config.webhookUrlMasked ? `(${config.webhookUrlMasked})` : ''}
+              </span>
               <input
                 type="url"
                 value={webhookUrl}
                 onChange={(e) => setWebhookUrl(e.target.value)}
-                placeholder="https://hook.eu2.make.com/..."
+                placeholder={config.webhookUrlMasked ? 'Leave blank to keep server webhook URL' : MAKE_WEBHOOK_PLACEHOLDER}
                 className="w-full px-3 py-2 rounded-lg border border-[#E8DEC8] dark:border-[#3E2B21] bg-[#FFF8E7] dark:bg-[#19110D]"
               />
             </label>
@@ -637,18 +686,50 @@ export function MakeAutomationModule({
                 </select>
               </label>
 
-              <label className="block space-y-1">
-                <span className="font-medium">
-                  Outbound Webhook Auth Token {config.authTokenPreview ? `(${config.authTokenPreview})` : ''}
-                </span>
+              <div className="space-y-1">
+                <div className="flex items-center justify-between gap-2">
+                  <label htmlFor="make-outbound-auth-token" className="font-medium">
+                    Outbound Webhook Auth Token {config.authTokenPreview ? `(${config.authTokenPreview})` : ''}
+                  </label>
+                  {canManage && config.hasWebhookAuthToken && (
+                    <button
+                      type="button"
+                      disabled={saving}
+                      onClick={() => void handleClearAuthToken()}
+                      className="text-[11px] font-semibold text-rose-700 dark:text-rose-300 underline hover:opacity-80 disabled:opacity-50"
+                    >
+                      Clear Stored Token
+                    </button>
+                  )}
+                </div>
                 <input
+                  id="make-outbound-auth-token"
+                  name="make_outbound_webhook_auth_token"
                   type="password"
+                  autoComplete="new-password"
                   value={webhookAuthToken}
                   onChange={(e) => setWebhookAuthToken(e.target.value)}
                   placeholder={config.hasWebhookAuthToken ? 'Leave blank to keep stored token' : 'Optional Make API key / secret'}
                   className="w-full px-3 py-2 rounded-lg border border-[#E8DEC8] dark:border-[#3E2B21] bg-[#FFF8E7] dark:bg-[#19110D]"
                 />
-              </label>
+                {config.authTokenMatchesScenarioId && (
+                  <div className="rounded-md border border-rose-300 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/40 px-2.5 py-1.5 text-[11px] text-rose-800 dark:text-rose-200 flex items-center justify-between gap-2">
+                    <span>
+                      Stored Auth Token matches Scenario ID ({config.scenarioId}). Clear it to avoid invalid Make headers.
+                    </span>
+                    {canManage && (
+                      <button
+                        type="button"
+                        disabled={saving}
+                        onClick={() => void handleClearAuthToken()}
+                        className="px-2 py-0.5 rounded bg-rose-700 text-white font-semibold shrink-0"
+                      >
+                        Clear Now
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -673,7 +754,7 @@ export function MakeAutomationModule({
                   type="text"
                   value={scenarioId}
                   onChange={(e) => setScenarioId(e.target.value)}
-                  placeholder="e.g. 2948102"
+                  placeholder={`e.g. ${DEFAULT_MAKE_SCENARIO_ID}`}
                   className="w-full px-2.5 py-2 rounded-lg border border-[#E8DEC8] dark:border-[#3E2B21] bg-[#FFF8E7] dark:bg-[#19110D]"
                 />
               </label>

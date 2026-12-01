@@ -18,7 +18,7 @@ export const GBP_DEFAULT_BASE_BACKOFF_MS = 2000; // Exponential backoff base (2s
 export const GBP_MAX_INLINE_RETRY_DELAY_MS = 30_000; // Cap single inline retry sleep; longer Retry-After defers to next_sync_at
 
 export const GBP_QUOTA_USER_MESSAGE =
-  'Google API request limit reached. Your existing performance data is safe. LocalBoost will automatically retry at the next permitted sync window.';
+  'Google API request limit reached. Your existing performance data is safe. Paanagam Intelligence will automatically retry at the next permitted sync window.';
 
 export type GbpSyncStatus = 'synced' | 'pending' | 'rate_limited' | 'failed';
 

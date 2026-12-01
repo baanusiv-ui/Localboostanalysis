@@ -69,6 +69,11 @@ const MakeAutomationModule = lazy(() =>
     default: m.MakeAutomationModule,
   }))
 );
+const MarketingOsModule = lazy(() =>
+  import('./components/modules/MarketingOsModule').then((m) => ({
+    default: m.MarketingOsModule,
+  }))
+);
 const MasterReportsModule = lazy(() =>
   import('./components/modules/MasterReportsModule').then((m) => ({
     default: m.MasterReportsModule,
@@ -786,6 +791,11 @@ function AuthenticatedApp() {
       case 'executive_dashboard:data_intelligence':
         return (
           <div className="space-y-6">
+            <MasterDashboardModule
+              restaurantId={restaurantId}
+              subTab="daily_briefing"
+              onNavigateTarget={(sec, sub) => navigateTo(sec, sub)}
+            />
             <DataIntelligenceView
               workspace={workspace}
               userRole={legacyRole}
@@ -950,7 +960,13 @@ function AuthenticatedApp() {
           />
         );
 
-      // 10. MARKETING (3 sub-tabs)
+      // 10. MARKETING (4 sub-tabs)
+      case 'marketing:marketing_os':
+        return (
+          <MarketingOsModule
+            onNavigate={handleLegacyOrPaletteNavigate}
+          />
+        );
       case 'marketing:meta_social':
         return (
           <div className="space-y-6">

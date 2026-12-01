@@ -25,7 +25,7 @@ import {
   type PbosPermission,
 } from '../lib/pbos-rbac.ts';
 import { PbosPersistenceError, resolvePbosPersistenceAdapter } from '../services/pbos-firestore-store.ts';
-import { posWorkspace, holdCart, cancelHeldCart, refundCommercialBill, savePrinter, redactBillCosts } from '../services/pbos-pos-service.ts';
+import { posWorkspace, holdCart, cancelHeldCart, refundCommercialBill, getPrinterConfig, savePrinter, redactBillCosts } from '../services/pbos-pos-service.ts';
 import {
   importBankStatement,
   matchBankSettlement,
@@ -52,6 +52,7 @@ import {
   generateFinanceCsvExport,
 } from '../services/pbos-finance-service.ts';
 import {
+  acknowledgeProcurementAlert,
   adjustInventoryAndSyncWebsite,
   confirmBillPayment,
   evaluateInactiveCustomersForWinBack,
@@ -220,6 +221,10 @@ pbosProtectedRouter.delete('/pos/held/:id', requirePbosPermission('billing:creat
 pbosProtectedRouter.post('/pos/refunds', requirePbosPermission('finance:reconcile'), async (req: AuthRequest, res) => {
   try { res.json({ record: await refundCommercialBill(resolvePbosPersistenceAdapter(req.idToken), req.outletId!, req.user!.uid, req.body) }); }
   catch (err: any) { res.status(resolveRouteErrorStatus(err, 400)).json({ error: err.message, code: err.code }); }
+});
+pbosProtectedRouter.get('/pos/printer', requirePbosPermission('billing:read'), async (req: AuthRequest, res) => {
+  try { res.json({ config: await getPrinterConfig(resolvePbosPersistenceAdapter(req.idToken), req.outletId!) }); }
+  catch (err: any) { res.status(resolveRouteErrorStatus(err, 503)).json({ error: err.message, code: err.code }); }
 });
 pbosProtectedRouter.put('/pos/printer', requirePbosPermission('billing:print_receipt'), async (req: AuthRequest, res) => {
   try { res.json({ config: await savePrinter(resolvePbosPersistenceAdapter(req.idToken), req.outletId!, req.body) }); }
@@ -478,6 +483,7 @@ pbosProtectedRouter.get('/inventory', requirePbosPermission('inventory:read'), a
       ok: true,
       outletId,
       inventory: state.inventory,
+      procurementAlerts: state.procurementAlerts,
       purchases: state.purchases,
       catalog: state.catalog,
     });
@@ -485,6 +491,26 @@ pbosProtectedRouter.get('/inventory', requirePbosPermission('inventory:read'), a
     res.status(resolveRouteErrorStatus(err, 500)).json({ error: err?.message || 'Unable to load inventory.' });
   }
 });
+
+pbosProtectedRouter.post(
+  '/inventory/procurement-alerts/:alertId/acknowledge',
+  requirePbosPermission('inventory:write'),
+  async (req: AuthRequest, res: Response) => {
+    try {
+      const alert = await acknowledgeProcurementAlert({
+        outletId: req.outletId!,
+        alertId: String(req.params.alertId || ''),
+        actorUid: req.user!.uid,
+        idToken: req.idToken,
+      });
+      res.json({ ok: true, alert });
+    } catch (err: any) {
+      res.status(resolveRouteErrorStatus(err, 400)).json({
+        error: err?.message || 'Unable to acknowledge procurement alert.',
+      });
+    }
+  }
+);
 
 pbosProtectedRouter.post(
   '/inventory/adjust',

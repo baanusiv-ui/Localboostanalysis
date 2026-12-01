@@ -843,7 +843,7 @@ MANDATORY RULES:
   const agentOutputs = [...specialistOutputs, consultantAgent];
 
   const markdownReport = [
-    `# LOCALBOOST AI INTELLIGENCE REPORT — ${suite.restaurantName}`,
+    `# PAANAGAM INTELLIGENCE REPORT — ${suite.restaurantName}`,
     `Period: ${suite.reportingPeriod} | Branch: ${suite.branchFilter} | Data Health: ${dh.score}/100 (${dh.overallStatus}) | Confidence: ${dh.confidence.toUpperCase()}`,
     '',
     '## BUSINESS STATUS',

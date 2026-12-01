@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { GoogleGenAI } from '@google/genai';
+import { executeAIRouterCompletion, shouldUseAIRouterForText } from './airouter-provider.ts';
 import { verifyAppRequest } from '../lib/pos-handshake.ts';
 import {
   queryAuthoritativeAppCollection,
@@ -333,18 +334,15 @@ export async function processHubTelemetryUpdate(params: {
   };
   saveIdempotencyMeta(meta);
 
-  // Generate Gemini business recommendations using built-in gemini-4-hydrogen
+  // Generate AI business recommendations
   let geminiInsightsGenerated = false;
   const geminiRecommendations: string[] = [];
+  const useAIRouter = shouldUseAIRouterForText();
   const apiKey = String(process.env.GEMINI_API_KEY || '').trim();
   const modelName = (process.env.GEMINI_MODEL || 'gemini-4-hydrogen').trim() || 'gemini-4-hydrogen';
 
-  if (params.useGemini !== false && apiKey) {
+  if (params.useGemini !== false && (useAIRouter || apiKey)) {
     try {
-      const ai = new GoogleGenAI({
-        apiKey,
-        httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
-      });
       const prompt = `Analyze Paanagam Café POS telemetry update (${resolvedDataset}, version ${env.version}):
 Net Sales: ₹${env.metrics.netSalesInr || 0}
 Total Orders: ${env.metrics.totalOrders || 0}
@@ -354,11 +352,26 @@ Gross Margin %: ${env.metrics.grossMarginPercent || 0}%
 Wastage: ₹${env.metrics.wastageValueInr || 0}
 Provide 2 short, actionable operational recommendations in English and Tamil for Valayapatty highway commuter café.`;
 
-      const response = await ai.models.generateContent({
-        model: modelName,
-        contents: prompt,
-      });
-      const text = response.text?.trim();
+      let text = '';
+      if (useAIRouter) {
+        const routerRes = await executeAIRouterCompletion({
+          systemPrompt: 'You are a concise hospitality POS analyst for Paanagam Café.',
+          userPrompt: prompt,
+          temperature: 0.3,
+          maxTokens: 350,
+        });
+        text = routerRes.text.trim();
+      } else {
+        const ai = new GoogleGenAI({
+          apiKey,
+          httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
+        });
+        const response = await ai.models.generateContent({
+          model: modelName,
+          contents: prompt,
+        });
+        text = (response.text || '').trim();
+      }
       if (text) {
         geminiRecommendations.push(text);
         geminiInsightsGenerated = true;

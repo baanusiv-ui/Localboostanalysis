@@ -2053,6 +2053,27 @@
     "/pbosGrowthAlerts/{docId}": { "schema": "EcosystemRecord", "description": "Digital Growth warning and critical alerts with acknowledgment state" },
     "/pbosMakeConfig/{docId}": { "schema": "EcosystemRecord", "description": "Make.com webhook automation configuration, hashed credentials, scenario readiness, and free-tier credit monitoring" },
     "/pbosMakeJobs/{docId}": { "schema": "EcosystemRecord", "description": "Durable Make.com dispatch execution logs, retry counters, dry-run checks, and platform postIds" },
-    "/pbosMakeAnalytics/{docId}": { "schema": "EcosystemRecord", "description": "Collected Make.com social post performance analytics feeding back into Gemini content generation" }
+    "/pbosMakeAnalytics/{docId}": { "schema": "EcosystemRecord", "description": "Collected Make.com social post performance analytics feeding back into Gemini content generation" },
+    "/pbosMarketingSkills/{docId}": { "schema": "EcosystemRecord", "description": "Registered Marketing OS Gemini AI skill configurations, schemas, and permission rules" },
+    "/pbosSkillVersions/{docId}": { "schema": "EcosystemRecord", "description": "Immutable version history of Marketing OS skill prompt instructions" },
+    "/pbosSkillExecutions/{docId}": { "schema": "EcosystemRecord", "description": "Immutable Marketing OS skill and multi-skill orchestrator execution traces" },
+    "/pbosBrandKnowledge/{docId}": { "schema": "EcosystemRecord", "description": "Verified Paanagam Café Brand Knowledge Profile persisted per outlet" },
+    "/pbosMarketingContent/{docId}": { "schema": "EcosystemRecord", "description": "Approval-gated Marketing OS content items, Brand Guardian gates, and version history" },
+    "/pbosContentCalendar/{docId}": { "schema": "EcosystemRecord", "description": "Marketing OS daily/weekly/monthly/festival content calendar entries in Asia/Kolkata" },
+    "/pbosMarketingCampaigns/{docId}": { "schema": "EcosystemRecord", "description": "Multi-channel Marketing OS campaigns with workflow schedules and consent snapshots" },
+    "/pbosCreativeAssets/{docId}": { "schema": "EcosystemRecord", "description": "Marketing OS creative briefs and manual/verified asset references (no misrepresented AI food photos)" },
+    "/pbosMarketingApprovals/{docId}": { "schema": "EcosystemRecord", "description": "Immutable Marketing OS human approval and invalidation audit trail" },
+    "/pbosAutomationJobs/{docId}": { "schema": "EcosystemRecord", "description": "Durable Marketing OS IST scheduled and event-driven automation job queue" },
+    "/pbosAutomationRuns/{docId}": { "schema": "EcosystemRecord", "description": "Make.com workflow scenario execution records and dry-run diagnostics" },
+    "/pbosMarketingOutbox/{docId}": { "schema": "EcosystemRecord", "description": "Persistent transactional outbox for idempotent outbound Make and WhatsApp dispatches" },
+    "/pbosDeliveryEvents/{docId}": { "schema": "EcosystemRecord", "description": "Immutable platform delivery webhooks and callback reconciliation events" },
+    "/pbosMarketingMetrics/{docId}": { "schema": "EcosystemRecord", "description": "Verified observed marketing metrics and separated attributed/estimated metrics" },
+    "/pbosCompetitorSnapshots/{docId}": { "schema": "EcosystemRecord", "description": "Timestamped Valayapatty/Namakkal competitor teardown observations" },
+    "/pbosSentimentInsights/{docId}": { "schema": "EcosystemRecord", "description": "Bilingual review/feedback sentiment and safety escalation records" },
+    "/pbosLoyaltyRecommendations/{docId}": { "schema": "EcosystemRecord", "description": "Consent-checked loyalty & win-back recommendations (no unauthorized credit mutations)" },
+    "/pbosSeoGeoReports/{docId}": { "schema": "EcosystemRecord", "description": "Local SEO/GEO/AEO audits and website improvement proposals" },
+    "/pbosMarketingAuditLogs/{docId}": { "schema": "EcosystemRecord", "description": "Immutable Marketing OS security, RBAC, prompt-injection block, and mutation audit log" },
+    "/pbosIntegrationStatus/{docId}": { "schema": "EcosystemRecord", "description": "Authoritative Marketing OS integration readiness and failure reason records" },
+    "/pbosAiUsage/{docId}": { "schema": "EcosystemRecord", "description": "Gemini API daily/monthly quota, caching, and rate-limit usage counters" }
   }
 }

@@ -336,12 +336,17 @@ export const NAV_SECTIONS: NavSectionConfig[] = [
     id: 'marketing',
     label: 'Marketing',
     shortLabel: 'Marketing',
-    subtitle: 'Meta Social, Calendar & Content',
+    subtitle: 'AI Marketing OS, Meta & Calendar',
     accentHex: '#E1306C',
     icon: Megaphone,
-    defaultSubTab: 'meta_social',
+    defaultSubTab: 'marketing_os',
     allowedRoles: ['owner', 'administrator', 'manager', 'marketing_staff', 'viewer'],
     subTabs: [
+      {
+        id: 'marketing_os',
+        label: 'AI Marketing OS',
+        description: '20-Skill Gemini Router, Brand Guardian, Transactional Outbox & 10 Make Scenarios',
+      },
       {
         id: 'meta_social',
         label: 'Facebook & Instagram',

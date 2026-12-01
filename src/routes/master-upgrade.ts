@@ -36,6 +36,18 @@ import {
   PAANAGAM_GEMINI_IMAGE_MODEL,
   PAANAGAM_GEMINI_TEXT_MODEL,
 } from '../services/paanagam-gemini-intelligence.ts';
+import {
+  discoverAIRouterModelsDetailed,
+  getAIRouterBaseUrl,
+  probeAIRouterConnection,
+  resolveAIRouterApiKey,
+} from '../services/airouter-provider.ts';
+import {
+  getRestaurantAiConfig,
+  healthCheck as runAiHealthCheck,
+  updateRestaurantAiConfig,
+  type AiProviderName,
+} from '../services/ai-provider.ts';
 import { getInMemoryHubTelemetryState } from '../services/hub-telemetry-service.ts';
 import {
   approveProposalForPublish,
@@ -546,6 +558,21 @@ masterUpgradeRouter.get(
             return text ? `[${priority} · ${category}] ${text}` : '';
           })
           .filter(Boolean),
+        growthOpportunity: {
+          title: latestPosMetrics && (latestPosMetrics.netSalesInr || latestPosMetrics.totalSales || 0) > 0 
+            ? 'Verified POS Sales Momentum & Menu Mix Expansion' 
+            : avgRating !== null && avgRating >= 4.5 
+              ? 'High Customer Sentiment & Local SEO Conversion' 
+              : 'WhatsApp Ordering & Automated Win-Back Campaigns',
+          category: 'Revenue Acceleration',
+          impact: latestPosMetrics && (latestPosMetrics.netSalesInr || latestPosMetrics.totalSales || 0) > 0 ? 'High (POS Verified)' : 'Medium (Engagement)',
+          summary: latestPosMetrics && (latestPosMetrics.netSalesInr || latestPosMetrics.totalSales || 0) > 0
+            ? `Active POS sales recorded with average order value. Expand high-margin beverage specials during peak evening hours.`
+            : 'Leverage 4-star+ guest sentiment and WhatsApp ordering to drive repeat weekend orders and capture local Valayapatty footfall.',
+          actionLabel: 'Launch Campaign in Studio',
+          targetModule: 'marketing',
+          targetSubTab: 'meta_social',
+        },
         freshness: {
           dashboardComputedAt: new Date().toISOString(),
           scheduler: getMasterSchedulerHeartbeat(),
@@ -573,7 +600,8 @@ masterUpgradeRouter.get(
       const ctx = await verifyMasterOwner(req, res);
       if (!ctx) return;
 
-      const [existing, services] = await Promise.all([
+      const forceRefresh = req.query.refreshModels === '1' || req.query.refreshModels === 'true';
+      const [existing, services, aiConfig, airouterDiscovery] = await Promise.all([
         getDoc<AppPreferencesDoc>(
           `restaurants/${ctx.restaurantId}/appPreferences/default`,
           ctx.idToken
@@ -583,24 +611,69 @@ masterUpgradeRouter.get(
           organisationId: ctx.organisationId,
           idToken: ctx.idToken,
         }).catch(() => []),
+        getRestaurantAiConfig(ctx.restaurantId, ctx.ownerUid, ctx.idToken).catch(() => null),
+        discoverAIRouterModelsDetailed(undefined, forceRefresh),
       ]);
 
       const geminiSvc = services.find((s) => s.provider === 'gemini_ai') || null;
+      const activePrimary = aiConfig?.primaryProvider || (resolveAIRouterApiKey() ? 'airouter' : 'gemini');
+      const resolvedAirouterModel =
+        (aiConfig?.airouterModel || '').trim() || airouterDiscovery.models[0]?.id || '';
+      const activeTextModel =
+        activePrimary === 'airouter'
+          ? resolvedAirouterModel || 'Select model from /v1/models'
+          : activePrimary === 'openrouter'
+            ? aiConfig?.openrouterModel || 'openrouter/free'
+            : activePrimary === 'openai'
+              ? aiConfig?.openaiModel || 'gpt-4o-mini'
+              : aiConfig?.geminiModel || PAANAGAM_GEMINI_TEXT_MODEL;
+
+      const airouterCanonicalState =
+        airouterDiscovery.keyStatus === 'connected'
+          ? 'CONNECTED_VERIFIED'
+          : airouterDiscovery.keyStatus === 'invalid'
+            ? 'DEGRADED'
+            : 'NOT_CONFIGURED';
 
       res.json({
         preferences: existing || DEFAULT_PREFERENCES(ctx.restaurantId, ctx.ownerUid),
         aiEngine: {
-          primaryProvider: 'gemini',
-          textModel: PAANAGAM_GEMINI_TEXT_MODEL,
-          imageModel: PAANAGAM_GEMINI_IMAGE_MODEL,
+          primaryProvider: activePrimary,
+          textModel: activeTextModel,
+          imageModel: aiConfig?.geminiImageModel || PAANAGAM_GEMINI_IMAGE_MODEL,
           serverSideOnly: true,
-          canonicalState: geminiSvc?.canonicalState || 'UNKNOWN',
-          operationalHealth: geminiSvc?.operationalHealth || 'Action Required',
-          healthMessage: geminiSvc?.healthMessage || 'Checking Gemini AI status.',
-          quotaExhausted: Boolean(geminiSvc?.metadata?.quotaExhausted),
+          baseUrl: getAIRouterBaseUrl(),
+          airouterKeyStatus: airouterDiscovery.keyStatus,
+          airouterModel: resolvedAirouterModel,
+          availableAIRouterModels: airouterDiscovery.models,
+          airouterFetchedAt: airouterDiscovery.fetchedAt,
+          airouterError: airouterDiscovery.error,
+          canonicalState:
+            activePrimary === 'airouter'
+              ? airouterCanonicalState
+              : geminiSvc?.canonicalState || 'UNKNOWN',
+          operationalHealth:
+            activePrimary === 'airouter'
+              ? airouterDiscovery.keyStatus === 'connected'
+                ? 'Healthy'
+                : airouterDiscovery.keyStatus === 'invalid'
+                  ? 'Authentication Failed'
+                  : 'Missing API Key'
+              : geminiSvc?.operationalHealth || 'Action Required',
+          healthMessage:
+            activePrimary === 'airouter'
+              ? airouterDiscovery.keyStatus === 'connected'
+                ? `AIRouter connected (${airouterDiscovery.models.length} text models available).`
+                : airouterDiscovery.error || 'AIROUTER_API_KEY is not configured on the server.'
+              : geminiSvc?.healthMessage || 'Checking AI engine status.',
+          quotaExhausted: activePrimary === 'gemini' ? Boolean(geminiSvc?.metadata?.quotaExhausted) : false,
+          geminiQuotaExhausted: Boolean(geminiSvc?.metadata?.quotaExhausted),
           lastSuccessfulAiRequestAt: (geminiSvc?.metadata?.lastSuccessfulAiRequestAt as string | null) || null,
           recentFailureCount: Number(geminiSvc?.metadata?.recentFailureCount || 0),
-          lastError: geminiSvc?.lastError || null,
+          lastError:
+            activePrimary === 'airouter'
+              ? airouterDiscovery.error || null
+              : geminiSvc?.lastError || null,
         },
       });
     } catch (error: any) {
@@ -669,9 +742,99 @@ masterUpgradeRouter.put(
         ctx.idToken
       );
 
+      const requestedProvider =
+        typeof req.body?.primaryProvider === 'string'
+          ? req.body.primaryProvider.trim().toLowerCase()
+          : undefined;
+      const requestedModel =
+        typeof req.body?.airouterModel === 'string' ? req.body.airouterModel.trim() : undefined;
+
+      if (requestedProvider || requestedModel !== undefined) {
+        const validProvider =
+          requestedProvider === 'airouter' ||
+          requestedProvider === 'gemini' ||
+          requestedProvider === 'openrouter' ||
+          requestedProvider === 'openai'
+            ? (requestedProvider as AiProviderName)
+            : undefined;
+        await updateRestaurantAiConfig({
+          restaurantId: ctx.restaurantId,
+          ownerUid: ctx.ownerUid,
+          idToken: ctx.idToken,
+          primaryProvider: validProvider,
+          airouterModel: requestedModel,
+          approveProductionOverwrite: true,
+        });
+      }
+
       res.json({ preferences: nextPrefs });
     } catch (error: any) {
       res.status(500).json({ error: error?.message || 'Failed to save preferences.' });
+    }
+  }
+);
+
+masterUpgradeRouter.post(
+  '/restaurants/:restaurantId/master/ai/test-connection',
+  requireAuth,
+  requireRole(['owner']),
+  async (req: AuthRequest, res: Response) => {
+    try {
+      const ctx = await verifyMasterOwner(req, res);
+      if (!ctx) return;
+
+      const aiConfig = await getRestaurantAiConfig(ctx.restaurantId, ctx.ownerUid, ctx.idToken).catch(
+        () => null
+      );
+      const requestedProvider =
+        typeof req.body?.provider === 'string'
+          ? req.body.provider.trim().toLowerCase()
+          : aiConfig?.primaryProvider || (resolveAIRouterApiKey() ? 'airouter' : 'gemini');
+      const modelOverride =
+        typeof req.body?.model === 'string' ? req.body.model.trim() : undefined;
+
+      if (requestedProvider === 'airouter') {
+        const probe = await probeAIRouterConnection(modelOverride || aiConfig?.airouterModel);
+        return res.json({
+          ok: probe.ok,
+          provider: 'airouter',
+          baseUrl: probe.baseUrl,
+          keyStatus: probe.keyStatus,
+          statusCode: probe.statusCode,
+          model: probe.model,
+          latencyMs: probe.latencyMs,
+          modelsCount: probe.models.length,
+          models: probe.models,
+          message: probe.message,
+          error: probe.error,
+          checkedAt: new Date().toISOString(),
+        });
+      }
+
+      const hc = await runAiHealthCheck(
+        requestedProvider as AiProviderName,
+        ctx.restaurantId,
+        ctx.ownerUid,
+        ctx.idToken,
+        modelOverride
+      );
+      const item = hc.results[requestedProvider as AiProviderName];
+      return res.json({
+        ok: item?.status === 'healthy',
+        provider: requestedProvider,
+        baseUrl: requestedProvider === 'gemini' ? 'https://generativelanguage.googleapis.com' : '',
+        keyStatus: item?.keyStatus === 'configured' ? 'connected' : 'missing',
+        statusCode: item?.status === 'healthy' ? 200 : null,
+        model: item?.model || null,
+        latencyMs: item?.latencyMs ?? null,
+        modelsCount: 0,
+        models: [],
+        message: item?.message || 'Checked provider connection.',
+        error: item?.error || null,
+        checkedAt: hc.checkedAt,
+      });
+    } catch (error: any) {
+      res.status(500).json({ error: error?.message || 'Failed to test AI connection.' });
     }
   }
 );

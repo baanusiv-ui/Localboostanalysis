@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import net from 'node:net';
 import { GoogleGenAI } from '@google/genai';
+import { executeAIRouterJson, shouldUseAIRouterForText } from './airouter-provider.ts';
 import firebaseConfig from '../../firebase-applet-config.json' with { type: 'json' };
 import {
   deleteDoc,
@@ -2327,19 +2328,14 @@ export async function analyzeAndRouteIncomingWhatsappMessage(params: {
   disableLiveGeminiForTests?: boolean;
 }): Promise<WhatsappIntentRoutingDecision> {
   const safeText = sandboxUntrustedText(params.messageText, 1200);
+  const useAIRouter = shouldUseAIRouterForText();
   const apiKey = (process.env.GEMINI_API_KEY || '').trim();
 
-  if (params.disableLiveGeminiForTests || !apiKey) {
+  if (params.disableLiveGeminiForTests || (!useAIRouter && !apiKey)) {
     return deterministicRouteWhatsappIntent(params.messageText);
   }
 
   try {
-    const ai = new GoogleGenAI({
-      apiKey,
-      httpOptions: {
-        headers: { 'User-Agent': 'aistudio-build' },
-      },
-    });
     const prompt = [
       'Classify the incoming customer WhatsApp message (in Tamil, English, or Tanglish) into one target Paanagam application.',
       'Routing rules:',
@@ -2353,15 +2349,32 @@ export async function analyzeAndRouteIncomingWhatsappMessage(params: {
       'Return strict JSON with keys: targetProjectId (paanagam-ai-pos|paanagam-sop|paanagam-website|paanagam-intelligence), intentCategory (order_or_receipt|recipe_or_allergen|menu_or_inquiry|campaign_offer|review_or_feedback), confidence (high|medium|low), summaryEnglish, summaryTamil, suggestedAction.',
     ].join('\n');
 
-    const response = await ai.models.generateContent({
-      model: PAANAGAM_GEMINI_TEXT_MODEL,
-      contents: prompt,
-      config: {
-        responseMimeType: 'application/json',
-      },
-    });
+    let parsed: any;
+    if (useAIRouter) {
+      const routerRes = await executeAIRouterJson<any>({
+        systemPrompt: 'Classify the customer message into strict JSON matching the requested schema.',
+        userPrompt: prompt,
+        temperature: 0.15,
+        maxTokens: 400,
+      });
+      parsed = routerRes.parsed;
+    } else {
+      const ai = new GoogleGenAI({
+        apiKey,
+        httpOptions: {
+          headers: { 'User-Agent': 'aistudio-build' },
+        },
+      });
+      const response = await ai.models.generateContent({
+        model: PAANAGAM_GEMINI_TEXT_MODEL,
+        contents: prompt,
+        config: {
+          responseMimeType: 'application/json',
+        },
+      });
+      parsed = JSON.parse((response.text || '{}').trim());
+    }
 
-    const parsed = JSON.parse((response.text || '{}').trim());
     if (parsed.targetProjectId && parsed.targetProjectId in PARTICIPATING_APPLICATIONS) {
       return {
         targetProjectId: parsed.targetProjectId as ParticipatingProjectId,
@@ -2374,7 +2387,7 @@ export async function analyzeAndRouteIncomingWhatsappMessage(params: {
       };
     }
   } catch {
-    // Graceful deterministic fallback if Gemini is unreachable
+    // Graceful deterministic fallback if AI is unreachable
   }
   return deterministicRouteWhatsappIntent(params.messageText);
 }

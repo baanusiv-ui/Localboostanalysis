@@ -29,6 +29,7 @@ import type {
   TopicSentimentTrendSummary,
 } from '../lib/api.ts';
 import { AiProviderError } from './ai-provider.ts';
+import { executeAIRouterJson, shouldUseAIRouterForText } from './airouter-provider.ts';
 
 export const GEMINI_REVIEWS_MODEL = 'gemini-4-hydrogen';
 
@@ -445,6 +446,31 @@ async function callBuiltInGeminiJson<T>(params: {
   userPrompt: string;
   responseSchema: Record<string, any>;
 }): Promise<{ data: T; modelName: string }> {
+  if (shouldUseAIRouterForText()) {
+    try {
+      const schemaKeys = Object.keys(params.responseSchema?.properties || {});
+      const schemaHint =
+        schemaKeys.length > 0
+          ? `\nReturn strictly valid JSON with keys: ${schemaKeys.join(', ')}.`
+          : '\nReturn strictly valid JSON only.';
+      const res = await executeAIRouterJson<T>({
+        systemPrompt: `${params.systemInstruction}${schemaHint}`,
+        userPrompt: params.userPrompt,
+        temperature: 0.2,
+        maxTokens: 1600,
+      });
+      return { data: res.parsed, modelName: `airouter/${res.model}` };
+    } catch (err: any) {
+      if (err instanceof AiProviderError) throw err;
+      throw new AiProviderError({
+        message: err?.message || 'AIRouter review intelligence request failed.',
+        code: 'SERVICE_UNAVAILABLE',
+        statusCode: Number(err?.statusCode || err?.status) >= 400 ? Number(err.statusCode || err.status) : 502,
+        provider: 'airouter',
+      });
+    }
+  }
+
   const ai = getBuiltInGeminiClient();
   try {
     const response = await ai.models.generateContent({

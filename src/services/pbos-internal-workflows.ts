@@ -28,6 +28,7 @@ import { buildJournalEntriesForSale } from '../domain/pos/engines/accountingEngi
 import { priceCommercialCheckout, scopedCatalog, type CommercialCheckout } from './pbos-commercial-pricing.ts';
 import { stageReceiptIntent, dispatchReceiptIntent, type ReceiptIntent } from './pbos-receipt-outbox.ts';
 import { GoogleGenAI } from '@google/genai';
+import { executeAIRouterJson, shouldUseAIRouterForText } from './airouter-provider.ts';
 import { DEFAULT_PBOS_OUTLET_ID } from '../lib/pbos-rbac.ts';
 import {
   getActivePublicValayapattySnapshot,
@@ -54,6 +55,7 @@ export type PbosWorkflowKey =
   | 'bill_to_analytics'
   | 'recipe_to_bom_costing'
   | 'inventory_to_website_availability'
+  | 'inventory_reorder_trigger'
   | 'website_order_to_pos'
   | 'pos_confirmation_to_customer_status'
   | 'purchase_to_loyalty_rewards'
@@ -208,8 +210,122 @@ export interface PbosInventoryBatch {
   }>;
   totalQuantity: number;
   reorderThreshold: number;
+  safetyThreshold?: number;
   affectedSkus: string[];
   updatedAt: string;
+}
+
+export interface PbosProcurementAlertRecord {
+  alertId: string;
+  outletId: string;
+  ingredientCode: string;
+  ingredientName: string;
+  unit: 'kg' | 'ltr' | 'pcs' | 'g' | 'ml';
+  currentQuantity: number;
+  reorderThreshold: number;
+  safetyThreshold: number;
+  suggestedReorderQty: number;
+  notifyRole: 'procurement_manager';
+  affectedSkus: string[];
+  status: 'active' | 'acknowledged' | 'resolved';
+  triggerSource: 'pos_sale' | 'manual_adjustment' | 'purchase_lot' | 'sync_check';
+  triggeredAt: string;
+  updatedAt: string;
+  acknowledgedByUid?: string | null;
+  acknowledgedAt?: string | null;
+  resolvedAt?: string | null;
+}
+
+export function calculateSafetyThreshold(
+  batch: Pick<PbosInventoryBatch, 'reorderThreshold' | 'safetyThreshold'>
+): number {
+  if (
+    typeof batch.safetyThreshold === 'number' &&
+    Number.isFinite(batch.safetyThreshold) &&
+    batch.safetyThreshold > 0
+  ) {
+    return Math.round(batch.safetyThreshold * 100) / 100;
+  }
+  const base = Math.max(0, Number(batch.reorderThreshold || 0));
+  return Math.max(base, Math.round(base * 1.25 * 100) / 100);
+}
+
+async function syncProcurementReorderAlertTx(
+  tx: PbosTransactionContext,
+  params: {
+    outletId: string;
+    batch: PbosInventoryBatch;
+    triggerSource: PbosProcurementAlertRecord['triggerSource'];
+    nowIso: string;
+  }
+): Promise<PbosProcurementAlertRecord | null> {
+  const { outletId, batch, triggerSource, nowIso } = params;
+  const safetyThreshold = calculateSafetyThreshold(batch);
+  const alertId = `${outletId}__${batch.ingredientCode}`;
+  const existing = await tx.get<PbosProcurementAlertRecord>(C.procurementAlerts, alertId);
+
+  if (batch.totalQuantity <= safetyThreshold) {
+    const suggestedReorderQty = Math.max(
+      1,
+      Math.round((safetyThreshold * 2 - batch.totalQuantity) * 100) / 100
+    );
+    const shouldReopen =
+      !existing || existing.status === 'resolved' || batch.totalQuantity < existing.currentQuantity;
+    const nextStatus: PbosProcurementAlertRecord['status'] = shouldReopen
+      ? 'active'
+      : existing.status;
+
+    const record: PbosProcurementAlertRecord = {
+      alertId,
+      outletId,
+      ingredientCode: batch.ingredientCode,
+      ingredientName: batch.ingredientName,
+      unit: batch.unit,
+      currentQuantity: batch.totalQuantity,
+      reorderThreshold: batch.reorderThreshold,
+      safetyThreshold,
+      suggestedReorderQty,
+      notifyRole: 'procurement_manager',
+      affectedSkus: batch.affectedSkus || [],
+      status: nextStatus,
+      triggerSource,
+      triggeredAt: shouldReopen ? nowIso : existing.triggeredAt,
+      updatedAt: nowIso,
+      acknowledgedByUid: shouldReopen ? null : existing?.acknowledgedByUid ?? null,
+      acknowledgedAt: shouldReopen ? null : existing?.acknowledgedAt ?? null,
+      resolvedAt: null,
+    };
+    tx.set(C.procurementAlerts, alertId, record);
+
+    if (shouldReopen) {
+      const reorderLog = makeWorkflowLog({
+        workflow: 'inventory_reorder_trigger',
+        idempotencyKey: `reorder:${alertId}:${batch.totalQuantity}:${nowIso}`,
+        outletId,
+        status: 'completed',
+        attempts: 1,
+        summary: `Procurement Manager notified: ${batch.ingredientName} (${batch.totalQuantity} ${batch.unit}) dropped below safety threshold (${safetyThreshold} ${batch.unit}). Suggested reorder: ${suggestedReorderQty} ${batch.unit}.`,
+        relatedEntityId: alertId,
+      });
+      tx.create(C.internalEvents, reorderLog.executionId, reorderLog);
+    }
+    return record;
+  }
+
+  if (existing && existing.status !== 'resolved') {
+    const resolved: PbosProcurementAlertRecord = {
+      ...existing,
+      currentQuantity: batch.totalQuantity,
+      safetyThreshold,
+      status: 'resolved',
+      resolvedAt: nowIso,
+      updatedAt: nowIso,
+    };
+    tx.set(C.procurementAlerts, alertId, resolved);
+    return resolved;
+  }
+
+  return existing || null;
 }
 
 export interface PbosPurchaseRecord {
@@ -1227,6 +1343,12 @@ export async function recordBillAndRunWorkflows(params: {
           tx.set(C.menuCatalog, catalogIdBySku.get(affectedSku) || affectedSku, nextProd);
         }
       }
+      await syncProcurementReorderAlertTx(tx, {
+        outletId,
+        batch: updatedBatch,
+        triggerSource: 'pos_sale',
+        nowIso,
+      });
     }
 
     const allExistingBills = (
@@ -1986,7 +2108,14 @@ export async function recordPurchaseAndAddFifoLot(params: {
       }
     }
 
-    return { purchase, inventoryBatch: updatedBatch, updatedProducts };
+    const procurementAlert = await syncProcurementReorderAlertTx(tx, {
+      outletId,
+      batch: updatedBatch,
+      triggerSource: 'purchase_lot',
+      nowIso,
+    });
+
+    return { purchase, inventoryBatch: updatedBatch, updatedProducts, procurementAlert };
   });
 }
 
@@ -2128,6 +2257,7 @@ export async function adjustInventoryAndSyncWebsite(params: {
 }): Promise<{
   inventoryBatch: PbosInventoryBatch;
   updatedProducts: PbosMenuProductCatalogEntry[];
+  procurementAlert: PbosProcurementAlertRecord | null;
   workflowLog: PbosWorkflowExecutionLog;
 }> {
   const adapter = params.adapter || resolvePbosPersistenceAdapter(params.idToken);
@@ -2196,6 +2326,13 @@ export async function adjustInventoryAndSyncWebsite(params: {
       }
     }
 
+    const procurementAlert = await syncProcurementReorderAlertTx(tx, {
+      outletId,
+      batch,
+      triggerSource: 'manual_adjustment',
+      nowIso,
+    });
+
     const workflowLog = makeWorkflowLog({
       workflow: 'inventory_to_website_availability',
       idempotencyKey: `inv:${batch.ingredientCode}:${batch.totalQuantity}:${nowIso}`,
@@ -2207,7 +2344,40 @@ export async function adjustInventoryAndSyncWebsite(params: {
     });
     tx.create(C.internalEvents, workflowLog.executionId, workflowLog);
 
-    return { inventoryBatch: batch, updatedProducts, workflowLog };
+    return { inventoryBatch: batch, updatedProducts, procurementAlert, workflowLog };
+  });
+}
+
+export async function acknowledgeProcurementAlert(params: {
+  outletId?: string;
+  alertId: string;
+  actorUid: string;
+  adapter?: PbosPersistenceAdapter;
+  idToken?: string;
+}): Promise<PbosProcurementAlertRecord> {
+  const adapter = params.adapter || resolvePbosPersistenceAdapter(params.idToken);
+  const outletId = String(params.outletId || DEFAULT_PBOS_OUTLET_ID).trim().toLowerCase();
+  const alertId = String(params.alertId || '').trim();
+  const nowIso = new Date().toISOString();
+
+  return adapter.runTransaction(async (tx) => {
+    const existing = await tx.get<PbosProcurementAlertRecord>(C.procurementAlerts, alertId);
+    if (!existing || existing.outletId !== outletId) {
+      throw new PbosPersistenceError(
+        'PROCUREMENT_ALERT_NOT_FOUND',
+        `Procurement alert '${alertId}' not found for outlet '${outletId}'.`,
+        404
+      );
+    }
+    const updated: PbosProcurementAlertRecord = {
+      ...existing,
+      status: existing.status === 'resolved' ? 'resolved' : 'acknowledged',
+      acknowledgedByUid: params.actorUid,
+      acknowledgedAt: nowIso,
+      updatedAt: nowIso,
+    };
+    tx.set(C.procurementAlerts, alertId, updated);
+    return updated;
   });
 }
 
@@ -2220,6 +2390,7 @@ export async function submitPublicWebsiteOrder(params: {
   customerName: string;
   customerPhone: string;
   serviceMode?: 'takeaway' | 'dine_in' | 'pickup';
+  sourceChannel?: 'website' | 'whatsapp';
   notes?: string;
   items: Array<{ sku: string; qty: number }>;
   idempotencyKey?: string;
@@ -2232,6 +2403,7 @@ export async function submitPublicWebsiteOrder(params: {
 }> {
   const adapter = params.adapter || resolvePbosPersistenceAdapter(params.idToken);
   const outletId = String(params.outletId || DEFAULT_PBOS_OUTLET_ID).trim().toLowerCase();
+  const sourceChannel: 'website' | 'whatsapp' = params.sourceChannel === 'whatsapp' ? 'whatsapp' : 'website';
 
   const cleanName = String(params.customerName || '').trim().slice(0, 100);
   const phoneDigits = String(params.customerPhone || '').replace(/\D/g, '');
@@ -2246,7 +2418,7 @@ export async function submitPublicWebsiteOrder(params: {
 
   const idempotencyKey =
     (params.idempotencyKey || '').trim() ||
-    `weborder:${outletId}:${Date.now()}:${crypto.randomBytes(4).toString('hex')}`;
+    `${sourceChannel === 'whatsapp' ? 'waorder' : 'weborder'}:${outletId}:${Date.now()}:${crypto.randomBytes(4).toString('hex')}`;
 
   return adapter.runTransaction(async (tx) => {
     const existingIdem = await tx.get<{ entityId: string }>(C.idempotency, idempotencyKey);
@@ -2259,7 +2431,7 @@ export async function submitPublicWebsiteOrder(params: {
           outletId,
           status: 'duplicate_blocked',
           attempts: 1,
-          summary: `Duplicate website order blocked (${existingOrder.orderNumber}).`,
+          summary: `Duplicate ${sourceChannel} order blocked (${existingOrder.orderNumber}).`,
           relatedEntityId: existingOrder.orderId,
         });
         tx.create(C.internalEvents, dupLog.executionId, dupLog);
@@ -2299,7 +2471,8 @@ export async function submitPublicWebsiteOrder(params: {
       Math.round(resolvedItems.reduce((sum, i) => sum + i.unitPriceInr * i.qty, 0) * 100) / 100;
     const nowIso = new Date().toISOString();
     const orderId = `ORD-${Date.now()}-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
-    const orderNumber = `WEB-${String(existingOrders.length + 501)}`;
+    const prefix = sourceChannel === 'whatsapp' ? 'WA' : 'WEB';
+    const orderNumber = `${prefix}-${String(existingOrders.length + 501)}`;
     const linkedPosOrderId = `POS-${orderNumber}`;
     const trackingToken = crypto.randomBytes(8).toString('hex');
 
@@ -2307,7 +2480,7 @@ export async function submitPublicWebsiteOrder(params: {
       orderId,
       orderNumber,
       outletId,
-      sourceChannel: 'website',
+      sourceChannel,
       serviceMode: params.serviceMode || 'pickup',
       status: 'requested',
       customerName: cleanName,
@@ -2320,7 +2493,14 @@ export async function submitPublicWebsiteOrder(params: {
       idempotencyKey,
       linkedPosOrderId,
       statusHistory: [
-        { status: 'requested', at: nowIso, note: 'Submitted from Paanagam Website and queued in POS.' },
+        {
+          status: 'requested',
+          at: nowIso,
+          note:
+            sourceChannel === 'whatsapp'
+              ? 'Extracted via WhatsApp Order Intelligence and queued as pending POS order.'
+              : 'Submitted from Paanagam Website and queued in POS.',
+        },
       ],
       createdAt: nowIso,
       updatedAt: nowIso,
@@ -2522,17 +2702,32 @@ export async function ingestReviewAndAnalyzeSentiment(params: {
       ? `மிக்க நன்றி ${params.authorName}! பானகம் கஃபே சுவையை நீங்கள் ரசித்ததில் மகிழ்ச்சி. மீண்டும் வருக!`
       : `உங்கள் கருத்திற்கு நன்றி ${params.authorName}. எங்கள் மேலாளர் உடனடியாக இதனை கவனித்து சரிசெய்வார்.`;
 
-  if (params.useGemini !== false && process.env.GEMINI_API_KEY) {
+  const useAIRouter = shouldUseAIRouterForText();
+  if (params.useGemini !== false && (useAIRouter || process.env.GEMINI_API_KEY)) {
     try {
-      const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
-      const resp = await ai.models.generateContent({
-        model: 'gemini-2.5-flash',
-        contents: `Analyze this café review JSON ONLY with keys sentiment (positive|neutral|negative), sentimentScore (0..1), themes (string[]), suggestedReplyEn (string), suggestedReplyTa (string). Rating: ${rating}/5. Review: "${text}"`,
-      });
-      const rawText = resp.text || '';
-      const jsonMatch = rawText.match(/\{[\s\S]*\}/);
-      if (jsonMatch) {
-        const parsed = JSON.parse(jsonMatch[0]);
+      const reviewPrompt = `Analyze this café review JSON ONLY with keys sentiment (positive|neutral|negative), sentimentScore (0..1), themes (string[]), suggestedReplyEn (string), suggestedReplyTa (string). Rating: ${rating}/5. Review: "${text}"`;
+      let parsed: any = null;
+      if (useAIRouter) {
+        const routerRes = await executeAIRouterJson<any>({
+          systemPrompt: 'Return strictly valid JSON with keys: sentiment, sentimentScore, themes, suggestedReplyEn, suggestedReplyTa.',
+          userPrompt: reviewPrompt,
+          temperature: 0.2,
+          maxTokens: 500,
+        });
+        parsed = routerRes.parsed;
+      } else {
+        const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
+        const resp = await ai.models.generateContent({
+          model: 'gemini-2.5-flash',
+          contents: reviewPrompt,
+        });
+        const rawText = resp.text || '';
+        const jsonMatch = rawText.match(/\{[\s\S]*\}/);
+        if (jsonMatch) {
+          parsed = JSON.parse(jsonMatch[0]);
+        }
+      }
+      if (parsed) {
         if (['positive', 'neutral', 'negative'].includes(parsed.sentiment)) {
           sentiment = parsed.sentiment;
         }
@@ -2548,7 +2743,7 @@ export async function ingestReviewAndAnalyzeSentiment(params: {
         analyzedBy = 'gemini';
       }
     } catch {
-      // Keep deterministic analysis when Gemini is unreachable/unconfigured
+      // Keep deterministic analysis when AI is unreachable/unconfigured
     }
   }
 
@@ -2656,6 +2851,7 @@ export async function getPbosOperationalState(
     eventDocs,
     retryDocs,
     deliveryDocs,
+    procurementAlertDocs,
   ] = await Promise.all([
     adapter.queryDocs<PbosMenuProductCatalogEntry>(C.menuCatalog),
     adapter.queryDocs<PbosBillRecord>(C.bills, { field: 'outletId', value: cleanOutlet }),
@@ -2691,6 +2887,10 @@ export async function getPbosOperationalState(
       field: 'outletId',
       value: cleanOutlet,
     }),
+    adapter.queryDocs<PbosProcurementAlertRecord>(C.procurementAlerts, {
+      field: 'outletId',
+      value: cleanOutlet,
+    }),
   ]);
 
   const sortDesc = <T>(arr: T[], getTs: (v: T) => string) =>
@@ -2706,7 +2906,11 @@ export async function getPbosOperationalState(
     catalog: scopedCatalog(catalogDocs.map((d) => d.data), cleanOutlet).sort((a, b) => a.sku.localeCompare(b.sku)),
     bills,
     orders,
-    inventory: inventoryDocs.map((d) => d.data),
+    inventory: inventoryDocs.map((d) => ({
+      ...d.data,
+      safetyThreshold: calculateSafetyThreshold(d.data),
+    })),
+    procurementAlerts: sortDesc(procurementAlertDocs.map((d) => d.data), (a) => a.triggeredAt),
     purchases: sortDesc(purchaseDocs.map((d) => d.data), (p) => p.purchasedAt),
     recipes: recipeDocs.map((d) => d.data),
     loyaltyCustomers: sortDesc(loyaltyDocs.map((d) => d.data), (c) => c.lastPurchaseAt),

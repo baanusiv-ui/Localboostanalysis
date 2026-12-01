@@ -8,6 +8,7 @@ import {
   setDoc,
 } from '../db/firestore-rest.ts';
 import { isSeededUnifiedFeedbackRecord } from '../db/purge-test-data.ts';
+import { executeAIRouterJson, shouldUseAIRouterForText } from './airouter-provider.ts';
 
 export type ReviewResponderSource = 'google_business' | 'facebook';
 export type ReviewResponderSentiment = 'positive' | 'neutral' | 'negative';
@@ -739,21 +740,13 @@ export async function generateBilingualReplyText(params: {
   templateGuidance?: { replyTextTamil: string; replyTextEnglish: string };
 }): Promise<{ replyTextTamil: string; replyTextEnglish: string }> {
   const fallback = params.templateGuidance || buildFallbackBilingualReply(params);
+  const useAIRouter = shouldUseAIRouterForText();
   const apiKey = process.env.GEMINI_API_KEY;
-  if (!isNonPlaceholderSecret(apiKey)) {
+  if (!useAIRouter && !isNonPlaceholderSecret(apiKey)) {
     return fallback;
   }
 
   try {
-    const ai = new GoogleGenAI({
-      apiKey,
-      httpOptions: {
-        headers: {
-          'User-Agent': 'aistudio-build',
-        },
-      },
-    });
-
     const isNegative = params.sentiment === 'negative';
     const prompt = [
       `You are writing a customer review reply for the restaurant "${params.restaurantName}".`,
@@ -771,17 +764,36 @@ export async function generateBilingualReplyText(params: {
         : `4. Because this is a ${params.rating}-star ${params.sentiment} review, thank them sincerely, ask for suggestions to improve, and include this exact link in both Tamil and English: ${params.whatsappLink}`,
     ].join('\n');
 
-    const response = await ai.models.generateContent({
-      model: GEMINI_REVIEW_MODEL,
-      contents: prompt,
-      config: {
-        responseMimeType: 'application/json',
+    let parsed: any;
+    if (useAIRouter) {
+      const routerRes = await executeAIRouterJson<any>({
+        systemPrompt: 'You are a polite South Indian hospitality review responder. Return valid JSON only with keys "replyTextTamil" and "replyTextEnglish".',
+        userPrompt: prompt,
         temperature: 0.3,
-      },
-    });
+        maxTokens: 500,
+      });
+      parsed = routerRes.parsed;
+    } else {
+      const ai = new GoogleGenAI({
+        apiKey,
+        httpOptions: {
+          headers: {
+            'User-Agent': 'aistudio-build',
+          },
+        },
+      });
+      const response = await ai.models.generateContent({
+        model: GEMINI_REVIEW_MODEL,
+        contents: prompt,
+        config: {
+          responseMimeType: 'application/json',
+          temperature: 0.3,
+        },
+      });
+      const rawText = String(response.text || '').trim();
+      parsed = JSON.parse(rawText);
+    }
 
-    const rawText = String(response.text || '').trim();
-    const parsed = JSON.parse(rawText);
     const tamil = String(parsed?.replyTextTamil || '').trim();
     const english = String(parsed?.replyTextEnglish || '').trim();
     if (!tamil || !english) {
@@ -794,7 +806,7 @@ export async function generateBilingualReplyText(params: {
       replyTextEnglish: ensured.replyTextEnglish,
     };
   } catch (err) {
-    console.warn('[ReviewResponder] Gemini reply generation fallback used:', (err as Error)?.message);
+    console.warn('[ReviewResponder] AI reply generation fallback used:', (err as Error)?.message);
     return fallback;
   }
 }

@@ -54,6 +54,7 @@ export function PbosOperationsHubModule({
   const [bills, setBills] = useState<any[]>([]);
   const [orders, setOrders] = useState<any[]>([]);
   const [inventory, setInventory] = useState<any[]>([]);
+  const [procurementAlerts, setProcurementAlerts] = useState<any[]>([]);
   const [recipes, setRecipes] = useState<any[]>([]);
   const [finance, setFinance] = useState<any>(null);
   const [workflows, setWorkflows] = useState<any[]>([]);
@@ -110,6 +111,7 @@ export function PbosOperationsHubModule({
       } else if (mode === 'inventory_fifo') {
         const res = await apiRequest<any>(`/api/v1/pbos/inventory?outletId=${encodeURIComponent(outletId)}`);
         setInventory(res.inventory || []);
+        setProcurementAlerts(res.procurementAlerts || []);
       } else if (mode === 'recipes_bom_sop') {
         const res = await apiRequest<any>(`/api/v1/pbos/recipes?outletId=${encodeURIComponent(outletId)}`);
         setRecipes(res.recipes || []);
@@ -267,10 +269,31 @@ export function PbosOperationsHubModule({
         method: 'POST',
         body: JSON.stringify({ outletId, ingredientCode, quantityDelta }),
       });
-      setNotice(res.workflowLog?.summary || 'Inventory updated and Website availability synced.');
+      setNotice(
+        res.procurementAlert?.status === 'active'
+          ? `Procurement Manager Alert: ${res.procurementAlert.ingredientName} (${res.procurementAlert.currentQuantity} ${res.procurementAlert.unit}) is below safety threshold (${res.procurementAlert.safetyThreshold} ${res.procurementAlert.unit}).`
+          : res.workflowLog?.summary || 'Inventory updated and Website availability synced.'
+      );
       await loadModeData();
     } catch (err: any) {
       setError(err?.message || 'Inventory update failed.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleAcknowledgeProcurementAlert = async (alertId: string) => {
+    setSubmitting(true);
+    setError(null);
+    try {
+      await apiRequest(`/api/v1/pbos/inventory/procurement-alerts/${encodeURIComponent(alertId)}/acknowledge`, {
+        method: 'POST',
+        body: JSON.stringify({ outletId }),
+      });
+      setNotice('Procurement reorder alert acknowledged by manager.');
+      await loadModeData();
+    } catch (err: any) {
+      setError(err?.message || 'Failed to acknowledge procurement alert.');
     } finally {
       setSubmitting(false);
     }
@@ -654,6 +677,60 @@ export function PbosOperationsHubModule({
               </p>
             </div>
           </div>
+          {procurementAlerts.filter((a) => a.status !== 'resolved').length > 0 && (
+            <div className="rounded-lg border border-amber-300 dark:border-amber-800 bg-amber-50/90 dark:bg-amber-950/30 p-4 space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 text-xs font-semibold text-amber-900 dark:text-amber-200">
+                  <AlertTriangle className="w-4 h-4 text-amber-700 dark:text-amber-400 shrink-0" />
+                  <span>
+                    Automated Procurement Manager Reorder Alerts (
+                    {procurementAlerts.filter((a) => a.status !== 'resolved').length})
+                  </span>
+                </div>
+                <span className="text-[11px] font-mono text-amber-800 dark:text-amber-300">
+                  Notify Role: Procurement Manager
+                </span>
+              </div>
+              <div className="space-y-2">
+                {procurementAlerts
+                  .filter((a) => a.status !== 'resolved')
+                  .map((alert) => (
+                    <div
+                      key={alert.alertId}
+                      className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-amber-200 dark:border-amber-800/60 bg-white dark:bg-[#221712] px-3 py-2 text-xs"
+                    >
+                      <div className="space-y-0.5">
+                        <p className="font-semibold text-[#3E2723] dark:text-[#FFF8E7]">
+                          {alert.ingredientName} ({alert.ingredientCode}) — {alert.currentQuantity}{' '}
+                          {alert.unit} remaining
+                        </p>
+                        <p className="text-[11px] text-[#6B5142] dark:text-[#D4C2AD] font-mono">
+                          Safety Threshold: {alert.safetyThreshold} {alert.unit} · Suggested Reorder:{' '}
+                          {alert.suggestedReorderQty} {alert.unit} · Trigger: {alert.triggerSource}
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        {alert.status === 'acknowledged' ? (
+                          <span className="px-2 py-1 rounded bg-emerald-100 text-emerald-800 text-[11px] font-medium">
+                            Acknowledged
+                          </span>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled={submitting}
+                            onClick={() => void handleAcknowledgeProcurementAlert(alert.alertId)}
+                            className="px-2.5 py-1 rounded bg-[#3E2723] text-[#FFF8E7] text-[11px] font-semibold cursor-pointer disabled:opacity-50"
+                          >
+                            Acknowledge Reorder
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+              </div>
+            </div>
+          )}
+
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             {inventory.map((batch) => (
               <div
@@ -666,7 +743,9 @@ export function PbosOperationsHubModule({
                       {batch.ingredientName}
                     </p>
                     <p className="text-[11px] text-[#6B5142] dark:text-[#D4C2AD] font-mono">
-                      {batch.ingredientCode} · Reorder &le; {batch.reorderThreshold} {batch.unit}
+                      {batch.ingredientCode} · Reorder &le; {batch.reorderThreshold} {batch.unit} · Safety &le;{' '}
+                      {batch.safetyThreshold ?? Math.round(batch.reorderThreshold * 1.25 * 100) / 100}{' '}
+                      {batch.unit}
                     </p>
                   </div>
                   <span className="text-sm font-bold font-mono text-[#3478C9]">

@@ -4,6 +4,7 @@ import { resolvePbosPersistenceAdapter } from './pbos-firestore-store.ts';
 import type { RequestHandler } from 'express';
 import { GoogleGenAI } from '@google/genai';
 import { getGeminiAnalystModelConfig } from './gemini-data-analyst.ts';
+import { executeAIRouterCompletion, shouldUseAIRouterForText } from './airouter-provider.ts';
 import {
   DEFAULT_META_BUSINESS_ID,
   DEFAULT_WHATSAPP_API_VERSION,
@@ -235,20 +236,13 @@ export async function generateGeminiWhatsAppReply(params: {
   env?: Record<string, string | undefined>;
 }): Promise<string> {
   const envSource = params.env ?? process.env;
+  const useAIRouter = params.env
+    ? Boolean(String(params.env.AIROUTER_API_KEY || '').trim())
+    : shouldUseAIRouterForText();
   const apiKey = String(envSource.GEMINI_API_KEY || '').trim();
-  if (!apiKey) {
+  if (!useAIRouter && !apiKey) {
     throw new Error('GEMINI_API_KEY is not configured on the server.');
   }
-
-  const modelConfig = getGeminiAnalystModelConfig();
-  const ai = new GoogleGenAI({
-    apiKey,
-    httpOptions: {
-      headers: {
-        'User-Agent': 'aistudio-build',
-      },
-    },
-  });
 
   const systemInstruction = [
     'You are the friendly WhatsApp customer assistant for Paanagam (பானகம்) restaurant.',
@@ -261,6 +255,30 @@ export async function generateGeminiWhatsAppReply(params: {
   const customerContext = params.senderName
     ? `Customer (${params.senderName}) message:\n${params.messageText}`
     : `Customer message:\n${params.messageText}`;
+
+  if (useAIRouter) {
+    const out = await executeAIRouterCompletion({
+      systemPrompt: systemInstruction,
+      userPrompt: customerContext,
+      apiKey: params.env ? String(params.env.AIROUTER_API_KEY || '').trim() : undefined,
+      temperature: 0.4,
+      maxTokens: 400,
+    });
+    if (out.text.trim()) {
+      return out.text.trim().slice(0, 4096);
+    }
+    throw new Error('AIRouter returned an empty WhatsApp reply.');
+  }
+
+  const modelConfig = getGeminiAnalystModelConfig();
+  const ai = new GoogleGenAI({
+    apiKey,
+    httpOptions: {
+      headers: {
+        'User-Agent': 'aistudio-build',
+      },
+    },
+  });
 
   const modelsToTry = Array.from(
     new Set([modelConfig.primaryModel, modelConfig.fallbackModel].filter(Boolean))

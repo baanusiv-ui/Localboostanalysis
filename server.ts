@@ -90,6 +90,7 @@ import { publicCrawlerRouter, publicWebsiteApiRouter } from './src/routes/public
 import { pbosProtectedRouter, pbosPublicRouter } from './src/routes/pbos.ts';
 import { digitalGrowthRouter } from './src/routes/digital-growth.ts';
 import { makeCallbackRouter, makeProtectedRouter } from './src/routes/make-automation.ts';
+import { marketingOsCallbackRouter, marketingOsProtectedRouter } from './src/routes/marketing-os.ts';
 import { makeDaily6AmScheduler } from './src/services/make-automation-engine.ts';
 import { startMasterUpgradeScheduler } from './src/services/self-healing-service.ts';
 import { normalizeCompetitorVerifiedFields } from './src/services/competitor-insights-agent.ts';
@@ -208,7 +209,9 @@ app.use('/api/v1', publicWebsiteApiRouter);
 app.use('/api/v1/pbos', pbosProtectedRouter);
 app.use('/api/v1/pbos', digitalGrowthRouter);
 app.use('/api/v1/pbos', makeProtectedRouter);
+app.use('/api/v1/pbos', marketingOsProtectedRouter);
 app.use('/api/v1/make', makeCallbackRouter);
+app.use('/api/v1/marketing-os', marketingOsCallbackRouter);
 app.use('/api/public/pbos', pbosPublicRouter);
 app.use('/', publicCrawlerRouter);
 app.use(

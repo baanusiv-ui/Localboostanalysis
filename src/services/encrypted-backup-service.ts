@@ -40,6 +40,16 @@ export const BACKUP_SUBCOLLECTIONS = [
   'appPreferences',
   'ecosystemRecords',
   'auditLogs',
+  'pbosBrandKnowledge',
+  'pbosMarketingSkills',
+  'pbosSkillVersions',
+  'pbosMarketingContent',
+  'pbosContentCalendar',
+  'pbosMarketingCampaigns',
+  'pbosMarketingApprovals',
+  'pbosSeoGeoReports',
+  'pbosLoyaltyRecommendations',
+  'pbosMarketingAuditLogs',
 ] as const;
 
 export const EXCLUDED_TRANSFERRED_PAYLOAD_COLLECTIONS = new Set<string>([

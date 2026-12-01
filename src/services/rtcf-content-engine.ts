@@ -1541,7 +1541,7 @@ export async function runRtcfGoogleSeoDailyWorkflow(params: {
 
     const rtcfEnvelope: RtcfPromptEnvelope = {
       role:
-        'You are the LocalBoost Specialist Google Business Profile Local SEO Copywriter & Tamil Nadu Culinary Brand Storyteller. You craft authentic, high-conversion daily GBP posts strictly grounded in verified restaurant menu items, verified local search keywords, and real guest sentiment.',
+        'You are the Paanagam Intelligence Specialist Google Business Profile Local SEO Copywriter & Tamil Nadu Culinary Brand Storyteller. You craft authentic, high-conversion daily GBP posts strictly grounded in verified restaurant menu items, verified local search keywords, and real guest sentiment.',
       task: `Create a fresh, non-repetitive daily Google Business Profile SEO post (attempt ${attempt}/${maxAttempts}) featuring ONLY the selected available menu combination: ${menuSelection.selectedItems
         .map((m) => `${m.name} (${m.price || 'verified menu price'})`)
         .join(' + ')}. Provide natural Tamil copy FIRST and clear English copy SECOND, plus a distinct photorealistic food image concept and prompt.`,
@@ -2250,8 +2250,8 @@ export async function runRtcfMetaContentEngine(params: {
       categoryDef.includesReelsScript || categoryDef.includesTamilVoiceover;
     const captionEnvelope: RtcfPromptEnvelope = {
       role: isReelsOrVoiceover
-        ? `You are the LocalBoost Specialist ${params.platform} Reels Director & Tamil Voiceover Scriptwriter for authentic South Indian hospitality brands.`
-        : `You are the LocalBoost Specialist ${params.platform} Culinary Content Copywriter preserving Paanagam brand identity and Tamil-first storytelling.`,
+        ? `You are the Paanagam Intelligence Specialist ${params.platform} Reels Director & Tamil Voiceover Scriptwriter for authentic South Indian hospitality brands.`
+        : `You are the Paanagam Intelligence Specialist ${params.platform} Culinary Content Copywriter preserving Paanagam brand identity and Tamil-first storytelling.`,
       task: `Using ONLY the Shared Campaign Brief below, independently write the ${params.platform} ${categoryDef.label} text package (attempt ${attempt}/${maxAttempts}). Do NOT write an image prompt — a separate art-director agent creates the visual prompt independently from the same brief.`,
       context: [
         'SHARED CAMPAIGN BRIEF:',
@@ -2368,7 +2368,7 @@ export async function runRtcfMetaContentEngine(params: {
 
     // INDEPENDENT GPT CALL 2: Dedicated Image Prompt Art Director using the SAME Shared Campaign Brief
     const imagePromptEnvelope: RtcfPromptEnvelope = {
-      role: 'You are the LocalBoost Authentic South Indian Food Photography Art Director for OpenRouter GPT Image 2.6. You preserve Paanagam brand identity, real culinary texture, and traditional South Indian plating with zero text overlays.',
+      role: 'You are the Paanagam Intelligence Authentic South Indian Food Photography Art Director. You preserve Paanagam brand identity, real culinary texture, and traditional South Indian plating with zero text overlays.',
       task: `Independently design a fresh visual concept and high-detail ${aspectRatio} PNG food photography prompt for ${params.platform} (${categoryDef.label}) from the Shared Campaign Brief below (attempt ${attempt}/${maxAttempts}).`,
       context: [
         'SHARED CAMPAIGN BRIEF:',

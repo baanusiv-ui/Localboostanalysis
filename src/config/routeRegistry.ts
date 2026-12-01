@@ -264,7 +264,14 @@ export const ROUTE_REGISTRY: Record<string, RouteRegistryEntry> = {
     mappedComponents: ['EcosystemConnectionsModule'],
   },
 
-  // 10. Marketing (3)
+  // 10. Marketing (4)
+  'marketing:marketing_os': {
+    routeId: 'marketing:marketing_os',
+    section: 'marketing',
+    subTab: 'marketing_os',
+    label: 'AI Marketing OS',
+    mappedComponents: ['MarketingOsModule'],
+  },
   'marketing:meta_social': {
     routeId: 'marketing:meta_social',
     section: 'marketing',
@@ -450,6 +457,7 @@ const VALID_ROUTE_IDS = new Set(Object.keys(ROUTE_REGISTRY));
 const LEGACY_ROUTE_REDIRECTS: Record<string, ResolvedNavTarget> = {
   // Previous 9-section Overview -> Executive Dashboard
   'overview:business_summary': { section: 'executive_dashboard', subTab: 'business_summary' },
+  'overview:daily_briefing': { section: 'executive_dashboard', subTab: 'data_intelligence' },
   'overview:connection_health': { section: 'executive_dashboard', subTab: 'connection_health' },
   'overview:priority_alerts': { section: 'executive_dashboard', subTab: 'priority_alerts' },
   'overview:summary': { section: 'executive_dashboard', subTab: 'business_summary' },
@@ -498,6 +506,7 @@ const LEGACY_ROUTE_REDIRECTS: Record<string, ResolvedNavTarget> = {
   'marketing:seo': { section: 'seo_geo', subTab: 'seo' },
   'marketing:gmb': { section: 'seo_geo', subTab: 'gbp' },
   'marketing:meta': { section: 'marketing', subTab: 'meta_social' },
+  'marketing:whatsapp': { section: 'whatsapp_communications', subTab: 'whatsapp_inbox' },
   'marketing:whatsapp_marketing': { section: 'whatsapp_communications', subTab: 'whatsapp_inbox' },
   'marketing:loyalty_crm': { section: 'customers_loyalty', subTab: 'crm' },
   'marketing:content_studio': { section: 'marketing', subTab: 'meta_social' },

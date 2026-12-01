@@ -1494,11 +1494,11 @@ service cloud.firestore {
     }
 
     function isPbosCol(c) {
-      return c.matches('^pbos(Bills|Orders|Inventory|Purchases|Recipes|Sops|ShiftClosings|Shifts|PettyCashExpenses|DailyExpenses|Investments|Accounts|JournalEntries|GstRegisters|BankTransactions|BankMatches|BankAccounts|HeldBills|CreditNotes|ReceiptCounters|PosSettings|StockMovements|ReceiptIntents|ReceiptProviderEvents|LoyaltyCustomers|WinBackRecommendations|Reviews|ReceiptDeliveries|InternalEvents|Idempotency|FailedEventRetries|Reconciliations|MenuCatalog|Analytics|Outlets|MigrationBackups|MigrationRuns|MigrationCheckpoints|MigrationConflicts|TrainingChecklists|RecipeMedia|Offers|GrowthConfig|GrowthAudits|GrowthRecommendations|GrowthContentQueue|GrowthAlerts|MakeConfig|MakeJobs|MakeAnalytics)$');
+      return c.matches('^pbos(Bills|Orders|Inventory|Purchases|Recipes|Sops|ShiftClosings|Shifts|PettyCashExpenses|DailyExpenses|Investments|Accounts|JournalEntries|GstRegisters|BankTransactions|BankMatches|BankAccounts|HeldBills|CreditNotes|ReceiptCounters|PosSettings|StockMovements|ReceiptIntents|ReceiptProviderEvents|LoyaltyCustomers|WinBackRecommendations|Reviews|ReceiptDeliveries|InternalEvents|Idempotency|FailedEventRetries|Reconciliations|MenuCatalog|Analytics|Outlets|MigrationBackups|MigrationRuns|MigrationCheckpoints|MigrationConflicts|TrainingChecklists|RecipeMedia|Offers|GrowthConfig|GrowthAudits|GrowthRecommendations|GrowthContentQueue|GrowthAlerts|MakeConfig|MakeJobs|MakeAnalytics|MarketingSkills|SkillVersions|SkillExecutions|BrandKnowledge|MarketingContent|ContentCalendar|MarketingCampaigns|CreativeAssets|MarketingApprovals|AutomationJobs|AutomationRuns|MarketingOutbox|DeliveryEvents|MarketingMetrics|CompetitorSnapshots|SentimentInsights|LoyaltyRecommendations|SeoGeoReports|MarketingAuditLogs|IntegrationStatus|AiUsage)$');
     }
 
     function isPbosImmutableCol(c) {
-      return c in ['pbosInternalEvents', 'pbosIdempotency', 'pbosReconciliations', 'pbosMigrationBackups', 'pbosMigrationCheckpoints', 'pbosAnalytics'];
+      return c in ['pbosInternalEvents', 'pbosIdempotency', 'pbosReconciliations', 'pbosMigrationBackups', 'pbosMigrationCheckpoints', 'pbosAnalytics', 'pbosSkillExecutions', 'pbosSkillVersions', 'pbosMarketingApprovals', 'pbosDeliveryEvents', 'pbosMarketingAuditLogs'];
     }
 
     function isValidPbosDoc(col, d) {

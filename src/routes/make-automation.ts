@@ -30,10 +30,12 @@ import {
   handleMakeExecutionCallback,
   retryMakeJob,
   runDaily6AmIstContentCheck,
+  sendSocialContentToMake,
   testMakeConnection,
   updateMakeAutomationConfig,
   verifyInboundMakeCallbackAuth,
   type MakePublishPlatform,
+  type SocialContentReadyPlatform,
 } from '../services/make-automation-engine.ts';
 
 function resolveErrorStatus(err: unknown, fallback = 400): number {
@@ -162,7 +164,10 @@ makeProtectedRouter.post(
         adapter: resolvePbosPersistenceAdapter(req.idToken),
         idToken: req.idToken,
       });
-      res.status(result.ok ? 200 : 400).json(result);
+      res.status(result.ok ? 200 : 400).json({
+        ...result,
+        ...(result.ok ? {} : { error: result.message }),
+      });
     } catch (err: any) {
       res.status(resolveErrorStatus(err, 400)).json({
         error: err?.message || 'Make connection test failed.',
@@ -282,6 +287,38 @@ makeProtectedRouter.post(
     } catch (err: any) {
       res.status(resolveErrorStatus(err, 400)).json({
         error: err?.message || 'Failed to dispatch approved content to Make.',
+      });
+    }
+  }
+);
+
+makeProtectedRouter.post(
+  '/make/send-social-content',
+  requireAnyPbosPermission('seo_geo:manage', 'automations:manage'),
+  async (req: AuthRequest, res: Response) => {
+    try {
+      const result = await sendSocialContentToMake({
+        outletId: req.outletId!,
+        campaignId: req.body?.campaignId ?? null,
+        platform: String(req.body?.platform || 'Instagram') as SocialContentReadyPlatform,
+        pageName: String(req.body?.pageName || req.body?.page_name || 'Paanagam Café'),
+        postType: String(req.body?.postType || req.body?.post_type || 'Post'),
+        caption: String(req.body?.caption || ''),
+        mediaUrl: req.body?.mediaUrl ?? req.body?.media_url ?? null,
+        scheduledAt: req.body?.scheduledAt ?? req.body?.scheduled_at ?? null,
+        actorUid: req.user!.uid,
+        forceRetry: req.body?.forceRetry === true,
+        adapter: resolvePbosPersistenceAdapter(req.idToken),
+        idToken: req.idToken,
+      });
+
+      res.status(result.ok ? 200 : 502).json({
+        ...result,
+        ...(result.ok ? {} : { error: result.message }),
+      });
+    } catch (err: any) {
+      res.status(resolveErrorStatus(err, 400)).json({
+        error: err?.message || 'Failed to send social content to Make.',
       });
     }
   }

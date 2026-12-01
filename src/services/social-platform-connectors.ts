@@ -1831,7 +1831,7 @@ export async function fetchSingleSocialPostMetrics(params: {
       tokenExpired: false,
       rateLimited: false,
       errorMessage:
-        'This post was imported from LocalBoost Content Studio without an external platform post ID. Sync your connected channel after publishing to pull live Graph metrics.',
+        'This post was imported from Paanagam Content Studio without an external platform post ID. Sync your connected channel after publishing to pull live Graph metrics.',
     };
   }
 

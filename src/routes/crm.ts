@@ -2362,7 +2362,7 @@ crmRouter.patch(
             ownerUid: uid,
             authorName: existing.guestName,
             rating: existing.rating,
-            source: 'LocalBoost QR Feedback',
+            source: 'Paanagam QR Feedback',
             sourceReviewId: `crm_fb_${existing.id}`,
             locationName: null,
             comment: existing.comment,
@@ -3157,7 +3157,7 @@ crmRouter.post(
         agentName: 'CRM Intelligence Agent',
         promptId: 'crm_customer_insights',
         taskType: 'business_intelligence',
-        systemPrompt: `You are the LocalBoost Restaurant CRM Intelligence Analyst.
+        systemPrompt: `You are the Paanagam Intelligence CRM Analyst.
 Analyse strictly anonymized aggregate customer metrics, loyalty stats, segment counts, and scrubbed feedback themes.
 Never invent metrics not present in the verified aggregate snapshot.
 All recommended outbound campaigns are drafts requiring explicit owner approval (approvalRequired: true) and consent verification.

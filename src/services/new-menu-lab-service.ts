@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { GoogleGenAI } from '@google/genai';
 import { sanitizeConnectionError } from './connection-registry.ts';
+import { executeAIRouterJson, shouldUseAIRouterForText } from './airouter-provider.ts';
 import { getInMemoryHubTelemetryState } from './hub-telemetry-service.ts';
 import { loadRegistryStore } from './ecosystem-registry.ts';
 import { signAppRequest } from '../lib/pos-handshake.ts';
@@ -210,18 +211,19 @@ export async function generateGeminiNewMenuProposals(params: {
   quotaExhausted?: boolean;
   error?: string;
 }> {
+  const useAIRouter = shouldUseAIRouterForText();
   const apiKey = (process.env.GEMINI_API_KEY || process.env.API_KEY || '').trim();
   const model = (process.env.GEMINI_MODEL || 'gemini-4-hydrogen').trim() || 'gemini-4-hydrogen';
   const posTelemetry = getInMemoryHubTelemetryState(params.restaurantId);
   const posDataAvailable = Boolean(posTelemetry?.latestUpdate);
 
-  if (!apiKey) {
+  if (!useAIRouter && !apiKey) {
     return {
       ok: false,
       proposals: [],
       modelUsed: model,
       posDataAvailable,
-      error: 'Built-in Gemini API key is not configured on the server. You can still create manual menu proposals below.',
+      error: 'AIROUTER_API_KEY / GEMINI_API_KEY is not configured on the server. You can still create manual menu proposals below.',
     };
   }
 
@@ -266,22 +268,36 @@ STRICT RULES:
    - "targetFoodCostPct": number (target food cost % ceiling, e.g., 28)
    - "suggestedIngredients": array of { "name": string, "role": string, "usesExistingInventory": boolean, "estimatedQty": string }`;
 
+  let usedModelLabel = model;
   try {
-    const ai = new GoogleGenAI({
-      apiKey,
-      httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
-    });
-    const response = await ai.models.generateContent({
-      model,
-      contents: prompt,
-      config: {
-        responseMimeType: 'application/json',
-      } as any,
-    });
+    let parsed: any;
+    if (useAIRouter) {
+      const routerRes = await executeAIRouterJson<any>({
+        systemPrompt: 'You are a South Indian heritage culinary R&D chef and profitability advisor. Return ONLY valid JSON with key "proposals".',
+        userPrompt: prompt,
+        temperature: 0.4,
+        maxTokens: 1600,
+      });
+      parsed = routerRes.parsed;
+      usedModelLabel = `airouter/${routerRes.model}`;
+    } else {
+      const ai = new GoogleGenAI({
+        apiKey,
+        httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
+      });
+      const response = await ai.models.generateContent({
+        model,
+        contents: prompt,
+        config: {
+          responseMimeType: 'application/json',
+        } as any,
+      });
 
-    const rawText = String(response.text || '').trim();
-    const cleaned = rawText.replace(/^```json\s*/i, '').replace(/```$/i, '').trim();
-    const parsed = JSON.parse(cleaned);
+      const rawText = String(response.text || '').trim();
+      const cleaned = rawText.replace(/^```json\s*/i, '').replace(/```$/i, '').trim();
+      parsed = JSON.parse(cleaned);
+    }
+
     const items = Array.isArray(parsed?.proposals) ? parsed.proposals : [];
 
     const created: NewMenuProposalRecord[] = [];
@@ -314,21 +330,21 @@ STRICT RULES:
     return {
       ok: created.length > 0,
       proposals: created,
-      modelUsed: model,
+      modelUsed: usedModelLabel,
       posDataAvailable,
-      error: created.length === 0 ? 'Gemini returned no structured menu proposals.' : undefined,
+      error: created.length === 0 ? 'AI returned no structured menu proposals.' : undefined,
     };
   } catch (err: any) {
-    const cleanErr = sanitizeConnectionError(err?.message || err) || 'Gemini request failed.';
+    const cleanErr = sanitizeConnectionError(err?.message || err) || 'AI request failed.';
     const quotaExhausted = /429|quota|resource_exhausted|rate limit/i.test(cleanErr);
     return {
       ok: false,
       proposals: [],
-      modelUsed: model,
+      modelUsed: usedModelLabel,
       posDataAvailable,
       quotaExhausted,
       error: quotaExhausted
-        ? 'Built-in Gemini quota limit reached (HTTP 429). Existing proposals and SOP workflow remain fully available; retry Gemini generation after quota resets.'
+        ? 'AI provider quota limit reached (HTTP 429). Existing proposals and SOP workflow remain fully available; retry generation after quota resets.'
         : cleanErr,
     };
   }

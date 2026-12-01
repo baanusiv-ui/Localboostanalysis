@@ -4,6 +4,7 @@ import path from 'path';
 import { GoogleGenAI, Type } from '@google/genai';
 import { scrubPiiForGemini } from './data-intelligence-connectors.ts';
 import { redactSensitiveText } from './ai-provider.ts';
+import { executeAIRouterJson, shouldUseAIRouterForText } from './airouter-provider.ts';
 
 export interface CompetitorVerifiedFields {
   priceTier?: string;
@@ -343,7 +344,9 @@ export function getCompetitorAgentModelConfig(): CompetitorAgentModelConfig {
   return {
     primaryModel,
     fallbackModel,
-    apiKeyConfigured: Boolean(process.env.GEMINI_API_KEY && process.env.GEMINI_API_KEY.trim().length > 10),
+    apiKeyConfigured:
+      shouldUseAIRouterForText() ||
+      Boolean(process.env.GEMINI_API_KEY && process.env.GEMINI_API_KEY.trim().length > 10),
     cacheTtlMs: Number.isFinite(cacheMinutes) && cacheMinutes > 0 ? cacheMinutes * 60 * 1000 : DEFAULT_CACHE_TTL_MS,
     maxRetries,
   };
@@ -1644,7 +1647,7 @@ function buildSystemInstruction(focusArea: CompetitorAnalysisFocus): string {
   };
 
   return [
-    'You are the LocalBoost AI Competitor Insights Agent — a senior restaurant competitive intelligence strategist.',
+    'You are the Paanagam Intelligence Competitor Insights Agent — a senior restaurant competitive intelligence strategist.',
     'STRICT ANTI-HALLUCINATION & EVIDENCE RULES:',
     '1. Base EVERY finding, strategy, popular offering, market gap, and recommendation strictly on the verified JSON data provided in the prompt.',
     '2. NEVER invent competitor star ratings, review counts, follower numbers, sales, revenue, menu prices, or dishes not present in the provided data.',
@@ -1714,10 +1717,37 @@ export class CompetitorInsightsAgentService {
 
   private getClient(): { models: { generateContent: (args: any) => Promise<any> } } {
     if (this.clientFactory) return this.clientFactory();
+    if (shouldUseAIRouterForText()) {
+      return {
+        models: {
+          generateContent: async (args: any) => {
+            const schemaKeys = Object.keys(args?.config?.responseSchema?.properties || {});
+            const schemaHint =
+              schemaKeys.length > 0
+                ? `\nReturn strictly valid JSON with keys: ${schemaKeys.join(', ')}.`
+                : '\nReturn strictly valid JSON only.';
+            const res = await executeAIRouterJson<any>({
+              systemPrompt: `${String(args?.config?.systemInstruction || 'You are a restaurant competitive analyst.')}${schemaHint}`,
+              userPrompt: typeof args?.contents === 'string' ? args.contents : JSON.stringify(args?.contents),
+              temperature: 0.25,
+              maxTokens: 2048,
+            });
+            return {
+              text: res.rawText || JSON.stringify(res.parsed),
+              usageMetadata: {
+                promptTokenCount: res.usage.promptTokens || 0,
+                candidatesTokenCount: res.usage.completionTokens || 0,
+                totalTokenCount: res.usage.totalTokens || 0,
+              },
+            };
+          },
+        },
+      };
+    }
     const apiKey = process.env.GEMINI_API_KEY?.trim();
     if (!apiKey) {
       throw new Error(
-        'GEMINI_API_KEY is not configured on the backend server. Configure GEMINI_API_KEY in server environment variables to run AI Competitor Insights.'
+        'AIROUTER_API_KEY / GEMINI_API_KEY is not configured on the backend server. Configure AIROUTER_API_KEY in server environment variables to run AI Competitor Insights.'
       );
     }
     return new GoogleGenAI({
