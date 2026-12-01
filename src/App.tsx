@@ -38,7 +38,8 @@ import {
   Sun,
   X,
 } from 'lucide-react';
-import { NAV_SECTIONS, type MainSectionId } from './config/navigation';
+import { NAV_SECTIONS, INTELLIGENCE_SIDEBAR_ITEMS, resolveDefaultWorkspaceForRole, type MainSectionId } from './config/navigation';
+import FacilitiesAndUtilitiesModule from './components/modules/FacilitiesAndUtilitiesModule';
 import { resolveNavigationTarget, type PrimarySectionId } from './config/routeRegistry';
 
 const MakeAutomationModule = lazy(() =>
@@ -641,7 +642,14 @@ function AuthenticatedApp() {
   }
 
   const role: WorkspaceRole = me?.user?.role || 'customer';
-  const visibleSections = NAV_SECTIONS.filter((sec) => canAccessPbosSection(role, sec.id));
+  const workspaceMode = resolveDefaultWorkspaceForRole(role);
+  const visibleSections =
+    workspaceMode === 'intelligence'
+      ? INTELLIGENCE_SIDEBAR_ITEMS.map((item) => {
+          const base = NAV_SECTIONS.find((s) => s.id === item.id);
+          return base ? { ...base, label: item.label, shortLabel: item.label } : null;
+        }).filter((s): s is (typeof NAV_SECTIONS)[number] => Boolean(s))
+      : NAV_SECTIONS.filter((sec) => canAccessPbosSection(role, sec.id));
   const activeSectionDef =
     visibleSections.find((s) => s.id === route.section) ||
     NAV_SECTIONS.find((s) => s.id === route.section) ||
@@ -901,6 +909,18 @@ function AuthenticatedApp() {
         return <PublicValayapattyCafePage embedded />;
 
       // 9. CUSTOMERS AND LOYALTY (3 sub-tabs)
+      case 'facilities_utilities:equipment_register':
+      case 'facilities_utilities:eb_electricity':
+      case 'facilities_utilities:smart_plugs_iot':
+      case 'facilities_utilities:cctv_nvr':
+      case 'facilities_utilities:gas_water_utilities':
+      case 'facilities_utilities:compliance_licences':
+        return (
+          <FacilitiesAndUtilitiesModule
+            activeSubTab={route.subTab}
+            onSubTabChange={(subTab) => setRoute({ section: 'facilities_utilities', subTab })}
+          />
+        );
       case 'customers_loyalty:crm':
         return (
           <RestaurantCrmView

@@ -66,7 +66,7 @@ service cloud.firestore {
     }
 
     function isVerifiedUser() {
-      return isSignedIn();
+      return isSignedIn() && hasVerifiedEmail();
     }
 
     function isOwner(uid) {
@@ -1608,7 +1608,7 @@ service cloud.firestore {
       match /members/{memberId} {
         allow get: if isValidId(orgId) && isValidId(memberId) && isVerifiedUser()
           && (existing().ownerUid == request.auth.uid || existing().userUid == request.auth.uid);
-        allow list: if isVerifiedUser();
+        allow list: if isVerifiedUser() && resource.data.ownerUid == request.auth.uid;
         allow create: if isValidId(orgId) && isValidId(memberId) && isOrgOwner(orgId) && isValidMember(incoming())
           && (incoming().role != 'owner' || incoming().userUid == request.auth.uid);
         allow update: if isValidId(orgId) && isValidId(memberId) && isOrgOwner(orgId) && isValidMember(incoming())
@@ -1638,8 +1638,8 @@ service cloud.firestore {
     }
 
     match /restaurants/{restaurantId} {
-      allow get: if isValidId(restaurantId) && isVerifiedUser() && existing().ownerUid == request.auth.uid;
-      allow list: if isVerifiedUser();
+      allow get: if isValidId(restaurantId) && isVerifiedUser() && (existing().ownerUid == request.auth.uid || (request.auth.token.pbos_org_id != null && existing().organisationId == request.auth.token.pbos_org_id));
+      allow list: if isVerifiedUser() && (resource.data.ownerUid == request.auth.uid || (request.auth.token.pbos_org_id != null && resource.data.organisationId == request.auth.token.pbos_org_id));
       allow create: if isValidId(restaurantId) && isVerifiedUser() && isValidRestaurant(incoming());
       allow update: if isValidId(restaurantId) && isVerifiedUser() && existing().ownerUid == request.auth.uid
         && isValidRestaurant(incoming())

@@ -939,6 +939,7 @@ test('16. Navigation has exact 14 PBOS sections and AI config is locked to built
       'Recipes and SOP',
       'Staff and Operations',
       'Website Management',
+      'Facilities & Utilities',
       'Customers and Loyalty',
       'Marketing',
       'WhatsApp and Communications',
