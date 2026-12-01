@@ -1,0 +1,1 @@
+# Intentionally contains no live credentials. Full regression must use controlled provider fixtures.

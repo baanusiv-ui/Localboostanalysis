@@ -1,3 +1,8 @@
+import {createWebsiteMonitoringAccess} from '../services/website-monitoring-access.ts';
+import {createVerifiedWebsiteLookup} from '../services/website-monitoring-registry.ts';
+import { openCashierShift, getCashierShift, closeCashierShift } from '../services/pbos-shift-service.ts';
+import { recordPettyCashEntry } from '../services/pbos-finance-service.ts';
+import { reconcileBankBatch } from '../services/pbos-bank-reconciliation.ts';
 /**
  * Paanagam Business OS (PBOS) — Unified Operational & Public Storefront Routes
  *
@@ -14,7 +19,7 @@
  */
 
 import { Router, type Request, type Response, type NextFunction } from 'express';
-import { requireAuth, type AuthRequest } from '../middleware/auth.ts';
+import { requireAuth, resolveVerifiedMemberFromBackend, type AuthRequest } from '../middleware/auth.ts';
 import {
   canViewRestrictedFinancials,
   DEFAULT_PBOS_OUTLET_ID,
@@ -25,36 +30,18 @@ import {
   type PbosPermission,
 } from '../lib/pbos-rbac.ts';
 import { PbosPersistenceError, resolvePbosPersistenceAdapter } from '../services/pbos-firestore-store.ts';
-import { posWorkspace, holdCart, cancelHeldCart, refundCommercialBill, getPrinterConfig, savePrinter, redactBillCosts } from '../services/pbos-pos-service.ts';
-import {
-  importBankStatement,
-  matchBankSettlement,
-  parseBankStatementCsv,
-  revertBankMatch,
-  saveBankAccount,
-} from '../services/pbos-bank-reconciliation.ts';
-import {
-  openShift,
-  getOrCreateActiveShift,
-  closeShift,
-  formatWhatsAppShiftClosingReport,
-  DEFAULT_PETTY_CASH_FLOAT_PAISE,
-  DEFAULT_OPENING_CASH_FLOAT_PAISE,
-} from '../services/pbos-shift-service.ts';
-import {
-  recordPettyCashExpense,
-  decidePettyCashExpense,
-  recordDailyExpense,
-  recordInvestmentTransaction,
-  getGeneralLedger,
-  getFinancialStatements,
-  getGstComplianceReport,
-  generateFinanceCsvExport,
-} from '../services/pbos-finance-service.ts';
+import { posWorkspace, holdCart, cancelHeldCart, refundCommercialBill, savePrinter, redactBillCosts } from '../services/pbos-pos-service.ts';
+import { importBankStatement } from '../services/pbos-bank-reconciliation.ts';
+import { getFinanceLedger, recordDailyOperatingExpense, registerBusinessBankAccount } from '../services/pbos-ledger-service.ts';
+import { getCapitalRegister, postCapitalRecord, postCapitalAction, approveAssetSchedule } from '../services/pbos-capital-service.ts';
+import { approveCapitalTerms } from '../services/pbos-capital-terms-service.ts';
+
+import { openCanonicalShift, submitPettyExpense, decidePettyExpense, closeCanonicalShift, blindShiftView, normalizeCanonicalShift } from '../services/pbos-shift-accounting.ts';
 import {
   acknowledgeProcurementAlert,
   adjustInventoryAndSyncWebsite,
   confirmBillPayment,
+  cancelPendingCounterBill,
   evaluateInactiveCustomersForWinBack,
   getPbosOperationalState,
   getPrivacyProtectedOrderStatus,
@@ -65,7 +52,6 @@ import {
   recordBillAndRunWorkflows,
   requestBillReceipt,
   recordPurchaseAndAddFifoLot,
-  recordShiftClosing,
   retryFailedReceiptDispatches,
   submitPublicWebsiteOrder,
   syncOfflineBillsBatch,
@@ -152,79 +138,142 @@ export function requirePbosPermission(permission: PbosPermission) {
 
 export const pbosProtectedRouter = Router();
 pbosProtectedRouter.use(requireAuth);
-pbosProtectedRouter.get('/pos/bank-reconciliation', requirePbosPermission('finance:reconcile'), async (req: AuthRequest, res) => {
+pbosProtectedRouter.use((req: AuthRequest, res, next) => {
+  const requested = [req.headers['x-organisation-id'], req.headers['x-org-id'], req.query?.organisationId, req.query?.orgId, req.body?.organisationId, req.body?.orgId];
+  if (!verifyOrganisationScope({ verifiedOrganisationId: req.organisationId }).allowed ||
+      requested.some(value => value !== undefined && !verifyOrganisationScope({ requestedOrganisationId: String(value), verifiedOrganisationId: req.organisationId }).allowed)) {
+    return res.status(403).json({ code: 'ORGANISATION_SCOPE_DENIED', error: 'Verified organisation scope required.' });
+  }
+  next();
+});
+// Monitoring configuration is restricted to verified owner/admin and registered websites.
+function monitoringContext(req:AuthRequest){
+ const store=resolvePbosPersistenceAdapter(req.idToken);
+ return {service:createWebsiteMonitoringAccess(store,createVerifiedWebsiteLookup(store)),actor:{role:req.memberRole!,organizationId:req.organisationId!,authorizedOutletIds:req.authorizedOutletIds||[]},scope:{organizationId:String(req.organisationId),outletId:req.outletId!,websiteId:String(req.params.websiteId)}};
+}
+pbosProtectedRouter.get('/growth/monitoring/:websiteId',requirePbosPermission('settings:governance'),async(req:AuthRequest,res)=>{
+ try{const {service,actor,scope}=monitoringContext(req);res.json({config:await service.read(actor,scope)});}
+ catch{res.status(403).json({error:'Monitoring configuration unavailable or access denied'});}
+});
+pbosProtectedRouter.put('/growth/monitoring/:websiteId',requirePbosPermission('settings:governance'),async(req:AuthRequest,res)=>{
+ if(typeof req.body?.enabled!=='boolean')return res.status(422).json({error:'Explicit boolean enabled required'});
+ try{const {service,actor,scope}=monitoringContext(req);res.json({config:await service.save(actor,scope,req.body.enabled)});}
+ catch{res.status(403).json({error:'Monitoring configuration unavailable or access denied'});}
+});
+function requireBankApprover(req: AuthRequest, res: Response, next: NextFunction) {
+  if (!['owner', 'accountant'].includes(String(req.memberRole || '').toLowerCase())) return res.status(403).json({ code: 'BANK_APPROVAL_DENIED', error: 'Only an owner or accountant can approve bank changes.' });
+  next();
+}
+function financeContext(req:AuthRequest) { return {orgId:req.organisationId!,outletId:req.outletId!,uid:req.user!.uid,role:req.memberRole!,assignedOutletIds:req.assignedOutletIds,authorizedOutletIds:req.authorizedOutletIds}; }
+pbosProtectedRouter.post('/finance/capital/terms',requirePbosPermission('finance:reconcile'),requireBankApprover,async(req:AuthRequest,res)=>{
+  try{res.status(201).json({terms:await approveCapitalTerms(resolvePbosPersistenceAdapter(req.idToken),financeContext(req),req.body)});}
+  catch(e:any){res.status(resolveRouteErrorStatus(e)).json({error:e.message,code:e.code});}
+});
+pbosProtectedRouter.get('/finance/capital',requirePbosPermission('finance:read'),async(req:AuthRequest,res)=>{
+  try{res.json(await getCapitalRegister(resolvePbosPersistenceAdapter(req.idToken),financeContext(req)));}
+  catch(e:any){res.status(resolveRouteErrorStatus(e)).json({error:e.message,code:e.code});}
+});
+pbosProtectedRouter.post('/finance/capital',requirePbosPermission('finance:reconcile'),requireBankApprover,async(req:AuthRequest,res)=>{
+  try{res.status(201).json({record:await postCapitalRecord(resolvePbosPersistenceAdapter(req.idToken),financeContext(req),req.body)});}
+  catch(e:any){res.status(resolveRouteErrorStatus(e)).json({error:e.message,code:e.code});}
+});
+pbosProtectedRouter.post('/finance/capital/actions',requirePbosPermission('finance:reconcile'),requireBankApprover,async(req:AuthRequest,res)=>{
+  try{res.status(201).json({action:await postCapitalAction(resolvePbosPersistenceAdapter(req.idToken),financeContext(req),req.body)});}
+  catch(e:any){res.status(resolveRouteErrorStatus(e)).json({error:e.message,code:e.code});}
+});
+pbosProtectedRouter.post('/finance/capital/schedules',requirePbosPermission('finance:reconcile'),requireBankApprover,async(req:AuthRequest,res)=>{
+  try{res.status(201).json({schedule:await approveAssetSchedule(resolvePbosPersistenceAdapter(req.idToken),financeContext(req),req.body)});}
+  catch(e:any){res.status(resolveRouteErrorStatus(e)).json({error:e.message,code:e.code});}
+});
+pbosProtectedRouter.get('/finance/ledger', requirePbosPermission('finance:read'), async (req: AuthRequest,res) => {
+  try { res.json(await getFinanceLedger(resolvePbosPersistenceAdapter(req.idToken),financeContext(req),{
+    from: req.query.from === undefined ? undefined : String(req.query.from), to: req.query.to === undefined ? undefined : String(req.query.to) })); }
+  catch(e:any) { res.status(resolveRouteErrorStatus(e)).json({error:e.message,code:e.code}); }
+});
+pbosProtectedRouter.post('/finance/expenses', requirePbosPermission('finance:reconcile'), async (req: AuthRequest,res) => {
+  try { res.status(201).json({expense:await recordDailyOperatingExpense(resolvePbosPersistenceAdapter(req.idToken),financeContext(req),req.body)}); }
+  catch(e:any) { res.status(resolveRouteErrorStatus(e)).json({error:e.message,code:e.code}); }
+});
+pbosProtectedRouter.post('/finance/bank-accounts',requirePbosPermission('finance:reconcile'),requireBankApprover,async(req:AuthRequest,res)=>{
+  try{res.status(201).json({account:await registerBusinessBankAccount(resolvePbosPersistenceAdapter(req.idToken),financeContext(req),req.body)});}
+  catch(e:any){res.status(resolveRouteErrorStatus(e)).json({error:e.message,code:e.code});}
+});
+pbosProtectedRouter.post('/cashier-shifts/open',requirePbosPermission('staff_operations:shift_close'),async(req:AuthRequest,res)=>{try{res.status(201).json(await openCashierShift(resolvePbosPersistenceAdapter(req.idToken),financeContext(req),req.body?.openingFloatPaise));}catch(e:any){res.status(resolveRouteErrorStatus(e)).json({error:e.message});}});
+pbosProtectedRouter.get('/cashier-shifts/:id',requirePbosPermission('staff_operations:shift_close'),async(req:AuthRequest,res)=>{try{res.json(await getCashierShift(resolvePbosPersistenceAdapter(req.idToken),financeContext(req),req.params.id));}catch(e:any){res.status(resolveRouteErrorStatus(e)).json({error:e.message});}});
+pbosProtectedRouter.post('/cashier-shifts/:id/close',requirePbosPermission('staff_operations:shift_close'),async(req:AuthRequest,res)=>{try{res.json(await closeCashierShift(resolvePbosPersistenceAdapter(req.idToken),financeContext(req),req.params.id,req.body?.countedCashPaise));}catch(e:any){res.status(resolveRouteErrorStatus(e)).json({error:e.message});}});
+pbosProtectedRouter.post('/finance/petty-cash',requirePbosPermission('finance:reconcile'),async(req:AuthRequest,res)=>{try{res.status(201).json(await recordPettyCashEntry(resolvePbosPersistenceAdapter(req.idToken),financeContext(req),req.body));}catch(e:any){res.status(resolveRouteErrorStatus(e)).json({error:e.message});}});
+pbosProtectedRouter.post('/finance/bank-settlements',requirePbosPermission('finance:reconcile'),requireBankApprover,async(req:AuthRequest,res)=>{try{res.json(await reconcileBankBatch(resolvePbosPersistenceAdapter(req.idToken),financeContext(req),req.body));}catch(e:any){res.status(resolveRouteErrorStatus(e)).json({error:e.message});}});
+
+pbosProtectedRouter.get('/pos/shifts', requirePbosPermission('staff_operations:shift_close'), async (req: AuthRequest, res) => {
   try {
     const adapter = resolvePbosPersistenceAdapter(req.idToken);
-    res.json({
-      transactions: (await adapter.queryDocs('pbosBankTransactions', { field: 'outletId', value: req.outletId! })).map((row) => row.data),
-      accounts: (await adapter.queryDocs('pbosBankAccounts', { field: 'outletId', value: req.outletId! })).map((row) => row.data),
-    });
+    const restricted = canViewRestrictedFinancials(req.memberRole!);
+    const shifts = (await adapter.queryDocs<any>('pbos_cashier_shifts', { field: 'outletId', value: req.outletId! }))
+      .map(r => r.data).filter(s => s.orgId === req.organisationId && ['OPEN','CLOSED'].includes(s.status)).map(normalizeCanonicalShift)
+      .filter(s => restricted || s.cashierUid === req.user!.uid);
+    const expenses = (await adapter.queryDocs<any>('pbosPettyExpenses', { field: 'outletId', value: req.outletId! }))
+      .map(r => r.data).filter(e => e.orgId === req.organisationId && (restricted || e.createdByUid === req.user!.uid));
+    res.json({ shifts: restricted ? shifts : shifts.map(blindShiftView), expenses });
   } catch (err: any) { res.status(resolveRouteErrorStatus(err, 503)).json({ error: err.message }); }
 });
-pbosProtectedRouter.post('/pos/bank-statement', requirePbosPermission('finance:reconcile'), async (req: AuthRequest, res) => {
-  try { res.json(await importBankStatement(resolvePbosPersistenceAdapter(req.idToken), req.outletId!, req.user!.uid, req.body?.rows)); }
+pbosProtectedRouter.post('/pos/shifts', requirePbosPermission('finance:reconcile'), async (req: AuthRequest, res) => {
+  try {
+    const targetUid = String(req.body?.cashierUid || '');
+    if (targetUid !== req.user!.uid) {
+      const assignee = await resolveVerifiedMemberFromBackend({ uid: targetUid, email: '', requestedOrganisationId: req.organisationId, idToken: req.idToken! });
+      const scope = assignee && verifyOutletAccess({ role: assignee.role, requestedOutletId: req.outletId!, assignedOutletIds: assignee.assignedOutletIds, authorizedOutletIds: assignee.authorizedOutletIds });
+      if (!assignee || assignee.status !== 'active' || assignee.organisationId !== req.organisationId || !hasPbosPermission(assignee.role, 'staff_operations:shift_close') || !scope?.allowed) {
+        return res.status(403).json({ error: 'Assigned cashier must be an active authorized member at this outlet.', code: 'SHIFT_ASSIGNEE_DENIED' });
+      }
+    }
+    res.status(201).json(await openCanonicalShift(resolvePbosPersistenceAdapter(req.idToken), req.outletId!, req.user!.uid, req.body, req.organisationId));
+  }
+  catch (err: any) { res.status(resolveRouteErrorStatus(err)).json({ error: err.message, code: err.code }); }
+});
+pbosProtectedRouter.post('/pos/shifts/close', requirePbosPermission('staff_operations:shift_close'), async (req: AuthRequest, res) => {
+  try { res.json(await closeCanonicalShift(resolvePbosPersistenceAdapter(req.idToken), req.outletId!, req.user!.uid, req.body, req.organisationId)); }
+  catch (err: any) { res.status(resolveRouteErrorStatus(err)).json({ error: err.message, code: err.code }); }
+});
+pbosProtectedRouter.post('/pos/petty-expenses', requirePbosPermission('staff_operations:shift_close'), async (req: AuthRequest, res) => {
+  try { res.status(201).json(await submitPettyExpense(resolvePbosPersistenceAdapter(req.idToken), req.outletId!, req.user!.uid, req.body, req.organisationId)); }
+  catch (err: any) { res.status(resolveRouteErrorStatus(err)).json({ error: err.message, code: err.code }); }
+});
+pbosProtectedRouter.post('/pos/petty-expenses/:id/decision', requirePbosPermission('finance:reconcile'), async (req: AuthRequest, res) => {
+  try {
+    if (typeof req.body?.approve !== 'boolean') return res.status(422).json({ error: 'Explicit boolean approval required.' });
+    res.json(await decidePettyExpense(resolvePbosPersistenceAdapter(req.idToken), req.outletId!, req.user!.uid, String(req.params.id), req.body.approve, req.organisationId));
+  } catch (err: any) { res.status(resolveRouteErrorStatus(err)).json({ error: err.message, code: err.code }); }
+});
+pbosProtectedRouter.get('/pos/bank-reconciliation', requirePbosPermission('finance:reconcile'), async (req: AuthRequest, res) => {
+  try { const adapter = resolvePbosPersistenceAdapter(req.idToken); res.json({
+    transactions: (await adapter.queryDocs('pbosBankTransactions', { field: 'outletId', value: req.outletId! })).map((row) => row.data).filter(row => row.orgId === req.organisationId),
+    accounts: (await adapter.queryDocs('pbosBankAccounts', { field: 'outletId', value: req.outletId! })).map((row) => row.data).filter(row => row.orgId === req.organisationId),
+  }); } catch (err: any) { res.status(resolveRouteErrorStatus(err, 503)).json({ error: err.message }); }
+});
+pbosProtectedRouter.post('/pos/bank-statement', requirePbosPermission('finance:reconcile'), requireBankApprover, async (req: AuthRequest, res) => {
+  try { res.json(await importBankStatement(resolvePbosPersistenceAdapter(req.idToken), req.outletId!, req.user!.uid, req.body?.rows, financeContext(req))); }
   catch (err: any) { res.status(resolveRouteErrorStatus(err, 400)).json({ error: err.message, code: err.code }); }
 });
-pbosProtectedRouter.post('/pos/bank-statement/parse-csv', requirePbosPermission('finance:reconcile'), async (req: AuthRequest, res) => {
-  try {
-    const rows = parseBankStatementCsv(String(req.body?.csvText || ''), String(req.body?.bankAccountId || ''));
-    res.json({ ok: true, rows, count: rows.length });
-  } catch (err: any) { res.status(resolveRouteErrorStatus(err, 400)).json({ error: err.message, code: err.code }); }
-});
-pbosProtectedRouter.post('/pos/bank-match', requirePbosPermission('finance:reconcile'), async (req: AuthRequest, res) => {
-  try {
-    const feePaise = Number.isSafeInteger(req.body?.feePaise) ? Number(req.body?.feePaise) : undefined;
-    res.json(await matchBankSettlement(resolvePbosPersistenceAdapter(req.idToken), req.outletId!, req.user!.uid, req.body?.statementId, req.body?.billIds, { feePaise }));
-  } catch (err: any) { res.status(resolveRouteErrorStatus(err, 400)).json({ error: err.message, code: err.code }); }
-});
-pbosProtectedRouter.post('/pos/bank-unmatch', requirePbosPermission('finance:reconcile'), async (req: AuthRequest, res) => {
-  try {
-    res.json(
-      await revertBankMatch(
-        resolvePbosPersistenceAdapter(req.idToken),
-        req.outletId!,
-        req.user!.uid,
-        req.body?.statementId,
-        String(req.body?.reason ?? req.body?.reversalReason ?? '')
-      )
-    );
-  } catch (err: any) { res.status(resolveRouteErrorStatus(err, 400)).json({ error: err.message, code: err.code }); }
-});
-pbosProtectedRouter.post('/pos/bank-accounts', requirePbosPermission('finance:reconcile'), async (req: AuthRequest, res) => {
-  try {
-    const account = await saveBankAccount(resolvePbosPersistenceAdapter(req.idToken), {
-      outletId: req.outletId!,
-      accountNumber: req.body?.accountNumber,
-      bankName: req.body?.bankName,
-      ifscCode: req.body?.ifscCode,
-      branchName: req.body?.branchName,
-      accountType: req.body?.accountType,
-      active: req.body?.active,
-      createdByUid: req.user!.uid,
-    });
-    res.status(201).json({ ok: true, account });
-  } catch (err: any) { res.status(resolveRouteErrorStatus(err, 400)).json({ error: err.message, code: err.code }); }
+pbosProtectedRouter.post('/pos/bank-match', requirePbosPermission('finance:reconcile'), requireBankApprover, async (req: AuthRequest, res) => {
+  try { res.json(await reconcileBankBatch(resolvePbosPersistenceAdapter(req.idToken),financeContext(req),req.body)); }
+  catch (err: any) { res.status(resolveRouteErrorStatus(err, 400)).json({ error: err.message, code: err.code }); }
 });
 
 pbosProtectedRouter.get('/pos/workspace', requirePbosPermission('billing:read'), async (req: AuthRequest, res) => {
-  try { res.json(await posWorkspace(resolvePbosPersistenceAdapter(req.idToken), req.outletId!)); }
+  try { res.json({ ...await posWorkspace(resolvePbosPersistenceAdapter(req.idToken), req.outletId!, req.organisationId), orgId: req.organisationId }); }
   catch (err: any) { res.status(resolveRouteErrorStatus(err, 503)).json({ error: err.message, code: err.code }); }
 });
 pbosProtectedRouter.post('/pos/held', requirePbosPermission('billing:create'), async (req: AuthRequest, res) => {
-  try { res.status(201).json({ held: await holdCart(resolvePbosPersistenceAdapter(req.idToken), req.outletId!, req.user!.uid, req.body) }); }
+  try { res.status(201).json({ held: await holdCart(resolvePbosPersistenceAdapter(req.idToken), req.outletId!, req.user!.uid, req.body, req.organisationId) }); }
   catch (err: any) { res.status(resolveRouteErrorStatus(err, 400)).json({ error: err.message, code: err.code }); }
 });
 pbosProtectedRouter.delete('/pos/held/:id', requirePbosPermission('billing:create'), async (req: AuthRequest, res) => {
-  try { await cancelHeldCart(resolvePbosPersistenceAdapter(req.idToken), req.outletId!, req.params.id, req.user!.uid); res.json({ ok: true }); }
+  try { await cancelHeldCart(resolvePbosPersistenceAdapter(req.idToken), req.outletId!, req.params.id, req.user!.uid, req.organisationId); res.json({ ok: true }); }
   catch (err: any) { res.status(resolveRouteErrorStatus(err, 400)).json({ error: err.message, code: err.code }); }
 });
 pbosProtectedRouter.post('/pos/refunds', requirePbosPermission('finance:reconcile'), async (req: AuthRequest, res) => {
-  try { res.json({ record: await refundCommercialBill(resolvePbosPersistenceAdapter(req.idToken), req.outletId!, req.user!.uid, req.body) }); }
+  try { res.json({ record: await refundCommercialBill(resolvePbosPersistenceAdapter(req.idToken), req.outletId!, req.user!.uid, req.body, req.organisationId) }); }
   catch (err: any) { res.status(resolveRouteErrorStatus(err, 400)).json({ error: err.message, code: err.code }); }
-});
-pbosProtectedRouter.get('/pos/printer', requirePbosPermission('billing:read'), async (req: AuthRequest, res) => {
-  try { res.json({ config: await getPrinterConfig(resolvePbosPersistenceAdapter(req.idToken), req.outletId!) }); }
-  catch (err: any) { res.status(resolveRouteErrorStatus(err, 503)).json({ error: err.message, code: err.code }); }
 });
 pbosProtectedRouter.put('/pos/printer', requirePbosPermission('billing:print_receipt'), async (req: AuthRequest, res) => {
   try { res.json({ config: await savePrinter(resolvePbosPersistenceAdapter(req.idToken), req.outletId!, req.body) }); }
@@ -335,8 +384,8 @@ pbosProtectedRouter.post('/bills', requirePbosPermission('billing:create'), asyn
       clientReference: req.body?.clientReference,
       createdByRole: req.memberRole!,
       createdByUid: req.user!.uid,
+      orgId: req.organisationId!,
       commercial: req.body?.commercial,
-      shiftId: req.body?.shiftId || null,
       offlineCreatedAt: req.body?.offlineCreatedAt || null,
       idToken: req.idToken,
     });
@@ -360,6 +409,13 @@ pbosProtectedRouter.post('/bills', requirePbosPermission('billing:create'), asyn
   }
 });
 
+pbosProtectedRouter.post('/bills/:billId/cancel-pending',requirePbosPermission('billing:create'),async(req:AuthRequest,res)=>{
+ try{
+  if(!['owner','manager','cashier'].includes(String(req.memberRole||'').toLowerCase()))return res.status(403).json({code:'CANCEL_DENIED',error:'Authorized counter staff required.'});
+  const bill=await cancelPendingCounterBill(resolvePbosPersistenceAdapter(req.idToken),{orgId:req.organisationId!,outletId:req.outletId!,uid:req.user!.uid},req.params.billId);
+  res.json({ok:true,bill:canViewRestrictedFinancials(req.memberRole)?bill:redactBillCosts(bill)});
+ }catch(e:any){res.status(resolveRouteErrorStatus(e)).json({error:e.message,code:e.code});}
+});
 pbosProtectedRouter.post(
   '/bills/:billId/confirm-payment',
   requirePbosPermission('billing:create'),
@@ -367,6 +423,7 @@ pbosProtectedRouter.post(
     try {
       const outletId = req.outletId!;
       const result = await confirmBillPayment({
+        orgId: req.organisationId,
         tenders: req.body?.tenders,
         billId: req.params.billId,
         outletId,
@@ -405,6 +462,7 @@ pbosProtectedRouter.post(
         items: Array.isArray(bill?.items) ? bill.items.map((item: any) => ({ sku: item?.sku, qty: item?.qty })) : [],
       })) : [];
       const result = await syncOfflineBillsBatch({
+        orgId: req.organisationId!,
         createdByUid: req.user!.uid,
         outletId,
         createdByRole: req.memberRole!,
@@ -544,6 +602,7 @@ pbosProtectedRouter.post(
         outletId,
         ingredientCode: String(req.body?.ingredientCode || ''),
         quantityPurchased: Number(req.body?.quantityPurchased || 0),
+        inputGstRatePct: req.body?.inputGstRatePct,
         unitCostInr: Number(req.body?.unitCostInr || 0),
         supplierName: String(req.body?.supplierName || ''),
         invoiceRef: String(req.body?.invoiceRef || ''),
@@ -639,312 +698,20 @@ pbosProtectedRouter.get(
   }
 );
 
-// 7. Shifts Management & Blind Cashier Closing
-pbosProtectedRouter.post('/shifts/open', requirePbosPermission('staff_operations:shift_close'), async (req: AuthRequest, res) => {
-  try {
-    const adapter = resolvePbosPersistenceAdapter(req.idToken);
-    const shift = await openShift(adapter, {
-      outletId: req.outletId!,
-      cashierUid: req.user!.uid,
-      cashierName: String(req.user?.name || req.user?.email || 'Cashier'),
-      deviceId: req.body?.deviceId,
-      openingCashPaise: req.body?.openingCashPaise,
-      openingPettyCashPaise: req.body?.openingPettyCashPaise,
-    });
-    res.status(201).json({ ok: true, shift });
-  } catch (err: any) {
-    res.status(resolveRouteErrorStatus(err, 400)).json({ error: err?.message || 'Failed to open shift.' });
-  }
-});
-
-pbosProtectedRouter.get('/shifts/active', requirePbosPermission('staff_operations:shift_close'), async (req: AuthRequest, res) => {
-  try {
-    const adapter = resolvePbosPersistenceAdapter(req.idToken);
-    const shift = await getOrCreateActiveShift(
-      adapter,
-      req.outletId!,
-      req.user!.uid,
-      String(req.user?.name || req.user?.email || 'Cashier')
-    );
-    res.json({ ok: true, shift });
-  } catch (err: any) {
-    res.status(resolveRouteErrorStatus(err, 500)).json({ error: err?.message || 'Failed to retrieve active shift.' });
-  }
-});
-
-pbosProtectedRouter.get('/shifts', requirePbosPermission('staff_operations:read'), async (req: AuthRequest, res) => {
-  try {
-    const adapter = resolvePbosPersistenceAdapter(req.idToken);
-    const shifts = (await adapter.queryDocs('pbosShifts', { field: 'outletId', value: req.outletId! }))
-      .map((d) => d.data)
-      .sort((a: any, b: any) => Date.parse(b.openedAt || '') - Date.parse(a.openedAt || ''));
-    res.json({ ok: true, shifts: shifts.slice(0, 100) });
-  } catch (err: any) {
-    res.status(resolveRouteErrorStatus(err, 500)).json({ error: err?.message || 'Failed to list shifts.' });
-  }
-});
-
+// 7. Staff Shift Closing (Blind count for cashiers — cash variance revealed ONLY to management!)
 pbosProtectedRouter.post(
   '/shifts/close',
   requirePbosPermission('staff_operations:shift_close'),
   async (req: AuthRequest, res: Response) => {
     try {
       const outletId = req.outletId!;
-      const adapter = resolvePbosPersistenceAdapter(req.idToken);
-      const cashierUid = req.user!.uid;
-      const cashierName = String(req.user?.name || req.user?.email || 'Cashier');
-
-      let targetShiftId = String(req.body?.shiftId || '').trim();
-      if (!targetShiftId) {
-        const active = await getOrCreateActiveShift(adapter, outletId, cashierUid, cashierName);
-        targetShiftId = active.id;
-      }
-
-      let denominations = req.body?.denominations;
-      if (!denominations || typeof denominations !== 'object') {
-        const declaredCashInr = Number(req.body?.declaredCashInr || 0);
-        const totalPaise = Math.max(0, Math.round(declaredCashInr * 100));
-        denominations = {
-          500: Math.floor(totalPaise / 50000),
-          200: 0,
-          100: 0,
-          50: 0,
-          20: 0,
-          10: 0,
-          coinsPaise: totalPaise % 50000,
-        };
-      }
-
-      const countedPettyCashPaise = Number.isSafeInteger(Number(req.body?.countedPettyCashPaise))
-        ? Math.round(Number(req.body?.countedPettyCashPaise))
-        : Math.round(Number(req.body?.countedPettyCashInr || 0) * 100);
-
-      const closingResult = await closeShift(adapter, {
-        shiftId: targetShiftId,
-        outletId,
-        cashierUid,
-        cashierName,
-        denominations,
-        countedPettyCashPaise,
-        configuredPettyFloatPaise: req.body?.configuredPettyFloatPaise,
-      });
-
-      const waReport = formatWhatsAppShiftClosingReport(closingResult.managementReport);
-      try {
-        await adapter.setDoc('pbosInternalEvents', `wa_shift_${closingResult.closedShift.id}`, {
-          workflow: 'shift_closing_whatsapp_report',
-          outletId,
-          reportText: waReport,
-          shiftId: closingResult.closedShift.id,
-          createdAt: new Date().toISOString(),
-        });
-      } catch (waErr) {
-        console.warn('[PBOS] Shift closing WhatsApp report event error:', waErr);
-      }
-
-      if (!canViewRestrictedFinancials(req.memberRole)) {
-        return res.status(201).json({
-          ok: true,
-          blindSubmission: true,
-          cashierView: closingResult.cashierView,
-          closedShift: closingResult.closedShift,
-          shiftId: closingResult.closedShift.id,
-          message: 'Shift closed successfully. Count recorded blindly and cash variance computed.',
-        });
-      }
-
-      res.status(201).json({
-        ok: true,
-        blindSubmission: false,
-        closedShift: closingResult.closedShift,
-        managementReport: closingResult.managementReport,
-        cashierView: closingResult.cashierView,
-        whatsappReport: waReport,
-      });
+      const record = await closeCashierShift(resolvePbosPersistenceAdapter(req.idToken),financeContext(req),req.body?.shiftId,req.body?.countedCashPaise);
+      res.status(201).json({ok:true,shiftClosing:record});
     } catch (err: any) {
       res.status(resolveRouteErrorStatus(err, 500)).json({ error: err?.message || 'Shift closing failed.' });
     }
   }
 );
-
-// 8. Petty Cash Vouchers
-pbosProtectedRouter.post('/finance/petty-cash', requirePbosPermission('staff_operations:shift_close'), async (req: AuthRequest, res) => {
-  try {
-    const adapter = resolvePbosPersistenceAdapter(req.idToken);
-    const expense = await recordPettyCashExpense(adapter, {
-      outletId: req.outletId!,
-      shiftId: req.body?.shiftId,
-      voucherNumber: req.body?.voucherNumber,
-      category: req.body?.category,
-      payee: req.body?.payee,
-      description: req.body?.description,
-      amountPaise: Number(req.body?.amountPaise ?? Math.round(Number(req.body?.amountInr || 0) * 100)),
-      supportingEvidenceUrl: req.body?.supportingEvidenceUrl,
-      createdByUid: req.user!.uid,
-      createdByName: String(req.user?.name || req.user?.email || 'Cashier'),
-    });
-    res.status(201).json({ ok: true, expense });
-  } catch (err: any) {
-    res.status(resolveRouteErrorStatus(err, 400)).json({ error: err?.message || 'Failed to record petty cash voucher.' });
-  }
-});
-
-pbosProtectedRouter.get('/finance/petty-cash', requirePbosPermission('staff_operations:read'), async (req: AuthRequest, res) => {
-  try {
-    const adapter = resolvePbosPersistenceAdapter(req.idToken);
-    const expenses = (await adapter.queryDocs('pbosPettyCashExpenses', { field: 'outletId', value: req.outletId! }))
-      .map((d) => d.data)
-      .sort((a: any, b: any) => Date.parse(b.createdAt || '') - Date.parse(a.createdAt || ''));
-    res.json({ ok: true, expenses: expenses.slice(0, 150) });
-  } catch (err: any) {
-    res.status(resolveRouteErrorStatus(err, 500)).json({ error: err?.message || 'Failed to list petty cash expenses.' });
-  }
-});
-
-pbosProtectedRouter.post('/finance/petty-cash/:id/decide', requirePbosPermission('staff_operations:manage'), async (req: AuthRequest, res) => {
-  try {
-    const adapter = resolvePbosPersistenceAdapter(req.idToken);
-    const decision = req.body?.decision === 'REJECTED' ? 'REJECTED' : 'APPROVED';
-    const expense = await decidePettyCashExpense(adapter, {
-      outletId: req.outletId!,
-      expenseId: req.params.id,
-      decision,
-      approvedBy: String(req.user?.name || req.user?.email || 'Manager'),
-    });
-    res.json({ ok: true, expense });
-  } catch (err: any) {
-    res.status(resolveRouteErrorStatus(err, 400)).json({ error: err?.message || 'Failed to decide petty cash expense.' });
-  }
-});
-
-// 9. Daily Expenses Register
-pbosProtectedRouter.post('/finance/daily-expenses', requirePbosPermission('finance:reconcile'), async (req: AuthRequest, res) => {
-  try {
-    const adapter = resolvePbosPersistenceAdapter(req.idToken);
-    const expense = await recordDailyExpense(adapter, {
-      outletId: req.outletId!,
-      category: req.body?.category || 'HOUSEKEEPING',
-      description: req.body?.description || 'Operating expense',
-      payee: req.body?.payee || 'Vendor',
-      amountPaise: Number(req.body?.amountPaise ?? Math.round(Number(req.body?.amountInr || 0) * 100)),
-      paymentAccountCode: req.body?.paymentAccountCode,
-      sourceRef: req.body?.sourceRef,
-      approvedBy: String(req.user?.name || req.user?.email || 'Manager'),
-    });
-    res.status(201).json({ ok: true, expense });
-  } catch (err: any) {
-    res.status(resolveRouteErrorStatus(err, 400)).json({ error: err?.message || 'Failed to record daily expense.' });
-  }
-});
-
-pbosProtectedRouter.get('/finance/daily-expenses', requirePbosPermission('finance:read'), async (req: AuthRequest, res) => {
-  try {
-    const adapter = resolvePbosPersistenceAdapter(req.idToken);
-    const expenses = (await adapter.queryDocs('pbosDailyExpenses', { field: 'outletId', value: req.outletId! }))
-      .map((d) => d.data)
-      .sort((a: any, b: any) => Date.parse(b.createdAt || '') - Date.parse(a.createdAt || ''));
-    res.json({ ok: true, expenses: expenses.slice(0, 150) });
-  } catch (err: any) {
-    res.status(resolveRouteErrorStatus(err, 500)).json({ error: err?.message || 'Failed to list daily expenses.' });
-  }
-});
-
-// 10. Investments & Capital
-pbosProtectedRouter.post('/finance/investments', requirePbosPermission('settings:governance'), async (req: AuthRequest, res) => {
-  try {
-    const adapter = resolvePbosPersistenceAdapter(req.idToken);
-    const investment = await recordInvestmentTransaction(adapter, {
-      outletId: req.outletId!,
-      investorName: req.body?.investorName,
-      type: req.body?.type,
-      ownershipPercent: req.body?.ownershipPercent,
-      principalPaise: Number(req.body?.principalPaise ?? Math.round(Number(req.body?.principalInr || 0) * 100)),
-      interestRatePercent: req.body?.interestRatePercent,
-      depositAccountCode: req.body?.depositAccountCode,
-      postedByUid: req.user!.uid,
-    });
-    res.status(201).json({ ok: true, investment });
-  } catch (err: any) {
-    res.status(resolveRouteErrorStatus(err, 400)).json({ error: err?.message || 'Failed to record investment.' });
-  }
-});
-
-pbosProtectedRouter.get('/finance/investments', requirePbosPermission('finance:read'), async (req: AuthRequest, res) => {
-  try {
-    const adapter = resolvePbosPersistenceAdapter(req.idToken);
-    const investments = (await adapter.queryDocs('pbosInvestments', { field: 'outletId', value: req.outletId! }))
-      .map((d) => d.data)
-      .sort((a: any, b: any) => Date.parse(b.createdAt || '') - Date.parse(a.createdAt || ''));
-    res.json({ ok: true, investments });
-  } catch (err: any) {
-    res.status(resolveRouteErrorStatus(err, 500)).json({ error: err?.message || 'Failed to list investments.' });
-  }
-});
-
-// 11. General Ledger, Financial Statements, GST Compliance & CSV Exports
-pbosProtectedRouter.get('/finance/general-ledger', requirePbosPermission('finance:read'), async (req: AuthRequest, res) => {
-  try {
-    const adapter = resolvePbosPersistenceAdapter(req.idToken);
-    const gl = await getGeneralLedger(adapter, {
-      outletId: req.outletId!,
-      startDate: req.query?.startDate as string,
-      endDate: req.query?.endDate as string,
-    });
-    res.json({ ok: true, ...gl });
-  } catch (err: any) {
-    res.status(resolveRouteErrorStatus(err, 500)).json({ error: err?.message || 'Failed to load general ledger.' });
-  }
-});
-
-pbosProtectedRouter.get('/finance/statements', requirePbosPermission('finance:read'), async (req: AuthRequest, res) => {
-  try {
-    const adapter = resolvePbosPersistenceAdapter(req.idToken);
-    const statements = await getFinancialStatements(adapter, {
-      outletId: req.outletId!,
-      startDate: req.query?.startDate as string,
-      endDate: req.query?.endDate as string,
-    });
-    res.json({ ok: true, ...statements });
-  } catch (err: any) {
-    res.status(resolveRouteErrorStatus(err, 500)).json({ error: err?.message || 'Failed to load financial statements.' });
-  }
-});
-
-pbosProtectedRouter.get('/finance/gst-report', requirePbosPermission('finance:read'), async (req: AuthRequest, res) => {
-  try {
-    const adapter = resolvePbosPersistenceAdapter(req.idToken);
-    const gstReport = await getGstComplianceReport(adapter, {
-      outletId: req.outletId!,
-      startDate: req.query?.startDate as string,
-      endDate: req.query?.endDate as string,
-    });
-    res.json({ ok: true, ...gstReport });
-  } catch (err: any) {
-    res.status(resolveRouteErrorStatus(err, 500)).json({ error: err?.message || 'Failed to load GST report.' });
-  }
-});
-
-pbosProtectedRouter.get('/finance/export', requirePbosPermission('finance:read'), async (req: AuthRequest, res) => {
-  try {
-    const adapter = resolvePbosPersistenceAdapter(req.idToken);
-    const exportType = (req.query?.type as 'gstr1' | 'trial_balance' | 'expenses' | 'general_ledger') || 'gstr1';
-    let data: any = {};
-    if (exportType === 'gstr1') {
-      data = await getGstComplianceReport(adapter, { outletId: req.outletId! });
-    } else if (exportType === 'trial_balance' || exportType === 'general_ledger') {
-      data = await getGeneralLedger(adapter, { outletId: req.outletId! });
-    } else if (exportType === 'expenses') {
-      const expenses = (await adapter.queryDocs('pbosDailyExpenses', { field: 'outletId', value: req.outletId! })).map((d) => d.data);
-      data = { expenses };
-    }
-    const csvContent = generateFinanceCsvExport(exportType, data);
-    res.setHeader('Content-Type', 'text/csv');
-    res.setHeader('Content-Disposition', `attachment; filename="pbos-${exportType}-${new Date().toISOString().slice(0, 10)}.csv"`);
-    res.send(csvContent);
-  } catch (err: any) {
-    res.status(resolveRouteErrorStatus(err, 500)).json({ error: err?.message || 'Failed to generate export.' });
-  }
-});
 
 // 8. Loyalty Win-Back & Review Sentiment Automations
 pbosProtectedRouter.post(

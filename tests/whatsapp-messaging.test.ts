@@ -129,7 +129,7 @@ async function runWhatsAppTests() {
     assert.strictEqual(parsed[0].customerPhone, '919842212345');
     assert.strictEqual(parsed[0].customerName, 'Karthik Kumar');
     assert.strictEqual(parsed[0].body, 'Vanakkam! Can I book a table for 4?');
-    assert.strictEqual(parsed[1].messageType, 'text');
+    assert.strictEqual(parsed[1].messageType, 'interactive');
     assert.strictEqual(parsed[1].body, 'View Today Specials');
 
     const queuedCount = enqueuePendingWebhookMessages(parsed);
@@ -193,6 +193,8 @@ async function runWhatsAppTests() {
     assert.strictEqual(parsedMedia[1].body, '[Document: EventGuestList.pdf] 50 guests');
 
     enqueuePendingWebhookMessages(parsedMedia);
+    assert.strictEqual(drainPendingWebhookMessages({restaurantId:1,phoneNumberId:DEFAULT_WHATSAPP_PHONE_NUMBER_ID}).length,0);
+    registerRuntimeWhatsappWebhookConfig({restaurantId:1,phoneNumberId:DEFAULT_WHATSAPP_PHONE_NUMBER_ID});
     const drainedDefault = drainPendingWebhookMessages({
       restaurantId: 1,
       phoneNumberId: DEFAULT_WHATSAPP_PHONE_NUMBER_ID,

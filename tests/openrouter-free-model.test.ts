@@ -44,7 +44,7 @@ async function runOpenRouterFreeModelAcceptanceSuite() {
 
   try {
     // Establish baseline env matching Section 1 specification
-    delete process.env.AI_PRIMARY_PROVIDER;
+    process.env.AI_PRIMARY_PROVIDER = 'openrouter';
     delete process.env.AI_FALLBACK_PROVIDER;
     delete process.env.AI_FALLBACK_ENABLED;
     delete process.env.OPENROUTER_DEFAULT_MODEL;

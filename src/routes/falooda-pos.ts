@@ -719,7 +719,6 @@ faloodaPosRouter.post(
             idempotencyKey: `falooda:${result.order.orderId}`,
             createdByRole: ctx.staffRole,
             createdByUid: req.user?.uid,
-            shiftId: body.shiftId,
           });
         } catch (mirrorErr: any) {
           console.warn('[FaloodaPOS] Auto-mirror warning:', mirrorErr?.message || mirrorErr);

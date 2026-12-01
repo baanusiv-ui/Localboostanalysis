@@ -7,7 +7,7 @@ import type { CartLineInput } from '../../domain/pos/engines/posEngine';
 import type { HeldBill, OrderType, PaymentSplit, ReceiptPrinterConfig, Sale, ReturnRefundRecord } from '../../domain/pos/types/domain';
 import type { posWorkspace } from '../../services/pbos-pos-service';
 
-export type PosWorkspaceView = Awaited<ReturnType<typeof posWorkspace>>;
+export type PosWorkspaceView = Awaited<ReturnType<typeof posWorkspace>> & { orgId: number };
 export function useCanonicalPos(outletId: string, role: WorkspaceRole) {
   const [snapshot, setSnapshot] = useState<PosWorkspaceView | null>(null);
   const [error, setError] = useState(''); const [notice, setNotice] = useState('');
@@ -16,6 +16,8 @@ export function useCanonicalPos(outletId: string, role: WorkspaceRole) {
   const uid = auth.currentUser?.uid;
   const loadGeneration = useRef(0);
   const captureInFlight = useRef(false);
+  const cancellationInFlight=useRef(false);
+  const [cancelling,setCancelling]=useState(false);
   const holdAttempt = useRef<{ fingerprint: string; id: string } | null>(null);
   const vault = useMemo(() => uid ? new EncryptedOfflineBillQueue(uid, outletId) : null, [uid, outletId]);
   const refresh = useCallback(async () => {
@@ -40,23 +42,24 @@ export function useCanonicalPos(outletId: string, role: WorkspaceRole) {
       setPendingCount((await vault.list()).length); setNotice('Recovery processed; rejected and unacknowledged bills are retained.'); await refresh();
     } catch (err) { fail(err); }
   };
-  const completePosSale = async (input: { lines: CartLineInput[]; orderType: OrderType; tableNumber?: string; discountPercent: number; splits: PaymentSplit[]; txId: string; heldBillId?: string }) => {
+  const completePosSale = async (input: { lines: CartLineInput[]; orderType: OrderType; tableNumber?: string; discountPercent: number; splits: PaymentSplit[]; cashReceivedPaise?:number; txId: string; heldBillId?: string }) => {
     if (!vault) return { ok: false, error: 'Sign in before capturing a bill.' };
+    if (!Number.isSafeInteger(snapshot?.orgId) || snapshot!.orgId <= 0) return { ok: false, error: 'Load the verified organisation workspace before capturing a bill.' };
     if (captureInFlight.current) return { ok: false, error: 'This checkout is already being captured.' };
     captureInFlight.current = true;
     const lines = input.lines.map((line) => ({ sku: line.product.sku, qty: line.qty, sizeVariant: line.sizeVariant,
       modifierIds: line.selectedModifiers.map((m) => m.id), substitutionOverrides: line.substitutionOverrides }));
-    const payload = { outletId, actorUid: uid, idempotencyKey: input.txId, sourceChannel: navigator.onLine ? 'pos_counter' : 'pos_offline',
+    const payload = { orgId: snapshot!.orgId, outletId, actorUid: uid, idempotencyKey: input.txId, sourceChannel: navigator.onLine ? 'pos_counter' : 'pos_offline',
       paymentMode: input.splits.length > 1 ? 'split' as const : input.splits[0]?.method === 'CASH' ? 'cash' as const : input.splits[0]?.method === 'CARD' ? 'card' as const : 'upi' as const,
       paymentStatus: 'confirmed' as const, offlineCreatedAt: new Date().toISOString(), items: lines.map(({ sku, qty }) => ({ sku, qty })),
       whatsappOptIn: false, commercial: { lines, orderType: input.orderType, tableNumber: input.tableNumber,
-        discountPercent: input.discountPercent, tenders: input.splits.filter((split) => split.amountPaise > 0), heldBillId: input.heldBillId } };
+        discountPercent: input.discountPercent, tenders: input.splits.filter((split) => split.amountPaise > 0), cashReceivedPaise:input.cashReceivedPaise, heldBillId: input.heldBillId } };
     let captured = false;
     try {
       await vault.enqueue(payload); captured = true; setPendingCount((await vault.list()).length);
       if (!navigator.onLine) return { ok: false, queued: true, error: 'Payment capture encrypted on this device; synchronize before issuing a receipt.' };
       const result = await run<any>('/bills', payload);
-      if (!result.bill?.billId || result.bill.idempotencyKey !== payload.idempotencyKey || result.bill.outletId !== outletId) throw new Error('Durable acknowledgment missing; encrypted record retained.');
+      if (!result.bill?.billId || result.bill.idempotencyKey !== payload.idempotencyKey || result.bill.outletId !== outletId || result.bill.orgId !== payload.orgId || result.bill.paymentStatus !== 'confirmed' || result.bill.commercialSale?.paymentStatus !== 'PAID' || result.bill.commercialSale?.cashierUid !== uid) throw new Error('Durable acknowledgment missing; encrypted record retained.');
       await vault.acknowledge([{ idempotencyKey: payload.idempotencyKey, status: 'committed', billId: result.bill.billId }], [payload.idempotencyKey]);
       setPendingCount((await vault.list()).length); await refresh();
       return { ok: true, sale: result.bill.commercialSale as Sale };
@@ -69,7 +72,15 @@ export function useCanonicalPos(outletId: string, role: WorkspaceRole) {
       return { ...fail(err), queued: captured };
     } finally { captureInFlight.current = false; }
   };
-  return { snapshot, loading, error, notice, pendingCount, refresh, sync, completePosSale, actorKey: `${uid}:${outletId}`,
+  const canCancelPending=hasPbosPermission(role,'billing:create')&&['owner','manager','cashier'].includes(role);
+  const cancelPending=async(id:string)=>{
+    if(!canCancelPending||cancellationInFlight.current)return false;
+    cancellationInFlight.current=true;setCancelling(true);setError('');
+    try{await run('/bills/'+encodeURIComponent(id)+'/cancel-pending',{});setNotice('Unpaid bill cancelled. Reserved stock and held cart released.');await refresh();return true;}
+    catch(err){fail(err);return false;}
+    finally{cancellationInFlight.current=false;setCancelling(false);}
+  };
+  return { canCancelPending,cancelPending,cancelling,snapshot, loading, error, notice, pendingCount, refresh, sync, completePosSale, actorKey: `${uid}:${snapshot?.orgId}:${outletId}`,
     canRefund: hasPbosPermission(role, 'finance:reconcile'), selectedBranchId: outletId, language, setLanguage,
     ...(snapshot || {}), customers: [] as Array<{ id: string; phone: string; name: string; whatsappConsent: boolean }>,
     whatsappConfig: { enabled: snapshot?.receiptConfigured === true },
@@ -93,14 +104,7 @@ export function useCanonicalPos(outletId: string, role: WorkspaceRole) {
       try { const result = await run<{ record: ReturnRefundRecord }>('/pos/refunds', { ...input, billId: input.saleId }); await refresh(); return { ok: true, ...result }; }
       catch (err) { return fail(err); }
     },
-    updateReceiptPrinterConfig: async (config: ReceiptPrinterConfig) => {
-      const res = await run<{ config: ReceiptPrinterConfig }>('/pos/printer', config, 'PUT');
-      if (res?.config) {
-        const { saveLocalPrinterConfig } = await import('../../lib/thermal-printer');
-        saveLocalPrinterConfig(outletId, res.config);
-      }
-      await refresh();
-    },
+    updateReceiptPrinterConfig: async (config: ReceiptPrinterConfig) => { await run('/pos/printer', config, 'PUT'); await refresh(); },
     sendWhatsAppReceipt: async (input: { sale: Sale; phoneInput: string; consentGiven: boolean; format: string; language: string }): Promise<{ ok: boolean; error?: string; item?: any }> => {
       try {
         if (!['TEXT','LINK'].includes(input.format)) throw new Error('Use Text or Link for WhatsApp; download the PDF receipt separately.');

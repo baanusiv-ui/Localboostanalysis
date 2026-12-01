@@ -20,6 +20,7 @@ export interface CommercialCheckout {
   tenders: PaymentSplit[];
   tableNumber?: string;
   heldBillId?: string;
+  cashReceivedPaise?: number;
 }
 export function scopedCatalog<T extends PbosMenuProductCatalogEntry>(rows: T[], outletId: string): T[] {
   const bySku = new Map<string, T>();
@@ -32,10 +33,17 @@ export function catalogProduct(item: PbosMenuProductCatalogEntry): Product {
   if (item.commercialProduct) return { ...item.commercialProduct,
     available: item.commercialProduct.available && item.availability !== 'sold_out' };
   return { id: item.sku, sku: item.sku, barcode: '', name: item.name, tamilName: item.tamilName,
-    category: item.category, pricePaise: Math.round(item.priceInr * 100), taxRatePercent: 5,
+    category: item.category, pricePaise: legacyRupeesToPaise(item.priceInr), taxRatePercent: 5,
     taxInclusive: false, packagingCostPaise: 0, description: item.descriptionEn, allergens: [],
     isVeg: true, available: item.availability !== 'sold_out', department: 'BEVERAGE', modifiers: [],
     imageUrl: item.imageUrl, recipeId: item.recipeId || undefined };
+}
+function legacyRupeesToPaise(value: number): number {
+  const match = /^(\d+)(?:\.(\d{1,2}))?$/.exec(String(value));
+  if (!match) invalid('Legacy catalog price must have at most two decimal places.');
+  const paise = BigInt(match[1]) * 100n + BigInt((match[2] || '').padEnd(2, '0'));
+  if (paise > BigInt(Number.MAX_SAFE_INTEGER)) invalid('Monetary overflow.');
+  return Number(paise);
 }
 function invalid(message: string): never { throw new PbosPersistenceError('INVALID_COMMERCIAL_CHECKOUT', message, 422); }
 export function priceCommercialCheckout(catalog: PbosMenuProductCatalogEntry[], request: CommercialCheckout, confirmed: boolean) {
@@ -64,12 +72,36 @@ export function priceCommercialCheckout(catalog: PbosMenuProductCatalogEntry[], 
   });
   const totals = calculatePosTotals(lines, request.discountPercent, 0);
   if (![totals.subtotalPaise, totals.discountPaise, totals.taxPaise, totals.totalPaise].every(Number.isSafeInteger)) invalid('Monetary overflow.');
-  const tenders = request.tenders || [];
-  if (!Array.isArray(tenders) || tenders.length > 10 || tenders.some((t) =>
-    !t || !['CASH','UPI','CARD','ONLINE'].includes(t.method) || !Number.isSafeInteger(t.amountPaise) || t.amountPaise <= 0)) invalid('Invalid payment tenders.');
-  const payment = validateSplitPayments(totals.totalPaise, tenders);
-  // Original engine permits overpayment; canonical ledger records applied tender only.
-  // Change is handled by the cashier before capture, never silently assigned to a tender.
-  if (confirmed && ((totals.totalPaise > 0 && !payment.valid) || payment.paidPaise !== totals.totalPaise)) invalid('Applied tenders must equal the exact bill total.');
-  return { totals, lines, payment, tenders };
+  const tenders = request.tenders === undefined ? [] : request.tenders;
+  const payment = validateCounterTenders(totals.totalPaise,tenders,confirmed);
+  const cashAudit=validateCashAudit(tenders,request.cashReceivedPaise,confirmed);
+  return { totals, lines, payment, tenders,cashAudit };
+}
+
+/** Internal credit quote only. Authorization and exposure must be read and
+ * checked in the canonical billing transaction before posting any sale. */
+export function priceCommercialCreditCheckout(catalog:PbosMenuProductCatalogEntry[],request:CommercialCheckout,credit:{limitPaise:number;existingExposurePaise:number}){
+ const priced=priceCommercialCheckout(catalog,request,false);
+ const {totalPaise}=priced.totals;
+ const paid=priced.tenders.reduce((sum,t)=>sum+BigInt(t.amountPaise),0n);
+ if(!Number.isSafeInteger(credit.limitPaise)||credit.limitPaise<=0||!Number.isSafeInteger(credit.existingExposurePaise)||credit.existingExposurePaise<0)invalid('Invalid authorized credit limit or exposure.');
+ const outstanding=BigInt(totalPaise)-paid;
+ if(outstanding<=0n)invalid('Credit checkout requires a positive unpaid balance.');
+ if(BigInt(credit.existingExposurePaise)+outstanding>BigInt(credit.limitPaise))invalid('Customer credit limit exceeded.');
+ return {...priced,paidPaise:Number(paid),outstandingPaise:Number(outstanding)};
+}
+
+/** Applied amounts only; physical cash received and change are not sales revenue. */
+export function validateCounterTenders(totalPaise:number,tenders:PaymentSplit[],confirmed:boolean){
+ if(!Number.isSafeInteger(totalPaise)||totalPaise<0||!Array.isArray(tenders)||tenders.length>10||tenders.some(t=>!t||!['CASH','UPI','CARD','ONLINE'].includes(t.method)||!Number.isSafeInteger(t.amountPaise)||t.amountPaise<=0))invalid('Invalid payment tenders.');
+ const paid=tenders.reduce((sum,t)=>sum+BigInt(t.amountPaise),0n);
+ if(paid>BigInt(totalPaise)||(confirmed&&paid!==BigInt(totalPaise)))invalid('Applied tenders must not exceed the bill total and confirmed payments must match it exactly.');
+ return validateSplitPayments(totalPaise,tenders);
+}
+
+export function validateCashAudit(tenders:PaymentSplit[],received:number|undefined,confirmed:boolean){
+ if(received===undefined)return undefined;
+ const applied=tenders.filter(t=>t.method==='CASH').reduce((n,t)=>n+BigInt(t.amountPaise),0n);
+ if(!confirmed||!Number.isSafeInteger(received)||received<0||BigInt(received)<applied||(applied===0n&&received!==0))invalid('Invalid confirmed cash received amount.');
+ return {receivedPaise:received,appliedPaise:Number(applied),changePaise:received-Number(applied)};
 }

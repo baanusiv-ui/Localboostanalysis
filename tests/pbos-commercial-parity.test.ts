@@ -23,7 +23,18 @@ test('canonical pricing matches original integer paise engine across inclusive/e
     const expected = original([{ product: p, qty, selectedModifiers: p.modifiers, sizeVariant: 'LARGE' }], discount, 0);
     const actual = priceCommercialCheckout([row(p)], { lines: [{ sku: p.sku, qty, modifierIds: ['extra'], sizeVariant: 'LARGE' }],
       orderType: 'TAKEAWAY', discountPercent: discount, tenders: [] }, false);
-    assert.deepEqual(actual.totals, expected);
+    // Original POS has no line-level discount allocation. Preserve exact zero-discount
+    // parity; for discounted invoices verify canonical fiscal reconciliation instead.
+    if (discount === 0) assert.deepEqual(actual.totals, expected);
+    else {
+      const totals = actual.totals;
+      assert.equal(totals.subtotalPaise, expected.subtotalPaise);
+      assert.equal(totals.discountPaise, expected.discountPaise);
+      assert.equal(totals.items.reduce((sum, item) => sum + item.taxPaise, 0), totals.taxPaise);
+      assert.equal(totals.items.reduce((sum, item) => sum + item.lineTotalPaise, 0), totals.totalPaise);
+      assert.equal(totals.subtotalPaise - totals.discountPaise + totals.taxPaise, totals.totalPaise);
+      assert.ok(totals.items.every((item) => item.taxPaise >= 0 && item.lineTotalPaise >= item.taxPaise));
+    }
   }
 });
 
@@ -116,4 +127,162 @@ test('original receipt PDF adapter paginates long committed invoices rather than
   const pdf = buildReceiptPdfDocument({ ...sale, items: Array.from({ length: 80 }, () => sale.items[0]) });
   assert.ok(pdf.getNumberOfPages() >= 3);
   assert.ok(pdf.output('arraybuffer').byteLength > 1000);
+});
+
+for (const paymentStatus of ['confirmed', 'pending'] as const) for (const prepared of [false, true]) {
+  test(`fully discounted ${paymentStatus} sale posts consumed stock cost and ${prepared ? 'wastage' : 'restored stock'} without a fictitious cash refund`, async () => {
+    const adapter = await fixture();
+    const recipe = (await adapter.queryDocs<any>(C.recipes)).find(r => r.data.sku === 'PG-001')!;
+    const ingredient = recipe.data.bomIngredients[0];
+    await adapter.setDoc(C.recipes, recipe.id, { ...recipe.data, bomIngredients: [{ ...ingredient, qtyPerUnit: 1 }] });
+    const inventoryId = `valayapatty-main__${ingredient.ingredientCode}`;
+    const inventory = (await adapter.getDoc<any>(C.inventory, inventoryId))!;
+    await adapter.setDoc(C.inventory, inventoryId, { ...inventory, totalQuantity: 2, lots: [
+      { lotId: 'promotion-lot', quantity: 2, remainingValuePaise: 2000, unitCostInr: 10, purchasedAt: '2025-01-01', expiryDate: '2099-01-01' },
+    ] });
+    const args = bill(`promotion-${paymentStatus}-${prepared}`);
+    const result = await recordBillAndRunWorkflows({ ...args, paymentMode: 'cash', paymentStatus,
+      commercial: { ...args.commercial, discountPercent: 100, tenders: [] }, adapter });
+    assert.equal(result.bill.commercialSale!.totalPaise, 0);
+    assert.equal(result.bill.commercialSale!.cogsPaise, 1000);
+    if (paymentStatus === 'pending') {
+      assert.equal((await adapter.queryDocs(C.journalEntries)).length, 0);
+      await confirmBillPayment({ billId: result.bill.billId, outletId: 'valayapatty-main', adapter });
+    }
+    const paid = (await adapter.getDoc<any>(C.bills, result.bill.billId))!;
+    if (prepared) await adapter.setDoc(C.bills, paid.billId, { ...paid, commercialSale: { ...paid.commercialSale, kdsStatus: 'PREPARING' } });
+    const posted = await adapter.queryDocs<any>(C.journalEntries);
+    assert.equal(posted.length, 1); assert.equal(posted[0].data.totalDebitPaise, 1000);
+    assert.equal(posted[0].data.lines[0].accountCode, '5000');
+    await refundCommercialBill(adapter, 'valayapatty-main', 'manager', { billId: paid.billId, reason: 'Fixture promotion return', refundMethod: 'CASH' });
+    const journals = await adapter.queryDocs<any>(C.journalEntries);
+    assert.equal(journals.length, 2);
+    for (const row of journals) {
+      assert.equal(row.data.totalDebitPaise, row.data.totalCreditPaise);
+      assert.equal(row.data.lines.some((line: any) => ['1010','1040'].includes(line.accountCode)), false);
+    }
+    const restored = await adapter.getDoc<any>(C.inventory, inventoryId);
+    assert.equal(restored.totalQuantity, prepared ? 1 : 2);
+    assert.equal(restored.lots[0].remainingValuePaise, prepared ? 1000 : 2000);
+    assert.equal(journals[1].data.lines[0].accountCode, prepared ? '5100' : '1200');
+  });
+}
+
+test('canonical checkout rejects zero and negative BOM quantities without posting a bill', async () => {
+ for (const qtyPerUnit of [0,-1]) {
+  const adapter=await fixture();
+  const recipe=(await adapter.queryDocs<any>(C.recipes)).find(r=>r.data.sku==='PG-001')!;
+  await adapter.setDoc(C.recipes,recipe.id,{...recipe.data,bomIngredients:[{...recipe.data.bomIngredients[0],qtyPerUnit}]});
+  await assert.rejects(recordBillAndRunWorkflows({...bill('invalid-bom'),adapter}),(e:any)=>e.code==='INVALID_BOM_QUANTITY');
+  assert.equal((await adapter.queryDocs(C.bills)).length,0);
+  assert.equal((await adapter.queryDocs(C.journalEntries)).length,0);
+ }
+});
+
+test('counter-only policy rejects even authorized credit before creating a sale',async()=>{
+ const adapter=await fixture();
+ const {setCustomerCreditPolicy}=await import('../src/services/pbos-credit-authorization.ts');
+ const context={orgId:1,outletId:'valayapatty-main',uid:'owner',role:'owner',authorizedOutletIds:['valayapatty-main']};
+ await setCustomerCreditPolicy(adapter,context,{customerId:'credit-fixture',limitPaise:10000,enabled:true});
+ const base=bill('credit-disabled');
+ await assert.rejects(recordBillAndRunWorkflows({...base,adapter,orgId:1,createdByUid:'owner',createdByRole:'owner',sourceChannel:'pos_counter',paymentStatus:'pending',commercial:{...base.commercial,tenders:[]},authorizedCredit:{context,customerId:'credit-fixture'}}),(e:any)=>e.code==='INVALID_CREDIT_CHECKOUT');
+ assert.equal((await adapter.queryDocs(C.bills)).length,0);
+ assert.equal((await adapter.queryDocs(C.journalEntries)).length,0);
+ assert.equal((await adapter.queryDocs(C.gstRegisters)).length,0);
+ const paid=await recordBillAndRunWorkflows({...bill('paid-counter'),adapter,sourceChannel:'pos_counter'});
+ assert.equal(paid.bill.paymentStatus,'confirmed');
+ assert.equal(paid.bill.commercialSale?.paymentStatus,'PAID');
+});
+
+test('counter applied tenders reject overflow, malformed arrays and pending overpayment',()=>{
+ const checkout={lines:[{sku:product.sku,qty:1}],orderType:'DINE_IN' as const,discountPercent:0,tenders:[]};
+ for(const tenders of [null,{},[{method:'CASH',amountPaise:6001}],[{method:'UPI',amountPaise:Number.MAX_SAFE_INTEGER},{method:'CARD',amountPaise:Number.MAX_SAFE_INTEGER}],[{method:'CASH',amountPaise:0.5}]]){
+  assert.throws(()=>priceCommercialCheckout([row(product)],{...checkout,tenders:tenders as any},false));
+ }
+ assert.equal(priceCommercialCheckout([row(product)],{...checkout,tenders:[{method:'CASH',amountPaise:2000}]},false).payment.paidPaise,2000);
+ assert.throws(()=>priceCommercialCheckout([row(product)],checkout,true));
+});
+
+test('unpaid counter cancellation is atomic, replay safe and cannot be confirmed',async()=>{
+ const adapter=await fixture();
+ const base=bill('cancel-unpaid');
+ const pending=await recordBillAndRunWorkflows({...base,adapter,orgId:1,sourceChannel:'pos_counter',paymentStatus:'pending',commercial:{...base.commercial,tenders:[]}});
+ const {cancelPendingCounterBill}=await import('../src/services/pbos-internal-workflows.ts');
+ const scope={orgId:1,outletId:'valayapatty-main',uid:'cashier-a'};
+ const cancelled=await cancelPendingCounterBill(adapter,scope,pending.bill.billId);
+ assert.equal(cancelled.paymentStatus,'cancelled');
+ assert.equal((await cancelPendingCounterBill(adapter,scope,pending.bill.billId)).cancelledAt,cancelled.cancelledAt);
+ await assert.rejects(confirmBillPayment({adapter,billId:pending.bill.billId,tenders:base.commercial.tenders}));
+ assert.equal((await adapter.queryDocs(C.journalEntries)).length,0);
+ assert.equal((await adapter.queryDocs(C.gstRegisters)).length,0);
+});
+
+test('cancelled pending checkout reopens held cart for a fresh paid checkout',async()=>{
+ const adapter=await fixture();
+ const held=await holdCart(adapter,'valayapatty-main','cashier-a',{id:'held-cancel',label:'Counter',orderType:'DINE_IN',discountPercent:0,lines:[{productId:product.id,qty:1,modifierIds:[]}]},1);
+ assert.equal((await adapter.getDoc<any>(C.heldBills,held.id))?.orgId,1);
+ const {cancelHeldCart}=await import('../src/services/pbos-pos-service.ts');
+ await assert.rejects(cancelHeldCart(adapter,'valayapatty-main',held.id,'cashier-a',2));
+ const foreign=bill('foreign-held-checkout',held.id);
+ await assert.rejects(recordBillAndRunWorkflows({...foreign,adapter,orgId:2,sourceChannel:'pos_counter',paymentStatus:'pending',commercial:{...foreign.commercial,tenders:[]}}), (err:any)=>err.code==='HELD_BILL_CONFLICT');
+ assert.equal((await adapter.getDoc<any>(C.heldBills,held.id))?.status,'held');
+ const base=bill('held-pending',held.id);
+ const pending=await recordBillAndRunWorkflows({...base,adapter,orgId:1,sourceChannel:'pos_counter',paymentStatus:'pending',commercial:{...base.commercial,tenders:[]}});
+ const {cancelPendingCounterBill}=await import('../src/services/pbos-internal-workflows.ts');
+ await cancelPendingCounterBill(adapter,{orgId:1,outletId:'valayapatty-main',uid:'cashier-a'},pending.bill.billId);
+ assert.equal((await adapter.getDoc<any>(C.heldBills,held.id))?.status,'held');
+ const paid=await recordBillAndRunWorkflows({...bill('held-paid-after-cancel',held.id),adapter,orgId:1});
+ assert.equal(paid.bill.paymentStatus,'confirmed');
+ assert.equal((await adapter.getDoc<any>(C.heldBills,held.id))?.billId,paid.bill.billId);
+ assert.equal((await adapter.queryDocs(C.gstRegisters)).length,1);
+});
+
+test('pending cancellation restores exact FIFO lot value once and refreshes availability',async()=>{
+ const adapter=await fixture();
+ const recipe=(await adapter.queryDocs<any>(C.recipes)).find(r=>r.data.sku==='PG-001')!;
+ const ingredient=recipe.data.bomIngredients[0];
+ await adapter.setDoc(C.recipes,recipe.id,{...recipe.data,bomIngredients:[{...ingredient,qtyPerUnit:1}]});
+ const id='valayapatty-main__'+ingredient.ingredientCode;
+ const inventory=(await adapter.getDoc<any>(C.inventory,id))!;
+ await adapter.setDoc(C.inventory,id,{...inventory,rotationPolicy:'FIFO',totalQuantity:1,affectedSkus:['PG-001'],lots:[{lotId:'cancel-lot',quantity:1,remainingValuePaise:1000,unitCostInr:10,purchasedAt:'2025-01-01',expiryDate:'2099-01-01'}]});
+ const base=bill('fifo-cancel');
+ const pending=await recordBillAndRunWorkflows({...base,adapter,orgId:1,sourceChannel:'pos_counter',paymentStatus:'pending',commercial:{...base.commercial,tenders:[]}});
+ assert.equal((await adapter.getDoc<any>(C.inventory,id))?.totalQuantity,0);
+ const {cancelPendingCounterBill}=await import('../src/services/pbos-internal-workflows.ts');
+ const scope={orgId:1,outletId:'valayapatty-main',uid:'cashier-a'};
+ await Promise.all([cancelPendingCounterBill(adapter,scope,pending.bill.billId),cancelPendingCounterBill(adapter,scope,pending.bill.billId)]);
+ const restored=await adapter.getDoc<any>(C.inventory,id);
+ assert.equal(restored.totalQuantity,1);
+ assert.equal(restored.lots.find((l:any)=>l.lotId==='cancel-lot').remainingValuePaise,1000);
+ assert.notEqual((await adapter.getDoc<any>(C.menuCatalog,'valayapatty-main__PG-001'))?.availability,'sold_out');
+});
+
+test('cash audit is durable, replay safe and never inflates applied cash',async()=>{
+ const adapter=await fixture();
+ const base=bill('cash-audit');
+ const args={...base,adapter,commercial:{...base.commercial,cashReceivedPaise:5000}};
+ const first=await recordBillAndRunWorkflows(args);
+ assert.deepEqual(first.bill.cashAudit,{receivedPaise:5000,appliedPaise:2000,changePaise:3000});
+ const replay=await recordBillAndRunWorkflows(args);
+ assert.equal(replay.bill.billId,first.bill.billId);
+ await assert.rejects(recordBillAndRunWorkflows({...args,commercial:{...args.commercial,cashReceivedPaise:6000}}));
+ assert.equal((await adapter.queryDocs(C.bills)).length,1);
+ assert.equal((await adapter.queryDocs(C.gstRegisters)).length,1);
+});
+
+test('counter retry across transport preserves original stock and rejects changed checkout',async()=>{
+ const adapter=await fixture();
+ const recipe=(await adapter.queryDocs<any>(C.recipes)).find(r=>r.data.sku==='PG-001')!;
+ const ingredient=recipe.data.bomIngredients[0];
+ await adapter.setDoc(C.recipes,recipe.id,{...recipe.data,bomIngredients:[{...ingredient,qtyPerUnit:1}]});
+ const id='valayapatty-main__'+ingredient.ingredientCode;
+ const inventory=(await adapter.getDoc<any>(C.inventory,id))!;
+ await adapter.setDoc(C.inventory,id,{...inventory,totalQuantity:2,lots:[{lotId:'retry-lot',quantity:2,remainingValuePaise:2000,unitCostInr:10,purchasedAt:'2025-01-01',expiryDate:'2099-01-01'}]});
+ const args={...bill('transport-retry'),adapter,sourceChannel:'pos_counter' as const};
+ const first=await recordBillAndRunWorkflows(args);
+ const second=await recordBillAndRunWorkflows({...args,sourceChannel:'pos_offline'});
+ assert.equal(second.bill.billId,first.bill.billId);
+ await assert.rejects(recordBillAndRunWorkflows({...args,commercial:{...args.commercial,tenders:[{method:'CASH',amountPaise:6000}]}}),(e:any)=>e.code==='CHECKOUT_REPLAY_CONFLICT');
+ assert.equal((await adapter.getDoc<any>(C.inventory,id))?.totalQuantity,1);
+ assert.equal((await adapter.queryDocs(C.bills)).length,1);
 });

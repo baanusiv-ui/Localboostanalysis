@@ -37,6 +37,8 @@ function invokeMiddleware(
     headers: {},
     query: {},
     body: {},
+    organisationId: 500,
+    authorizedOutletIds: ['valayapatty-main'],
     ...reqOverrides,
   } as AuthRequest;
   const res = {
@@ -143,7 +145,6 @@ test('3. Zero-fabrication invariants: disconnected Search Console/Bing return nu
     sourceChannel: 'pos_counter',
     paymentMode: 'upi',
     paymentStatus: 'confirmed',
-    shiftId: 'shift_test_1',
     items: [{ sku: 'PG-002', qty: 2 }],
     customerPhone: '+919111111111',
     customerName: 'Meena',
@@ -423,4 +424,7 @@ test('7. Growth RBAC denies customer & cashier, fails closed without outlet memb
     true
   );
   assert.equal(invokeMiddleware(manageMw, { memberRole: 'owner' }).nextCalled, true);
+  assert.equal(invokeMiddleware(manageMw, { memberRole: 'owner', authorizedOutletIds: [] }).statusCode, 403);
+  assert.equal(invokeMiddleware(readMw, { memberRole: 'viewer', assignedOutletIds: ['valayapatty-main'], authorizedOutletIds: [] }).statusCode, 403);
+  assert.equal(invokeMiddleware(manageMw, { memberRole: 'marketing_staff', assignedOutletIds: ['valayapatty-main'], authorizedOutletIds: ['other-outlet'] }).statusCode, 403);
 });

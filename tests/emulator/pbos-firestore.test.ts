@@ -1,8 +1,8 @@
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { initializeTestEnvironment, assertFails, type RulesTestEnvironment } from '@firebase/rules-unit-testing';
-import { doc, getDoc, setDoc, getDocs, collection } from 'firebase/firestore';
+import { initializeTestEnvironment, assertFails, assertSucceeds, type RulesTestEnvironment } from '@firebase/rules-unit-testing';
+import { doc, getDoc, setDoc, getDocs, collection, updateDoc, deleteDoc } from 'firebase/firestore';
 import { initializeApp, deleteApp } from 'firebase-admin/app';
 import { getFirestore } from 'firebase-admin/firestore';
 
@@ -74,4 +74,41 @@ test('aborted Firestore transaction persists no staged write', async () => {
     throw new Error('injected failure');
   }));
   assert.equal(await adapter.getDoc(C.bills, 'BILL-rollback'), null);
+});
+
+test('WhatsApp rules preserve immutable message evidence, permit operational receipts and prevent owner/foreign deletion',async()=>{
+  const uid='message-owner';const restaurantId='999901';
+  await db.doc(`restaurants/${restaurantId}`).set({id:Number(restaurantId),ownerUid:uid});
+  const client=env.authenticatedContext(uid,{email:'psivakumar1974@gmail.com',email_verified:true}).firestore();
+  const ref=doc(client,`restaurants/${restaurantId}/whatsappMessages/1001`);
+  const row={id:1001,restaurantId:Number(restaurantId),ownerUid:uid,customerPhone:'919990000001',customerName:'Controlled fixture',direction:'outbound',messageType:'text',body:'Immutable fixture message',status:'sent',wamid:'wamid.fixture.original',createdAt:'2026-01-01T00:00:00Z'};
+  await assertSucceeds(setDoc(ref,row));
+  await assertSucceeds(updateDoc(ref,{status:'delivered',statusUpdatedAt:'2026-01-01T00:01:00Z'}));
+  await assertSucceeds(updateDoc(ref,{readByOperator:true}));
+  for(const patch of [{body:'Altered'},{customerPhone:'919990000002'},{ownerUid:'foreign-owner'},{restaurantId:999902},{id:1002},{wamid:'wamid.altered'},{direction:'inbound'},{createdAt:'2026-01-02T00:00:00Z'}])await assertFails(updateDoc(ref,patch));
+  await assertFails(deleteDoc(ref));
+  const foreign=env.authenticatedContext('foreign-owner',{email:'psivakumar1974@gmail.com',email_verified:true}).firestore();
+  await assertFails(updateDoc(doc(foreign,ref.path),{status:'read'}));await assertFails(deleteDoc(doc(foreign,ref.path)));
+  const stored=await getDoc(ref);assert.equal(stored.data()?.body,row.body);assert.equal(stored.data()?.wamid,row.wamid);assert.equal(stored.data()?.status,'delivered');
+});
+
+
+test('marketing and procurement collections deny direct client access while Admin API persistence remains available', async () => {
+  const collections = [C.marketingSkills, C.skillVersions, C.skillExecutions, C.brandKnowledge, C.marketingContent, C.contentCalendar, C.marketingCampaigns, C.creativeAssets, C.marketingApprovals, C.automationJobs, C.automationRuns, C.marketingOutbox, C.deliveryEvents, C.marketingMetrics, C.competitorSnapshots, C.sentimentInsights, C.loyaltyRecommendations, C.seoGeoReports, C.marketingAuditLogs, C.integrationStatus, C.aiUsage, C.procurementAlerts];
+  const contexts = [env.unauthenticatedContext(), env.authenticatedContext('marketing-staff', { email: 'marketing@example.test', email_verified: true }), env.authenticatedContext('owner', { email: 'psivakumar1974@gmail.com', email_verified: true })];
+  for (const col of collections) {
+    const id = 'server-owned-regression-fixture';
+    await adapter.setDoc(col, id, { outletId: 'valayapatty-main', status: 'draft' });
+    try {
+      for (const ctx of contexts) {
+        const client = ctx.firestore();
+        const ref = doc(client, col, id);
+        await assertFails(getDoc(ref));
+        await assertFails(setDoc(doc(client, col, 'forged-record'), { outletId: 'other', status: 'approved' }));
+        await assertFails(updateDoc(ref, { status: 'approved' }));
+        await assertFails(deleteDoc(ref));
+      }
+      assert.equal((await adapter.getDoc(col, id))?.status, 'draft');
+    } finally { await adapter.deleteDoc(col, id); }
+  }
 });

@@ -1,3 +1,8 @@
+import { validateCounterTenders } from './pbos-commercial-pricing.ts';
+import { authorizeCreditExposure } from './pbos-credit-authorization.ts';
+import type { FinanceContext } from './pbos-finance-scope.ts';
+import { quantityToScaled, scaledToQuantity, calculateBatchCostPaise, calculateRemainingBatchValue, requirePaise, safeInteger, sumPaise, calculateExactGst, splitGstPaise } from './pbos-exact-money.ts';
+import { cashierShiftKey, normalizeCanonicalShift } from './pbos-shift-accounting.ts';
 /**
  * Paanagam Business OS (PBOS) — Unified Internal Event & Workflow Engine
  *
@@ -28,7 +33,6 @@ import { buildJournalEntriesForSale } from '../domain/pos/engines/accountingEngi
 import { priceCommercialCheckout, scopedCatalog, type CommercialCheckout } from './pbos-commercial-pricing.ts';
 import { stageReceiptIntent, dispatchReceiptIntent, type ReceiptIntent } from './pbos-receipt-outbox.ts';
 import { GoogleGenAI } from '@google/genai';
-import { executeAIRouterJson, shouldUseAIRouterForText } from './airouter-provider.ts';
 import { DEFAULT_PBOS_OUTLET_ID } from '../lib/pbos-rbac.ts';
 import {
   getActivePublicValayapattySnapshot,
@@ -97,17 +101,22 @@ export type PbosWhatsappReceiptStatus =
   | 'skipped_no_opt_in';
 
 export interface PbosBillRecord {
+  orgId?: number;
   costingStatus?: 'complete' | 'incomplete';
+  cashAudit?: {receivedPaise:number;appliedPaise:number;changePaise:number};
   commercialSale?: Sale;
-  inventoryAllocations?: Array<{ ingredientCode: string; lotId: string; quantity: number; unitCostInr: number; purchasedAt: string; expiryDate: string }>;
+  creditAuthorization?: { customerId:string; status:'APPROVED'; journalId:string; policyId:string; approvedBy:string };
+  outstandingPaise?: number;
+  inventoryAllocations?: Array<{ consumedValuePaise?: number; remainingValuePaise?: number; ingredientCode: string; lotId: string; quantity: number; unitCostInr: number; purchasedAt: string; expiryDate: string }>;
   billId: string;
   billNumber: string;
   outletId: string;
   orderId: string | null;
-  shiftId?: string | null;
-  sourceChannel: 'pos_counter' | 'falooda_pos' | 'pos_offline' | 'website' | 'whatsapp';
+  sourceChannel: 'pos_counter' | 'pos_offline' | 'website' | 'whatsapp' | 'falooda_pos';
   paymentMode: 'upi' | 'cash' | 'card' | 'split';
-  paymentStatus: 'confirmed' | 'pending' | 'refunded';
+  paymentStatus: 'confirmed' | 'pending' | 'refunded' | 'cancelled';
+  cancelledAt?: string;
+  heldBillId?: string;
   paymentReference?: string | null;
   confirmedAt?: string | null;
   customerName: string;
@@ -203,6 +212,7 @@ export interface PbosInventoryBatch {
   outletId: string;
   lots: Array<{
     lotId: string;
+    remainingValuePaise?: number;
     quantity: number;
     unitCostInr: number;
     purchasedAt: string;
@@ -304,7 +314,7 @@ async function syncProcurementReorderAlertTx(
         outletId,
         status: 'completed',
         attempts: 1,
-        summary: `Procurement Manager notified: ${batch.ingredientName} (${batch.totalQuantity} ${batch.unit}) dropped below safety threshold (${safetyThreshold} ${batch.unit}). Suggested reorder: ${suggestedReorderQty} ${batch.unit}.`,
+        summary: `Procurement alert created for manager review: ${batch.ingredientName} (${batch.totalQuantity} ${batch.unit}) dropped below safety threshold (${safetyThreshold} ${batch.unit}). Suggested reorder: ${suggestedReorderQty} ${batch.unit}.`,
         relatedEntityId: alertId,
       });
       tx.create(C.internalEvents, reorderLog.executionId, reorderLog);
@@ -1040,27 +1050,30 @@ function deductFifoFromBatch(
   updated.lots.sort((a, b) => (updated.rotationPolicy === 'FEFO'
     ? String(a.expiryDate || '9999').localeCompare(String(b.expiryDate || '9999')) : 0)
     || String(a.purchasedAt).localeCompare(String(b.purchasedAt)) || a.lotId.localeCompare(b.lotId));
-  let remaining = Math.round(quantityToDeduct * 10000) / 10000;
+  let remaining = quantityToScaled(quantityToDeduct);
 
   for (const lot of updated.lots) {
     if (lot.expiryDate && lot.expiryDate.slice(0, 10) < nowIso.slice(0, 10)) continue;
-    if (remaining <= 0) break;
-    const take = Math.min(lot.quantity, remaining);
-    lot.quantity = Math.round((lot.quantity - take) * 10000) / 10000;
-    remaining = Math.round((remaining - take) * 10000) / 10000;
+    if (remaining <= 0n) break;
+    const available = quantityToScaled(lot.quantity);
+    const take = available < remaining ? available : remaining;
+    const beforeValue = lot.remainingValuePaise ?? calculateBatchCostPaise(lot.quantity,lot.unitCostInr);
+    lot.remainingValuePaise = calculateRemainingBatchValue(available-take,available,beforeValue);
+    lot.quantity = scaledToQuantity(available-take);
+    remaining -= take;
   }
 
-  if (remaining > 0.0001) {
+  if (remaining > 0n) {
     throw new PbosPersistenceError(
       'INSUFFICIENT_STOCK',
-      `Insufficient FIFO stock for ${updated.ingredientName} (${updated.ingredientCode}): short by ${remaining} ${updated.unit}.`,
+      `Insufficient FIFO stock for ${updated.ingredientName} (${updated.ingredientCode}): short by ${scaledToQuantity(remaining)} ${updated.unit}.`,
       409
     );
   }
 
   updated.lots = updated.lots.filter((l) => l.quantity > 0);
   updated.totalQuantity =
-    Math.round(updated.lots.filter((lot) => !lot.expiryDate || lot.expiryDate.slice(0,10) >= nowIso.slice(0,10)).reduce((sum, l) => sum + l.quantity, 0) * 1000) / 1000;
+    scaledToQuantity(updated.lots.filter((lot) => !lot.expiryDate || lot.expiryDate.slice(0,10) >= nowIso.slice(0,10)).reduce((sum,l)=>sum+quantityToScaled(l.quantity),0n));
   updated.quarantinedQuantity = updated.lots.filter((lot) => lot.expiryDate && lot.expiryDate.slice(0,10) < nowIso.slice(0,10)).reduce((sum,lot) => sum + lot.quantity, 0);
   updated.updatedAt = nowIso;
   return updated;
@@ -1080,9 +1093,10 @@ export { setPbosPersistenceAdapterForTests };
  */
 export async function recordBillAndRunWorkflows(params: {
   outletId?: string;
+  /** Internal verified finance context only; never bind from request JSON. */
+  authorizedCredit?: { context:FinanceContext; customerId:string };
   orderId?: string | null;
   sourceChannel?: 'pos_counter' | 'pos_offline' | 'website' | 'whatsapp' | 'falooda_pos';
-  shiftId?: string | null;
   paymentMode: 'upi' | 'cash' | 'card' | 'split';
   paymentStatus?: 'confirmed' | 'pending';
   paymentReference?: string | null;
@@ -1097,6 +1111,7 @@ export async function recordBillAndRunWorkflows(params: {
   deductInventory?: boolean;
   commercial?: CommercialCheckout;
   createdByUid?: string;
+  orgId?: number;
   adapter?: PbosPersistenceAdapter;
   whatsappDispatcher?: PbosWhatsappDispatcherFn;
   idToken?: string;
@@ -1152,6 +1167,19 @@ export async function recordBillAndRunWorkflows(params: {
           .slice(0, 24)}`
       : `bill:${outletId}:${Date.now()}:${crypto.randomBytes(6).toString('hex')}`);
 
+  // Transport channel is deliberately excluded: an online capture can be recovered offline.
+  const canonicalJson=(value:unknown):string=>JSON.stringify(value,(_key,v)=>v&&typeof v==='object'&&!Array.isArray(v)?Object.fromEntries(Object.keys(v).sort().map(k=>[k,v[k]])):v);
+  const checkoutFingerprint=crypto.createHash('sha256').update(canonicalJson({
+    outletId,orgId:params.orgId??null,actor:params.createdByUid??null,orderId:params.orderId??null,
+    paymentMode:params.paymentMode,paymentStatus,paymentReference:params.paymentReference??null,
+    items:params.items,commercial:params.commercial??null,deductInventory:params.deductInventory!==false,
+    customerPhone:String(params.customerPhone||'').trim(),whatsappOptIn:Boolean(params.whatsappOptIn)
+  })).digest('hex');
+  const credit = params.authorizedCredit;
+  if (params.authorizedCredit !== undefined) throw new PbosPersistenceError('INVALID_CREDIT_CHECKOUT','Paanagam counter sales require immediate payment; credit checkout is disabled.',422);
+  if (credit && (!params.commercial || params.commercial.tenders.length !== 0 || params.paymentStatus !== 'pending' || !rawProvidedKey || params.sourceChannel !== 'pos_counter' || params.orderId || params.deductInventory === false || credit.context.orgId !== params.orgId || credit.context.outletId !== outletId || credit.context.uid !== params.createdByUid)) {
+    throw new PbosPersistenceError('INVALID_CREDIT_CHECKOUT','Internal credit checkout requires scoped unpaid counter invoice and explicit key.',422);
+  }
   await ensureOutletInitialized(adapter, outletId);
 
   const nowIso = new Date().toISOString();
@@ -1164,13 +1192,16 @@ export async function recordBillAndRunWorkflows(params: {
 
   // Step 2: Single Atomic Firestore Transaction
   const txOutcome = await adapter.runTransaction(async (tx: PbosTransactionContext) => {
-    const existingIdem = await tx.get<{ entityId: string }>(C.idempotency, idempotencyKey);
+    const existingIdem = await tx.get<{ entityId: string; checkoutFingerprint?:string }>(C.idempotency, idempotencyKey);
     if (existingIdem?.entityId) {
       const existingBill = await tx.get<PbosBillRecord>(C.bills, existingIdem.entityId);
       if (existingBill) {
-        if (existingBill.outletId !== outletId) {
+        if (existingBill.outletId !== outletId || (params.orgId !== undefined && existingBill.orgId !== params.orgId)) {
           throw new PbosPersistenceError('IDEMPOTENCY_OUTLET_CONFLICT', 'This bill key belongs to another outlet.', 409);
         }
+        if(existingIdem.checkoutFingerprint&&existingIdem.checkoutFingerprint!==checkoutFingerprint)throw new PbosPersistenceError('CHECKOUT_REPLAY_CONFLICT','Original checkout differs; retain for reconciliation.',409);
+        if(params.commercial?.cashReceivedPaise!==undefined&&existingBill.cashAudit?.receivedPaise!==params.commercial.cashReceivedPaise)throw new PbosPersistenceError('CASH_AUDIT_REPLAY_CONFLICT','Bill key has a different cash received amount.',409);
+        if (Boolean(existingBill.creditAuthorization) !== Boolean(credit) || (credit && existingBill.creditAuthorization?.customerId !== credit.customerId)) throw new PbosPersistenceError('CREDIT_IDEMPOTENCY_CONFLICT','Bill key has different credit authorization.',409);
         const allBills = (
           await tx.list<PbosBillRecord>(C.bills, { field: 'outletId', value: outletId })
         ).map((d) => d.data);
@@ -1210,22 +1241,34 @@ export async function recordBillAndRunWorkflows(params: {
       }
     }
 
+    // Both workflows also write the shift below: a query alone does not protect against new sale phantoms.
+    const shiftKey = cashierShiftKey(outletId, params.createdByUid || '', params.orgId || 0);
+    const cashierShiftPointer = params.createdByUid ? await tx.get<{ shiftId: string }>(C.activeShifts, shiftKey) : null;
+    const shiftRequirement = params.createdByUid ? await tx.get<{ shiftRequired: boolean }>(C.posSettings,
+      `${shiftKey}__shiftRequired`) : null;
+    const rawShift = cashierShiftPointer ? await tx.get<any>(C.shifts, cashierShiftPointer.shiftId) : null;
+    const activeShift = rawShift && normalizeCanonicalShift(rawShift);
+    if (cashierShiftPointer && (!activeShift || (params.orgId !== undefined && activeShift.orgId !== params.orgId) || activeShift.outletId !== outletId || activeShift.cashierUid !== params.createdByUid || activeShift.status !== 'OPEN')) {
+      throw new PbosPersistenceError('SHIFT_STATE_CONFLICT', 'Active cashier shift requires reconciliation before checkout.', 409);
+    }
+    if (params.commercial && shiftRequirement?.shiftRequired && !cashierShiftPointer) {
+      throw new PbosPersistenceError('OPEN_SHIFT_REQUIRED', 'Your shift is closed. Have an authorized manager open the next shift before collecting payment.', 409);
+    }
+    if (params.orgId !== undefined && params.sourceChannel === 'pos_offline') {
+      if (!activeShift) throw new PbosPersistenceError('OFFLINE_SHIFT_REQUIRED', 'Verified active shift required for queued capture.', 409);
+      if (!params.offlineCreatedAt || !Number.isFinite(Date.parse(params.offlineCreatedAt)) || Date.parse(params.offlineCreatedAt) < Date.parse(activeShift.openedAt) || Date.parse(params.offlineCreatedAt) > Date.parse(nowIso)) {
+        throw new PbosPersistenceError('OFFLINE_SHIFT_MISMATCH', 'Capture outside active shift; reconcile manually.', 409);
+      }
+    }
     const catalogDocs = await tx.list<PbosMenuProductCatalogEntry>(C.menuCatalog);
     const pricingCatalog = scopedCatalog(catalogDocs.map((d) => d.data), outletId);
     const catalogIdBySku = new Map(catalogDocs.filter((d) => pricingCatalog.includes(d.data)).map((d) => [d.data.sku, d.id]));
     const catalogBySku = new Map(pricingCatalog.map((item) => [item.sku, item]));
     const commercial = params.commercial ? priceCommercialCheckout(pricingCatalog, params.commercial, paymentStatus === 'confirmed') : null;
-    let activeShiftId = params.shiftId ? String(params.shiftId).trim() : null;
-    if (!activeShiftId && (params.sourceChannel === 'pos_counter' || !params.sourceChannel || params.sourceChannel === 'falooda_pos' || params.sourceChannel === 'pos_offline')) {
-      const openShifts = (await tx.list<any>(C.shifts, { field: 'outletId', value: outletId })).map((d) => d.data).filter((s) => s.status === 'OPEN');
-      if (openShifts.length > 0) {
-        const cashierShift = params.createdByUid ? openShifts.find((s) => s.cashierUid === params.createdByUid) : null;
-        activeShiftId = (cashierShift || openShifts[0]).id;
-      }
-    }
+    const creditApproval = credit && commercial ? await authorizeCreditExposure(tx,credit.context,credit.customerId,commercial.totals.totalPaise) : null;
     if (params.commercial?.heldBillId) {
       const held = await tx.get<any>(C.heldBills, params.commercial.heldBillId);
-      if (!held || held.outletId !== outletId || held.status !== 'held') {
+      if (!held || held.outletId !== outletId || held.orgId !== params.orgId || held.status !== 'held') {
         throw new PbosPersistenceError('HELD_BILL_CONFLICT', 'Held bill is unavailable or was already checked out.', 409);
       }
       tx.set(C.heldBills, params.commercial.heldBillId, { ...held, status: 'billed', billId, updatedAt: nowIso });
@@ -1299,6 +1342,7 @@ export async function recordBillAndRunWorkflows(params: {
             unit: (rule.unit === 'l' ? 'ltr' : rule.unit === 'nos' ? 'pcs' : rule.unit) as PbosBomIngredient['unit'], unitCostInr: 0 });
         }
         for (const bom of ingredients) {
+          if (!Number.isFinite(bom.qtyPerUnit) || bom.qtyPerUnit <= 0) throw new PbosPersistenceError('INVALID_BOM_QUANTITY', 'BOM quantity must be positive and finite.', 422);
           const currentBatch =
             modifiedBatches.get(bom.ingredientCode) || inventoryMap.get(bom.ingredientCode);
           if (!currentBatch) {
@@ -1311,10 +1355,13 @@ export async function recordBillAndRunWorkflows(params: {
           const deducted = deductFifoFromBatch(currentBatch, neededQty, nowIso);
           for (const lot of currentBatch.lots) {
             const remaining = deducted.lots.find((next) => next.lotId === lot.lotId)?.quantity || 0;
-            const quantity = Math.round((lot.quantity - remaining) * 10000) / 10000;
+            const quantity = scaledToQuantity(quantityToScaled(lot.quantity)-quantityToScaled(remaining));
             if (quantity > 0) {
-              allocations.push({ ingredientCode: bom.ingredientCode, ...lot, quantity });
-              lineCosts.set(lineIndex, (lineCosts.get(lineIndex) || 0) + Math.round(quantity * lot.unitCostInr * 100));
+              const beforeValue = lot.remainingValuePaise ?? calculateBatchCostPaise(lot.quantity,lot.unitCostInr);
+              const afterValue = deducted.lots.find(next=>next.lotId===lot.lotId)?.remainingValuePaise ?? 0;
+              const consumedValuePaise = safeInteger(requirePaise(beforeValue)-requirePaise(afterValue));
+              allocations.push({ ingredientCode: bom.ingredientCode, ...lot, quantity, consumedValuePaise });
+              lineCosts.set(lineIndex, sumPaise([lineCosts.get(lineIndex) || 0,consumedValuePaise]));
             }
           }
           modifiedBatches.set(bom.ingredientCode, deducted);
@@ -1383,10 +1430,12 @@ export async function recordBillAndRunWorkflows(params: {
       billId,
       billNumber,
       outletId,
+      ...(params.orgId !== undefined ? {orgId:params.orgId}:{}),
       orderId: params.orderId || (commercial ? `ORD-${billId}` : null),
       sourceChannel: params.sourceChannel || 'pos_counter',
       paymentMode: params.paymentMode,
       paymentStatus,
+      ...(creditApproval && commercial ? {creditAuthorization:{customerId:creditApproval.customerId,status:'APPROVED' as const,journalId:`je_sale_${billId}`,policyId:creditApproval.policyId,approvedBy:creditApproval.approvedBy},outstandingPaise:commercial.totals.totalPaise}:{}),
       paymentReference: params.paymentReference || null,
       confirmedAt: paymentStatus === 'confirmed' ? nowIso : null,
       customerName: String(params.customerName || 'Walk-in Guest').trim().slice(0, 120),
@@ -1406,92 +1455,37 @@ export async function recordBillAndRunWorkflows(params: {
       createdByRole: params.createdByRole || 'unknown',
       createdAt: nowIso,
       offlineCreatedAt: params.offlineCreatedAt || null,
-      shiftId: activeShiftId || null,
       inventoryAllocations: allocations,
+      ...(commercial?.cashAudit?{cashAudit:commercial.cashAudit}:{}),
+      ...(params.commercial?.heldBillId ? {heldBillId:params.commercial.heldBillId}:{}),
       costingStatus: lines.every((line) => recipeBySku.get(line.sku)?.status === 'published' && recipeBySku.get(line.sku)!.bomIngredients.length > 0) ? 'complete' : 'incomplete',
     };
     if (commercial) {
       const sale: Sale = {
-        id: billId, txId: idempotencyKey, billNumber, branchId: outletId, shiftId: activeShiftId || '',
-        cashierUid: params.createdByUid || '', cashierName: params.createdByRole || '',
+        id: billId, txId: idempotencyKey, billNumber, branchId: outletId, shiftId: cashierShiftPointer?.shiftId || '',
+        cashierUid: params.createdByUid || '', cashierName: activeShift?.cashierName || params.createdByUid || params.createdByRole || '',
         orderType: params.commercial!.orderType, tableNumber: params.commercial!.tableNumber || '',
-        ...commercial.totals, cogsPaise: allocations.reduce((sum, lot) => sum + Math.round(lot.quantity * lot.unitCostInr * 100), 0), paymentMethod: commercial.payment.paymentMethod,
+        ...commercial.totals, cogsPaise: sumPaise(allocations.map(lot=>lot.consumedValuePaise ?? calculateBatchCostPaise(lot.quantity,lot.unitCostInr))), paymentMethod: commercial.payment.paymentMethod,
         paymentSplits: commercial.tenders, paymentStatus: paymentStatus === 'confirmed' ? 'PAID' : 'CREDIT',
         kdsStatus: 'NEW', createdAt: nowIso,
       };
       bill.commercialSale = sale;
+      if (activeShift && cashierShiftPointer) {
+        tx.set(C.shifts, cashierShiftPointer.shiftId, { ...activeShift, ledgerRevision: (activeShift.ledgerRevision || 0) + 1, lastBillId: billId });
+      }
       sale.items = sale.items.map((item, index) => ({ ...item, fifoCostPaise: lineCosts.get(index) || 0 }));
-      if (paymentStatus === 'confirmed') {
-        for (const entry of sale.totalPaise > 0 ? buildJournalEntriesForSale(sale) : []) {
-          tx.create(C.journalEntries, entry.id, { ...entry, outletId });
-        }
-        tx.create(C.gstRegisters, billId, { outletId, billId, billNumber, netPaise: sale.totalPaise - sale.taxPaise,
-          taxPaise: sale.taxPaise, totalPaise: sale.totalPaise, createdAt: nowIso, kind: 'invoice' });
-      }
-    } else if (paymentStatus === 'confirmed') {
-      const grandTotalPaise = Math.round(grandTotalInr * 100);
-      const gstTotalPaise = Math.round(gstTotalInr * 100);
-      const netTotalPaise = grandTotalPaise - gstTotalPaise;
-      const cogsPaise = allocations.reduce((sum, lot) => sum + Math.round(lot.quantity * lot.unitCostInr * 100), 0);
-      const mappedMethod =
-        params.paymentMode === 'cash' ? 'CASH' : params.paymentMode === 'card' ? 'CARD' : 'UPI';
-      const sale: Sale = {
-        id: billId,
-        txId: idempotencyKey,
-        billNumber,
-        branchId: outletId,
-        shiftId: activeShiftId || '',
-        cashierUid: params.createdByUid || '',
-        cashierName: params.createdByRole || (params.sourceChannel || 'online'),
-        orderType: 'TAKEAWAY',
-        tableNumber: '',
-        items: lines.map((l, idx) => ({
-          productId: l.sku,
-          name: l.name,
-          tamilName: l.tamilName || l.name,
-          unitPricePaise: Math.round(l.unitPriceInr * 100),
-          modifierTotalPaise: 0,
-          qty: l.qty,
-          taxRatePercent: l.gstRatePct,
-          taxPaise: Math.round(l.lineGstInr * 100),
-          lineTotalPaise: Math.round(l.lineTotalInr * 100),
-          modifiers: [],
-          modifierNames: [],
-          fifoCostPaise: lineCosts.get(idx) || 0,
-          department: 'BEVERAGE',
-        })),
-        subtotalPaise: Math.round(subtotalInr * 100),
-        discountPaise: 0,
-        taxPaise: gstTotalPaise,
-        totalPaise: grandTotalPaise,
-        cogsPaise,
-        paymentMethod: mappedMethod as any,
-        paymentSplits: [{ method: mappedMethod as any, amountPaise: grandTotalPaise }],
-        paymentStatus: 'PAID',
-        kdsStatus: 'NEW',
-        createdAt: nowIso,
-      };
-      bill.commercialSale = sale;
-      if (grandTotalPaise > 0) {
+      if (paymentStatus === 'confirmed' || creditApproval) {
         for (const entry of buildJournalEntriesForSale(sale)) {
-          tx.create(C.journalEntries, entry.id, { ...entry, outletId });
+          tx.create(C.journalEntries, entry.id, { ...entry, date: nowIso, outletId, ...(params.orgId !== undefined ? { orgId: params.orgId } : {}) });
         }
+        tx.create(C.gstRegisters, billId, { outletId, ...(params.orgId !== undefined ? { orgId: params.orgId } : {}), billId, billNumber, netPaise: sale.totalPaise - sale.taxPaise,
+          taxPaise: sale.taxPaise, ...splitGstPaise(sale.taxPaise), totalPaise: sale.totalPaise, createdAt: nowIso, kind: 'invoice' });
       }
-      tx.create(C.gstRegisters, billId, {
-        outletId,
-        billId,
-        billNumber,
-        netPaise: netTotalPaise,
-        taxPaise: gstTotalPaise,
-        totalPaise: grandTotalPaise,
-        createdAt: nowIso,
-        kind: 'invoice',
-      });
     }
     if (commercial && !params.orderId) {
       const orderId = bill.orderId!;
       const order: PbosOrderRecord = { orderId, orderNumber: `KOT-${billNumber}`, outletId, sourceChannel: 'pos_counter',
-        serviceMode: params.commercial!.orderType === 'DINE_IN' ? 'dine_in' : 'takeaway', status: paymentStatus === 'confirmed' ? 'confirmed' : 'requested',
+        serviceMode: params.commercial!.orderType === 'DINE_IN' ? 'dine_in' : 'takeaway', status: paymentStatus === 'confirmed' || creditApproval ? 'confirmed' : 'requested',
         customerName: bill.customerName, customerPhoneMasked: bill.customerPhoneMasked, customerPhoneLast4: cleanPhone.replace(/\D/g,'').slice(-4),
         trackingToken: crypto.randomBytes(16).toString('hex'), linkedBillId: billId, items: lines.map((line, index) => ({ sku: line.sku,
           name: line.name + (commercial.totals.items[index].modifierNames.length ? ` + ${commercial.totals.items[index].modifierNames.join(', ')}` : ''),
@@ -1508,6 +1502,7 @@ export async function recordBillAndRunWorkflows(params: {
     tx.create(C.idempotency, idempotencyKey, {
       idempotencyKey,
       entityType: 'bill',
+      checkoutFingerprint,
       entityId: bill.billId,
       outletId,
       createdAt: nowIso,
@@ -1660,6 +1655,7 @@ async function executePostCommitWhatsappDispatch(params: {
  * Transitions a pending bill to confirmed payment atomically in Firestore and triggers receipt/loyalty.
  */
 export async function confirmBillPayment(params: {
+  orgId?: number;
   tenders?: PaymentSplit[];
   billId: string;
   outletId?: string;
@@ -1689,8 +1685,15 @@ export async function confirmBillPayment(params: {
     if (params.outletId && existingBill.outletId !== params.outletId) {
       throw new PbosPersistenceError('OUTLET_MISMATCH', 'Bill belongs to another outlet.', 403);
     }
-    if (existingBill.paymentStatus === 'refunded') {
-      throw new PbosPersistenceError('PAYMENT_STATE_CONFLICT', 'A refunded bill cannot be confirmed again.', 409);
+    if (params.orgId !== undefined && existingBill.orgId !== params.orgId) throw new PbosPersistenceError('ORGANISATION_SCOPE_DENIED', 'Bill does not belong to the verified organisation.', 403);
+    // Posted credit invoices must settle receivables, never repost sale revenue/GST.
+    const creditState = existingBill as PbosBillRecord & { creditAuthorization?: unknown; outstandingPaise?: number };
+    if (creditState.creditAuthorization || creditState.outstandingPaise !== undefined ||
+        ['credit','partial'].includes(String(existingBill.paymentStatus))) {
+      throw new PbosPersistenceError('CREDIT_SETTLEMENT_REQUIRED', 'Credit invoices require the receivable settlement workflow.', 409);
+    }
+    if (!['pending','confirmed'].includes(existingBill.paymentStatus)) {
+      throw new PbosPersistenceError('PAYMENT_STATE_CONFLICT', 'Only pending or already confirmed bills may be confirmed.', 409);
     }
 
     const allBills = (
@@ -1731,14 +1734,13 @@ export async function confirmBillPayment(params: {
     if (existingBill.commercialSale) {
       const sale = existingBill.commercialSale;
       const tenders = params.tenders || sale.paymentSplits;
-      const validation = validateSplitPayments(sale.totalPaise, tenders);
-      if ((sale.totalPaise > 0 && !validation.valid) || validation.paidPaise !== sale.totalPaise || tenders.some((t) => !Number.isSafeInteger(t.amountPaise) || t.amountPaise <= 0 || !['CASH','UPI','CARD','ONLINE'].includes(t.method))) {
-        throw new PbosPersistenceError('INVALID_PAYMENT_TENDERS', 'Verified applied tenders must match the pending bill total.', 422);
-      }
+      let validation: ReturnType<typeof validateCounterTenders>;
+      try { validation=validateCounterTenders(sale.totalPaise,tenders,true); }
+      catch { throw new PbosPersistenceError('INVALID_PAYMENT_TENDERS','Verified applied tenders must match the pending bill total.',422); }
       confirmedBill.commercialSale = { ...sale, paymentSplits: tenders, paymentMethod: validation.paymentMethod, paymentStatus: 'PAID' };
-      if (sale.totalPaise > 0) for (const entry of buildJournalEntriesForSale(confirmedBill.commercialSale)) tx.create(C.journalEntries, entry.id, { ...entry, outletId: existingBill.outletId });
-      tx.create(C.gstRegisters, sale.id, { outletId: existingBill.outletId, billId: sale.id, billNumber: sale.billNumber,
-        netPaise: sale.totalPaise - sale.taxPaise, taxPaise: sale.taxPaise, totalPaise: sale.totalPaise, kind: 'invoice', createdAt: nowIso });
+      for (const entry of buildJournalEntriesForSale(confirmedBill.commercialSale)) tx.create(C.journalEntries, entry.id, { ...entry, date: nowIso, outletId: existingBill.outletId, ...(existingBill.orgId !== undefined ? { orgId: existingBill.orgId } : {}) });
+      tx.create(C.gstRegisters, sale.id, { outletId: existingBill.outletId, ...(existingBill.orgId !== undefined ? { orgId: existingBill.orgId } : {}), billId: sale.id, billNumber: sale.billNumber,
+        netPaise: sale.totalPaise - sale.taxPaise, taxPaise: sale.taxPaise, ...splitGstPaise(sale.taxPaise), totalPaise: sale.totalPaise, kind: 'invoice', createdAt: nowIso });
     }
 
     tx.set(C.bills, confirmedBill.billId, confirmedBill);
@@ -1923,11 +1925,13 @@ export function startPbosReceiptRecoveryWorker(intervalMs = 30_000): () => void 
  * Offline POS Sync Recovery: replays offline-queued bills without duplicates or data loss.
  */
 export async function syncOfflineBillsBatch(params: {
+  orgId?: number;
   createdByUid?: string;
   outletId?: string;
   createdByRole?: string;
   offlineBills: Array<{
     actorUid?: string;
+    orgId?: number;
     idempotencyKey: string;
     outletId?: string;
     paymentStatus?: 'pending' | 'confirmed';
@@ -1968,6 +1972,7 @@ export async function syncOfflineBillsBatch(params: {
     if (!offlineBill || typeof offlineBill.idempotencyKey !== 'string' || !offlineBill.idempotencyKey.trim()) {
       throw new PbosPersistenceError('OFFLINE_KEY_REQUIRED', 'Offline bills require their original stable idempotency key.', 400);
     }
+    if (params.orgId !== undefined && (!Number.isSafeInteger(params.orgId) || params.orgId <= 0 || offlineBill.orgId !== params.orgId || !params.createdByUid || offlineBill.actorUid !== params.createdByUid || offlineBill.outletId !== params.outletId)) throw new PbosPersistenceError('OFFLINE_SCOPE_UNVERIFIED','Capture requires matching original tenant, outlet and actor; retain for reconciliation.',403);
     if (offlineBill.outletId && offlineBill.outletId !== (params.outletId || DEFAULT_PBOS_OUTLET_ID)) {
       throw new PbosPersistenceError('OUTLET_MISMATCH', 'Offline bill belongs to another outlet.', 403);
     }
@@ -1978,6 +1983,7 @@ export async function syncOfflineBillsBatch(params: {
     const res = await recordBillAndRunWorkflows({
       outletId: params.outletId || DEFAULT_PBOS_OUTLET_ID,
       sourceChannel: 'pos_offline',
+      orgId: params.orgId,
       paymentMode: offlineBill.paymentMode,
       paymentStatus: offlineBill.paymentStatus || 'pending',
       paymentReference: offlineBill.paymentReference,
@@ -1994,6 +2000,7 @@ export async function syncOfflineBillsBatch(params: {
       whatsappDispatcher: params.whatsappDispatcher,
       idToken: params.idToken,
     });
+    if(offlineBill.paymentStatus==='confirmed'&&(res.bill.paymentStatus!=='confirmed'||(offlineBill.commercial&&res.bill.commercialSale?.paymentStatus!=='PAID')))throw new PbosPersistenceError('OFFLINE_PAYMENT_STATE_CONFLICT','Original bill is not a confirmed sale; retain capture for reconciliation.',409);
     if (res.duplicate) duplicateSkippedCount += 1;
     else syncedCount += 1;
     bills.push(res.bill);
@@ -2015,6 +2022,7 @@ export async function syncOfflineBillsBatch(params: {
  */
 export async function recordPurchaseAndAddFifoLot(params: {
   outletId?: string;
+  inputGstRatePct?: number;
   ingredientCode: string;
   quantityPurchased: number;
   unitCostInr: number;
@@ -2058,6 +2066,7 @@ export async function recordPurchaseAndAddFifoLot(params: {
     updatedBatch.lots.push({
       lotId,
       quantity: qty,
+      remainingValuePaise: calculateBatchCostPaise(qty,cost),
       unitCostInr: cost,
       purchasedAt: nowIso.slice(0, 10),
       expiryDate: resolvedExpiry,
@@ -2067,7 +2076,9 @@ export async function recordPurchaseAndAddFifoLot(params: {
     updatedBatch.updatedAt = nowIso;
     tx.set(C.inventory, docId, updatedBatch);
 
-    const purchase: PbosPurchaseRecord = {
+    const inputGst = calculateExactGst(calculateBatchCostPaise(qty,cost),params.inputGstRatePct ?? 0,false);
+    const purchase: PbosPurchaseRecord & { inputGst: typeof inputGst } = {
+      inputGst,
       purchaseId,
       outletId,
       ingredientCode: updatedBatch.ingredientCode,
@@ -2076,7 +2087,7 @@ export async function recordPurchaseAndAddFifoLot(params: {
       quantityPurchased: qty,
       unit: updatedBatch.unit,
       unitCostInr: cost,
-      totalCostInr: Math.round(qty * cost * 100) / 100,
+      totalCostInr: inputGst.taxablePaise / 100,
       supplierName: String(params.supplierName || 'Verified Supplier').trim().slice(0, 120),
       invoiceRef: String(params.invoiceRef || purchaseId).trim().slice(0, 80),
       expiryDate: params.expiryDate,
@@ -2151,13 +2162,7 @@ export async function publishRecipeAndRecalculateBom(params: {
 
   await ensureOutletInitialized(adapter, outletId);
 
-  const calculatedUnitCostInr =
-    Math.round(
-      params.bomIngredients.reduce(
-        (sum, ing) => sum + Math.max(0, Number(ing.qtyPerUnit)) * Math.max(0, Number(ing.unitCostInr)),
-        0
-      ) * 100
-    ) / 100;
+  const calculatedUnitCostInr = sumPaise(params.bomIngredients.map(ing=>calculateBatchCostPaise(ing.qtyPerUnit,ing.unitCostInr))) / 100;
 
   return adapter.runTransaction(async (tx) => {
     const catalogRecord = await getOutletCatalogRecord(tx, outletId, params.sku);
@@ -2425,6 +2430,9 @@ export async function submitPublicWebsiteOrder(params: {
     if (existingIdem?.entityId) {
       const existingOrder = await tx.get<PbosOrderRecord>(C.orders, existingIdem.entityId);
       if (existingOrder) {
+        if (existingOrder.outletId !== outletId || existingOrder.sourceChannel !== sourceChannel) {
+          throw new PbosPersistenceError('ORDER_SCOPE_MISMATCH', 'Order idempotency key is already in use.', 409);
+        }
         const dupLog = makeWorkflowLog({
           workflow: 'website_order_to_pos',
           idempotencyKey,
@@ -2526,7 +2534,7 @@ export async function submitPublicWebsiteOrder(params: {
       outletId,
       status: 'completed',
       attempts: 1,
-      summary: `Website order ${order.orderNumber} (₹${order.totalInr}) automatically created in POS queue as ${linkedPosOrderId}.`,
+      summary: `${sourceChannel === 'whatsapp' ? 'WhatsApp' : 'Website'} order ${order.orderNumber} (₹${order.totalInr}) automatically created in POS queue as ${linkedPosOrderId}.`,
       relatedEntityId: orderId,
     });
     tx.create(C.internalEvents, workflowLog.executionId, workflowLog);
@@ -2702,32 +2710,17 @@ export async function ingestReviewAndAnalyzeSentiment(params: {
       ? `மிக்க நன்றி ${params.authorName}! பானகம் கஃபே சுவையை நீங்கள் ரசித்ததில் மகிழ்ச்சி. மீண்டும் வருக!`
       : `உங்கள் கருத்திற்கு நன்றி ${params.authorName}. எங்கள் மேலாளர் உடனடியாக இதனை கவனித்து சரிசெய்வார்.`;
 
-  const useAIRouter = shouldUseAIRouterForText();
-  if (params.useGemini !== false && (useAIRouter || process.env.GEMINI_API_KEY)) {
+  if (params.useGemini !== false && process.env.GEMINI_API_KEY) {
     try {
-      const reviewPrompt = `Analyze this café review JSON ONLY with keys sentiment (positive|neutral|negative), sentimentScore (0..1), themes (string[]), suggestedReplyEn (string), suggestedReplyTa (string). Rating: ${rating}/5. Review: "${text}"`;
-      let parsed: any = null;
-      if (useAIRouter) {
-        const routerRes = await executeAIRouterJson<any>({
-          systemPrompt: 'Return strictly valid JSON with keys: sentiment, sentimentScore, themes, suggestedReplyEn, suggestedReplyTa.',
-          userPrompt: reviewPrompt,
-          temperature: 0.2,
-          maxTokens: 500,
-        });
-        parsed = routerRes.parsed;
-      } else {
-        const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
-        const resp = await ai.models.generateContent({
-          model: 'gemini-2.5-flash',
-          contents: reviewPrompt,
-        });
-        const rawText = resp.text || '';
-        const jsonMatch = rawText.match(/\{[\s\S]*\}/);
-        if (jsonMatch) {
-          parsed = JSON.parse(jsonMatch[0]);
-        }
-      }
-      if (parsed) {
+      const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
+      const resp = await ai.models.generateContent({
+        model: 'gemini-2.5-flash',
+        contents: `Analyze this café review JSON ONLY with keys sentiment (positive|neutral|negative), sentimentScore (0..1), themes (string[]), suggestedReplyEn (string), suggestedReplyTa (string). Rating: ${rating}/5. Review: "${text}"`,
+      });
+      const rawText = resp.text || '';
+      const jsonMatch = rawText.match(/\{[\s\S]*\}/);
+      if (jsonMatch) {
+        const parsed = JSON.parse(jsonMatch[0]);
         if (['positive', 'neutral', 'negative'].includes(parsed.sentiment)) {
           sentiment = parsed.sentiment;
         }
@@ -2743,7 +2736,7 @@ export async function ingestReviewAndAnalyzeSentiment(params: {
         analyzedBy = 'gemini';
       }
     } catch {
-      // Keep deterministic analysis when AI is unreachable/unconfigured
+      // Keep deterministic analysis when Gemini is unreachable/unconfigured
     }
   }
 
@@ -3132,4 +3125,65 @@ export async function seedInactiveCustomerForTest(params: {
   };
   await adapter.setDoc(C.loyaltyCustomers, customerKey, profile);
   return profile;
+}
+
+/** Internal counter cancellation. Only unpaid, unprepared bills may release reserved stock. */
+export async function cancelPendingCounterBill(adapter:PbosPersistenceAdapter,scope:{orgId:number;outletId:string;uid:string},billId:string){
+ return adapter.runTransaction(async tx=>{
+  const fail=(message:string):never=>{throw new PbosPersistenceError('PENDING_CANCEL_CONFLICT',message,409);};
+  const bill=await tx.get<PbosBillRecord>(C.bills,billId);
+  if(!bill||bill.orgId!==scope.orgId||bill.outletId!==scope.outletId||bill.sourceChannel!=='pos_counter')return fail('Scoped counter bill required.');
+  if(bill.paymentStatus==='cancelled')return bill;
+  const sale=bill.commercialSale;
+  if(bill.paymentStatus!=='pending'||bill.creditAuthorization||!sale||sale.kdsStatus!=='NEW'||sale.paymentSplits.length||bill.paymentReference)return fail('Only unpaid and unprepared counter bills may be cancelled.');
+  if(await tx.get(C.gstRegisters,billId)||await tx.get(C.journalEntries,'je_sale_'+billId))return fail('Posted sale requires reconciliation.');
+  const order=bill.orderId?await tx.get<PbosOrderRecord>(C.orders,bill.orderId):null;
+  if(!order||order.outletId!==scope.outletId||order.linkedBillId!==billId||order.status!=='requested')return fail('Order is not an unprepared pending order.');
+  const held=bill.heldBillId?await tx.get<any>(C.heldBills,bill.heldBillId):null;
+  if(bill.heldBillId&&(!held||held.outletId!==scope.outletId||held.orgId!==scope.orgId||held.billId!==billId||held.status!=='billed'))return fail('Held bill requires reconciliation.');
+  const now=new Date().toISOString();
+  const batches=new Map<string,PbosInventoryBatch>();
+  for(const allocation of bill.inventoryAllocations||[]){
+   const id=inventoryDocId(scope.outletId,allocation.ingredientCode);
+   const existing=batches.get(id)||await tx.get<PbosInventoryBatch>(C.inventory,id);
+   if(!existing||existing.outletId!==scope.outletId||existing.ingredientCode!==allocation.ingredientCode||!Number.isFinite(allocation.quantity)||allocation.quantity<=0||!Number.isSafeInteger(allocation.consumedValuePaise)||allocation.consumedValuePaise!<0)return fail('Original stock allocation requires reconciliation.');
+   const batch=structuredClone(existing);
+   const lot=batch.lots.find(l=>l.lotId===allocation.lotId);
+   if(lot){
+    if(lot.unitCostInr!==allocation.unitCostInr||lot.expiryDate!==allocation.expiryDate||lot.purchasedAt!==allocation.purchasedAt)return fail('Original lot metadata differs.');
+    lot.remainingValuePaise=sumPaise([lot.remainingValuePaise??calculateBatchCostPaise(lot.quantity,lot.unitCostInr),allocation.consumedValuePaise!]);
+    lot.quantity=scaledToQuantity(quantityToScaled(lot.quantity)+quantityToScaled(allocation.quantity));
+   }else{
+    const {ingredientCode,consumedValuePaise,...original}=allocation;
+    batch.lots.push({...original,remainingValuePaise:consumedValuePaise});
+   }
+   batch.totalQuantity=batch.lots.filter(l=>!l.expiryDate||l.expiryDate.slice(0,10)>=now.slice(0,10)).reduce((sum,l)=>sum+l.quantity,0);
+   batch.updatedAt=now;batches.set(id,batch);
+  }
+  const cancelled:PbosBillRecord={...bill,paymentStatus:'cancelled',cancelledAt:now,commercialSale:{...sale,kdsStatus:'CANCELLED'}};
+  const allBills=(await tx.list<PbosBillRecord>(C.bills,{field:'outletId',value:scope.outletId})).map(r=>r.data);
+  const allOrders=(await tx.list<PbosOrderRecord>(C.orders,{field:'outletId',value:scope.outletId})).map(r=>r.data);
+  const cancelledOrder:PbosOrderRecord={...order,status:'cancelled',updatedAt:now,statusHistory:[...order.statusHistory,{status:'cancelled',at:now}]};
+  const shift=sale.shiftId?await tx.get<any>(C.shifts,sale.shiftId):null;
+  if(sale.shiftId&&(!shift||shift.orgId!==scope.orgId||shift.outletId!==scope.outletId||shift.status!=='OPEN'))return fail('Original drawer requires reconciliation.');
+  const inventoryRows=await tx.list<PbosInventoryBatch>(C.inventory,{field:'outletId',value:scope.outletId});
+  const catalogRows=await tx.list<PbosMenuProductCatalogEntry>(C.menuCatalog);
+  const affected=new Set([...batches.values()].flatMap(b=>b.affectedSkus));
+  const scoped=scopedCatalog(catalogRows.map(r=>r.data),scope.outletId);
+  for(const row of catalogRows){
+   if(!scoped.includes(row.data)||!affected.has(row.data.sku))continue;
+   const dependencies=inventoryRows.map(r=>batches.get(r.id)||r.data).filter(b=>b.affectedSkus.includes(row.data.sku));
+   if(!dependencies.length)continue;
+   const availability=dependencies.some(b=>b.totalQuantity<=0)?'sold_out':dependencies.some(b=>b.totalQuantity<=b.reorderThreshold)?'low_stock':'in_stock';
+   tx.set(C.menuCatalog,row.id,{...row.data,availability,availableOnWebsite:availability!=='sold_out',updatedAt:now});
+  }
+  for(const [id,batch] of batches)tx.set(C.inventory,id,batch);
+  if(shift)tx.set(C.shifts,sale.shiftId,{...shift,ledgerRevision:(shift.ledgerRevision||0)+1});
+  tx.set(C.analytics,scope.outletId,computeAnalyticsSnapshot(scope.outletId,allBills.map(b=>b.billId===billId?cancelled:b),allOrders.map(o=>o.orderId===order.orderId?cancelledOrder:o)));
+  if(held)tx.set(C.heldBills,bill.heldBillId!,{...held,status:'held',billId:null,updatedAt:now});
+  tx.set(C.orders,order.orderId,cancelledOrder);
+  tx.set(C.bills,billId,cancelled);
+  tx.create(C.stockMovements,'pending_cancel_'+billId,{outletId:scope.outletId,orgId:scope.orgId,billId,kind:'pending_reservation_release',allocations:bill.inventoryAllocations||[],recordedByUid:scope.uid,createdAt:now});
+  return cancelled;
+ });
 }

@@ -1,0 +1,78 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createInMemoryPbosAdapter, PBOS_FIRESTORE_COLLECTIONS as C } from '../src/services/pbos-firestore-store.ts';
+import { openCanonicalShift, submitPettyExpense, decidePettyExpense, closeCanonicalShift, blindShiftView } from '../src/services/pbos-shift-accounting.ts';
+import { openCashierShift, getCashierShift, closeCashierShift } from '../src/services/pbos-shift-service.ts';
+import { recordPettyCashEntry } from '../src/services/pbos-finance-service.ts';
+const opening = { cashierUid: 'cashier', cashierName: 'Actual cashier', deviceId: 'registered-terminal', openingCashPaise: 10000, openingPettyCashPaise: 5000, configuredPettyFloatPaise: 5000 };
+const counts = { 500: 0, 200: 0, 100: 1, 50: 0, 20: 0, 10: 0, coinsPaise: 0 };
+test('petty approval posts expense once; blind closure transfers replenishment without double expense', async () => {
+  const a = createInMemoryPbosAdapter();
+  const shift = await openCanonicalShift(a, 'outlet-a', 'manager', opening);
+  await assert.rejects(openCanonicalShift(a, 'outlet-a', 'manager', opening));
+  assert.deepEqual(Object.keys(blindShiftView(shift)).sort(), ['cashierUid','id','openedAt','outletId','shiftId','status']);
+  await submitPettyExpense(a, 'outlet-a', 'cashier', { id: 'voucher1', shiftId: shift.id, category: 'ADMIN', payee: 'Supplier', description: 'Cleaning cloth', amountPaise: 1500 });
+  const close = () => closeCanonicalShift(a, 'outlet-a', 'cashier', { shiftId: shift.id, denominations: counts, countedPettyCashPaise: 3500 });
+  await assert.rejects(close(), (e: any) => e.code === 'PENDING_PETTY_APPROVAL');
+  await Promise.all([1,2].map(() => decidePettyExpense(a, 'outlet-a', 'manager', 'voucher1', true)));
+  const [one, two] = await Promise.all([close(), close()]);
+  assert.deepEqual(one, two); assert.equal(one.cashVariancePaise, 0); assert.equal(one.pettyCashVariancePaise, 0);
+  assert.equal('expectedSalesCashPaise' in one, false); assert.equal('openingCashPaise' in one, false);
+  const journals = (await a.queryDocs<any>(C.journalEntries)).map(r => r.data);
+  assert.equal(journals.length, 2);
+  assert.equal(journals.filter(j => j.id === 'petty_voucher1').length, 1);
+  for (const j of journals) assert.equal(j.totalDebitPaise, j.totalCreditPaise);
+  assert.equal((await a.queryDocs(C.dailyExpenses)).length, 1);
+  assert.equal((await a.queryDocs(C.activeShifts)).filter(r => r.id.startsWith('active_')).length, 0);
+  assert.equal((await a.getDoc<any>(C.shifts, shift.id))?.replenishmentPaise, 1500);
+  assert.equal((await decidePettyExpense(a, 'outlet-a', 'manager', 'voucher1', true)).approvalStatus, 'APPROVED');
+  assert.equal((await a.queryDocs(C.journalEntries)).length, 2);
+});
+test('shift and voucher ownership, outlet scope, integer counts and imprest limit fail closed', async () => {
+  const a = createInMemoryPbosAdapter(); const shift = await openCanonicalShift(a, 'outlet-a', 'manager', opening);
+  const input = { id: 'voucher2', shiftId: shift.id, category: 'ADMIN', payee: 'Supplier', description: 'Overspend', amountPaise: 5001 };
+  await assert.rejects(submitPettyExpense(a, 'outlet-b', 'cashier', input));
+  await assert.rejects(submitPettyExpense(a, 'outlet-a', 'other', input));
+  await submitPettyExpense(a, 'outlet-a', 'cashier', input);
+  await assert.rejects(decidePettyExpense(a, 'outlet-a', 'manager', input.id, true), (e: any) => e.code === 'PETTY_FLOAT_EXCEEDED');
+  await assert.rejects(closeCanonicalShift(a, 'outlet-a', 'cashier', { shiftId: shift.id, denominations: { ...counts, 100: 1.5 }, countedPettyCashPaise: 0 }));
+  await assert.rejects(closeCanonicalShift(a, 'outlet-a', 'other', { shiftId: shift.id, denominations: counts, countedPettyCashPaise: 0 }));
+  assert.equal((await a.queryDocs(C.journalEntries)).length, 0);
+});
+test('blind cash shortage is reconciled in one balanced journal without repeated loss posting', async () => {
+  const a = createInMemoryPbosAdapter(); const shift = await openCanonicalShift(a, 'outlet-a', 'manager', opening);
+  const input = { shiftId: shift.id, denominations: { ...counts, 100: 0, 50: 1, 20: 2 }, countedPettyCashPaise: 5000 };
+  await closeCanonicalShift(a, 'outlet-a', 'cashier', input);
+  await closeCanonicalShift(a, 'outlet-a', 'cashier', input);
+  const journals = await a.queryDocs<any>(C.journalEntries);
+  assert.equal(journals.length, 1); assert.equal(journals[0].data.totalDebitPaise, 1000);
+  assert.equal(journals[0].data.totalDebitPaise, journals[0].data.totalCreditPaise);
+  assert.equal(journals[0].data.lines[0].accountCode, '6900');
+});
+test('both shift API adapters share one organisation-scoped active shift and retain blind projections', async () => {
+  const a = createInMemoryPbosAdapter();
+  const context = { orgId: 11, outletId: 'outlet-a', uid: 'cashier', role: 'cashier', assignedOutletIds: ['outlet-a'], authorizedOutletIds: ['outlet-a'] };
+  await assert.rejects(openCashierShift(a, { ...context, authorizedOutletIds: [] }, 10000));
+  const shift = await openCashierShift(a, context, 10000);
+  await assert.rejects(openCanonicalShift(a, 'outlet-a', 'owner', opening, 11), (e: any) => e.code === 'SHIFT_ALREADY_OPEN');
+  const view = await getCashierShift(a, context, shift.shiftId);
+  assert.equal('openingCashPaise' in view, false); assert.equal('openingFloatPaise' in view, false);
+  await assert.rejects(getCashierShift(a, { ...context, orgId: 12 }, shift.shiftId));
+  const other = await openCashierShift(a, { ...context, orgId: 12 }, 5000);
+  const closed = await closeCashierShift(a, context, shift.shiftId, 9000);
+  assert.equal(closed.variancePaise, -1000);
+  assert.equal((await a.queryDocs(C.cashierShifts)).filter(r => r.data.status === 'CLOSED').length, 1);
+  assert.equal((await a.queryDocs(C.cashierShifts)).filter(r => r.id.startsWith('active_') && r.data.orgId === 11).length, 0);
+  assert.equal((await a.getDoc<any>(C.cashierShifts, other.shiftId))?.status, 'OPEN');
+});
+test('direct finance transfers and expenses reconcile in the same canonical blind close without double posting', async () => {
+  const a = createInMemoryPbosAdapter();
+  const shift = await openCanonicalShift(a, 'outlet-a', 'owner', { ...opening, openingPettyCashPaise: 0, configuredPettyFloatPaise: 0 }, 11);
+  const context = { orgId: 11, outletId: 'outlet-a', uid: 'owner', role: 'owner', authorizedOutletIds: ['outlet-a'] };
+  await recordPettyCashEntry(a, context, { entryId: 'transfer1', shiftId: shift.id, type: 'REPLENISH_TRANSFER', amountPaise: 1000, sourceAccount: '1010' });
+  await recordPettyCashEntry(a, context, { entryId: 'expense1', shiftId: shift.id, type: 'PETTY_EXPENSE', amountPaise: 500, sourceAccount: '1020' });
+  const closed = await closeCanonicalShift(a, 'outlet-a', 'cashier', { shiftId: shift.id,
+    denominations: { ...counts, 100: 0, 50: 1, 20: 2 }, countedPettyCashPaise: 500 }, 11);
+  assert.equal(closed.cashVariancePaise, 0); assert.equal(closed.pettyCashVariancePaise, 0);
+  assert.equal((await a.queryDocs(C.journalEntries)).length, 2);
+});

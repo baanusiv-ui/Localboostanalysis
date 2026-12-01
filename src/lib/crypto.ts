@@ -20,6 +20,12 @@ function getEncryptionKey(): Buffer {
     return createHash('sha256').update(configured).digest();
   }
 
+  // A container-local or temporary key cannot recover persisted credentials
+  // after replacement. Never write or read secrets with that fallback in production.
+  if (process.env.NODE_ENV === 'production') {
+    throw new Error('CREDENTIAL_VAULT_SECRET_REQUIRED: configure a durable credential encryption secret');
+  }
+
   if (!ephemeralFallbackSecret) {
     try {
       if (fs.existsSync(LOCAL_VAULT_KEY_PATH)) {

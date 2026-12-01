@@ -1,0 +1,18 @@
+{
+  "checkpoint": "Zero-total invoice inventory accounting, following 6f91106",
+  "productionReady": false,
+  "features": { "total": 59, "complete": 1, "remaining": 58 },
+  "checks": [
+    { "command": "tsx --test tests/pbos-finance-integration.test.ts tests/pbos-shift-accounting.test.ts tests/pbos-commercial-parity.test.ts tests/pbos-receipt-outbox.test.ts tests/pbos-exact-money.test.ts", "passed": 47, "failed": 0, "evidence": "phase2-zero-sale-regression.log" },
+    { "command": "npm run test:pbos", "passed": 31, "failed": 0, "evidence": "phase2-zero-sale-existing.log" },
+    { "command": "npm run lint", "result": "passed", "evidence": "phase2-zero-sale-lint.log" }
+  ],
+  "newCases": [
+    "Confirmed zero-total promotion restores stock cost on a pre-preparation return",
+    "Confirmed zero-total promotion transfers prepared cost to wastage",
+    "Pending zero-total promotion posts COGS at confirmation and restores it on return",
+    "Pending zero-total promotion posts COGS at confirmation and transfers prepared cost to wastage"
+  ],
+  "financialAssertions": ["Every posted journal balances", "Consumed and restored lot values conserve integer paise", "Zero-total return has no fictitious cash or clearing movement"],
+  "limitations": "This is targeted local financial evidence. Full original-module parity, broad regression remediation, canonical channel consolidation and production acceptance are still incomplete."
+}

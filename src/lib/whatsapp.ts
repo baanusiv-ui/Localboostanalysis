@@ -415,7 +415,8 @@ export function normalizeWebhookMessageType(rawType: unknown): WhatsappMessageTy
   if (t === 'audio' || t === 'voice') return 'audio';
   if (t === 'document') return 'document';
   if (t === 'location') return 'location';
-  if (t === 'interactive' || t === 'button') return 'text';
+  if (t === 'interactive') return 'interactive';
+  if (t === 'button') return 'text';
   return 'text';
 }
 
@@ -622,12 +623,11 @@ export function enqueuePendingWebhookMessages(
     if (pendingWebhookQueue.some((existing) => existing.wamid === m.wamid)) {
       continue;
     }
-    const mappedRestaurantId =
-      explicitRestaurantId && Number.isInteger(explicitRestaurantId) && explicitRestaurantId > 0
-        ? explicitRestaurantId
-        : m.phoneNumberId
-          ? runtimePhoneToRestaurant.get(m.phoneNumberId) || null
-          : null;
+    // A public webhook query cannot reassign a registered phone to another tenant.
+    // Unregistered real phones remain quarantined until an authorized integration binds them.
+    const registeredTenant = m.phoneNumberId ? runtimePhoneToRestaurant.get(m.phoneNumberId) : undefined;
+    const mappedRestaurantId = registeredTenant ||
+      ((!m.phoneNumberId || m.phoneNumberId === 'simulated_id') && explicitRestaurantId && Number.isInteger(explicitRestaurantId) && explicitRestaurantId > 0 ? explicitRestaurantId : null);
 
     pendingWebhookQueue.push({
       ...m,
@@ -658,16 +658,8 @@ export function drainPendingWebhookMessages(params: {
       continue;
     }
 
-    const isDefaultPhoneForUnassignedTenant =
-      item.phoneNumberId === DEFAULT_WHATSAPP_PHONE_NUMBER_ID &&
-      item.targetRestaurantId === null &&
-      (!phoneId || phoneId === DEFAULT_WHATSAPP_PHONE_NUMBER_ID);
-
-    const matchesRestaurant =
-      item.targetRestaurantId === params.restaurantId ||
-      (phoneId && item.phoneNumberId === phoneId) ||
-      isDefaultPhoneForUnassignedTenant ||
-      (item.targetRestaurantId === null && (!item.phoneNumberId || item.phoneNumberId === 'simulated_id'));
+    const owner = item.targetRestaurantId ?? runtimePhoneToRestaurant.get(item.phoneNumberId || '');
+    const matchesRestaurant = owner === params.restaurantId && (!phoneId || item.phoneNumberId === phoneId);
     if (matchesRestaurant) {
       matched.push(item);
     } else {

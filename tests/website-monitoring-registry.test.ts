@@ -1,0 +1,20 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createInMemoryPbosAdapter} from '../src/services/pbos-firestore-store.ts';
+import {createVerifiedWebsiteLookup,websiteRegistryKey,WEBSITE_REGISTRY_COLLECTION} from '../src/services/website-monitoring-registry.ts';
+const scope={organizationId:'1',outletId:'outlet',websiteId:'site'};
+test('registry rejects absent, expired, revoked and cross-scope evidence',async()=>{
+ const store=createInMemoryPbosAdapter(),lookup=createVerifiedWebsiteLookup(store,()=>100);
+ const key=websiteRegistryKey(scope);
+ const record={scope,url:'https://example.com/',verified:true,verifiedAt:10,expiresAt:200};
+ assert.equal(await lookup(scope),null);
+ await store.setDoc(WEBSITE_REGISTRY_COLLECTION,key,record);
+ assert.equal((await lookup(scope))?.url,record.url);
+ assert.equal(await lookup({...scope,organizationId:'2'}),null);
+ await store.setDoc(WEBSITE_REGISTRY_COLLECTION,key,{...record,expiresAt:100});
+ assert.equal(await lookup(scope),null);
+ await store.setDoc(WEBSITE_REGISTRY_COLLECTION,key,{...record,revokedAt:90});
+ assert.equal(await lookup(scope),null);
+ await store.setDoc(WEBSITE_REGISTRY_COLLECTION,key,{...record,scope:{...scope,outletId:'other'}});
+ assert.equal(await lookup(scope),null);
+});

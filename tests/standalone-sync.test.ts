@@ -1,6 +1,7 @@
 import assert from 'assert';
 import fs from 'fs';
 import path from 'path';
+import os from 'node:os';
 import {
   getSyncStatusSummary,
   pushDeviceSyncMutations,
@@ -16,8 +17,8 @@ const TEST_ORG_ID = 501;
 const TEST_OWNER_UID = 'owner-standalone-uid-9801';
 const TEST_OWNER_EMAIL = 'psivakumar1974@gmail.com';
 
-const ANDROID_DISK_PATH = '/tmp/localboost-test-android-room-sqlcipher.json';
-const WINDOWS_DISK_PATH = '/tmp/localboost-test-windows-sqlite-dpapi.json';
+const ANDROID_DISK_PATH = path.join(os.tmpdir(), 'localboost-test-android-room-sqlcipher.json');
+const WINDOWS_DISK_PATH = path.join(os.tmpdir(), 'localboost-test-windows-sqlite-dpapi.json');
 
 async function runStandaloneSyncTestSuite() {
   console.log('================================================================================');

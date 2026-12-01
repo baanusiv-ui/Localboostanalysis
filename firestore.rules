@@ -2,6 +2,32 @@ rules_version = '2';
 
 service cloud.firestore {
   match /databases/{database}/documents {
+    match /pbos_cashier_shifts/{shiftId} { allow read, write: if false; }
+    match /pbos_petty_cash_entries/{entryId} { allow read, write: if false; }
+    match /pbos_bank_settlements/{settlementId} { allow read, write: if false; }
+    // Marketing and procurement records are server-owned; use authorized PBOS API routes.
+    match /pbosMarketingSkills/{docId} { allow read, write: if false; }
+    match /pbosSkillVersions/{docId} { allow read, write: if false; }
+    match /pbosSkillExecutions/{docId} { allow read, write: if false; }
+    match /pbosBrandKnowledge/{docId} { allow read, write: if false; }
+    match /pbosMarketingContent/{docId} { allow read, write: if false; }
+    match /pbosContentCalendar/{docId} { allow read, write: if false; }
+    match /pbosMarketingCampaigns/{docId} { allow read, write: if false; }
+    match /pbosCreativeAssets/{docId} { allow read, write: if false; }
+    match /pbosMarketingApprovals/{docId} { allow read, write: if false; }
+    match /pbosAutomationJobs/{docId} { allow read, write: if false; }
+    match /pbosAutomationRuns/{docId} { allow read, write: if false; }
+    match /pbosMarketingOutbox/{docId} { allow read, write: if false; }
+    match /pbosDeliveryEvents/{docId} { allow read, write: if false; }
+    match /pbosMarketingMetrics/{docId} { allow read, write: if false; }
+    match /pbosCompetitorSnapshots/{docId} { allow read, write: if false; }
+    match /pbosSentimentInsights/{docId} { allow read, write: if false; }
+    match /pbosLoyaltyRecommendations/{docId} { allow read, write: if false; }
+    match /pbosSeoGeoReports/{docId} { allow read, write: if false; }
+    match /pbosMarketingAuditLogs/{docId} { allow read, write: if false; }
+    match /pbosIntegrationStatus/{docId} { allow read, write: if false; }
+    match /pbosAiUsage/{docId} { allow read, write: if false; }
+    match /pbosProcurementAlerts/{docId} { allow read, write: if false; }
     // Global default-deny safety net
     match /{document=**} {
       allow read, write: if false;
@@ -124,7 +150,7 @@ service cloud.firestore {
         && isValidId(data.userUid)
         && data.email is string && data.email.size() > 0 && data.email.size() <= 254
         && data.displayName is string && data.displayName.size() > 0 && data.displayName.size() <= 160
-        && data.role in ['owner', 'administrator', 'manager', 'cashier', 'kitchen_staff', 'marketing_staff', 'customer', 'operator', 'viewer']
+        && data.role in ['owner', 'administrator', 'manager', 'cashier', 'kitchen_staff', 'accountant', 'marketing_staff', 'customer', 'operator', 'viewer']
         && (!('outletId' in data) || (data.outletId is string && data.outletId.size() <= 64))
         && (!('assignedOutletIds' in data) || (data.assignedOutletIds is list && data.assignedOutletIds.size() <= 20))
         && data.status in ['active', 'invited', 'suspended']
@@ -1494,11 +1520,11 @@ service cloud.firestore {
     }
 
     function isPbosCol(c) {
-      return c.matches('^pbos(Bills|Orders|Inventory|Purchases|Recipes|Sops|ShiftClosings|Shifts|PettyCashExpenses|DailyExpenses|Investments|Accounts|JournalEntries|GstRegisters|BankTransactions|BankMatches|BankAccounts|HeldBills|CreditNotes|ReceiptCounters|PosSettings|StockMovements|ReceiptIntents|ReceiptProviderEvents|LoyaltyCustomers|WinBackRecommendations|Reviews|ReceiptDeliveries|InternalEvents|Idempotency|FailedEventRetries|Reconciliations|MenuCatalog|Analytics|Outlets|MigrationBackups|MigrationRuns|MigrationCheckpoints|MigrationConflicts|TrainingChecklists|RecipeMedia|Offers|GrowthConfig|GrowthAudits|GrowthRecommendations|GrowthContentQueue|GrowthAlerts|MakeConfig|MakeJobs|MakeAnalytics|MarketingSkills|SkillVersions|SkillExecutions|BrandKnowledge|MarketingContent|ContentCalendar|MarketingCampaigns|CreativeAssets|MarketingApprovals|AutomationJobs|AutomationRuns|MarketingOutbox|DeliveryEvents|MarketingMetrics|CompetitorSnapshots|SentimentInsights|LoyaltyRecommendations|SeoGeoReports|MarketingAuditLogs|IntegrationStatus|AiUsage)$');
+      return c.matches('^pbos(Bills|Orders|Inventory|Purchases|Recipes|Sops|ShiftClosings|LoyaltyCustomers|WinBackRecommendations|Reviews|ReceiptDeliveries|InternalEvents|Idempotency|FailedEventRetries|Reconciliations|MenuCatalog|Analytics|Outlets|MigrationBackups|MigrationRuns|MigrationCheckpoints|MigrationConflicts|TrainingChecklists|RecipeMedia|Offers)$');
     }
 
     function isPbosImmutableCol(c) {
-      return c in ['pbosInternalEvents', 'pbosIdempotency', 'pbosReconciliations', 'pbosMigrationBackups', 'pbosMigrationCheckpoints', 'pbosAnalytics', 'pbosSkillExecutions', 'pbosSkillVersions', 'pbosMarketingApprovals', 'pbosDeliveryEvents', 'pbosMarketingAuditLogs'];
+      return c in ['pbosInternalEvents', 'pbosIdempotency', 'pbosReconciliations', 'pbosMigrationBackups', 'pbosMigrationCheckpoints', 'pbosAnalytics'];
     }
 
     function isValidPbosDoc(col, d) {
@@ -1568,8 +1594,7 @@ service cloud.firestore {
       match /members/{memberId} {
         allow get: if isValidId(orgId) && isValidId(memberId) && isVerifiedUser()
           && (existing().ownerUid == request.auth.uid || existing().userUid == request.auth.uid);
-        allow list: if isVerifiedUser()
-          && (resource.data.ownerUid == request.auth.uid || resource.data.userUid == request.auth.uid);
+        allow list: if isVerifiedUser() && resource.data.ownerUid == request.auth.uid;
         allow create: if isValidId(orgId) && isValidId(memberId) && isOrgOwner(orgId) && isValidMember(incoming())
           && (incoming().role != 'owner' || incoming().userUid == request.auth.uid);
         allow update: if isValidId(orgId) && isValidId(memberId) && isOrgOwner(orgId) && isValidMember(incoming())
@@ -2294,7 +2319,13 @@ service cloud.firestore {
         allow get: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
         allow list: if isVerifiedUser() && resource.data.ownerUid == request.auth.uid;
         allow create: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidWhatsappMessage(incoming());
-        allow update: if false;
+        allow update: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidWhatsappMessage(incoming())
+          && hasTenantImm()
+          && incoming().direction == existing().direction && incoming().customerPhone == existing().customerPhone && incoming().createdAt == existing().createdAt
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'status', 'statusError', 'statusUpdatedAt', 'readByOperator',
+            'customerId', 'aiSuggestion', 'intent', 'escalated', 'repliedAt'
+          ]);
         allow delete: if false;
       }
 

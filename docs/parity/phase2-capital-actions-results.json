@@ -1,0 +1,63 @@
+{
+  "checkpoint": "Batch B principal recovery and approved asset postings",
+  "date": "2026-11-29",
+  "productionReady": false,
+  "parity": {
+    "incomplete": 57,
+    "total": 59,
+    "complete": 2
+  },
+  "implementation": [
+    "src/services/pbos-capital-service.ts",
+    "src/services/pbos-firestore-store.ts",
+    "src/components/pos/CanonicalCapitalModule.tsx",
+    "src/components/pos/OriginalInvestmentAssets.tsx"
+  ],
+  "apis": [
+    "GET /api/v1/pbos/finance/capital",
+    "POST /api/v1/pbos/finance/capital/actions"
+  ],
+  "collections": [
+    "pbosInvestments",
+    "pbosFixedAssets",
+    "pbosCapitalActions",
+    "pbosJournalEntries",
+    "pbosInternalEvents"
+  ],
+  "verification": {
+    "targetedAndNavigation": {
+      "log": "phase2-capital-actions-services.log",
+      "failed": 0,
+      "passed": 67
+    },
+    "lint": "passed",
+    "build": "passed",
+    "uiApiNativeFirestore": {
+      "project": "demo-pbos-ui-acceptance",
+      "log": "phase2-capital-actions-ui.log",
+      "failed": 0,
+      "passed": 7
+    },
+    "existingPbos": {
+      "log": "phase2-capital-actions-existing.log",
+      "failed": 0,
+      "passed": 31
+    }
+  },
+  "integrity": [
+    "Principal recovery bounded by original principal with native concurrent requests",
+    "Unique asset/month depreciation and remaining-book limit",
+    "Native update-time CAS applies to shift/investment/asset mutable records",
+    "Immutable acquisition and append-only approved action/journal history",
+    "Zero-proceeds retirement reverses original cost and accumulated depreciation with residual loss",
+    "Altered operation retries, backdated actions and foreign records denied",
+    "Cashiers cannot approve financial actions"
+  ],
+  "remaining": [
+    "Approved automated SLM/WDV schedules",
+    "Taxable asset sales, interest payments, rental deposits and contractual terms",
+    "Custody, maintenance integration, scanner and label acceptance",
+    "Historical migration, remaining B-K implementation and full baseline regression investigation"
+  ],
+  "productionOperations": "No production records, live migration, deployments, real messages or paid services"
+}

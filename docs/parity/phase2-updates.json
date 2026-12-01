@@ -1,4 +1,35 @@
 {
+  "Daily expenses": {
+    "existingMasterImplementation": "src/components/pos/OriginalDailyExpenses.tsx; src/components/pos/CanonicalAccountingModule.tsx; src/services/pbos-ledger-service.ts; src/services/pbos-shift-accounting.ts",
+    "frontendRoute": "finance / daily_expenses",
+    "backendApi": "GET /api/v1/pbos/finance/ledger; POST /api/v1/pbos/finance/expenses; POST /api/v1/pbos/finance/bank-accounts",
+    "canonicalFirestoreCollection": "pbosDailyExpenses; pbosJournalEntries; pbosBankAccounts; pbos_cashier_shifts; pbosInternalEvents",
+    "permissions": "Verified organisation and authorised outlet; owner/administrator/manager/accountant expense posting; owner/accountant bank reference registration; cashiers/customers denied",
+    "wiringStatus": "COMPLETE",
+    "classification": "COMPLETE",
+    "testCoverage": "Original React expense form -> verified accountant HTTP -> demo Firestore expense/journal; exact rupee parsing; concurrent retry idempotency; drawer overspend denial and native close race; role/tenant isolation; expense-to-journal date linkage",
+    "missingFunctionality": "Original standalone manual operating-expense entry, listing, approval identity and balanced journal effects are restored. Historical expense migration and automated payroll integration remain separately tracked under migration/payroll."
+  },
+  "Petty cash": {
+    "existingMasterImplementation": "src/services/pbos-shift-accounting.ts; src/services/pbos-finance-service.ts; src/components/pos/CanonicalShiftModule.tsx; src/domain/pos/engines/shiftEngine.ts",
+    "frontendRoute": "staff_operations / shift_closing",
+    "backendApi": "GET /api/v1/pbos/pos/shifts; POST /api/v1/pbos/pos/petty-expenses; POST /api/v1/pbos/pos/petty-expenses/:id/decision",
+    "canonicalFirestoreCollection": "pbosPettyExpenses; pbos_petty_cash_entries; pbosDailyExpenses; pbosJournalEntries; pbos_cashier_shifts",
+    "wiringStatus": "PARTIAL",
+    "classification": "PARTIAL",
+    "testCoverage": "Approval and close concurrency; integer paise; voucher/outlet ownership; imprest overspend denial; expense-versus-transfer balance tests",
+    "missingFunctionality": "Durable vouchers, approval journal, fixed replenishment and daily-expense projection implemented. Complete original voucher presentation, sequential voucher numbering, category mapping and historical migration remain."
+  },
+  "Shift closing": {
+    "existingMasterImplementation": "src/services/pbos-shift-accounting.ts; src/services/pbos-shift-service.ts; src/domain/pos/engines/shiftEngine.ts; src/components/pos/CanonicalShiftModule.tsx; src/services/pbos-internal-workflows.ts; src/services/pbos-shift-drawer.ts",
+    "frontendRoute": "staff_operations / shift_closing",
+    "backendApi": "GET/POST /api/v1/pbos/pos/shifts; POST /api/v1/pbos/pos/shifts/close",
+    "canonicalFirestoreCollection": "pbos_cashier_shifts; pbosBills; pbosPettyExpenses; pbos_petty_cash_entries; pbosJournalEntries; pbosInternalEvents",
+    "wiringStatus": "PARTIAL",
+    "classification": "PARTIAL",
+    "testCoverage": "Concurrent closure, cash shortage journal, cashier ownership/redaction, denomination validation; UI checkout-to-blind-count and simultaneous checkout/close through authenticated HTTP and demo Firestore; refund-aware gross cash receipts minus actual cash refunds, subsequent drawer expense balance; native refund-versus-close race",
+    "missingFunctionality": "Original shift engine, active-shift CAS, blind close and petty replenishment are wired. Versioned canonical refund attribution now permits closing after eligible refunds and preserves closed historical counts. Original handover/reopening UI, historical unattributed refunds, cross-shift cash refund funding, all-channel cash attribution and admin report consumer remain."
+  },
   "Commercial counter billing": {
     "existingMasterImplementation": "src/domain/pos/engines/posEngine.ts; src/services/pbos-commercial-pricing.ts; src/services/pbos-pos-repository.ts; src/components/pos/OriginalPosBilling.tsx; src/services/pbos-internal-workflows.ts",
     "testCoverage": "Phase 2 original-vs-canonical paise parity cases; API/Firestore lifecycle tests; original POS UI -> authenticated API -> demo Firestore -> receipt acceptance test",
@@ -9,17 +40,20 @@
     "existingMasterImplementation": "src/components/pos/OriginalPosBilling.tsx; src/services/pbos-pos-service.ts; src/services/pbos-pos-repository.ts",
     "backendApi": "POST /api/v1/pbos/pos/held; DELETE /api/v1/pbos/pos/held/:id; GET /api/v1/pbos/pos/workspace; POST /api/v1/pbos/bills",
     "canonicalFirestoreCollection": "pbosHeldBills; pbosBills",
-    "wiringStatus": "COMPLETE", "classification": "COMPLETE",
+    "wiringStatus": "COMPLETE",
+    "classification": "COMPLETE",
     "testCoverage": "Concurrent held checkout service test; actual original UI hold/resume/checkout through authenticated API and demo Firestore",
     "missingFunctionality": "None for original hold/resume/discard and single canonical checkout behavior. Broader device-loss migration remains tracked under offline/migration."
   },
   "Returns and refunds": {
-    "existingMasterImplementation": "src/services/pbos-pos-service.ts; src/domain/pos/engines/accountingEngine.ts; src/components/pos/OriginalPosBilling.tsx",
-    "frontendRoute": "billing / pos_counter", "backendApi": "POST /api/v1/pbos/pos/refunds",
+    "existingMasterImplementation": "src/services/pbos-pos-service.ts; src/domain/pos/engines/accountingEngine.ts; src/components/pos/OriginalPosBilling.tsx; src/services/pbos-shift-drawer.ts",
+    "frontendRoute": "billing / pos_counter",
+    "backendApi": "POST /api/v1/pbos/pos/refunds",
     "canonicalFirestoreCollection": "pbosCreditNotes; pbosBills; pbosJournalEntries; pbosGstRegisters; pbosStockMovements; pbosInventory",
-    "wiringStatus": "PARTIAL", "classification": "PARTIAL",
-    "testCoverage": "Concurrent refund idempotency, balanced reversal, exact historical lot restoration and expiry tests",
-    "missingFunctionality": "Original full commercial-bill refund/credit note is implemented with manager authorization. Historical non-commercial/Falooda records and downstream personalized loyalty reversal require later ledger/schema consolidation."
+    "wiringStatus": "PARTIAL",
+    "classification": "PARTIAL",
+    "testCoverage": "Concurrent refund idempotency, balanced reversal, exact historical lot restoration and expiry tests; split-tender/digital versus cash refund drawer attribution, overdraft/closed-drawer denial, organisation scope and immutable historical close; original refund UI -> authorised HTTP -> native Firestore",
+    "missingFunctionality": "Full canonical commercial-bill refunds now persist versioned cash drawer attribution with credit notes and journal/stock reversal. The original open drawer funds cash refunds; digital refunds preserve original cash receipts. Closed or unlinked original drawers require separately reconciled cash funding (not yet implemented). Historical unattributed refunds, non-commercial/Falooda records and personalized loyalty reversal remain."
   },
   "Receipt printing": {
     "existingMasterImplementation": "src/components/pos/OriginalPosBilling.tsx; src/domain/pos/engines/posEngine.ts",
@@ -33,16 +67,20 @@
     "frontendRoute": "finance / bank_reconciliation",
     "backendApi": "GET /api/v1/pbos/pos/bank-reconciliation; POST /api/v1/pbos/pos/bank-statement; POST /api/v1/pbos/pos/bank-match",
     "canonicalFirestoreCollection": "pbosBankTransactions; pbosBankMatches; pbosBankAccounts; pbosJournalEntries; pbosBills",
-    "wiringStatus": "PARTIAL", "classification": "PARTIAL",
-    "testCoverage": "Exact split-tender settlement, concurrent duplicate prevention, UTR import idempotency, invoice-number lookup and cross-outlet denial",
-    "missingFunctionality": "Original matching UI and exact settlement posting restored. Bulk statement formats, fee/partial settlements and full bank-account administration remain."
+    "wiringStatus": "PARTIAL",
+    "classification": "PARTIAL",
+    "testCoverage": "Exact split-tender settlement, concurrent duplicate prevention, UTR import idempotency, scoped invoice-number lookup, gateway fees and cross-outlet/organisation denial",
+    "missingFunctionality": "Original matching UI and scoped gateway batch/fee posting restored. Bulk statement formats, partial settlements and full bank-account administration remain."
   },
   "Double-entry accounting": {
-    "existingMasterImplementation": "src/domain/pos/engines/accountingEngine.ts; src/services/pbos-internal-workflows.ts; src/services/pbos-pos-service.ts; src/services/pbos-bank-reconciliation.ts",
-    "canonicalFirestoreCollection": "pbosJournalEntries; pbosGstRegisters; pbosBills; pbosCreditNotes",
-    "wiringStatus": "PARTIAL", "classification": "PARTIAL",
-    "testCoverage": "Sale/refund/settlement debit-credit balance; pending-to-confirmed idempotency; actual Firestore UI checkout journal commit",
-    "missingFunctionality": "Commercial sale/COGS, refund and clearing journals are atomic. Expense, petty-cash, capital, fixed assets, payroll and complete original finance views remain Batch B work."
+    "existingMasterImplementation": "src/domain/pos/engines/accountingEngine.ts; src/services/pbos-ledger-service.ts; src/components/pos/OriginalFinanceAccounting.tsx; src/components/pos/CanonicalAccountingModule.tsx; src/services/pbos-internal-workflows.ts; src/services/pbos-pos-service.ts; src/services/pbos-bank-reconciliation.ts",
+    "frontendRoute": "finance / accounting_ledger; finance / daily_expenses",
+    "backendApi": "GET /api/v1/pbos/finance/ledger; POST /api/v1/pbos/finance/expenses; POST /api/v1/pbos/bills; POST /api/v1/pbos/pos/refunds; POST /api/v1/pbos/finance/capital; POST /api/v1/pbos/finance/capital/actions; POST /api/v1/pbos/finance/capital/schedules",
+    "canonicalFirestoreCollection": "pbosJournalEntries; pbosGstRegisters; pbosBills; pbosCreditNotes; pbosDailyExpenses; pbosBankAccounts; pbosInvestments; pbosFixedAssets; pbosCapitalActions; pbosCapitalTerms",
+    "wiringStatus": "PARTIAL",
+    "classification": "PARTIAL",
+    "testCoverage": "Posted ledger/trial/P&L and GST invariants; original finance UI/native Firestore report period; unknown/missing costs and unposted sales withhold profit; IST boundaries; prepared returns retain stock loss; original expense UI/native Firestore commit; exact money and prior sale/refund/bank regressions; ledger selection survives unavailable profitability coverage; actual drawer setup retained in refund ledger fixtures",
+    "missingFunctionality": "Original ledger/trial/COA, posted-only P&L/CSV, daily expenses, capital/loan principal recovery, refundable deposits/refunds, referenced interest, versioned agreement metadata, assets and approved depreciation/retirement are wired. Taxable disposals, approved payroll, full channel posting, historical migration and comprehensive operational certification remain."
   },
   "FIFO / FEFO": {
     "testCoverage": "Different receipt-date FIFO versus expiry-date FEFO allocations; expired lots quarantined; historical quantity/cost retained and exact pre-preparation restoration",
@@ -55,7 +93,29 @@
     "missingFunctionality": "Durable intents, automatic known-safe recovery, worker claims and webhook evidence are implemented. Ambiguous acceptance without a provider ID remains uncertain pending trustworthy correlation evidence; approved utility-template mapping and live provider acceptance tests remain. Exactly-once external delivery is not claimed."
   },
   "Role permissions and outlet isolation": {
-    "testCoverage": "Actual cashier UI/API flow plus cross-outlet/finance 403; existing middleware tests; canonical direct-client deny emulator tests; scoped catalog and order-status service checks",
+    "testCoverage": "Actual cashier UI/API flow plus cross-outlet/finance 403; existing middleware tests; canonical direct-client deny emulator tests; scoped catalog and order-status service checks; production-readiness tenant-binding tests; native immutable WhatsApp evidence and deletion denial; network-isolated production finance 401",
     "missingFunctionality": "Restored POS/bank routes enforce verified outlet/role scope and redact costs. Complete legacy route certification and organisation ownership migration remain."
+  },
+  "Investment and capital": {
+    "existingMasterImplementation": "src/services/pbos-capital-service.ts; src/components/pos/OriginalInvestmentAssets.tsx; src/components/pos/CanonicalCapitalModule.tsx; src/services/pbos-capital-terms-service.ts",
+    "missingFunctionality": "Capital/loan receipts, principal recovery, refundable deposits/refunds, referenced interest payments and versioned agreement ownership/nominal-rate fields are wired. Verified ROI/ROE/payback reports, consolidated ownership administration, deposit forfeitures and historical migration remain.",
+    "permissions": "Owner/accountant writes; scoped finance roles read; cashiers denied",
+    "frontendRoute": "finance / capital_assets",
+    "canonicalFirestoreCollection": "pbosInvestments; pbosCapitalActions; pbosBankAccounts; pbosJournalEntries; pbosIdempotency; pbosInternalEvents; pbosCapitalTerms",
+    "wiringStatus": "PARTIAL",
+    "testCoverage": "Balanced capital, loan and refundable deposit postings; concurrent bounded principal/deposit recovery; separately referenced interest expense does not change principal; native duplicate interest-reference and refund races; verified UI/API/Firestore and outlet/role denial; versioned agreement fields preserve funding and journal count; native concurrent agreement edits reject stale revisions and preserve principal recovery",
+    "classification": "PARTIAL",
+    "backendApi": "GET and POST /api/v1/pbos/finance/capital; POST /api/v1/pbos/finance/capital/actions; POST /api/v1/pbos/finance/capital/terms"
+  },
+  "Fixed asset QR register": {
+    "existingMasterImplementation": "src/services/pbos-capital-service.ts; src/components/pos/OriginalInvestmentAssets.tsx; src/components/pos/CanonicalCapitalModule.tsx; src/domain/pos/utils/assetDepreciation.ts",
+    "missingFunctionality": "Acquisitions, QR labels, approved SLM/WDV schedules with separately approved deterministic monthly postings and zero-proceeds retirement are wired. Schedule supersession, taxable disposal, custody/maintenance integration, scanner workflow, physical label acceptance and historical migration remain.",
+    "permissions": "Owner/accountant writes; scoped finance roles read; cashiers denied",
+    "frontendRoute": "finance / capital_assets",
+    "canonicalFirestoreCollection": "pbosFixedAssets; pbosCapitalActions; pbosBankAccounts; pbosJournalEntries; pbosIdempotency; pbosInternalEvents",
+    "wiringStatus": "PARTIAL",
+    "testCoverage": "Original SLM/WDV annual-then-monthly arithmetic parity; integer paise/residual/final-life conservation; explicit WDV rate; schedule approval without journal; future/altered/skipped charges denied; native concurrent approval/monthly posting; actual schedule and QR UI/API/native Firestore",
+    "classification": "PARTIAL",
+    "backendApi": "GET and POST /api/v1/pbos/finance/capital; POST /api/v1/pbos/finance/capital/actions; POST /api/v1/pbos/finance/capital/schedules"
   }
 }

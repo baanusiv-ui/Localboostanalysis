@@ -117,10 +117,12 @@ test('1. PBOS 7-role RBAC & outlet isolation block cashiers from finance and cus
   assert.equal(canAccessPbosSection('marketing_staff', 'finance'), false);
 
   // Owner & Administrator have full access including finance & migration
-  const ownerRes = invokeMiddleware(financeMw, { memberRole: 'owner' });
+  const ownerRes = invokeMiddleware(financeMw, { memberRole: 'owner', organisationId: 101, authorizedOutletIds: ['valayapatty-main'] });
   assert.equal(ownerRes.nextCalled, true);
   const adminRes = invokeMiddleware(requirePbosPermission('migration:manage'), {
     memberRole: 'administrator',
+    organisationId: 101,
+    authorizedOutletIds: ['valayapatty-main'],
   });
   assert.equal(adminRes.nextCalled, true);
 
@@ -135,8 +137,11 @@ test('1. PBOS 7-role RBAC & outlet isolation block cashiers from finance and cus
     role: 'owner',
     requestedOutletId: 'salem-branch-2',
     assignedOutletIds: ['valayapatty-main'],
+    authorizedOutletIds: ['valayapatty-main', 'salem-branch-2'],
   });
   assert.equal(allowedOwnerOutlet.allowed, true);
+  assert.equal(verifyOutletAccess({ role: 'owner', requestedOutletId: 'salem-branch-2', authorizedOutletIds: [] }).allowed, false);
+  assert.equal(verifyOutletAccess({ role: 'owner', requestedOutletId: 'salem-branch-2', authorizedOutletIds: ['valayapatty-main'] }).allowed, false);
 });
 
 test('2. PBOS Internal Workflows #1, #2, #7 & Offline POS Sync with strict duplicate prevention', async () => {
@@ -197,7 +202,17 @@ test('2. PBOS Internal Workflows #1, #2, #7 & Offline POS Sync with strict dupli
     createdByRole: 'cashier',
     offlineBills: [
       {
-        idempotencyKey: 'bill-key-001', // duplicate of already synced
+        idempotencyKey: 'bill-key-001', // exact retry of already synced
+        offlineCreatedAt: new Date().toISOString(),
+        paymentMode: 'upi',
+        paymentStatus: 'confirmed',
+        customerName: 'Arun Kumar',
+        customerPhone: '+919876543210',
+        whatsappOptIn: true,
+        items: [{ sku: 'PG-001', qty: 10 }],
+      },
+      {
+        idempotencyKey: 'bill-key-001', // conflicting reuse must be rejected
         offlineCreatedAt: new Date().toISOString(),
         paymentMode: 'cash',
         items: [{ sku: 'PG-001', qty: 1 }],
@@ -214,6 +229,7 @@ test('2. PBOS Internal Workflows #1, #2, #7 & Offline POS Sync with strict dupli
   });
   assert.equal(offlineSync.syncedCount, 1);
   assert.equal(offlineSync.duplicateSkippedCount, 1);
+  assert.ok(offlineSync.acknowledgments.some(a=>a.status==='rejected'&&a.code==='CHECKOUT_REPLAY_CONFLICT'));
   assert.equal((await getPbosOperationalState('valayapatty-main')).analytics.totalBills, 2);
 
   // Shift closing records blind cashier submission + variance
@@ -489,7 +505,7 @@ test('5. PBOS 14-section navigation, Warm Ivory / Dark Walnut palette, and publi
       'Customers and Loyalty',
       'Marketing',
       'WhatsApp and Communications',
-      'SEO and GEO',
+      'Digital Growth',
       'Automations',
       'Settings',
     ]

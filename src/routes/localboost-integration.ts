@@ -14,7 +14,8 @@ import {
  */
 export const localboostIntegrationRouter = Router();
 
-const CONTRACT_VERSION = '2.0';
+// This compatibility router retains the /v1 contract until its consumers are replaced.
+const CONTRACT_VERSION = '1.0';
 const SOURCE_SYSTEM = 'paanagam_pos';
 
 localboostIntegrationRouter.use((req: Request, res: Response, next) => {

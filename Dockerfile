@@ -2,16 +2,16 @@
 # Preserves existing Firebase project (gen-lang-client-0958063085) & Firestore database
 # (ai-studio-7386f56b-34d5-4005-a1a8-985829db20a7) without preview cookie gating.
 
-FROM node:22-alpine AS builder
+FROM node:24-alpine AS builder
 WORKDIR /app
 
-COPY package.json ./
-RUN npm install --no-audit --no-fund
+COPY package.json package-lock.json ./
+RUN npm ci --no-audit --no-fund
 
 COPY . .
 RUN npm run build
 
-FROM node:22-alpine AS runner
+FROM node:24-alpine AS runner
 WORKDIR /app
 
 ENV NODE_ENV=production

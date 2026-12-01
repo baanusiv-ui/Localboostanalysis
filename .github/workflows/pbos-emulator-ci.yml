@@ -1,0 +1,60 @@
+name: PBOS Emulator CI
+on:
+  workflow_dispatch:
+  push:
+    branches: [pbos-full-module-parity, pbos-main-reconciliation, pbos-certified-059e3e8]
+  pull_request:
+    branches: [pbos-full-module-parity, main]
+    types: [opened, synchronize, reopened]
+permissions:
+  contents: read
+jobs:
+  regression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - run: npm ci
+      - name: Emulator regression
+        id: regression
+        run: |
+          set -o pipefail
+          npm test 2>&1 | tee pbos-test.log
+      - name: TypeScript typecheck
+        id: typecheck
+        if: always()
+        run: npm run lint
+      - name: Production web build
+        id: build
+        if: always()
+        run: npm run build
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pbos-regression-evidence
+          path: |
+            pbos-test.log
+            docs/parity/full-regression/*.log
+            docs/parity/full-regression/results.json
+      - name: Record evidence
+        if: always()
+        run: |
+          echo "## PBOS regression" >> "$GITHUB_STEP_SUMMARY"
+          echo "Commit: $GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
+          echo "Emulator regression: ${{ steps.regression.outcome }}" >> "$GITHUB_STEP_SUMMARY"
+          if [ -f pbos-test.log ]; then
+            echo '~~~text' >> "$GITHUB_STEP_SUMMARY"
+            grep -E 'Test Files|Tests |^# (tests|pass|fail|skipped)' pbos-test.log >> "$GITHUB_STEP_SUMMARY" || true
+            echo '~~~' >> "$GITHUB_STEP_SUMMARY"
+          fi
+          echo "Typecheck: ${{ steps.typecheck.outcome }}" >> "$GITHUB_STEP_SUMMARY"
+          echo "Build: ${{ steps.build.outcome }}" >> "$GITHUB_STEP_SUMMARY"
+          echo "Job: ${{ job.status }}" >> "$GITHUB_STEP_SUMMARY"

@@ -1,0 +1,89 @@
+{
+  "checkpoint": "Batch B canonical shifts and petty cash integrated over remote c2013c4",
+  "productionReady": false,
+  "features": {
+    "total": 59,
+    "complete": 1,
+    "remaining": 58
+  },
+  "checks": [
+    {
+      "command": "tsx --test tests/pbos-finance-integration.test.ts tests/pbos-shift-accounting.test.ts tests/pbos-commercial-parity.test.ts tests/pbos-receipt-outbox.test.ts tests/pbos-exact-money.test.ts",
+      "passed": 43,
+      "failed": 0,
+      "evidence": "phase2-integrated-finance-final.log"
+    },
+    {
+      "command": "npm run test:pbos",
+      "passed": 31,
+      "failed": 0,
+      "evidence": "phase2-integrated-regression.log"
+    },
+    {
+      "command": "tsx --test tests/navigation-route-coverage.test.ts tests/responsive-table-scroll.test.ts",
+      "passed": 4,
+      "failed": 0,
+      "evidence": "phase2-integrated-navigation.log"
+    },
+    {
+      "command": "npm run test:ui",
+      "passed": 2,
+      "failed": 0,
+      "evidence": "phase2-integrated-ui.log",
+      "scope": "Actual restored POS and shift React components, authenticated Express HTTP, demo Firestore Admin transactions, simultaneous checkout/closing; no production records or messages"
+    },
+    {
+      "command": "npm run lint",
+      "result": "passed",
+      "evidence": "phase2-integrated-lint-verified.log"
+    },
+    {
+      "command": "npm run build",
+      "result": "passed with existing chunk-size warnings",
+      "evidence": "phase2-integration-build.log"
+    },
+    {
+      "command": "npm run test:offline",
+      "passed": 6,
+      "failed": 0,
+      "evidence": "phase2-integration-offline.log"
+    },
+    {
+      "command": "npm run test:original-pos",
+      "passed": 37,
+      "failed": 0,
+      "evidence": "phase2-integration-original.log"
+    },
+    {
+      "command": "npm run test:emulator",
+      "passed": 4,
+      "failed": 0,
+      "evidence": "phase2-integration-emulator.log"
+    }
+  ],
+  "uiHarness": "Early reruns exceeded Testing Library's one-second default while cold emulator HTTP requests were still pending. Async waits now allow 30 seconds and the complete UI scenario allows 120 seconds; all financial, permission, persistence and duplicate-prevention assertions remain.",
+  "concurrencyDefect": "The emulator race exposed a sale missed by closing, then a stale OPEN shift overwriting a successful close. Explicit shared shift ledger revisions plus update-time preconditions and bounded re-read on failed preconditions resolve the tested race. No failing assertion was removed.",
+  "emulatorLimitations": "Firebase documents transaction differences between emulator and production: https://firebase.google.com/docs/emulator-suite/connect_firestore#how_the_cloud_firestore_emulator_differs_from_production . Local acceptance is not production certification.",
+  "safety": [
+    "Integer paise validated",
+    "Atomic expense, replenishment and cash variance journals",
+    "Cashier expected/opening balances redacted",
+    "Only assigned cashier submits blind count",
+    "Target assignee membership verified",
+    "Outlet-scoped reads and writes",
+    "Pending vouchers/payments block close",
+    "Closed configured shifts block new checkout",
+    "No production migration/deployment or external messaging"
+  ],
+  "unfinished": [
+    "Complete channel sales consolidation",
+    "Original finance and handover/reopening views",
+    "General daily-expense entry",
+    "Capital and fixed assets",
+    "Payroll",
+    "Admin shift report event consumer",
+    "Full baseline regression remediation",
+    "Batches C-K"
+  ],
+  "integration": "Preserved 23 remote commits through c2013c4, including exact-money and tenant guards. Shift APIs share pbos_cashier_shifts and its scoped active pointer. Voucher approval links to the existing petty ledger; scoped bank fees and invoice references work together. Full broad-suite and CI certification remain pending."
+}

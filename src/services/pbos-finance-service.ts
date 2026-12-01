@@ -1,351 +1,42 @@
+import { createBalancedJournalEntry } from '../domain/pos/engines/accountingEngine.ts';
 import crypto from 'node:crypto';
-import {
-  DEFAULT_CHART_OF_ACCOUNTS,
-  computeTrialBalance,
-  createBalancedJournalEntry,
-} from '../domain/pos/engines/accountingEngine.ts';
-import type {
-  Account,
-  DailyExpense,
-  FixedAsset,
-  InvestmentRecord,
-  JournalEntry,
-  JournalLine,
-  PettyCashExpense,
-  Sale,
-} from '../domain/pos/types/domain.ts';
-import {
-  PBOS_FIRESTORE_COLLECTIONS as C,
-  PbosPersistenceError,
-  type PbosPersistenceAdapter,
-} from './pbos-firestore-store.ts';
-import type { PbosBillRecord } from './pbos-internal-workflows.ts';
-import { formatINR } from '../domain/pos/utils/formatters.ts';
-
-export interface PettyExpenseCreateParams {
-  outletId: string;
-  shiftId: string;
-  voucherNumber?: string;
-  category: string;
-  payee: string;
-  description: string;
-  amountPaise: number;
-  supportingEvidenceUrl?: string;
-  createdByUid: string;
-  createdByName: string;
+import { PBOS_FIRESTORE_COLLECTIONS as C, PbosPersistenceError, type PbosPersistenceAdapter } from './pbos-firestore-store.ts';
+import { requirePaise, sumPaise, safeInteger } from './pbos-exact-money.ts';
+import { assertFinanceScope, sameScope, type FinanceContext } from './pbos-finance-scope.ts';
+export async function recordPettyCashEntry(a:PbosPersistenceAdapter,c:FinanceContext,input:{entryId:string;type:'REPLENISH_TRANSFER'|'PETTY_EXPENSE';amountPaise:number;sourceAccount:string;category?:string;note?:string;shiftId?:string}) {
+ assertFinanceScope(c,['owner','manager','accountant']);requirePaise(input.amountPaise);
+ if(!input.amountPaise||!['REPLENISH_TRANSFER','PETTY_EXPENSE'].includes(input.type)||!input.entryId||!['1010','1030','1020'].includes(input.sourceAccount)||(input.type==='PETTY_EXPENSE'&&input.sourceAccount!=='1020')||(input.type==='REPLENISH_TRANSFER'&&input.sourceAccount==='1020')) throw new PbosPersistenceError('INVALID_PETTY_ENTRY','Invalid petty cash entry',422);
+ const id=crypto.createHash('sha256').update(JSON.stringify([c.orgId,c.outletId,input.entryId])).digest('hex');
+ return a.runTransaction(async tx=>{
+ const prior=await tx.get<any>(C.pettyCashEntries,id);if(prior) throw new PbosPersistenceError('DUPLICATE_PETTY_ENTRY','Entry already recorded',409);
+ const shift = input.shiftId || input.sourceAccount === '1010' ? await tx.get<any>(C.cashierShifts,input.shiftId||'missing') : null;
+ if((input.shiftId||input.sourceAccount==='1010')&&(!sameScope(shift,c)||shift.status!=='OPEN'))throw new PbosPersistenceError('INVALID_SHIFT','Open scoped shift required',409);
+ const rows=(await tx.list<any>(C.pettyCashEntries,{field:'outletId',value:c.outletId})).map(x=>x.data).filter(x=>sameScope(x,c));
+ const row={orgId:c.orgId,outletId:c.outletId,type:input.type,amountPaise:input.amountPaise,sourceAccount:input.sourceAccount,category:input.category||'',note:input.note||'',shiftId:input.shiftId||null,createdBy:c.uid,createdAt:new Date().toISOString()};
+ const all=[...rows,row];const totalExpensesPaise=sumPaise(all.filter(x=>x.type==='PETTY_EXPENSE').map(x=>x.amountPaise));const replenished=sumPaise(all.filter(x=>x.type==='REPLENISH_TRANSFER').map(x=>x.amountPaise));if(totalExpensesPaise>replenished)throw new PbosPersistenceError('INSUFFICIENT_PETTY_CASH','Insufficient petty cash',409);
+ const transfer=input.type==='REPLENISH_TRANSFER';
+ const journal=createBalancedJournalEntry({id:'petty_'+id,branchId:c.outletId,referenceId:id,narration:input.type,postedBy:c.uid,lines:[{accountCode:transfer?'1020':'6400',accountName:transfer?'Petty Cash':'Operating Expenses',debitPaise:input.amountPaise,creditPaise:0},{accountCode:input.sourceAccount,accountName:input.sourceAccount==='1010'?'Sales Drawer':input.sourceAccount==='1030'?'Business Bank':'Petty Cash',debitPaise:0,creditPaise:input.amountPaise}]});
+ tx.create(C.journalEntries,journal.id,{...journal,orgId:c.orgId,outletId:c.outletId});tx.create(C.pettyCashEntries,id,row);
+ if(shift)tx.set(C.cashierShifts,input.shiftId!,{...shift,ledgerRevision:(shift.ledgerRevision||0)+1});
+ return {entryId:id,...row,totalExpensesPaise,balancePaise:replenished-totalExpensesPaise};
+ });
 }
 
-export interface DailyExpenseCreateParams {
-  outletId: string;
-  category: DailyExpense['category'];
-  description: string;
-  payee: string;
-  amountPaise: number;
-  paymentAccountCode?: '1010' | '1030' | '2200'; // Cash in hand, Bank, or Accounts Payable
-  sourceRef?: string;
-  approvedBy: string;
-}
-
-export interface InvestmentCreateParams {
-  outletId: string;
-  investorName: string;
-  type: InvestmentRecord['type'];
-  ownershipPercent?: number;
-  principalPaise: number;
-  interestRatePercent?: number;
-  depositAccountCode?: '1030' | '1010';
-  postedByUid: string;
-}
-
-export interface FinancialStatementsFilter {
-  outletId?: string;
-  startDate?: string;
-  endDate?: string;
-}
-
-/**
- * Record a new petty cash expense voucher (starts in PENDING status).
- */
-export async function recordPettyCashExpense(
-  adapter: PbosPersistenceAdapter,
-  params: PettyExpenseCreateParams
-): Promise<PettyCashExpense> {
-  const cleanOutlet = String(params.outletId || 'valayapatty-main').trim().toLowerCase();
-  const amountPaise = Math.round(Number(params.amountPaise || 0));
-  if (!Number.isSafeInteger(amountPaise) || amountPaise <= 0) {
-    throw new PbosPersistenceError('INVALID_AMOUNT', 'Petty cash expense amount must be a positive integer in paise.', 422);
-  }
-
-  const id = `PC-${Date.now()}-${crypto.randomBytes(2).toString('hex').toUpperCase()}`;
-  const voucherNumber = params.voucherNumber || `PCV-${Date.now().toString().slice(-6)}`;
-  const nowIso = new Date().toISOString();
-
-  const record: PettyCashExpense = {
-    id,
-    branchId: cleanOutlet,
-    shiftId: params.shiftId || 'UNASSIGNED',
-    voucherNumber,
-    category: String(params.category || 'General Miscellaneous').trim(),
-    payee: String(params.payee || 'Vendor').trim(),
-    description: String(params.description || '').trim(),
-    amountPaise,
-    createdByUid: params.createdByUid,
-    createdByName: params.createdByName,
-    approvalStatus: 'PENDING',
-    postedToDailyExpense: false,
-    createdAt: nowIso,
-  };
-
-  await adapter.runTransaction(async (tx) => {
-    tx.create(C.pettyCashExpenses, id, { ...record, outletId: cleanOutlet });
-  });
-
-  return record;
-}
-
-/**
- * Approve or reject a petty cash expense.
- * When approved, immediately creates the corresponding balanced daily expense and journal entry
- * so petty cash expenses flow cleanly into general ledger and P&L.
- */
-export async function decidePettyCashExpense(
-  adapter: PbosPersistenceAdapter,
-  params: {
-    outletId: string;
-    expenseId: string;
-    decision: 'APPROVED' | 'REJECTED';
-    approvedBy: string;
-  }
-): Promise<PettyCashExpense> {
-  const cleanOutlet = String(params.outletId || 'valayapatty-main').trim().toLowerCase();
-
-  return adapter.runTransaction(async (tx) => {
-    const expense = await tx.get<PettyCashExpense & { outletId: string }>(C.pettyCashExpenses, params.expenseId);
-    if (!expense || expense.branchId !== cleanOutlet) {
-      throw new PbosPersistenceError('EXPENSE_NOT_FOUND', `Petty expense ${params.expenseId} not found.`, 404);
-    }
-    if (expense.approvalStatus !== 'PENDING') {
-      throw new PbosPersistenceError('ALREADY_DECIDED', `Expense ${params.expenseId} is already ${expense.approvalStatus}.`, 409);
-    }
-
-    const updated: PettyCashExpense = {
-      ...expense,
-      approvalStatus: params.decision,
-    };
-
-    if (params.decision === 'APPROVED') {
-      // Map petty cash category to general expense account
-      const journalId = `je_pce_${expense.id}`;
-      const journal = createBalancedJournalEntry({
-        id: journalId,
-        branchId: cleanOutlet,
-        referenceId: expense.voucherNumber,
-        narration: `Approved Petty Cash Expense: ${expense.category} - ${expense.description}`,
-        postedBy: params.approvedBy,
-        lines: [
-          {
-            accountCode: '6400', // Housekeeping & Maintenance / General Ops
-            accountName: 'Housekeeping & Maintenance',
-            debitPaise: expense.amountPaise,
-            creditPaise: 0,
-          },
-          {
-            accountCode: '1020', // Paid out of Petty Cash Float
-            accountName: 'Petty Cash Imprest Float',
-            debitPaise: 0,
-            creditPaise: expense.amountPaise,
-          },
-        ],
-      });
-      tx.create(C.journalEntries, journal.id, { ...journal, outletId: cleanOutlet });
-    }
-
-    tx.set(C.pettyCashExpenses, params.expenseId, { ...updated, outletId: cleanOutlet });
-    return updated;
-  });
-}
-
-/**
- * Record a Daily Operating Expense (Salaries, Rent, Electricity, Utilities, Marketing, etc.).
- * Posts a balanced double-entry journal entry automatically:
- * Debit: Operating Expense Account (6100 - 6600)
- * Credit: Cash / Bank Account (1010 / 1030 / 2200)
- */
-export async function recordDailyExpense(
-  adapter: PbosPersistenceAdapter,
-  params: DailyExpenseCreateParams
-): Promise<DailyExpense> {
-  const cleanOutlet = String(params.outletId || 'valayapatty-main').trim().toLowerCase();
-  const amountPaise = Math.round(Number(params.amountPaise || 0));
-  if (!Number.isSafeInteger(amountPaise) || amountPaise <= 0) {
-    throw new PbosPersistenceError('INVALID_AMOUNT', 'Daily expense amount must be a positive integer in paise.', 422);
-  }
-
-  const id = `EXP-${Date.now()}-${crypto.randomBytes(2).toString('hex').toUpperCase()}`;
-  const nowIso = new Date().toISOString();
-
-  // Determine account mapping
-  const expenseAccountMap: Record<DailyExpense['category'], { code: string; name: string }> = {
-    SALARIES: { code: '6100', name: 'Salaries & Wages' },
-    RENT: { code: '6200', name: 'Rent & Premises' },
-    ELECTRICITY: { code: '6300', name: 'Electricity, Water & Gas' },
-    WATER: { code: '6300', name: 'Electricity, Water & Gas' },
-    GAS: { code: '6300', name: 'Electricity, Water & Gas' },
-    MARKETING: { code: '6500', name: 'Marketing & Delivery Commissions' },
-    DELIVERY_COMMISSION: { code: '6500', name: 'Marketing & Delivery Commissions' },
-    GATEWAY_CHARGES: { code: '6500', name: 'Marketing & Delivery Commissions' },
-    REPAIRS: { code: '6400', name: 'Housekeeping & Maintenance' },
-    HOUSEKEEPING: { code: '6400', name: 'Housekeeping & Maintenance' },
-    LICENCES: { code: '6400', name: 'Housekeeping & Maintenance' },
-    ADMIN: { code: '6400', name: 'Housekeeping & Maintenance' },
-    PETTY_CASH_TRANSFER: { code: '1020', name: 'Petty Cash Imprest Float' },
-  };
-
-  const expAccount = expenseAccountMap[params.category] || { code: '6400', name: 'Housekeeping & Maintenance' };
-  const paymentCode = params.paymentAccountCode || '1010';
-  const paymentAccountName =
-    paymentCode === '1030'
-      ? 'HDFC Business Bank Account'
-      : paymentCode === '2200'
-      ? 'Accounts Payable (Suppliers)'
-      : 'Cash in Hand (Sales Drawer)';
-
-  const dailyExpRecord: DailyExpense = {
-    id,
-    branchId: cleanOutlet,
-    category: params.category,
-    description: String(params.description || '').trim(),
-    payee: String(params.payee || 'Payee').trim(),
-    amountPaise,
-    sourceRef: params.sourceRef || id,
-    approvedBy: params.approvedBy,
-    createdAt: nowIso,
-  };
-
-  return adapter.runTransaction(async (tx) => {
-    // Balanced Journal Entry
-    const journalId = `je_exp_${id}`;
-    const journal = createBalancedJournalEntry({
-      id: journalId,
-      branchId: cleanOutlet,
-      referenceId: id,
-      narration: `Expense (${params.category}): ${params.description} - Paid to ${params.payee}`,
-      postedBy: params.approvedBy,
-      lines: [
-        {
-          accountCode: expAccount.code,
-          accountName: expAccount.name,
-          debitPaise: amountPaise,
-          creditPaise: 0,
-        },
-        {
-          accountCode: paymentCode,
-          accountName: paymentAccountName,
-          debitPaise: 0,
-          creditPaise: amountPaise,
-        },
-      ],
-    });
-
-    tx.create(C.dailyExpenses, id, { ...dailyExpRecord, outletId: cleanOutlet });
-    tx.create(C.journalEntries, journal.id, { ...journal, outletId: cleanOutlet });
-    return dailyExpRecord;
-  });
-}
-
-/**
- * Record Capital Contribution, Partner Capital, Business Loan, or Owner Drawing.
- */
-export async function recordInvestmentTransaction(
-  adapter: PbosPersistenceAdapter,
-  params: InvestmentCreateParams
-): Promise<InvestmentRecord> {
-  const cleanOutlet = String(params.outletId || 'valayapatty-main').trim().toLowerCase();
-  const principalPaise = Math.round(Number(params.principalPaise || 0));
-  if (!Number.isSafeInteger(principalPaise) || principalPaise <= 0) {
-    throw new PbosPersistenceError('INVALID_AMOUNT', 'Investment principal must be a positive integer in paise.', 422);
-  }
-
-  const id = `INV-${Date.now()}-${crypto.randomBytes(2).toString('hex').toUpperCase()}`;
-  const nowIso = new Date().toISOString();
-
-  const record: InvestmentRecord = {
-    id,
-    investorName: String(params.investorName || 'Owner').trim(),
-    type: params.type,
-    ownershipPercent: Number(params.ownershipPercent || 0),
-    principalPaise,
-    recoveredPaise: 0,
-    interestRatePercent: Number(params.interestRatePercent || 0),
-    branchId: cleanOutlet,
-    createdAt: nowIso,
-  };
-
-  const depositCode = params.depositAccountCode || '1030';
-  const depositName = depositCode === '1010' ? 'Cash in Hand (Sales Drawer)' : 'HDFC Business Bank Account';
-
-  return adapter.runTransaction(async (tx) => {
-    const journalId = `je_invest_${id}`;
-    let journal: JournalEntry;
-
-    if (params.type === 'OWNER_CAPITAL' || params.type === 'PARTNER_CAPITAL') {
-      journal = createBalancedJournalEntry({
-        id: journalId,
-        branchId: cleanOutlet,
-        referenceId: id,
-        narration: `Capital Contribution from ${record.investorName}`,
-        postedBy: params.postedByUid,
-        lines: [
-          { accountCode: depositCode, accountName: depositName, debitPaise: principalPaise, creditPaise: 0 },
-          { accountCode: '3000', accountName: 'Owner & Partner Capital', debitPaise: 0, creditPaise: principalPaise },
-        ],
-      });
-    } else if (params.type === 'BUSINESS_LOAN') {
-      journal = createBalancedJournalEntry({
-        id: journalId,
-        branchId: cleanOutlet,
-        referenceId: id,
-        narration: `Business Loan from ${record.investorName}`,
-        postedBy: params.postedByUid,
-        lines: [
-          { accountCode: depositCode, accountName: depositName, debitPaise: principalPaise, creditPaise: 0 },
-          { accountCode: '2300', accountName: 'Business Loans Payable', debitPaise: 0, creditPaise: principalPaise },
-        ],
-      });
-    } else {
-      journal = createBalancedJournalEntry({
-        id: journalId,
-        branchId: cleanOutlet,
-        referenceId: id,
-        narration: `Rental Deposit for Premises`,
-        postedBy: params.postedByUid,
-        lines: [
-          { accountCode: '1500', accountName: 'Fixed Assets & Equipment', debitPaise: principalPaise, creditPaise: 0 },
-          { accountCode: depositCode, accountName: depositName, debitPaise: 0, creditPaise: principalPaise },
-        ],
-      });
-    }
-
-    tx.create(C.investments, id, { ...record, outletId: cleanOutlet });
-    tx.create(C.journalEntries, journal.id, { ...journal, outletId: cleanOutlet });
-    return record;
-  });
-}
-
-/**
- * Fetch authoritative General Ledger & Chart of Accounts summary with real running balances.
- */
+import { DEFAULT_CHART_OF_ACCOUNTS, computeTrialBalance } from '../domain/pos/engines/accountingEngine.ts';
+import type { JournalEntry } from '../domain/pos/types/domain.ts';
+export interface ScopedFinancialStatementsFilter extends FinanceContext { startDate?: string; endDate?: string }
 export async function getGeneralLedger(
   adapter: PbosPersistenceAdapter,
-  filter: FinancialStatementsFilter
+  filter: ScopedFinancialStatementsFilter
 ) {
-  const cleanOutlet = filter.outletId ? String(filter.outletId).trim().toLowerCase() : undefined;
+  assertFinanceScope(filter, ['owner','manager','accountant']);
+  const cleanOutlet = filter.outletId;
   const journalDocs = await adapter.queryDocs<JournalEntry>(
     C.journalEntries,
     cleanOutlet && cleanOutlet !== 'all' ? { field: 'outletId', value: cleanOutlet } : undefined
   );
 
-  let entries = journalDocs.map((d) => d.data);
+  let entries = journalDocs.map((d) => d.data).filter(e => sameScope(e, filter));
   if (filter.startDate) {
     entries = entries.filter((e) => e.date >= filter.startDate!);
   }
@@ -409,7 +100,7 @@ export async function getGeneralLedger(
  */
 export async function getFinancialStatements(
   adapter: PbosPersistenceAdapter,
-  filter: FinancialStatementsFilter
+  filter: ScopedFinancialStatementsFilter
 ) {
   const gl = await getGeneralLedger(adapter, filter);
   const accountsByCode = new Map(gl.accounts.map((a) => [a.code, a]));
@@ -419,7 +110,7 @@ export async function getFinancialStatements(
   const getCredit = (code: string) => accountsByCode.get(code)?.creditPaise ?? 0;
 
   // 1. Profit and Loss Statement
-  const revenuePaise = getCredit('4000') - getDebit('4000');
+  const revenuePaise = getCredit('4000') - getDebit('4000') + getCredit('4900') - getDebit('4900');
   const cogsPaise = getDebit('5000') - getCredit('5000');
   const wastageLossPaise = getDebit('5100') - getCredit('5100');
   const totalCogsPaise = cogsPaise + wastageLossPaise;
@@ -428,7 +119,7 @@ export async function getFinancialStatements(
   const salariesPaise = getDebit('6100') - getCredit('6100');
   const rentPaise = getDebit('6200') - getCredit('6200');
   const utilitiesPaise = getDebit('6300') - getCredit('6300');
-  const maintenancePaise = getDebit('6400') - getCredit('6400');
+  const maintenancePaise = getDebit('6400') - getCredit('6400') + getDebit('6700') - getCredit('6700');
   const marketingPaise = getDebit('6500') - getCredit('6500');
   const depreciationPaise = getDebit('6600') - getCredit('6600');
   const shortagePaise = getDebit('6900') - getCredit('6900');
@@ -541,153 +232,35 @@ export async function getFinancialStatements(
   };
 }
 
-/**
- * GST Register and Statutory Preparation Reports (GSTR-1 and GSTR-3B).
- */
-export async function getGstComplianceReport(
-  adapter: PbosPersistenceAdapter,
-  filter: FinancialStatementsFilter
-) {
-  const cleanOutlet = filter.outletId && filter.outletId !== 'all' ? String(filter.outletId).trim().toLowerCase() : undefined;
-  const gstDocs = await adapter.queryDocs<any>(
-    C.gstRegisters,
-    cleanOutlet ? { field: 'outletId', value: cleanOutlet } : undefined
-  );
 
-  let rows = gstDocs.map((d) => d.data);
-  if (filter.startDate) {
-    rows = rows.filter((r) => r.createdAt >= filter.startDate!);
-  }
-  if (filter.endDate) {
-    rows = rows.filter((r) => r.createdAt <= filter.endDate!);
-  }
-  rows.sort((a, b) => Date.parse(a.createdAt || '') - Date.parse(b.createdAt || ''));
-
-  let totalTaxablePaise = 0;
-  let totalCgstPaise = 0;
-  let totalSgstPaise = 0;
-  let totalIgstPaise = 0;
-  let totalInvoicePaise = 0;
-  let totalCreditNotesPaise = 0;
-
-  const hsnSummaryMap = new Map<
-    string,
-    { hsn: string; description: string; taxablePaise: number; cgstPaise: number; sgstPaise: number; igstPaise: number; totalPaise: number; invoiceCount: number }
-  >();
-
-  // Default hospitality HSN
-  const defaultHsn = '2106'; // Food and non-alcoholic traditional beverages
-  hsnSummaryMap.set(defaultHsn, {
-    hsn: defaultHsn,
-    description: 'Traditional Prepared Food & Beverages (Paanagam, Tea, Coffee, Snacks)',
-    taxablePaise: 0,
-    cgstPaise: 0,
-    sgstPaise: 0,
-    igstPaise: 0,
-    totalPaise: 0,
-    invoiceCount: 0,
-  });
-
-  for (const row of rows) {
-    const isCreditNote = row.kind === 'credit_note';
-    const sign = isCreditNote ? -1 : 1;
-    const net = Math.abs(row.netPaise || 0) * sign;
-    const tax = Math.abs(row.taxPaise || 0) * sign;
-    const tot = Math.abs(row.totalPaise || 0) * sign;
-
-    totalTaxablePaise += net;
-    totalInvoicePaise += tot;
-    if (isCreditNote) totalCreditNotesPaise += Math.abs(tot);
-
-    const absCgst = Math.round(Math.abs(tax) / 2);
-    const absSgst = Math.abs(tax) - absCgst;
-    const cgst = absCgst * sign;
-    const sgst = absSgst * sign;
-    totalCgstPaise += cgst;
-    totalSgstPaise += sgst;
-
-    const hsnRow = hsnSummaryMap.get(defaultHsn)!;
-    hsnRow.taxablePaise += net;
-    hsnRow.cgstPaise += cgst;
-    hsnRow.sgstPaise += sgst;
-    hsnRow.totalPaise += tot;
-    hsnRow.invoiceCount += 1;
-  }
-
-  const gstr1 = {
-    b2cSmallInvoicesCount: rows.filter((r) => r.kind !== 'credit_note').length,
-    creditNotesCount: rows.filter((r) => r.kind === 'credit_note').length,
-    totalTaxableValuePaise: totalTaxablePaise,
-    totalCgstPaise,
-    totalSgstPaise,
-    totalIgstPaise,
-    totalTaxPaise: totalCgstPaise + totalSgstPaise + totalIgstPaise,
-    totalInvoiceValuePaise: totalInvoicePaise,
-    hsnSummary: Array.from(hsnSummaryMap.values()),
-  };
-
-  const gstr3b = {
-    taxableSuppliesPaise: totalTaxablePaise,
-    igstPayablePaise: totalIgstPaise,
-    cgstPayablePaise: totalCgstPaise,
-    sgstPayablePaise: totalSgstPaise,
-    totalTaxPayablePaise: totalCgstPaise + totalSgstPaise + totalIgstPaise,
-  };
-
-  return {
-    outletId: cleanOutlet || 'all',
-    startDate: filter.startDate || 'All Time',
-    endDate: filter.endDate || new Date().toISOString().slice(0, 10),
-    registers: rows,
-    gstr1,
-    gstr3b,
-  };
+/** Internal GST register summary, not a statutory filing or inferred HSN classification. */
+export async function getGstComplianceReport(a:PbosPersistenceAdapter,c:ScopedFinancialStatementsFilter) {
+ assertFinanceScope(c,['owner','manager','accountant']);
+ const fail=():never=>{throw new PbosPersistenceError('GST_RECONCILIATION_REQUIRED','Recorded GST components require reconciliation.',409);};
+ const validDate=(x:string)=>/^\d{4}-\d{2}-\d{2}$/.test(x)&&Number.isFinite(Date.parse(x))&&new Date(x).toISOString().slice(0,10)===x;
+ if((c.startDate&&!validDate(c.startDate))||(c.endDate&&!validDate(c.endDate))||(c.startDate&&c.endDate&&c.startDate>c.endDate))throw new PbosPersistenceError('INVALID_PERIOD','Invalid GST reporting period.',422);
+ const rows=(await a.queryDocs<any>(C.gstRegisters,{field:'outletId',value:c.outletId})).map(x=>x.data).filter(x=>sameScope(x,c));
+ const registers=rows.filter(x=>{if(typeof x.createdAt!=='string'||!Number.isFinite(Date.parse(x.createdAt)))fail();const day=new Date(Date.parse(x.createdAt)+19800000).toISOString().slice(0,10);return (!c.startDate||day>=c.startDate)&&(!c.endDate||day<=c.endDate);});
+ let net=0n,cgst=0n,sgst=0n,total=0n,invoices=0,credits=0;
+ for(const x of registers){
+  if(!['invoice','credit_note'].includes(x.kind)||![x.netPaise,x.taxPaise,x.totalPaise,x.cgstPaise,x.sgstPaise].every(Number.isSafeInteger))fail();
+  const n=BigInt(x.netPaise),t=BigInt(x.taxPaise),v=BigInt(x.totalPaise),cg=BigInt(x.cgstPaise),sg=BigInt(x.sgstPaise);
+  if(n+t!==v||cg+sg!==t||(x.kind==='invoice'?[n,t,v,cg,sg].some(y=>y<0n):[n,t,v,cg,sg].some(y=>y>0n)))fail();
+  if(x.kind==='invoice')invoices++;else credits++;
+  net+=n;cgst+=cg;sgst+=sg;total+=v;
+ }
+ registers.sort((x,y)=>x.createdAt.localeCompare(y.createdAt));
+ const gstr1={invoiceCount:invoices,creditNotesCount:credits,totalTaxableValuePaise:safeInteger(net),totalCgstPaise:safeInteger(cgst),totalSgstPaise:safeInteger(sgst),totalTaxPaise:safeInteger(cgst+sgst),totalInvoiceValuePaise:safeInteger(total),hsnSummary:[],classificationStatus:'UNVERIFIED' as const};
+ return {outletId:c.outletId,orgId:c.orgId,registers,gstr1,gstr3b:{taxableSuppliesPaise:gstr1.totalTaxableValuePaise,cgstPayablePaise:gstr1.totalCgstPaise,sgstPayablePaise:gstr1.totalSgstPaise,totalTaxPayablePaise:gstr1.totalTaxPaise},filingReady:false};
 }
 
-/**
- * Format CSV export string for any PBOS finance report.
- */
-export function generateFinanceCsvExport(type: 'gstr1' | 'trial_balance' | 'expenses' | 'general_ledger', data: any): string {
-  if (type === 'gstr1') {
-    const lines = [
-      `Invoice Number,Date,Kind,Taxable Value (INR),CGST (INR),SGST (INR),Total Value (INR)`,
-    ];
-    for (const r of data.registers || []) {
-      const isCredit = r.kind === 'credit_note';
-      const sign = isCredit ? -1 : 1;
-      const net = (Math.abs(r.netPaise || 0) * sign) / 100;
-      const tax = (Math.abs(r.taxPaise || 0) * sign) / 100;
-      const cgst = (tax / 2).toFixed(2);
-      const sgst = (tax / 2).toFixed(2);
-      const tot = (Math.abs(r.totalPaise || 0) * sign) / 100;
-      lines.push(`${r.billNumber || r.billId},${(r.createdAt || '').slice(0, 10)},${r.kind || 'invoice'},${net.toFixed(2)},${cgst},${sgst},${tot.toFixed(2)}`);
-    }
-    return lines.join('\n');
-  }
-
-  if (type === 'trial_balance') {
-    const lines = [`Account Code,Account Name,Debit (INR),Credit (INR)`];
-    for (const r of data.trialBalance?.rows || []) {
-      lines.push(`${r.code},"${r.name}",${(r.debitPaise / 100).toFixed(2)},${(r.creditPaise / 100).toFixed(2)}`);
-    }
-    lines.push(`TOTAL,Total Balance,${((data.trialBalance?.totalDebitPaise || 0) / 100).toFixed(2)},${((data.trialBalance?.totalCreditPaise || 0) / 100).toFixed(2)}`);
-    return lines.join('\n');
-  }
-
-  if (type === 'expenses') {
-    const lines = [`Expense ID,Date,Category,Payee,Description,Amount (INR),Approved By`];
-    for (const e of data.expenses || []) {
-      lines.push(`${e.id},${(e.createdAt || '').slice(0, 10)},${e.category},"${e.payee}","${e.description}",${((e.amountPaise || 0) / 100).toFixed(2)},${e.approvedBy}`);
-    }
-    return lines.join('\n');
-  }
-
-  // general_ledger
-  const lines = [`Date,Entry ID,Reference,Narration,Account Code,Account Name,Debit (INR),Credit (INR),Posted By`];
-  for (const je of data.journalEntries || []) {
-    for (const line of je.lines || []) {
-      lines.push(`${(je.date || '').slice(0, 10)},${je.id},${je.referenceId},"${je.narration.replace(/"/g, '""')}",${line.accountCode},"${line.accountName}",${(line.debitPaise / 100).toFixed(2)},${(line.creditPaise / 100).toFixed(2)},${je.postedBy}`);
-    }
-  }
-  return lines.join('\n');
+/** CSV export of already authorized report data. Monetary cells are exact signed paise. */
+export function generateFinanceCsvExport(type:'gstr1'|'trial_balance'|'expenses'|'general_ledger',data:any):string {
+ const cell=(v:unknown)=>{let t=String(v??'');if(/^[\s]*[=+\-@]/.test(t))t="'"+t;return /[",\r\n]/.test(t)?'"'+t.replace(/"/g,'""')+'"':t;};
+ const money=(v:number)=>{if(!Number.isSafeInteger(v))throw new PbosPersistenceError('INVALID_PAISE','Export requires exact integer paise.',422);const n=BigInt(v),a=n<0n?-n:n;return (n<0n?'-':'')+String(a/100n)+'.'+String(a%100n).padStart(2,'0');};
+ const line=(...v:string[])=>v.join(',');
+ if(type==='gstr1')return ['Invoice Number,Date,Kind,Taxable Value (INR),CGST (INR),SGST (INR),Total Value (INR)',...data.registers.map((r:any)=>line(cell(r.billNumber||r.billId),cell(r.createdAt),cell(r.kind),money(r.netPaise),money(r.cgstPaise),money(r.sgstPaise),money(r.totalPaise)))].join('\n');
+ if(type==='trial_balance')return ['Account Code,Account Name,Debit (INR),Credit (INR)',...data.trialBalance.rows.map((r:any)=>line(cell(r.code),cell(r.name),money(r.debitPaise),money(r.creditPaise))),line('TOTAL','Total Balance',money(data.trialBalance.totalDebitPaise),money(data.trialBalance.totalCreditPaise))].join('\n');
+ if(type==='expenses')return ['Expense ID,Date,Category,Payee,Description,Amount (INR),Approved By',...(data.expenses||data.dailyExpenses||[]).map((r:any)=>line(cell(r.id),cell(r.businessDate||r.createdAt),cell(r.category),cell(r.payee),cell(r.description),money(r.amountPaise),cell(r.approvedBy)))].join('\n');
+ return ['Date,Entry ID,Reference,Narration,Account Code,Account Name,Debit (INR),Credit (INR),Posted By',...data.journalEntries.flatMap((j:any)=>j.lines.map((l:any)=>line(cell(j.date),cell(j.id),cell(j.referenceId),cell(j.narration),cell(l.accountCode),cell(l.accountName),money(l.debitPaise),money(l.creditPaise),cell(j.postedBy))))].join('\n');
 }

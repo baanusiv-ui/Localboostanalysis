@@ -1,3 +1,4 @@
+import { counterCashPayment, parseCounterRupees } from '../../domain/pos/utils/counterCash';
 import React, { useMemo, useState } from 'react';
 import {
   Banknote,
@@ -23,6 +24,7 @@ import {
   buildReceiptPdfDocument,
   calculatePosTotals,
   CartLineInput,
+  formatWhatsAppReceiptText,
   resolveUnitPriceForSize,
 } from '../../domain/pos/engines/posEngine';
 import {
@@ -35,18 +37,9 @@ import {
   ReceiptLanguage,
   ReturnRefundRecord,
   Sale,
-  ThermalAutoCutMode,
-  ThermalConnectionType,
-  ThermalUsbBaudRate,
   WhatsAppOutboxItem,
 } from '../../domain/pos/types/domain';
 import { formatINR, normalizeIndianPhone } from '../../domain/pos/utils/formatters';
-import {
-  clampFeedLines,
-  clampPrintDensity,
-  renderThermalSlipPreviewText,
-  thermalPrinter,
-} from '../../lib/thermal-printer';
 
 export const OriginalPosBilling: React.FC<{ bindings: ReturnType<typeof useCanonicalPos> & PosWorkspaceView }> = ({ bindings }) => {
   const {
@@ -95,6 +88,7 @@ export const OriginalPosBilling: React.FC<{ bindings: ReturnType<typeof useCanon
   const [lines, setLines] = useState<CartLineInput[]>([]);
   const [discountPercent, setDiscountPercent] = useState(0);
   const [paymentMode, setPaymentMode] = useState<'CASH' | 'UPI' | 'CARD' | 'SPLIT'>('UPI');
+  const [cashReceived,setCashReceived]=useState('');
   const [cashSplitRupees, setCashSplitRupees] = useState('');
   const [upiSplitRupees, setUpiSplitRupees] = useState('');
   const [modifierProduct, setModifierProduct] = useState<Product | null>(null);
@@ -122,11 +116,6 @@ export const OriginalPosBilling: React.FC<{ bindings: ReturnType<typeof useCanon
   const [consentChecked, setConsentChecked] = useState(false);
   const [receiptLang, setReceiptLang] = useState<ReceiptLanguage>('bilingual');
   const [waFormat, setWaFormat] = useState<'TEXT' | 'PDF' | 'LINK' | 'TEMPLATE'>('TEXT');
-  const [thermalPrintStatus, setThermalPrintStatus] = useState<{
-    ok: boolean;
-    detail: string;
-    canFallbackBrowser?: boolean;
-  } | null>(null);
   const [waResult, setWaResult] = useState<{
     status: string;
     detail: string;
@@ -340,16 +329,16 @@ export const OriginalPosBilling: React.FC<{ bindings: ReturnType<typeof useCanon
     }
 
     let splits: PaymentSplit[] = [];
-    if (isQuickCash) {
-      splits = [{ method: 'CASH', amountPaise: totals.totalPaise }];
-    } else if (paymentMode === 'SPLIT') {
-      const cashP = Math.round((Number(cashSplitRupees) || 0) * 100);
-      const upiP = Math.round((Number(upiSplitRupees) || 0) * 100);
-      if (cashP > 0) splits.push({ method: 'CASH', amountPaise: cashP });
-      if (upiP > 0) splits.push({ method: 'UPI', amountPaise: upiP });
-    } else {
-      splits = [{ method: paymentMode, amountPaise: totals.totalPaise }];
-    }
+    let cashReceivedPaise:number|undefined;
+    try {
+      if(isQuickCash||paymentMode==='CASH'){
+        cashReceivedPaise=cashReceived.trim()?parseCounterRupees(cashReceived):totals.totalPaise;
+        splits=counterCashPayment(totals.totalPaise,0,cashReceivedPaise).splits;
+      }else if(paymentMode==='SPLIT'){
+        cashReceivedPaise=parseCounterRupees(cashSplitRupees||'0');
+        splits=counterCashPayment(totals.totalPaise,parseCounterRupees(upiSplitRupees||'0'),cashReceivedPaise).splits;
+      }else if(totals.totalPaise>0) splits=[{method:paymentMode,amountPaise:totals.totalPaise}];
+    }catch(err:any){setError(err.message);setSubmitting(false);return;}
 
     const txId = `pos_${crypto.randomUUID()}`;
     const res = await completePosSale({
@@ -358,6 +347,7 @@ export const OriginalPosBilling: React.FC<{ bindings: ReturnType<typeof useCanon
       tableNumber: orderType === 'DINE_IN' ? tableNumber : undefined,
       discountPercent,
       splits,
+      cashReceivedPaise,
       txId,
       heldBillId,
     });
@@ -369,16 +359,16 @@ export const OriginalPosBilling: React.FC<{ bindings: ReturnType<typeof useCanon
       return;
     }
 
+    setCashReceived('');setCashSplitRupees('');setUpiSplitRupees('');
     setCompletedSale(res.sale);
     setHeldBillId(undefined);
     setWaResult(null);
-    setThermalPrintStatus(null);
     setCustomerPhoneInput('');
     setConsentChecked(false);
     setLines([]);
     setDiscountPercent(0);
     if (opts?.autoPrint || receiptPrinterConfig.autoPrintOnSale) {
-      void handlePrintReceipt(res.sale);
+      handlePrintReceipt(res.sale);
     }
   };
 
@@ -403,25 +393,46 @@ export const OriginalPosBilling: React.FC<{ bindings: ReturnType<typeof useCanon
       img.src = '/src/assets/images/paanagam_brand_logo_1795600408911.jpg';
     });
 
-  const handlePrintReceipt = async (sale: Sale, allowBrowserFallback = false) => {
-    setThermalPrintStatus({ ok: true, detail: 'Sending receipt slip to thermal printer...' });
-    const result = await thermalPrinter.printSaleReceipt(sale, receiptPrinterConfig, receiptLang, {
-      allowBrowserFallback,
-    });
-    if (result.ok) {
-      setThermalPrintStatus({
-        ok: true,
-        detail: result.fallbackUsed
-          ? `Printed via browser thermal fallback (${receiptPrinterConfig.paperWidthMm}mm). Hardware note: ${result.error || 'no direct printer connected'}`
-          : `Receipt slip printed via ${result.transportUsed} (${result.deviceName} · ${result.bytesWritten} bytes · Density ${clampPrintDensity(receiptPrinterConfig.printDensity ?? 4)}/8 · Auto-cut ${receiptPrinterConfig.autoCut !== false ? receiptPrinterConfig.autoCutMode || 'PARTIAL' : 'OFF'}).`,
-      });
-    } else {
-      setThermalPrintStatus({
-        ok: false,
-        detail: result.error || 'Thermal printer not connected.',
-        canFallbackBrowser: receiptPrinterConfig.connectionType !== 'BROWSER_PRINT',
-      });
-    }
+  const handlePrintReceipt = (sale: Sale) => {
+    const rawBody = formatWhatsAppReceiptText(sale, receiptLang);
+    const headerLines = [
+      receiptPrinterConfig.headerEnglish,
+      receiptPrinterConfig.headerTamil,
+      receiptPrinterConfig.gstin ? `GSTIN: ${receiptPrinterConfig.gstin}` : '',
+      '--------------------------------',
+    ]
+      .filter(Boolean)
+      .join('\n');
+    const footerLines = [
+      '--------------------------------',
+      receiptPrinterConfig.footerNote,
+    ]
+      .filter(Boolean)
+      .join('\n');
+    const fullText = `${headerLines}\n${rawBody}\n${footerLines}`;
+    const widthCss = receiptPrinterConfig.paperWidthMm === 58 ? '58mm' : '80mm';
+
+    const iframe = document.createElement('iframe');
+    iframe.style.position = 'fixed';
+    iframe.style.right = '0';
+    iframe.style.bottom = '0';
+    iframe.style.width = '0';
+    iframe.style.height = '0';
+    iframe.style.border = '0';
+    iframe.setAttribute('aria-hidden', 'true');
+    iframe.srcdoc = `<!doctype html><html><body style="font-family:monospace;white-space:pre-wrap;padding:8px;font-size:11px;width:${widthCss};margin:0;">${fullText
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')}</body></html>`;
+    document.body.appendChild(iframe);
+    iframe.onload = () => {
+      try {
+        iframe.contentWindow?.focus();
+        iframe.contentWindow?.print();
+      } finally {
+        setTimeout(() => iframe.remove(), 1500);
+      }
+    };
   };
 
   const handleDownloadPdf = async (sale: Sale) => {
@@ -433,7 +444,7 @@ export const OriginalPosBilling: React.FC<{ bindings: ReturnType<typeof useCanon
   const handleSendWhatsApp = async (alsoPrint = false) => {
     if (!completedSale) return;
     if (alsoPrint) {
-      await handlePrintReceipt(completedSale);
+      handlePrintReceipt(completedSale);
     }
     const phoneCheck = normalizeIndianPhone(customerPhoneInput);
     if (!phoneCheck.valid) {
@@ -539,7 +550,7 @@ export const OriginalPosBilling: React.FC<{ bindings: ReturnType<typeof useCanon
             className="min-h-[44px] px-3 py-2 rounded-xl bg-white dark:bg-[#1D1716] border border-[#E6DDD0] dark:border-[#2E2422] text-xs font-semibold flex items-center gap-1.5 hover:border-[#6B1D2F]"
           >
             <Settings2 className="w-3.5 h-3.5 text-[#1E4D3B] dark:text-[#6EE7B7]" />
-            Printer ({receiptPrinterConfig.connectionType === 'USB_SERIAL' ? 'USB' : receiptPrinterConfig.connectionType === 'BLUETOOTH_CLASSIC' ? 'BT' : 'Web'} · {receiptPrinterConfig.paperWidthMm}mm)
+            Printer ({receiptPrinterConfig.paperWidthMm}mm)
           </button>
         </div>
 
@@ -852,11 +863,13 @@ export const OriginalPosBilling: React.FC<{ bindings: ReturnType<typeof useCanon
             ))}
           </div>
 
+          {paymentMode==='CASH'&&<label className="block text-xs">Cash received ₹<input type="text" inputMode="decimal" value={cashReceived} onChange={e=>setCashReceived(e.target.value)} placeholder="Exact cash if blank" className="rounded-lg border p-2 w-full"/></label>}
+          {(paymentMode==='CASH'||paymentMode==='SPLIT')&&<p className="text-sm">{(()=>{try{return 'Change to return: '+formatINR(counterCashPayment(totals.totalPaise,paymentMode==='SPLIT'?parseCounterRupees(upiSplitRupees||'0'):0,paymentMode==='SPLIT'?parseCounterRupees(cashSplitRupees||'0'):cashReceived.trim()?parseCounterRupees(cashReceived):totals.totalPaise).changePaise);}catch{return 'Enter valid payment amounts';}})()}</p>}
           {paymentMode === 'SPLIT' && (
             <div className="grid grid-cols-2 gap-2 text-xs">
               <input
                 type="number"
-                placeholder="Cash ₹"
+                placeholder="Cash received ₹"
                 value={cashSplitRupees}
                 onChange={(e) => setCashSplitRupees(e.target.value)}
                 className="rounded-lg border border-[#E6DDD0] dark:border-[#2E2422] bg-[#FAF6F0] dark:bg-[#261E1D] px-2.5 py-2 font-mono-tabular"
@@ -1148,29 +1161,8 @@ export const OriginalPosBilling: React.FC<{ bindings: ReturnType<typeof useCanon
 
             {/* Live Receipt Preview */}
             <pre className="p-3.5 rounded-xl bg-[#FAF6F0] dark:bg-[#141010] border border-[#E6DDD0] dark:border-[#2E2422] text-xs font-mono-tabular whitespace-pre-wrap max-h-48 overflow-y-auto">
-              {renderThermalSlipPreviewText(completedSale, receiptPrinterConfig, receiptLang)}
+              {formatWhatsAppReceiptText(completedSale, receiptLang)}
             </pre>
-
-            {thermalPrintStatus && (
-              <div
-                className={`p-3 rounded-lg border text-xs flex flex-wrap items-center justify-between gap-2 ${
-                  thermalPrintStatus.ok
-                    ? 'bg-emerald-50 dark:bg-emerald-950/30 border-emerald-200 text-emerald-900 dark:text-emerald-200'
-                    : 'bg-amber-50 dark:bg-amber-950/30 border-amber-300 text-amber-950 dark:text-amber-200'
-                }`}
-              >
-                <span>{thermalPrintStatus.detail}</span>
-                {thermalPrintStatus.canFallbackBrowser && (
-                  <button
-                    type="button"
-                    onClick={() => void handlePrintReceipt(completedSale, true)}
-                    className="px-2.5 py-1 rounded-md border border-amber-400 bg-white text-amber-950 font-semibold whitespace-nowrap shrink-0 cursor-pointer"
-                  >
-                    Use Browser Print Fallback
-                  </button>
-                )}
-              </div>
-            )}
 
             {waResult && (
               <div className="p-3 rounded-lg bg-white dark:bg-[#261E1D] border border-[#D99B26]/50 text-xs">
@@ -1182,10 +1174,10 @@ export const OriginalPosBilling: React.FC<{ bindings: ReturnType<typeof useCanon
             {/* Exact 5 Receipt Actions */}
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
               <button
-                onClick={() => void handlePrintReceipt(completedSale)}
+                onClick={() => handlePrintReceipt(completedSale)}
                 className="py-2.5 px-3 rounded-xl border border-[#E6DDD0] dark:border-[#2E2422] text-xs font-semibold flex items-center justify-center gap-1.5"
               >
-                <Printer className="w-4 h-4" /> Print Thermal Slip
+                <Printer className="w-4 h-4" /> Print Receipt
               </button>
               <button
                 onClick={() => handleDownloadPdf(completedSale)}
@@ -1218,7 +1210,7 @@ export const OriginalPosBilling: React.FC<{ bindings: ReturnType<typeof useCanon
 
       {/* Returns & Refunds Modal */}
       {showRefundModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 overflow-y-auto">
+        <div role="dialog" aria-label="Returns and refunds" className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 overflow-y-auto">
           <div className="max-w-lg w-full rounded-2xl bg-white dark:bg-[#1D1716] border border-[#E6DDD0] dark:border-[#2E2422] p-6 space-y-4">
             <div className="flex items-center justify-between">
               <h3 className="text-base font-bold">POS Returns & Refunds (Stock + GL Reversal)</h3>
@@ -1228,8 +1220,8 @@ export const OriginalPosBilling: React.FC<{ bindings: ReturnType<typeof useCanon
             </div>
             <form onSubmit={handleProcessRefund} className="space-y-3 text-xs">
               <div>
-                <label className="block font-semibold text-[#6B5D57] mb-1">Select Paid Bill</label>
-                <select
+                <label htmlFor="refund-paid-bill" className="block font-semibold text-[#6B5D57] mb-1">Select Paid Bill</label>
+                <select id="refund-paid-bill"
                   value={refundSaleId}
                   onChange={(e) => setRefundSaleId(e.target.value)}
                   className="w-full rounded-lg border border-[#E6DDD0] dark:border-[#2E2422] bg-[#FAF6F0] dark:bg-[#261E1D] px-3 py-2 font-mono-tabular"
@@ -1311,34 +1303,6 @@ export const OriginalPosBilling: React.FC<{ bindings: ReturnType<typeof useCanon
                 <X className="w-4 h-4" />
               </button>
             </div>
-            <div className="grid grid-cols-3 gap-1.5 p-1 rounded-lg bg-[#FAF6F0] dark:bg-[#261E1D] border border-[#E6DDD0] dark:border-[#2E2422]">
-              {(
-                [
-                  { id: 'BLUETOOTH_CLASSIC', label: 'Bluetooth Classic' },
-                  { id: 'USB_SERIAL', label: 'USB Serial' },
-                  { id: 'BROWSER_PRINT', label: 'Browser Print' },
-                ] as { id: ThermalConnectionType; label: string }[]
-              ).map((opt) => (
-                <button
-                  key={opt.id}
-                  type="button"
-                  onClick={() =>
-                    setPrinterForm({
-                      ...printerForm,
-                      connectionType: opt.id,
-                      kickCashDrawer: opt.id === 'BROWSER_PRINT' ? false : printerForm.kickCashDrawer,
-                    })
-                  }
-                  className={`py-2 px-2 rounded-md text-xs font-semibold transition-colors cursor-pointer ${
-                    printerForm.connectionType === opt.id
-                      ? 'bg-[#1E4D3B] text-white'
-                      : 'text-[#6B5D57] dark:text-[#B6A9A2]'
-                  }`}
-                >
-                  {opt.label}
-                </button>
-              ))}
-            </div>
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <label className="block font-semibold text-[#6B5D57] mb-1">Printer Name</label>
@@ -1363,102 +1327,6 @@ export const OriginalPosBilling: React.FC<{ bindings: ReturnType<typeof useCanon
                   <option value={80}>80mm Standard Thermal</option>
                   <option value={58}>58mm Compact Thermal</option>
                 </select>
-              </div>
-            </div>
-            {printerForm.connectionType === 'BLUETOOTH_CLASSIC' && (
-              <div>
-                <label className="block font-semibold text-[#6B5D57] mb-1">Bluetooth MAC Address (SPP)</label>
-                <input
-                  value={printerForm.bluetoothDeviceAddress || ''}
-                  onChange={(e) =>
-                    setPrinterForm({
-                      ...printerForm,
-                      bluetoothDeviceAddress: e.target.value.toUpperCase(),
-                    })
-                  }
-                  placeholder="DC:0D:30:8A:1F:44"
-                  className="w-full rounded-lg border border-[#E6DDD0] dark:border-[#2E2422] bg-[#FAF6F0] dark:bg-[#261E1D] px-2.5 py-2 font-mono-tabular"
-                />
-              </div>
-            )}
-            {printerForm.connectionType === 'USB_SERIAL' && (
-              <div>
-                <label className="block font-semibold text-[#6B5D57] mb-1">USB Serial Baud Rate</label>
-                <select
-                  value={printerForm.usbBaudRate || 9600}
-                  onChange={(e) =>
-                    setPrinterForm({
-                      ...printerForm,
-                      usbBaudRate: Number(e.target.value) as ThermalUsbBaudRate,
-                    })
-                  }
-                  className="w-full rounded-lg border border-[#E6DDD0] dark:border-[#2E2422] bg-[#FAF6F0] dark:bg-[#261E1D] px-2.5 py-2 font-mono-tabular"
-                >
-                  {[9600, 19200, 38400, 57600, 115200].map((b) => (
-                    <option key={b} value={b}>
-                      {b} bps
-                    </option>
-                  ))}
-                </select>
-              </div>
-            )}
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className="block font-semibold text-[#6B5D57] mb-1">
-                  Print Density ({clampPrintDensity(printerForm.printDensity ?? 4)} / 8)
-                </label>
-                <input
-                  type="range"
-                  min={1}
-                  max={8}
-                  value={clampPrintDensity(printerForm.printDensity ?? 4)}
-                  onChange={(e) =>
-                    setPrinterForm({
-                      ...printerForm,
-                      printDensity: clampPrintDensity(e.target.value),
-                    })
-                  }
-                  className="w-full accent-[#1E4D3B]"
-                />
-              </div>
-              <div>
-                <label className="block font-semibold text-[#6B5D57] mb-1">Auto-Cut Mode</label>
-                <div className="flex items-center gap-2">
-                  <select
-                    value={printerForm.autoCut === false ? 'OFF' : printerForm.autoCutMode || 'PARTIAL'}
-                    onChange={(e) => {
-                      const val = e.target.value;
-                      if (val === 'OFF') {
-                        setPrinterForm({ ...printerForm, autoCut: false });
-                      } else {
-                        setPrinterForm({
-                          ...printerForm,
-                          autoCut: true,
-                          autoCutMode: val as ThermalAutoCutMode,
-                        });
-                      }
-                    }}
-                    className="flex-1 rounded-lg border border-[#E6DDD0] dark:border-[#2E2422] bg-[#FAF6F0] dark:bg-[#261E1D] px-2.5 py-2"
-                  >
-                    <option value="PARTIAL">Partial Cut</option>
-                    <option value="FULL">Full Cut</option>
-                    <option value="OFF">Disabled (Manual Tear)</option>
-                  </select>
-                  <input
-                    type="number"
-                    min={0}
-                    max={8}
-                    title="Feed lines before cut"
-                    value={clampFeedLines(printerForm.feedLinesBeforeCut ?? 3)}
-                    onChange={(e) =>
-                      setPrinterForm({
-                        ...printerForm,
-                        feedLinesBeforeCut: clampFeedLines(e.target.value),
-                      })
-                    }
-                    className="w-14 rounded-lg border border-[#E6DDD0] dark:border-[#2E2422] bg-[#FAF6F0] dark:bg-[#261E1D] px-2 py-2 font-mono-tabular text-center"
-                  />
-                </div>
               </div>
             </div>
             <div className="grid grid-cols-2 gap-3">
@@ -1510,8 +1378,7 @@ export const OriginalPosBilling: React.FC<{ bindings: ReturnType<typeof useCanon
               <label className="flex items-center gap-2 cursor-pointer">
                 <input
                   type="checkbox"
-                  disabled={printerForm.connectionType === 'BROWSER_PRINT'}
-                  checked={printerForm.connectionType !== 'BROWSER_PRINT' && printerForm.kickCashDrawer}
+                  checked={printerForm.kickCashDrawer}
                   onChange={(e) =>
                     setPrinterForm({ ...printerForm, kickCashDrawer: e.target.checked })
                   }
@@ -1524,36 +1391,20 @@ export const OriginalPosBilling: React.FC<{ bindings: ReturnType<typeof useCanon
                 {printerSavedMsg}
               </p>
             )}
-            <div className="flex flex-wrap justify-between gap-2 pt-2">
+            <div className="flex justify-end gap-2 pt-2">
               <button
                 type="button"
-                onClick={async () => {
-                  const res = await thermalPrinter.printTestSlip(printerForm);
-                  setPrinterSavedMsg(
-                    res.ok
-                      ? `Test slip sent via ${res.transportUsed} (${res.bytesWritten} bytes).`
-                      : res.error || 'Thermal test print failed.'
-                  );
-                }}
-                className="px-3.5 py-2 rounded-lg border border-[#E6DDD0] dark:border-[#2E2422] font-semibold"
+                onClick={() => setShowPrinterModal(false)}
+                className="px-4 py-2 rounded-lg border border-[#E6DDD0] dark:border-[#2E2422]"
               >
-                Print Test Slip
+                Close
               </button>
-              <div className="flex gap-2">
-                <button
-                  type="button"
-                  onClick={() => setShowPrinterModal(false)}
-                  className="px-4 py-2 rounded-lg border border-[#E6DDD0] dark:border-[#2E2422]"
-                >
-                  Close
-                </button>
-                <button
-                  type="submit"
-                  className="px-4 py-2 rounded-lg bg-[#1E4D3B] text-white font-semibold"
-                >
-                  Save Printer Config
-                </button>
-              </div>
+              <button
+                type="submit"
+                className="px-4 py-2 rounded-lg bg-[#1E4D3B] text-white font-semibold"
+              >
+                Save Printer Config
+              </button>
             </div>
           </form>
         </div>

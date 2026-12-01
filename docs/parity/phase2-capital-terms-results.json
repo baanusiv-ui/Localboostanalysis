@@ -1,0 +1,61 @@
+{
+  "checkpoint": "Batch B versioned agreement terms",
+  "date": "2026-11-29",
+  "productionReady": false,
+  "parity": {
+    "incomplete": 57,
+    "complete": 2,
+    "total": 59
+  },
+  "source": "baanusiv-ui/paanagam-ai-pos:InvestmentRecord ownershipPercent and interestRatePercent",
+  "implementation": [
+    "src/services/pbos-capital-terms-service.ts",
+    "src/services/pbos-capital-service.ts",
+    "src/components/pos/CanonicalCapitalModule.tsx",
+    "src/components/pos/OriginalInvestmentAssets.tsx"
+  ],
+  "apis": [
+    "POST /api/v1/pbos/finance/capital/terms",
+    "GET /api/v1/pbos/finance/capital"
+  ],
+  "collections": [
+    "pbosInvestments",
+    "pbosCapitalTerms",
+    "pbosInternalEvents"
+  ],
+  "verification": {
+    "existingPbos": {
+      "passed": 31,
+      "log": "phase2-capital-terms-existing.log",
+      "failed": 0
+    },
+    "targetedAndNavigation": {
+      "passed": 77,
+      "log": "phase2-capital-terms-services.log",
+      "failed": 0
+    },
+    "build": "passed",
+    "uiApiNativeFirestore": {
+      "passed": 10,
+      "project": "demo-pbos-ui-acceptance",
+      "log": "phase2-capital-terms-ui.log",
+      "failed": 0
+    },
+    "lint": "passed"
+  },
+  "integrity": [
+    "Immutable approved agreement history and actual source fields",
+    "Explicit integer basis-point precision; unknown terms remain null",
+    "Expected revisions and payload fingerprints reject stale or altered submissions",
+    "Native concurrent terms/principal changes retain both approved values and recovered principal",
+    "No journals, automatic interest due or investment-return forecasts created by metadata approval",
+    "Cashier approval and foreign-record access denied"
+  ],
+  "remaining": [
+    "Verified investment performance and consolidated ownership administration",
+    "Deposit forfeiture, taxable disposals, custody and maintenance integration",
+    "All-channel posting, approved payroll and remaining B-K implementation",
+    "Historical migration, full baseline regression and operational certification"
+  ],
+  "productionOperations": "No live migration, deployment, production records, actual transfers, real messages or paid services"
+}

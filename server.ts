@@ -78,7 +78,6 @@ import { syncRouter } from './src/routes/sync.ts';
 import { dataIntelligenceRouter } from './src/routes/data-intelligence.ts';
 import { competitorInsightsRouter } from './src/routes/competitor-insights.ts';
 import { socialIntelligenceRouter } from './src/routes/social-intelligence.ts';
-import { faloodaPosRouter } from './src/routes/falooda-pos.ts';
 import { ownerDashboardChatRouter } from './src/routes/owner-dashboard-chat.ts';
 import { reviewResponderRouter } from './src/routes/review-responder.ts';
 import { startReviewResponderScheduler } from './src/services/review-responder-service.ts';
@@ -92,6 +91,7 @@ import { digitalGrowthRouter } from './src/routes/digital-growth.ts';
 import { makeCallbackRouter, makeProtectedRouter } from './src/routes/make-automation.ts';
 import { marketingOsCallbackRouter, marketingOsProtectedRouter } from './src/routes/marketing-os.ts';
 import { makeDaily6AmScheduler } from './src/services/make-automation-engine.ts';
+import { startConfiguredWebsiteMonitoring } from './src/services/website-monitoring-runtime.ts';
 import { startMasterUpgradeScheduler } from './src/services/self-healing-service.ts';
 import { normalizeCompetitorVerifiedFields } from './src/services/competitor-insights-agent.ts';
 import { geminiDataAnalyst } from './src/services/gemini-data-analyst.ts';
@@ -197,7 +197,6 @@ app.use('/api/v1', syncRouter);
 app.use('/api/v1', dataIntelligenceRouter);
 app.use('/api/v1', competitorInsightsRouter);
 app.use('/api/v1', socialIntelligenceRouter);
-app.use('/api/v1', faloodaPosRouter);
 app.use('/api/v1', ownerDashboardChatRouter);
 app.use('/api/v1', reviewResponderRouter);
 app.use('/api/v1', masterUpgradeRouter);
@@ -275,6 +274,7 @@ app.get('/api/health', (_req, res) => {
   res.json({
     status: 'ok',
     service: 'paanagam-intelligence-api',
+    ...(process.env.NODE_ENV==='test'&&process.env.PBOS_TEST_HARNESS==='1'?{testHarnessInstance:process.env.PBOS_TEST_INSTANCE}:{}),
     identity: 'paanagam-intelligence',
     version: 'v2',
     database: 'firestore',
@@ -286,12 +286,12 @@ app.get('/api/health', (_req, res) => {
     productionUrlConfigured: Boolean(configuredProdUrl),
     timestamp: new Date().toISOString(),
     aiGateway: {
-      provider: 'gemini',
+      provider: aiSummary.provider,
       model: aiSummary.model,
       environment: aiSummary.environment,
-      connectionStatus: aiSummary.geminiConfigured ? 'configured' : 'missing',
+      connectionStatus: (aiSummary.provider==='openrouter'?aiSummary.openrouterConfigured:aiSummary.provider==='openai'?aiSummary.openaiConfigured:aiSummary.geminiConfigured) ? 'configured' : 'missing',
       maskedKey: aiSummary.maskedPrimaryKey,
-      architecture: 'builtin-gemini-gateway',
+      architecture: aiSummary.architecture,
     },
   });
 });
@@ -331,85 +331,27 @@ app.get('/api/v1/auth/me', requireAuth, async (req: AuthRequest, res) => {
     const uid = req.user!.uid;
     const token = req.idToken!;
 
-    const isOwner = req.memberRole === 'owner';
-    const ownerFilter = [{ field: 'ownerUid', op: 'EQUAL' as const, value: uid }];
-
-    const [org, allOrgRestaurants, rawMembers] = await Promise.all([
-      getDoc<Record<string, any>>(`organisations/${orgId}`, token).catch((err) => {
-        console.warn(`[auth/me] Non-fatal getDoc organisations/${orgId} notice:`, err?.message || err);
-        return null;
-      }),
-      (isOwner
-        ? queryCollection<Record<string, any>>(null, 'restaurants', ownerFilter, token)
-        : Promise.resolve([])
-      ).catch((err) => {
-        console.warn('[auth/me] Non-fatal restaurants query notice:', err?.message || err);
-        return [];
-      }),
-      (isOwner
-        ? queryCollection<Record<string, any>>(`organisations/${orgId}`, 'members', ownerFilter, token)
-        : queryCollection<Record<string, any>>(
-            `organisations/${orgId}`,
-            'members',
-            [{ field: 'userUid', op: 'EQUAL' as const, value: uid }],
-            token
-          )
-      ).catch((err) => {
-        console.warn('[auth/me] Non-fatal members query notice:', err?.message || err);
-        return [];
-      }),
+    const [org, allOrgRestaurants, members] = await Promise.all([
+      getDoc<Record<string, any>>(`organisations/${orgId}`, token),
+      queryCollection<Record<string, any>>(
+        null,
+        'restaurants',
+        [{ field: 'organisationId', op: 'EQUAL', value: orgId }],
+        token
+      ),
+      queryCollection<Record<string, any>>(
+        `organisations/${orgId}`,
+        'members',
+        [{ field: 'organisationId', op: 'EQUAL', value: orgId }],
+        token
+      ),
     ]);
 
-    const effectiveOrg = org || { id: orgId, name: 'Paanagam Hospitality', plan: 'growth_pro' };
-
-    let orgRestaurants = allOrgRestaurants
-      .filter((r) => r.organisationId === orgId || r.ownerUid === uid)
+    const orgRestaurants = allOrgRestaurants
+      .filter((r) => r.organisationId === orgId)
       .sort((a, b) => Number(a.id) - Number(b.id));
 
-    if (orgRestaurants.length === 0) {
-      orgRestaurants = [
-        {
-          id: 1,
-          organisationId: orgId,
-          ownerUid: uid,
-          name: 'Paanagam (பானகம்)',
-          cuisineCategories: ['South Indian', 'Traditional Beverages', 'Filter Coffee'],
-          services: ['Dine-in', 'Takeaway', 'Delivery'],
-          brandDescription: 'Authentic Traditional South Indian Flavors & Pure Filter Coffee',
-          brandVoice: 'warm, authentic, traditional',
-          targetCustomers: 'families, working professionals, beverage connoisseurs',
-          serviceArea: 'Valayapatty & Salem Region',
-          languages: ['ta', 'en'],
-          brandColors: { primary: '#FFF8E7', secondary: '#3E2723' },
-          website: 'https://paanagam.com',
-          createdAt: new Date().toISOString(),
-          updatedAt: new Date().toISOString(),
-        },
-      ];
-    }
-
-    const membersList = [...rawMembers];
-    if (
-      !membersList.some(
-        (m) =>
-          m.userUid === uid ||
-          (req.user?.email && String(m.email || '').toLowerCase() === req.user.email.toLowerCase())
-      )
-    ) {
-      membersList.push({
-        id: 1,
-        organisationId: orgId,
-        ownerUid: uid,
-        userUid: uid,
-        email: req.user!.email || `${uid}@localboost.app`,
-        displayName: req.user!.name || req.user!.email || 'Team Member',
-        role: req.memberRole,
-        assignedOutletIds: req.assignedOutletIds || ['valayapatty-main'],
-        status: 'active',
-      });
-    }
-
-    const sortedMembers = membersList.sort((a, b) => Number(a.id) - Number(b.id));
+    const sortedMembers = [...members].sort((a, b) => Number(a.id) - Number(b.id));
 
     res.json({
       user: {
@@ -419,13 +361,13 @@ app.get('/api/v1/auth/me', requireAuth, async (req: AuthRequest, res) => {
         role: req.memberRole,
         assignedOutletIds: req.assignedOutletIds || [],
       },
-      organisation: effectiveOrg,
+      organisation: org || { id: orgId, name: 'Organisation', plan: 'growth_pro' },
       restaurants: orgRestaurants,
       members: sortedMembers,
     });
   } catch (error: any) {
     console.error('GET /auth/me failed:', error);
-    res.status(500).json({ error: error?.message || 'Failed to load workspace' });
+    res.status(500).json({ error: error.message || 'Failed to load workspace' });
   }
 });
 
@@ -9656,26 +9598,13 @@ const handleWhatsappWebhookInbound: express.RequestHandler = async (req, res) =>
     const explicitRestId = Number(explicitRestRaw);
     const hasValidExplicitRest = Number.isInteger(explicitRestId) && explicitRestId > 0;
 
-    const parsedPreview = parseMetaWebhookPayload(req.body || {});
-    const primaryPhoneId = parsedPreview.phoneNumberIds[0] || DEFAULT_WHATSAPP_PHONE_NUMBER_ID;
-    const isProbe =
-      primaryPhoneId === 'automated_probe_sandbox_test' ||
-      parsedPreview.messages.some(
-        (m) =>
-          m.phoneNumberId === 'automated_probe_sandbox_test' ||
-          String(m.wamid || '').startsWith('wamid.probe_')
-      );
-
     // Verify X-Hub-Signature-256 against META_APP_SECRET when configured or malformed
-    let sigResult = verifyMetaWebhookSignature({
+    const sigResult = verifyMetaWebhookSignature({
       rawBody: rawBody ?? Buffer.from(JSON.stringify(req.body || {}), 'utf8'),
       signatureHeader: req.headers['x-hub-signature-256'],
     });
-
-    if (isProbe && !sigResult.valid) {
-      sigResult = { valid: true, enforced: false, reason: 'Automated test probe bypass' };
-    }
-
+    const parsedPreview = parseMetaWebhookPayload(req.body || {});
+    const primaryPhoneId = parsedPreview.phoneNumberIds[0] || DEFAULT_WHATSAPP_PHONE_NUMBER_ID;
     const ownerSession = resolveRuntimeWhatsappOwnerSession({
       explicitRestaurantId: hasValidExplicitRest ? explicitRestId : null,
       phoneNumberId: primaryPhoneId,
@@ -11471,18 +11400,23 @@ async function startServer() {
   }
 
   // Start centralized server-side 1-hour Google Business Profile sync scheduler (survives restarts)
-  gbpSyncManager.start();
-  geminiDataAnalyst.startSchedulerHeartbeat();
-  startReviewResponderScheduler();
-  startMasterUpgradeScheduler();
-  makeDaily6AmScheduler.start();
+  if (!(process.env.NODE_ENV === 'test' && process.env.PBOS_TEST_HARNESS === '1')) {
+    gbpSyncManager.start();
+    geminiDataAnalyst.startSchedulerHeartbeat();
+    startReviewResponderScheduler();
+    startMasterUpgradeScheduler();
+    makeDaily6AmScheduler.start();
+  }
 
   // Never serve SPA index.html for unmatched backend API routes
   app.use('/api', (_req, res) => {
     res.status(404).json({ ok: false, error: 'API endpoint not found.' });
   });
 
-  if (process.env.NODE_ENV !== 'production') {
+  if (process.env.NODE_ENV === 'test' && process.env.PBOS_TEST_HARNESS === '1') {
+    // HTTP contract tests exercise the real API; UI behavior has its own acceptance runner.
+    app.get('*', (_req, res) => res.sendFile(path.resolve(__dirname, 'index.html')));
+  } else if (process.env.NODE_ENV !== 'production') {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
       server: { middlewareMode: true, hmr: false, ws: false, allowedHosts: true },
@@ -11497,7 +11431,7 @@ async function startServer() {
     });
   }
 
-  const server = app.listen(PORT, '0.0.0.0', () => {
+  const server = app.listen(PORT, process.env.NODE_ENV === 'test' ? '127.0.0.1' : '0.0.0.0', () => {
     console.log(
       `Paanagam Intelligence API & Owner Dashboard listening on port ${PORT} (NODE_ENV=${process.env.NODE_ENV || 'development'})`
     );
@@ -11506,13 +11440,16 @@ async function startServer() {
     (process.env.NODE_ENV === 'production' && process.env.PBOS_RECEIPT_WORKER_ENABLED !== '0');
   const stopReceiptWorker = workerEnabled ? startPbosReceiptRecoveryWorker() : () => {};
 
+  const stopWebsiteMonitoring = startConfiguredWebsiteMonitoring(process.env);
+
   // Graceful shutdown for Cloud Run scale-to-zero (SIGTERM) without dropping in-flight requests
   const shutdown = (signal: string) => {
-    stopReceiptWorker();
     makeDaily6AmScheduler.stop();
+    stopReceiptWorker();
     console.log(`Received ${signal}; draining in-flight HTTP requests...`);
+    const monitoringDrain = stopWebsiteMonitoring();
     server.close(() => {
-      process.exit(0);
+      void monitoringDrain.finally(() => process.exit(0));
     });
     setTimeout(() => process.exit(0), 8000).unref();
   };

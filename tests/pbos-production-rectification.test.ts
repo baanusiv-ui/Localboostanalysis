@@ -477,6 +477,7 @@ test('7. Offline POS AES-256-GCM encryption/decryption round-trip, tamper reject
       {
         idempotencyKey: 'offline-already-synced',
         offlineCreatedAt: new Date().toISOString(),
+        paymentStatus: 'confirmed',
         paymentMode: 'cash',
         items: [{ sku: 'PG-001', qty: 1 }],
       },

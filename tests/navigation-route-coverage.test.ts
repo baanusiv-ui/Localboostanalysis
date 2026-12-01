@@ -48,12 +48,19 @@ function runNavigationRouteCoverageTests() {
       'Customers and Loyalty',
       'Marketing',
       'WhatsApp and Communications',
-      'SEO and GEO',
+      'Digital Growth',
       'Automations',
       'Settings',
     ],
     'NAV_SECTIONS labels must match exact PBOS specification'
   );
+
+  assert.equal(NAV_SECTIONS.find(s => s.id === 'seo_geo')?.defaultSubTab, 'growth_overview');
+  for (const [section, subTab] of [['marketing', 'marketing_os'], ['seo_geo', 'digital_growth'], ['automations', 'make_automation']] as const) {
+    assert.ok(NAV_SECTIONS.find(s => s.id === section)?.subTabs.some(t => t.id === subTab));
+    assert.ok(ROUTE_REGISTRY[`${section}:${subTab}`]);
+  }
+  assert.ok(ROUTE_REGISTRY['seo_geo:growth_overview']);
 
   // Verify official Paanagam colour tokens
   assert.equal(PAANAGAM_BRAND_COLORS.intelligence, '#D97706');
@@ -119,7 +126,7 @@ function runNavigationRouteCoverageTests() {
     ['ecosystem', 'website', 'website_management:storefront_manager'],
     ['ecosystem', 'sop', 'recipes_sop:bom_sop_library'],
     ['business_analysis', 'data_intelligence', 'executive_dashboard:data_intelligence'],
-    ['business_analysis', 'financial_economics', 'finance:overview'],
+    ['business_analysis', 'financial_economics', 'finance:financial_economics'],
     ['business_analysis', 'menu_engineering', 'recipes_sop:menu_engineering'],
     ['business_analysis', 'new_menu_lab', 'recipes_sop:new_menu_lab'],
     ['communication', 'whatsapp_inbox', 'whatsapp_communications:whatsapp_inbox'],
@@ -135,7 +142,7 @@ function runNavigationRouteCoverageTests() {
     ['marketing', 'meta', 'marketing:meta_social'],
     ['marketing', 'whatsapp_marketing', 'whatsapp_communications:whatsapp_inbox'],
     ['marketing', 'loyalty_crm', 'customers_loyalty:crm'],
-    ['analysis', 'financial_economics', 'finance:overview'],
+    ['analysis', 'financial_economics', 'finance:financial_economics'],
     ['connectivity', 'ecosystem', 'automations:active_workflows'],
     ['settings', 'profile', 'settings:business_profile'],
     ['settings', 'backups', 'settings:backup_and_restore'],

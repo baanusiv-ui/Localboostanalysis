@@ -41,6 +41,23 @@ import {
 import { NAV_SECTIONS, type MainSectionId } from './config/navigation';
 import { resolveNavigationTarget, type PrimarySectionId } from './config/routeRegistry';
 
+const MakeAutomationModule = lazy(() =>
+  import('./components/modules/MakeAutomationModule').then((m) => ({
+    default: m.MakeAutomationModule,
+  }))
+);
+const MarketingOsModule = lazy(() =>
+  import('./components/modules/MarketingOsModule').then((m) => ({
+    default: m.MarketingOsModule,
+  }))
+);
+const DigitalGrowthDashboard = lazy(() =>
+  import('./components/growth/DigitalGrowthDashboard').then((m) => ({
+    default: m.DigitalGrowthDashboard,
+  }))
+);
+const GrowthOverview = lazy(() => import('./components/modules/GrowthOverview'));
+
 clearLegacyGoogleOAuthClientCache();
 
 // Lazy-loaded Paanagam Intelligence modules for fast initial load
@@ -62,16 +79,6 @@ const MasterBackupRestoreModule = lazy(() =>
 const MasterSystemHealthModule = lazy(() =>
   import('./components/modules/MasterSystemHealthModule').then((m) => ({
     default: m.MasterSystemHealthModule,
-  }))
-);
-const MakeAutomationModule = lazy(() =>
-  import('./components/modules/MakeAutomationModule').then((m) => ({
-    default: m.MakeAutomationModule,
-  }))
-);
-const MarketingOsModule = lazy(() =>
-  import('./components/modules/MarketingOsModule').then((m) => ({
-    default: m.MarketingOsModule,
   }))
 );
 const MasterReportsModule = lazy(() =>
@@ -226,26 +233,18 @@ const PbosOperationsHubModule = lazy(() =>
   }))
 );
 const CanonicalPosBillingModule = lazy(() => import('./components/pos/CanonicalPosBillingModule').then((module) => ({ default: module.CanonicalPosBillingModule })));
-const FinanceModule = lazy(() => import('./components/finance/FinanceModule').then((module) => ({ default: module.FinanceModule })));
-const OperationsModule = lazy(() => import('./components/operations/OperationsModule').then((module) => ({ default: module.OperationsModule })));
+const CanonicalBankReconciliationModule = lazy(() => import('./components/pos/CanonicalBankReconciliationModule').then((module) => ({ default: module.CanonicalBankReconciliationModule })));
+const CanonicalShiftModule = lazy(() => import('./components/pos/CanonicalShiftModule').then((module) => ({ default: module.CanonicalShiftModule })));
+const CanonicalAccountingModule = lazy(() => import('./components/pos/CanonicalAccountingModule').then((module) => ({ default: module.CanonicalAccountingModule })));
+const CanonicalCapitalModule = lazy(() => import('./components/pos/CanonicalCapitalModule').then(module => ({default:module.CanonicalCapitalModule})));
 const PublicWebsitePage = lazy(() =>
   import('./components/PublicWebsitePage').then((m) => ({
     default: m.PublicWebsitePage,
   }))
 );
-const FaloodaPosModule = lazy(() =>
-  import('./components/modules/FaloodaPosModule').then((m) => ({
-    default: m.FaloodaPosModule,
-  }))
-);
 const LaunchPlannerView = lazy(() =>
   import('./components/modules/LaunchPlannerModule').then((m) => ({
     default: m.LaunchPlannerView,
-  }))
-);
-const DigitalGrowthDashboard = lazy(() =>
-  import('./components/growth/DigitalGrowthDashboard').then((m) => ({
-    default: m.DigitalGrowthDashboard,
   }))
 );
 
@@ -791,11 +790,6 @@ function AuthenticatedApp() {
       case 'executive_dashboard:data_intelligence':
         return (
           <div className="space-y-6">
-            <MasterDashboardModule
-              restaurantId={restaurantId}
-              subTab="daily_briefing"
-              onNavigateTarget={(sec, sub) => navigateTo(sec, sub)}
-            />
             <DataIntelligenceView
               workspace={workspace}
               userRole={legacyRole}
@@ -823,22 +817,11 @@ function AuthenticatedApp() {
           />
         );
 
-      // 2. BILLING (6 sub-tabs)
+      // 2. BILLING (3 sub-tabs)
       case 'billing:pos_counter':
-      case 'billing:held_bills':
-      case 'billing:refunds':
-      case 'billing:shifts':
-        return route.subTab === 'shifts'
-          ? <OperationsModule userRole={role} subTab="shift_closing" onNavigateSubTab={(tab) => navigateTo('staff_operations', tab)} />
-          : <CanonicalPosBillingModule userRole={role} />;
-      case 'billing:falooda_pos':
-        return (
-          <FaloodaPosModule
-            workspace={workspace}
-            userRole={legacyRole}
-            onRefresh={refreshWorkspace}
-          />
-        );
+        return <CanonicalPosBillingModule userRole={role} />;
+      case 'billing:falooda_pos': // Legacy saved navigation target.
+        return <CanonicalPosBillingModule userRole={role} />;
       case 'billing:device_sync':
         return (
           <DeviceAndSyncAdminPanel
@@ -856,24 +839,17 @@ function AuthenticatedApp() {
       case 'inventory_purchases:fifo_stock':
         return <PbosOperationsHubModule mode="inventory_fifo" userRole={role} />;
 
-      // 5. FINANCE (8 sub-tabs — strictly blocked on backend & UI for cashiers/customers)
-      case 'finance:overview':
-      case 'finance:accounts':
-      case 'finance:general_ledger':
-      case 'finance:financial_statements':
-      case 'finance:investments':
-      case 'finance:bank_reconciliation':
-      case 'finance:gst_reports':
-      case 'finance:exports':
-        return (
-          <FinanceModule
-            userRole={role}
-            subTab={route.subTab}
-            onNavigateSubTab={(tab) => navigateTo('finance', tab)}
-          />
-        );
+      // 5. FINANCE (5 sub-tabs — strictly blocked on backend & UI for cashiers/customers)
       case 'finance:gst_reconciliation':
         return <PbosOperationsHubModule mode="finance_gst" userRole={role} />;
+      case 'finance:bank_reconciliation':
+        return <CanonicalBankReconciliationModule />;
+      case 'finance:accounting_ledger':
+        return <CanonicalAccountingModule key={`${me?.user.uid}:${me?.organisation.id}:${role}:ledger`} organisationId={me?.organisation.id} userRole={role} />;
+      case 'finance:daily_expenses':
+        return <CanonicalAccountingModule key={`${me?.user.uid}:${me?.organisation.id}:${role}:expenses`} organisationId={me?.organisation.id} userRole={role} view="expenses" />;
+      case 'finance:capital_assets':
+        return <CanonicalCapitalModule key={`${me?.user.uid}:${me?.organisation.id}:${role}:capital`} organisationId={me?.organisation.id} userRole={role}/>;
       case 'finance:financial_economics':
         return (
           <FinancialPerformanceUnitEconomics
@@ -906,18 +882,9 @@ function AuthenticatedApp() {
           />
         );
 
-      // 7. STAFF AND OPERATIONS (5 sub-tabs)
+      // 7. STAFF AND OPERATIONS (2 sub-tabs)
       case 'staff_operations:shift_closing':
-      case 'staff_operations:petty_cash':
-      case 'staff_operations:daily_expenses':
-      case 'staff_operations:shift_reconciliation':
-        return (
-          <OperationsModule
-            userRole={role}
-            subTab={route.subTab}
-            onNavigateSubTab={(tab) => navigateTo('staff_operations', tab)}
-          />
-        );
+        return <CanonicalShiftModule userRole={role} />;
       case 'staff_operations:launch_ops':
         return (
           <LaunchPlannerView
@@ -960,7 +927,7 @@ function AuthenticatedApp() {
           />
         );
 
-      // 10. MARKETING (4 sub-tabs)
+      // 10. MARKETING (3 sub-tabs)
       case 'marketing:marketing_os':
         return (
           <MarketingOsModule
@@ -1045,7 +1012,9 @@ function AuthenticatedApp() {
           />
         );
 
-      // 12. SEO AND GEO (5 sub-tabs)
+      // 12. SEO AND GEO (4 sub-tabs)
+      case 'seo_geo:growth_overview':
+        return <GrowthOverview key={restaurantId} restaurantId={restaurantId} />;
       case 'seo_geo:digital_growth':
         return (
           <DigitalGrowthDashboard

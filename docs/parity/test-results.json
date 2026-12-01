@@ -85,5 +85,7 @@
     "Broad run was completed before final two focused billing tests were added; final focused run includes them.",
     "Broad baseline and working runs share the installed dependency set, not a historical bun.lock install.",
     "Tests do not certify complete module parity, physical browser/device restart, printers, or live providers."
-  ]
+  ],
+  "latestReadinessEvidence": "docs/parity/readiness-results.json",
+  "baselineFailureInvestigation": "docs/parity/readiness-baseline-investigation.json"
 }

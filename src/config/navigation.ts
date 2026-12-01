@@ -107,26 +107,6 @@ export const NAV_SECTIONS: NavSectionConfig[] = [
         description: 'Fast GST billing, printable QR receipts, and offline queue recovery',
       },
       {
-        id: 'falooda_pos',
-        label: 'Specialty Counter POS',
-        description: 'Falooda & specialty beverage counter with KOT and offline cache',
-      },
-      {
-        id: 'held_bills',
-        label: 'Held Bills',
-        description: 'Manage held carts, resume customer checkout, or cancel orders',
-      },
-      {
-        id: 'refunds',
-        label: 'Refunds & Returns',
-        description: 'Commercial bill refunds, stock restock/wastage handling, and reversal journals',
-      },
-      {
-        id: 'shifts',
-        label: 'Shift Management',
-        description: 'Active cashier shift status, float verification, and shift handover',
-      },
-      {
         id: 'device_sync',
         label: 'Devices & Offline Sync',
         description: 'Standalone POS terminals and offline bill synchronization',
@@ -171,51 +151,25 @@ export const NAV_SECTIONS: NavSectionConfig[] = [
     id: 'finance',
     label: 'Finance',
     shortLabel: 'Finance',
-    subtitle: 'Financial Statements, Ledger & Compliance',
+    subtitle: 'GST, P&L & Cash Reconciliation',
     accentHex: PAANAGAM_BRAND_COLORS.pos,
     icon: IndianRupee,
-    defaultSubTab: 'overview',
-    allowedRoles: ['owner', 'administrator', 'manager'],
+    defaultSubTab: 'gst_reconciliation',
+    allowedRoles: ['owner', 'administrator', 'manager', 'accountant'],
     subTabs: [
+      { id: 'accounting_ledger', label: 'Accounting & General Ledger', description: 'Posted journals, trial balance, reconciled profitability and CSV exports' },
+      { id: 'daily_expenses', label: 'Daily Operating Expenses', description: 'Approved expenses with durable funding and accounting entries' },
+      { id: 'capital_assets', label: 'Capital & Fixed Assets', description: 'Recorded equity, business loans, acquisitions and asset QR labels' },
+      { id: 'bank_reconciliation', label: 'Bank Reconciliation', description: 'Original UTR matching backed by canonical paise tenders and settlement journals' },
       {
-        id: 'overview',
-        label: 'Financial Overview',
-        description: 'Executive revenue, GST collected, cash balances, and unit economics',
+        id: 'gst_reconciliation',
+        label: 'GST & Cash Reconciliation',
+        description: 'Restricted cash drawer balances, UPI/Card totals, and GST summary',
       },
       {
-        id: 'accounts',
-        label: 'Chart of Accounts',
-        description: 'Master chart of accounts with real-time running ledger balances',
-      },
-      {
-        id: 'general_ledger',
-        label: 'General Ledger',
-        description: 'Audited double-entry journal entries with debit and credit reconciliation',
-      },
-      {
-        id: 'financial_statements',
-        label: 'Financial Statements',
-        description: 'Authoritative Trial Balance, Profit & Loss, Balance Sheet, and Cash Flow',
-      },
-      {
-        id: 'investments',
-        label: 'Investments & Capital',
-        description: 'Owner equity contributions, partner capital, loans, and ROI metrics',
-      },
-      {
-        id: 'bank_reconciliation',
-        label: 'Bank Reconciliation',
-        description: 'Bank statement CSV import, UTR settlement matching, PG fees, and reversal audit',
-      },
-      {
-        id: 'gst_reports',
-        label: 'GST Compliance & HSN',
-        description: 'Invoice-wise GST register, HSN 2106 summary, GSTR-1 and GSTR-3B preparation',
-      },
-      {
-        id: 'exports',
-        label: 'Financial Exports',
-        description: 'Statutory CSV exports for GSTR-1, Trial Balance, Expenses, and Ledger',
+        id: 'financial_economics',
+        label: 'Unit Economics & P&L',
+        description: 'Contribution margins, outlet profitability, and food cost analysis',
       },
     ],
   },
@@ -259,22 +213,7 @@ export const NAV_SECTIONS: NavSectionConfig[] = [
       {
         id: 'shift_closing',
         label: 'Shift Closing & Handover',
-        description: 'Blind cashier denomination count, float validation, and variance calculation',
-      },
-      {
-        id: 'petty_cash',
-        label: 'Petty Cash Vouchers',
-        description: 'Cashier voucher creation, receipts, and managerial approval workflows',
-      },
-      {
-        id: 'daily_expenses',
-        label: 'Daily Operating Expenses',
-        description: 'Salaries, rent, electricity, marketing, and utilities expense register',
-      },
-      {
-        id: 'shift_reconciliation',
-        label: 'Shift Reconciliation',
-        description: 'Management shift audit reports, WhatsApp closing dispatch, and variance history',
+        description: 'Blind cashier cash submission and management shift reconciliation',
       },
       {
         id: 'launch_ops',
@@ -336,10 +275,10 @@ export const NAV_SECTIONS: NavSectionConfig[] = [
     id: 'marketing',
     label: 'Marketing',
     shortLabel: 'Marketing',
-    subtitle: 'AI Marketing OS, Meta & Calendar',
+    subtitle: 'Meta Social, Calendar & Content',
     accentHex: '#E1306C',
     icon: Megaphone,
-    defaultSubTab: 'marketing_os',
+    defaultSubTab: 'meta_social',
     allowedRoles: ['owner', 'administrator', 'manager', 'marketing_staff', 'viewer'],
     subTabs: [
       {
@@ -355,7 +294,7 @@ export const NAV_SECTIONS: NavSectionConfig[] = [
       {
         id: 'content_calendar',
         label: 'Marketing Calendar',
-        description: 'Scheduled posts, Make.com automation workflow, and approvals',
+        description: 'Scheduled posts, native calendar workflow, and approvals',
       },
       {
         id: 'meta_connections',
@@ -393,14 +332,19 @@ export const NAV_SECTIONS: NavSectionConfig[] = [
   },
   {
     id: 'seo_geo',
-    label: 'SEO and GEO',
+    label: 'Digital Growth',
     shortLabel: 'Growth',
-    subtitle: 'Digital Growth Intelligence · 19 Disciplines',
+    subtitle: 'GBP, Reviews, Local SEO & AI',
     accentHex: '#4285F4',
     icon: Search,
-    defaultSubTab: 'digital_growth',
+    defaultSubTab: 'growth_overview',
     allowedRoles: ['owner', 'administrator', 'manager', 'marketing_staff', 'viewer'],
     subTabs: [
+      {
+        id: 'growth_overview',
+        label: 'Growth Overview',
+        description: '19 optimization disciplines and evidence availability',
+      },
       {
         id: 'digital_growth',
         label: 'Digital Growth Hub',

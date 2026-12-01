@@ -84,6 +84,7 @@ async function runOpenRouterAcceptanceSuite() {
         ownerUid: 'uid-or-test',
         idToken: 'test-token',
       });
+      await updateRestaurantAiConfig({restaurantId:9101,ownerUid:'uid-or-test',idToken:'test-token',primaryProvider:'openrouter',openrouterModel:'openai/gpt-oss-20b',approvePaidModel:true});
       const res = await generateStructuredOutput<{ status: string; gateway: string }>({
         restaurantId: 9101,
         ownerUid: 'uid-or-test',

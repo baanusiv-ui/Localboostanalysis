@@ -1,0 +1,109 @@
+{
+  "baselineCommit": "b46791aaba2acb0b2c04ed65d32ed55013fefd26",
+  "baselineFailureCount": 16,
+  "finalRunCompletedAt": "2026-11-29T11:32:52.988Z",
+  "allEntriesCoveredByPassingCurrentSuite": true,
+  "entries": [
+    {
+      "baselineName": "2. Cookie-gated preview endpoints (302 /__cookie_check.html) are blocked and never marked Verified connected",
+      "classification": "environment",
+      "finding": "Loopback HTTP fixture was denied by the execution sandbox; now uses authorized local fixture access.",
+      "currentStatus": "passing"
+    },
+    {
+      "baselineName": "3. Isolated Express HTTP federation endpoints enforce auth, 405 read-only dataset protection, and exclusive WhatsApp receipt gateway",
+      "classification": "environment",
+      "finding": "Express HTTP fixture sandbox access; authenticated and read-only probes now execute against local fixture servers.",
+      "currentStatus": "passing"
+    },
+    {
+      "baselineName": "4. SOP synchronization prevents duplicates, protects local selling prices/costs, and gates material recipe changes",
+      "classification": "application_defect",
+      "finding": "SOP import bypassed material-change detection and activation approval and retained remote local-price fields; planner now enforces approval and strips protected fields.",
+      "currentStatus": "passing"
+    },
+    {
+      "baselineName": "5, 7, 8, 9, 10, 11, 12. Google GBP SEO 9-step workflow, Shared Context, 14d rotation, 30d similarity auto-regen, Campaign handoff, Reference image edit, Approval & Usage tracking",
+      "classification": "environment",
+      "finding": "Baseline loopback HTTP fixture access failed; current controlled GBP workflow passes without provider calls.",
+      "currentStatus": "passing"
+    },
+    {
+      "baselineName": "5. All 7 standardized HTTP API routes authenticate, register, heartbeat, acknowledge, expose manifest, and survive restart",
+      "classification": "environment",
+      "finding": "Standard HTTP contract fixture could not connect in the sandbox; local authorized fixture execution passes.",
+      "currentStatus": "passing"
+    },
+    {
+      "baselineName": "6, 7, 11. Meta Content Engine (Shared Brief + 2 Independent GPT Calls, Reels & Tamil Voiceover, Separate Meta History)",
+      "classification": "environment",
+      "finding": "Baseline Meta workflow HTTP fixture access failed; current mocked-provider workflow passes.",
+      "currentStatus": "passing"
+    },
+    {
+      "baselineName": "6. Outbound routing automatically retries Cloud Run 503 cold-starts with fresh nonces and rejects 302 cookie gates",
+      "classification": "environment",
+      "finding": "Retry/cookie-gate HTTP fixture was inaccessible in the sandbox; actual local retry tests now pass.",
+      "currentStatus": "passing"
+    },
+    {
+      "baselineName": "9. Permanently connects all four Firebase projects by Firebase Project ID without manual endpoint URLs and routes POS WhatsApp exclusively via Central Hub",
+      "classification": "application_and_test_contract",
+      "finding": "Default configuration and identity-only handshake were incorrectly conflated with connectivity. Project/database identities corrected; tests now require no connection/session/grants without a real handshake.",
+      "currentStatus": "passing",
+      "note": "Legacy test replaced by stricter truthful-handshake assertions; verified HTTP handshake tests retained."
+    },
+    {
+      "baselineName": "Express routes serve /valayapatty-cafe, /robots.txt, /sitemap.xml, public JSON, and enforce auth on sync",
+      "classification": "environment",
+      "finding": "Public website Express fixture loopback access failed; current isolated HTTP tests pass.",
+      "currentStatus": "passing"
+    },
+    {
+      "baselineName": "tests\\content-studio-intelligence.test.ts",
+      "classification": "application_and_fixture",
+      "finding": "OpenAI default model was a Gemini identifier; corrected per-provider defaults. Image test now explicitly selects its mocked Gemini provider rather than unconfigured PoYo.",
+      "currentStatus": "passing"
+    },
+    {
+      "baselineName": "tests\\hybrid-content-studio-poyo.test.ts",
+      "classification": "application_defect",
+      "finding": "OpenAI requests inherited the Gemini model identifier; compatible model selection restores the mocked hybrid content suite.",
+      "currentStatus": "passing"
+    },
+    {
+      "baselineName": "tests\\integration.test.ts",
+      "classification": "application_and_test_contract",
+      "finding": "CRLF-dependent rules audit, obsolete exact module count/branding, absent API fixture and v1 compatibility drift addressed. WhatsApp deletion denial added; audit now checks exact operational metadata allowlist plus native immutable-content tests.",
+      "currentStatus": "passing"
+    },
+    {
+      "baselineName": "tests\\openrouter-free-model.test.ts",
+      "classification": "application_and_fixture",
+      "finding": "Provider summary hid configured OpenRouter and defaults ignored explicit provider selection. Corrected metadata/configuration; free-provider test explicitly selects OpenRouter.",
+      "currentStatus": "passing"
+    },
+    {
+      "baselineName": "tests\\openrouter-integration.test.ts",
+      "classification": "application_and_fixture",
+      "finding": "Explicit OpenRouter selection was ignored and paid-model fixture omitted approval; model/provider routing corrected and fixture grants explicit approval without real provider calls.",
+      "currentStatus": "passing"
+    },
+    {
+      "baselineName": "tests\\standalone-sync.test.ts",
+      "classification": "environment",
+      "finding": "Hard-coded /tmp paths were not portable on Windows. Fixtures now use os.tmpdir inside the isolated test workspace.",
+      "currentStatus": "passing"
+    },
+    {
+      "baselineName": "tests\\whatsapp-messaging.test.ts",
+      "classification": "application_and_test_contract",
+      "finding": "Message types now preserve interactive/document semantics, queues require tenant binding, direct deletion is denied and mutable delivery/read metadata is explicitly bounded. Real local API fixture replaces an assumed running server.",
+      "currentStatus": "passing"
+    }
+  ],
+  "limits": [
+    "Historical baseline measurements remain unchanged. Current results are from the full isolated suite, not a rerun of the historical checkout.",
+    "Passing provider fixtures do not certify live providers or original feature parity."
+  ]
+}

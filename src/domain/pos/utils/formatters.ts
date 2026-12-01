@@ -39,6 +39,16 @@ export function formatISTTime(iso: string): string {
   }).format(d);
 }
 
+/** Date-only business records retain their chosen date; timestamp records use the POS IST calendar. */
+export function istBusinessDateKey(value: string | Date): string {
+  if (typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value)) return value;
+  const date = value instanceof Date ? value : new Date(value);
+  if (Number.isNaN(date.getTime())) return String(value);
+  const parts = new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(date);
+  const part = (type:string) => parts.find(p=>p.type===type)!.value;
+  return `${part('year')}-${part('month')}-${part('day')}`;
+}
+
 export function normalizeIndianPhone(input: string): {
   valid: boolean;
   e164: string;

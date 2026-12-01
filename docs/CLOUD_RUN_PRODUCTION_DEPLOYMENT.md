@@ -1,5 +1,17 @@
 # Paanagam Ecosystem — Standalone Google Cloud Run Production Deployment Guide
 
+Current PBOS parity work is not production-ready. This legacy deployment reference
+does not authorize deployment or creation of separate applications. Complete the
+canonical parity and operational acceptance gates in docs/parity before cutover.
+
+Production credential encryption and decryption require a durable server-only
+`CREDENTIAL_ENCRYPTION_KEY` (or `CREDENTIAL_VAULT_SECRET`). There is no production
+local-file or temporary-key fallback. Preserve the exact existing secret across
+restarts and upgrades. If migrating credentials previously encrypted with a local
+`.vault_key`, securely provision that same value through the approved secret
+store before access; do not print, commit or replace it with a newly generated key.
+This is configuration guidance, not a live migration performed by this change.
+
 ## Why Standalone Cloud Run Deployment Is Required
 
 AI Studio development (`ais-dev-*.run.app`) and shared preview (`ais-pre-*.run.app`) URLs sit behind an interactive browser cookie gate (`HTTP 302 -> /__cookie_check.html`). Backend-to-backend requests without browser cookies cannot pass that proxy.

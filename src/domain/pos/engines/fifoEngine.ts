@@ -13,13 +13,19 @@ export function consumeIngredientFIFO(
   totalCostPaise: number;
   shortfallQty: number;
 } {
-  const candidates = batches
+  if (!Number.isFinite(qtyNeeded) || qtyNeeded <= 0) throw new Error('Consumption quantity must be positive and finite');
+  const scoped = batches.filter(b => b.branchId === branchId && b.ingredientId === ingredientId);
+  if (new Set(scoped.map(b => b.id)).size !== scoped.length) throw new Error('Duplicate inventory batch ID');
+  if (scoped.some(b => !Number.isFinite(b.remainingQty) || b.remainingQty < 0 || !Number.isSafeInteger(b.unitCostPaise) || b.unitCostPaise < 0)) throw new Error('Invalid inventory batch quantity or cost');
+  const candidates = scoped
     .filter((b) => b.branchId === branchId && b.ingredientId === ingredientId && b.remainingQty > 0)
     .sort((a, b) => {
-      if (useFefo && a.expiryDate && b.expiryDate) {
-        return new Date(a.expiryDate).getTime() - new Date(b.expiryDate).getTime();
+      if (useFefo) {
+        const expiry = (v?: string | null) => { const t = v ? Date.parse(v) : NaN; return Number.isFinite(t) ? t : Infinity; };
+        const x=expiry(a.expiryDate), y=expiry(b.expiryDate);
+        if(x!==y) return x<y?-1:1;
       }
-      return new Date(a.receivedAt).getTime() - new Date(b.receivedAt).getTime();
+      return (Date.parse(a.receivedAt)-Date.parse(b.receivedAt)) || a.id.localeCompare(b.id);
     });
 
   let remainingToTake = qtyNeeded;
@@ -35,7 +41,7 @@ export function consumeIngredientFIFO(
     totalCostPaise += costPaise;
     remainingToTake -= take;
     allocations.push({
-      id: `fifo_${batch.id}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      id: `fifo_${[branchId, ingredientId, referenceId, batch.id].map(encodeURIComponent).join(':')}`,
       batchId: batch.id,
       ingredientId,
       qtyUsed: take,
@@ -47,7 +53,7 @@ export function consumeIngredientFIFO(
   }
 
   const updatedBatches = batches.map((b) => {
-    const used = consumedMap.get(b.id);
+    const used = b.branchId === branchId && b.ingredientId === ingredientId ? consumedMap.get(b.id) : undefined;
     if (!used) return b;
     return { ...b, remainingQty: Math.max(0, b.remainingQty - used) };
   });
@@ -73,8 +79,8 @@ export function getIngredientUnitCostFIFO(
     return active[0].unitCostPaise;
   }
   const historical = batches
-    .filter((b) => b.ingredientId === ingredientId)
-    .sort((a, b) => new Date(b.receivedAt).getTime() - new Date(a.receivedAt).getTime());
+    .filter((b) => b.branchId === branchId && b.ingredientId === ingredientId && Number.isSafeInteger(b.unitCostPaise) && b.unitCostPaise >= 0 && Number.isFinite(Date.parse(b.receivedAt)))
+    .sort((a, b) => Date.parse(b.receivedAt) - Date.parse(a.receivedAt) || a.id.localeCompare(b.id));
   return historical[0]?.unitCostPaise ?? 0;
 }
 
@@ -92,8 +98,11 @@ export function calculateRecipeCostBreakdown(
   contributionMarginPaise: number;
   breakEvenSellingPricePaise: number;
 } {
+  if (!Number.isFinite(recipe.yieldPortions) || recipe.yieldPortions <= 0) throw new Error('Recipe yield must be positive and finite');
   let batchIngredientCost = 0;
   for (const line of recipe.ingredients) {
+    if (!Number.isFinite(line.qtyPerBatch) || line.qtyPerBatch <= 0) throw new Error('Recipe ingredient quantity must be positive and finite');
+    if ([line.prepLossPercent, line.cookLossPercent].some(v => !Number.isFinite(v) || v < 0 || v >= 100)) throw new Error('Recipe loss must be between zero and less than 100 percent');
     const yieldFactor =
       (1 - line.prepLossPercent / 100) * (1 - line.cookLossPercent / 100);
     const effectiveQty = yieldFactor > 0 ? line.qtyPerBatch / yieldFactor : line.qtyPerBatch;
@@ -101,7 +110,7 @@ export function calculateRecipeCostBreakdown(
     batchIngredientCost += Math.round(effectiveQty * unitCost);
   }
 
-  const portions = Math.max(1, recipe.yieldPortions);
+  const portions = recipe.yieldPortions;
   const ingredientCostPerPortionPaise = Math.round(batchIngredientCost / portions);
   const directCostPerPortionPaise =
     ingredientCostPerPortionPaise + recipe.packagingCostPaise;
