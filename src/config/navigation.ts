@@ -466,16 +466,18 @@ export interface WorkspaceSidebarItem {
 }
 
 /**
- * Paanagam Intelligence — Owner-only 8-item simplified sidebar.
+ * Paanagam Intelligence — Owner-only 10-item simplified sidebar.
  */
 export const INTELLIGENCE_SIDEBAR_ITEMS: readonly WorkspaceSidebarItem[] = [
   { id: 'executive_dashboard', label: 'Overview' },
   { id: 'billing', label: 'POS' },
   { id: 'inventory_purchases', label: 'Inventory & Purchases' },
   { id: 'recipes_sop', label: 'Menu, Recipes & SOP' },
-  { id: 'finance', label: 'Finance' },
-  { id: 'marketing', label: 'Marketing & Visibility' },
-  { id: 'whatsapp_communications', label: 'Customers & WhatsApp' },
+  { id: 'finance', label: 'Finance & Accounting' },
+  { id: 'staff_operations', label: 'Staff & Operations' },
+  { id: 'customers_loyalty', label: 'Customers & Loyalty' },
+  { id: 'marketing', label: 'Marketing & Growth' },
+  { id: 'whatsapp_communications', label: 'WhatsApp' },
   { id: 'settings', label: 'Settings' },
 ];
 

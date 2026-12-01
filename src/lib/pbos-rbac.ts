@@ -145,7 +145,7 @@ export const PBOS_ROLE_PERMISSIONS: Record<PbosRole, ReadonlySet<PbosPermission>
   owner: new Set<PbosPermission>(ALL_INTERNAL_PERMISSIONS),
   administrator: new Set<PbosPermission>(ALL_INTERNAL_PERMISSIONS),
   manager: new Set<PbosPermission>([
-    'executive_dashboard:read',
+    // Managers: POS-only operational permissions (no owner Intelligence dashboard)
     'billing:read',
     'billing:create',
     'billing:offline_sync',
