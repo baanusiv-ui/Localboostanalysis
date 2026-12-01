@@ -247,7 +247,7 @@ pbosProtectedRouter.post('/pos/petty-expenses', requirePbosPermission('staff_ope
   try { res.status(201).json(await submitPettyExpense(resolvePbosPersistenceAdapter(req.idToken), req.outletId!, req.user!.uid, req.body, req.organisationId)); }
   catch (err: any) { res.status(resolveRouteErrorStatus(err)).json({ error: err.message, code: err.code }); }
 });
-pbosProtectedRouter.post('/pos/petty-expenses/:id/decision', requirePbosPermission('billing:refund'), async (req: AuthRequest, res) => {
+pbosProtectedRouter.post('/pos/petty-expenses/:id/decision', requirePbosPermission('pos:petty_expense_approve'), async (req: AuthRequest, res) => {
   try {
     if (typeof req.body?.approve !== 'boolean') return res.status(422).json({ error: 'Explicit boolean approval required.' });
     res.json(await decidePettyExpense(resolvePbosPersistenceAdapter(req.idToken), req.outletId!, req.user!.uid, String(req.params.id), req.body.approve, req.organisationId));
@@ -880,10 +880,10 @@ export const pbosPublicRouter = Router();
 
 pbosProtectedRouter.get('/facilities/workspace', requirePbosPermission('settings:read'), async (req: AuthRequest, res: Response) => {
   try {
-    if (req.memberRole !== 'owner' && req.memberRole !== 'administrator') {
+    if (req.memberRole !== 'owner') {
       return res.status(403).json({ error: 'Owner authorization required for Facilities & Utilities' });
     }
-    const outletId = String(req.query.outletId || req.body?.outletId || 'valayapatty-main');
+    const outletId = req.outletId!;
     const data = await getFacilitiesWorkspace(req.organisationId!, outletId);
     res.json({ ok: true, ...data });
   } catch (err: any) {
@@ -893,10 +893,10 @@ pbosProtectedRouter.get('/facilities/workspace', requirePbosPermission('settings
 
 pbosProtectedRouter.post('/facilities/equipment', requirePbosPermission('settings:read'), async (req: AuthRequest, res: Response) => {
   try {
-    if (req.memberRole !== 'owner' && req.memberRole !== 'administrator') {
+    if (req.memberRole !== 'owner') {
       return res.status(403).json({ error: 'Owner authorization required' });
     }
-    const outletId = String(req.body?.outletId || 'valayapatty-main');
+    const outletId = req.outletId!;
     const record = await upsertFacilitiesEquipment({
       ...req.body,
       organisationId: req.organisationId!,
@@ -911,10 +911,10 @@ pbosProtectedRouter.post('/facilities/equipment', requirePbosPermission('setting
 
 pbosProtectedRouter.post('/facilities/eb-readings', requirePbosPermission('settings:read'), async (req: AuthRequest, res: Response) => {
   try {
-    if (req.memberRole !== 'owner' && req.memberRole !== 'administrator') {
+    if (req.memberRole !== 'owner') {
       return res.status(403).json({ error: 'Owner authorization required' });
     }
-    const outletId = String(req.body?.outletId || 'valayapatty-main');
+    const outletId = req.outletId!;
     const record = await recordEbReading({
       ...req.body,
       organisationId: req.organisationId!,
@@ -929,10 +929,10 @@ pbosProtectedRouter.post('/facilities/eb-readings', requirePbosPermission('setti
 
 pbosProtectedRouter.post('/facilities/smart-plugs', requirePbosPermission('settings:read'), async (req: AuthRequest, res: Response) => {
   try {
-    if (req.memberRole !== 'owner' && req.memberRole !== 'administrator') {
+    if (req.memberRole !== 'owner') {
       return res.status(403).json({ error: 'Owner authorization required' });
     }
-    const outletId = String(req.body?.outletId || 'valayapatty-main');
+    const outletId = req.outletId!;
     const record = await upsertSmartPlug({
       ...req.body,
       organisationId: req.organisationId!,
@@ -947,10 +947,10 @@ pbosProtectedRouter.post('/facilities/smart-plugs', requirePbosPermission('setti
 
 pbosProtectedRouter.post('/facilities/cctv', requirePbosPermission('settings:read'), async (req: AuthRequest, res: Response) => {
   try {
-    if (req.memberRole !== 'owner' && req.memberRole !== 'administrator') {
+    if (req.memberRole !== 'owner') {
       return res.status(403).json({ error: 'Owner authorization required' });
     }
-    const outletId = String(req.body?.outletId || 'valayapatty-main');
+    const outletId = req.outletId!;
     const record = await upsertCctvCamera({
       ...req.body,
       organisationId: req.organisationId!,
@@ -965,10 +965,10 @@ pbosProtectedRouter.post('/facilities/cctv', requirePbosPermission('settings:rea
 
 pbosProtectedRouter.post('/facilities/gas-water', requirePbosPermission('settings:read'), async (req: AuthRequest, res: Response) => {
   try {
-    if (req.memberRole !== 'owner' && req.memberRole !== 'administrator') {
+    if (req.memberRole !== 'owner') {
       return res.status(403).json({ error: 'Owner authorization required' });
     }
-    const outletId = String(req.body?.outletId || 'valayapatty-main');
+    const outletId = req.outletId!;
     const record = await recordGasWaterUtility({
       ...req.body,
       organisationId: req.organisationId!,
@@ -983,10 +983,10 @@ pbosProtectedRouter.post('/facilities/gas-water', requirePbosPermission('setting
 
 pbosProtectedRouter.post('/facilities/compliance', requirePbosPermission('settings:read'), async (req: AuthRequest, res: Response) => {
   try {
-    if (req.memberRole !== 'owner' && req.memberRole !== 'administrator') {
+    if (req.memberRole !== 'owner') {
       return res.status(403).json({ error: 'Owner authorization required' });
     }
-    const outletId = String(req.body?.outletId || 'valayapatty-main');
+    const outletId = req.outletId!;
     const record = await upsertComplianceLicence({
       ...req.body,
       organisationId: req.organisationId!,

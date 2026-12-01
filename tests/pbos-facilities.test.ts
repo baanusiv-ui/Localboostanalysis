@@ -159,4 +159,12 @@ test('5. Owner-only RBAC denies managers and cashiers Intelligence, Finance, Mar
   }
   assert.equal(canAccessPbosSection('owner', 'facilities_utilities'), true);
   assert.equal(canAccessPbosSection('owner', 'executive_dashboard'), true);
+  for (const role of ['cashier', 'operator'] as const) {
+    assert.equal(hasPbosPermission(role, 'billing:refund'), false);
+    assert.equal(hasPbosPermission(role, 'pos:petty_expense_approve'), false);
+  }
+  for (const role of ['owner', 'manager', 'accountant'] as const) {
+    assert.equal(hasPbosPermission(role, 'billing:refund'), true);
+    assert.equal(hasPbosPermission(role, 'pos:petty_expense_approve'), true);
+  }
 });
