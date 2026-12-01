@@ -3,6 +3,15 @@ import {createVerifiedWebsiteLookup} from '../services/website-monitoring-regist
 import { openCashierShift, getCashierShift, closeCashierShift } from '../services/pbos-shift-service.ts';
 import { recordPettyCashEntry } from '../services/pbos-finance-service.ts';
 import { reconcileBankBatch } from '../services/pbos-bank-reconciliation.ts';
+import {
+  getFacilitiesWorkspace,
+  upsertFacilitiesEquipment,
+  recordEbReading,
+  upsertSmartPlug,
+  upsertCctvCamera,
+  recordGasWaterUtility,
+  upsertComplianceLicence,
+} from '../services/pbos-facilities-service.ts';
 /**
  * Paanagam Business OS (PBOS) — Unified Operational & Public Storefront Routes
  *
@@ -868,6 +877,127 @@ pbosProtectedRouter.post('/migration/rollback', requirePbosPermission('migration
 // PUBLIC STOREFRONT ROUTER (Mounted at /api/public/pbos — zero auth required)
 // ============================================================================
 export const pbosPublicRouter = Router();
+
+pbosProtectedRouter.get('/facilities/workspace', requirePbosPermission('settings:read'), async (req: AuthRequest, res: Response) => {
+  try {
+    if (req.memberRole !== 'owner' && req.memberRole !== 'administrator') {
+      return res.status(403).json({ error: 'Owner authorization required for Facilities & Utilities' });
+    }
+    const outletId = String(req.query.outletId || req.body?.outletId || 'valayapatty-main');
+    const data = await getFacilitiesWorkspace(req.organisationId!, outletId);
+    res.json({ ok: true, ...data });
+  } catch (err: any) {
+    res.status(resolveRouteErrorStatus(err, 400)).json({ error: err?.message || 'Failed to load facilities workspace' });
+  }
+});
+
+pbosProtectedRouter.post('/facilities/equipment', requirePbosPermission('settings:read'), async (req: AuthRequest, res: Response) => {
+  try {
+    if (req.memberRole !== 'owner' && req.memberRole !== 'administrator') {
+      return res.status(403).json({ error: 'Owner authorization required' });
+    }
+    const outletId = String(req.body?.outletId || 'valayapatty-main');
+    const record = await upsertFacilitiesEquipment({
+      ...req.body,
+      organisationId: req.organisationId!,
+      outletId,
+      updatedBy: req.user?.email || req.user?.uid || 'owner',
+    });
+    res.json({ ok: true, record });
+  } catch (err: any) {
+    res.status(resolveRouteErrorStatus(err, 400)).json({ error: err?.message || 'Failed to save equipment' });
+  }
+});
+
+pbosProtectedRouter.post('/facilities/eb-readings', requirePbosPermission('settings:read'), async (req: AuthRequest, res: Response) => {
+  try {
+    if (req.memberRole !== 'owner' && req.memberRole !== 'administrator') {
+      return res.status(403).json({ error: 'Owner authorization required' });
+    }
+    const outletId = String(req.body?.outletId || 'valayapatty-main');
+    const record = await recordEbReading({
+      ...req.body,
+      organisationId: req.organisationId!,
+      outletId,
+      updatedBy: req.user?.email || req.user?.uid || 'owner',
+    });
+    res.json({ ok: true, record });
+  } catch (err: any) {
+    res.status(resolveRouteErrorStatus(err, 400)).json({ error: err?.message || 'Failed to save EB reading' });
+  }
+});
+
+pbosProtectedRouter.post('/facilities/smart-plugs', requirePbosPermission('settings:read'), async (req: AuthRequest, res: Response) => {
+  try {
+    if (req.memberRole !== 'owner' && req.memberRole !== 'administrator') {
+      return res.status(403).json({ error: 'Owner authorization required' });
+    }
+    const outletId = String(req.body?.outletId || 'valayapatty-main');
+    const record = await upsertSmartPlug({
+      ...req.body,
+      organisationId: req.organisationId!,
+      outletId,
+      updatedBy: req.user?.email || req.user?.uid || 'owner',
+    });
+    res.json({ ok: true, record });
+  } catch (err: any) {
+    res.status(resolveRouteErrorStatus(err, 400)).json({ error: err?.message || 'Failed to save smart plug' });
+  }
+});
+
+pbosProtectedRouter.post('/facilities/cctv', requirePbosPermission('settings:read'), async (req: AuthRequest, res: Response) => {
+  try {
+    if (req.memberRole !== 'owner' && req.memberRole !== 'administrator') {
+      return res.status(403).json({ error: 'Owner authorization required' });
+    }
+    const outletId = String(req.body?.outletId || 'valayapatty-main');
+    const record = await upsertCctvCamera({
+      ...req.body,
+      organisationId: req.organisationId!,
+      outletId,
+      updatedBy: req.user?.email || req.user?.uid || 'owner',
+    });
+    res.json({ ok: true, record });
+  } catch (err: any) {
+    res.status(resolveRouteErrorStatus(err, 400)).json({ error: err?.message || 'Failed to save CCTV camera' });
+  }
+});
+
+pbosProtectedRouter.post('/facilities/gas-water', requirePbosPermission('settings:read'), async (req: AuthRequest, res: Response) => {
+  try {
+    if (req.memberRole !== 'owner' && req.memberRole !== 'administrator') {
+      return res.status(403).json({ error: 'Owner authorization required' });
+    }
+    const outletId = String(req.body?.outletId || 'valayapatty-main');
+    const record = await recordGasWaterUtility({
+      ...req.body,
+      organisationId: req.organisationId!,
+      outletId,
+      updatedBy: req.user?.email || req.user?.uid || 'owner',
+    });
+    res.json({ ok: true, record });
+  } catch (err: any) {
+    res.status(resolveRouteErrorStatus(err, 400)).json({ error: err?.message || 'Failed to save utility record' });
+  }
+});
+
+pbosProtectedRouter.post('/facilities/compliance', requirePbosPermission('settings:read'), async (req: AuthRequest, res: Response) => {
+  try {
+    if (req.memberRole !== 'owner' && req.memberRole !== 'administrator') {
+      return res.status(403).json({ error: 'Owner authorization required' });
+    }
+    const outletId = String(req.body?.outletId || 'valayapatty-main');
+    const record = await upsertComplianceLicence({
+      ...req.body,
+      organisationId: req.organisationId!,
+      outletId,
+      updatedBy: req.user?.email || req.user?.uid || 'owner',
+    });
+    res.json({ ok: true, record });
+  } catch (err: any) {
+    res.status(resolveRouteErrorStatus(err, 400)).json({ error: err?.message || 'Failed to save compliance record' });
+  }
+});
 
 pbosPublicRouter.get('/storefront', async (req: Request, res: Response) => {
   try {
