@@ -38,6 +38,7 @@ import { approveCapitalTerms } from '../services/pbos-capital-terms-service.ts';
 
 import { openCanonicalShift, submitPettyExpense, decidePettyExpense, closeCanonicalShift, blindShiftView, normalizeCanonicalShift } from '../services/pbos-shift-accounting.ts';
 import {
+  acknowledgeProcurementAlert,
   adjustInventoryAndSyncWebsite,
   confirmBillPayment,
   cancelPendingCounterBill,
@@ -540,6 +541,7 @@ pbosProtectedRouter.get('/inventory', requirePbosPermission('inventory:read'), a
       ok: true,
       outletId,
       inventory: state.inventory,
+      procurementAlerts: state.procurementAlerts,
       purchases: state.purchases,
       catalog: state.catalog,
     });
@@ -547,6 +549,26 @@ pbosProtectedRouter.get('/inventory', requirePbosPermission('inventory:read'), a
     res.status(resolveRouteErrorStatus(err, 500)).json({ error: err?.message || 'Unable to load inventory.' });
   }
 });
+
+pbosProtectedRouter.post(
+  '/inventory/procurement-alerts/:alertId/acknowledge',
+  requirePbosPermission('inventory:write'),
+  async (req: AuthRequest, res: Response) => {
+    try {
+      const alert = await acknowledgeProcurementAlert({
+        outletId: req.outletId!,
+        alertId: String(req.params.alertId || ''),
+        actorUid: req.user!.uid,
+        idToken: req.idToken,
+      });
+      res.json({ ok: true, alert });
+    } catch (err: any) {
+      res.status(resolveRouteErrorStatus(err, 400)).json({
+        error: err?.message || 'Unable to acknowledge procurement alert.',
+      });
+    }
+  }
+);
 
 pbosProtectedRouter.post(
   '/inventory/adjust',
