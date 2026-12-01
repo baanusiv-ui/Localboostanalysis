@@ -168,3 +168,39 @@ test('5. Owner-only RBAC denies managers and cashiers Intelligence, Finance, Mar
     assert.equal(hasPbosPermission(role, 'pos:petty_expense_approve'), true);
   }
 });
+
+test('6. Cross-organisation and cross-outlet record overwrites are transactionally denied', async () => {
+  const eq = await upsertFacilitiesEquipment({
+    organisationId: ORG_ID,
+    outletId: OUTLET_ID,
+    name: 'Protected Grinder',
+    category: 'Grinder',
+    brand: 'Mahlkonig',
+    model: 'EK43',
+    serialNumber: 'SN-GR-1',
+    qrCodeId: 'QR-GR-1',
+    maintenanceScheduleDays: 30,
+    repairExpensePaise: 0,
+    downtimeHours: 0,
+    condition: 'good',
+    updatedBy: 'owner@paanagam.in',
+  });
+
+  await assert.rejects(
+    () =>
+      upsertFacilitiesEquipment({
+        ...eq,
+        organisationId: ORG_ID + 1,
+      }),
+    /CROSS_TENANT_OVERWRITE_DENIED/
+  );
+
+  await assert.rejects(
+    () =>
+      upsertFacilitiesEquipment({
+        ...eq,
+        outletId: OTHER_OUTLET_ID,
+      }),
+    /CROSS_TENANT_OVERWRITE_DENIED/
+  );
+});
