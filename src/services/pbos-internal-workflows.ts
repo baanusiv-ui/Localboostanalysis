@@ -1293,7 +1293,7 @@ export async function recordBillAndRunWorkflows(params: {
       const unitPrice = Number.isFinite(Number(item.unitPriceInr))
         ? Number(item.unitPriceInr)
         : catalogItem?.priceInr;
-      if (unitPrice === undefined || !Number.isFinite(unitPrice) || unitPrice < 0) {
+      if (unitPrice === undefined || !Number.isFinite(unitPrice) || unitPrice < 0 || unitPrice > 100_000) {
         throw new PbosPersistenceError('INVALID_BILL_PRICE', `SKU '${sku}' is missing a valid catalog or explicit unitPriceInr.`, 422);
       }
       const gstRatePct = Number.isFinite(Number(item.gstRatePct))
@@ -1912,10 +1912,21 @@ export function startPbosReceiptRecoveryWorker(intervalMs = 30_000): () => void 
   if (isTestStoreModeEnabled()) return () => {};
   let busy = false;
   const tick = async () => {
-    if (busy) return; busy = true;
-    try { await retryFailedReceiptDispatches(); }
-    catch (error: any) { console.error('[PBOS receipt recovery]', error.code || 'RECOVERY_FAILED'); }
-    finally { busy = false; }
+    if (busy) return;
+    busy = true;
+    try {
+      const { withDistributedLease } = await import('../lib/distributed-lease.ts');
+      await withDistributedLease(
+        { leaseKey: 'scheduler_pbos_receipt_recovery', ttlMs: 25_000 },
+        async () => {
+          await retryFailedReceiptDispatches();
+        }
+      );
+    } catch (error: any) {
+      console.error('[PBOS receipt recovery]', error.code || 'RECOVERY_FAILED');
+    } finally {
+      busy = false;
+    }
   };
   const timer = setInterval(() => void tick(), intervalMs); timer.unref(); void tick();
   return () => clearInterval(timer);

@@ -27,11 +27,11 @@ before(async () => {
 });
 after(async () => { await env?.cleanup(); await deleteApp(app); });
 
-test('rules reject anonymous, unverified, staff, and owner direct canonical access', async () => {
+test('rules reject anonymous, unverified, staff, email-only, and owner direct canonical access plus client role self-escalation', async () => {
   for (const context of [env.unauthenticatedContext(),
-    env.authenticatedContext('unverified', { email: 'psivakumar1974@gmail.com', email_verified: false }),
-    env.authenticatedContext('cashier', { email: 'cashier@example.test', email_verified: true }),
-    env.authenticatedContext('owner', { email: 'psivakumar1974@gmail.com', email_verified: true })]) {
+    env.authenticatedContext('unverified', { email: 'owner@example.test', email_verified: false, pbos_role: 'owner' }),
+    env.authenticatedContext('cashier', { email: 'cashier@example.test', email_verified: true, pbos_role: 'cashier' }),
+    env.authenticatedContext('owner', { email: 'owner@example.test', email_verified: true, pbos_role: 'owner' })]) {
     const client = context.firestore();
     await assertFails(getDoc(doc(client, C.bills, 'BILL-private')));
     await assertFails(getDocs(collection(client, C.inventory)));
@@ -40,6 +40,18 @@ test('rules reject anonymous, unverified, staff, and owner direct canonical acce
     await assertFails(getDoc(doc(client, C.journalEntries, 'private-ledger')));
     await assertFails(getDoc(doc(client, C.receiptIntents, 'private-recipient')));
   }
+
+  // Non-owner cannot self-escalate role on /users/{uid} or read another restaurant
+  const attacker = env.authenticatedContext('attacker', { email: 'attacker@example.test', email_verified: true });
+  const attackerDb = attacker.firestore();
+  await assertFails(setDoc(doc(attackerDb, 'users', 'attacker'), {
+    uid: 'attacker',
+    email: 'attacker@example.test',
+    name: 'Attacker',
+    role: 'owner',
+    createdAt: new Date().toISOString(),
+  }));
+  await assertFails(getDoc(doc(attackerDb, 'restaurants', '1')));
 });
 
 test('actual Firestore billing commits inventory, bill, analytics and loyalty with reads before writes', async () => {

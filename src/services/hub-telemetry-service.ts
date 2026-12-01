@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { GoogleGenAI } from '@google/genai';
 import { executeAIRouterCompletion, shouldUseAIRouterForText } from './airouter-provider.ts';
-import { verifyAppRequest } from '../lib/pos-handshake.ts';
+import { verifyAppRequestAsync } from '../lib/pos-handshake.ts';
 import {
   queryAuthoritativeAppCollection,
   recordTransferTelemetry,
@@ -261,7 +261,7 @@ export async function processHubTelemetryUpdate(params: {
   path: string;
   useGemini?: boolean;
 }): Promise<HubTelemetryAckResult> {
-  const auth = verifyAppRequest({
+  const auth = await verifyAppRequestAsync({
     headers: params.headers,
     method: params.method,
     path: params.path,
@@ -526,7 +526,7 @@ export async function handleIntelligenceSyncRequest(params: {
   path: string;
   useGemini?: boolean;
 }): Promise<{ ok: boolean; statusCode: number; data: Record<string, unknown> }> {
-  const auth = verifyAppRequest({
+  const auth = await verifyAppRequestAsync({
     headers: params.headers,
     method: params.method,
     path: params.path,
@@ -744,7 +744,7 @@ export async function handleHubExchangeRequest(params: {
   method: string;
   path: string;
 }): Promise<{ ok: boolean; statusCode: number; responseData: Record<string, unknown> }> {
-  const auth = verifyAppRequest({
+  const auth = await verifyAppRequestAsync({
     headers: params.headers,
     method: params.method,
     path: params.path,

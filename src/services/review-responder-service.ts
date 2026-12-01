@@ -1610,27 +1610,36 @@ export function getPollingTimestamps(restaurantId: number): {
 export async function runScheduledReviewResponderPollPass(): Promise<void> {
   if (pollingTargets.size === 0) return;
 
-  const mode = getReviewResponderCredentialStatus().mode;
-  for (const target of pollingTargets.values()) {
-    try {
-      const incomingReviews = await fetchExternalReviewsForMode(mode);
-      await processIncomingReviewsForRestaurant({
-        restaurantId: target.restaurantId,
-        restaurantName: target.restaurantName,
-        ownerUid: target.ownerUid,
-        idToken: target.idToken,
-        trigger: 'scheduled_15m',
-        incomingReviews,
-        modeOverride: mode,
-      });
-    } catch (err) {
-      // Token expiration after long idle is expected; next owner session refreshes target token automatically
-      console.warn(
-        `[ReviewResponder] 15-min poll skipped for restaurant ${target.restaurantId}:`,
-        (err as Error)?.message
-      );
+  const { withDistributedLease } = await import('../lib/distributed-lease.ts');
+  await withDistributedLease(
+    {
+      leaseKey: 'scheduler_review_responder_15m',
+      ttlMs: 120_000,
+    },
+    async () => {
+      const mode = getReviewResponderCredentialStatus().mode;
+      for (const target of pollingTargets.values()) {
+        try {
+          const incomingReviews = await fetchExternalReviewsForMode(mode);
+          await processIncomingReviewsForRestaurant({
+            restaurantId: target.restaurantId,
+            restaurantName: target.restaurantName,
+            ownerUid: target.ownerUid,
+            idToken: target.idToken,
+            trigger: 'scheduled_15m',
+            incomingReviews,
+            modeOverride: mode,
+          });
+        } catch (err) {
+          // Token expiration after long idle is expected; next owner session refreshes target token automatically
+          console.warn(
+            `[ReviewResponder] 15-min poll skipped for restaurant ${target.restaurantId}:`,
+            (err as Error)?.message
+          );
+        }
+      }
     }
-  }
+  );
 }
 
 export function startReviewResponderScheduler(): void {

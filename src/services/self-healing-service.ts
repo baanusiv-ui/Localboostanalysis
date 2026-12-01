@@ -798,43 +798,61 @@ export async function runBackgroundMonitorCycle(): Promise<{
   appStatuses: Record<string, string>;
   recoveredCircuitBreakers: string[];
 }> {
-  const checkedAt = new Date().toISOString();
-  lastHeartbeatAt = checkedAt;
-  lastBackgroundMonitorAt = checkedAt;
-  backgroundMonitorCycles += 1;
+  const { withDistributedLease } = await import('../lib/distributed-lease.ts');
+  const outcome = await withDistributedLease(
+    {
+      leaseKey: 'scheduler_self_healing_monitor',
+      ttlMs: 120_000,
+    },
+    async () => {
+      const checkedAt = new Date().toISOString();
+      lastHeartbeatAt = checkedAt;
+      lastBackgroundMonitorAt = checkedAt;
+      backgroundMonitorCycles += 1;
 
-  const appStatuses: Record<string, string> = {};
-  const recoveredCircuitBreakers: string[] = [];
+      const appStatuses: Record<string, string> = {};
+      const recoveredCircuitBreakers: string[] = [];
 
-  try {
-    const { probeAllEcosystemApps } = await import('./ecosystem-registry.ts');
-    const results = await probeAllEcosystemApps();
-    for (const r of results) {
-      appStatuses[r.appKey] = r.displayStatus;
+      try {
+        const { probeAllEcosystemApps } = await import('./ecosystem-registry.ts');
+        const results = await probeAllEcosystemApps();
+        for (const r of results) {
+          appStatuses[r.appKey] = r.displayStatus;
+        }
+      } catch {
+        // Keep background monitor resilient on transient probe failures
+      }
+
+      // Check circuit breakers whose cooldown window has elapsed and transition to half_open/closed cleanly
+      const allStatuses = globalCircuitBreaker.getAllStatuses();
+      for (const [serviceKey, st] of Object.entries(allStatuses)) {
+        if (
+          (st.state === 'open' || st.state === 'half_open') &&
+          (!st.cooldownUntil || Date.parse(st.cooldownUntil) <= Date.now())
+        ) {
+          globalCircuitBreaker.reset(serviceKey);
+          recoveredCircuitBreakers.push(serviceKey);
+        }
+      }
+
+      lastBackgroundSummary = appStatuses;
+      return {
+        checkedAt,
+        cycle: backgroundMonitorCycles,
+        appStatuses,
+        recoveredCircuitBreakers,
+      };
     }
-  } catch {
-    // Keep background monitor resilient on transient probe failures
+  );
+  if (!outcome.acquired) {
+    return {
+      checkedAt: lastBackgroundMonitorAt || new Date().toISOString(),
+      cycle: backgroundMonitorCycles,
+      appStatuses: { ...lastBackgroundSummary },
+      recoveredCircuitBreakers: [],
+    };
   }
-
-  // Check circuit breakers whose cooldown window has elapsed and transition to half_open/closed cleanly
-  const allStatuses = globalCircuitBreaker.getAllStatuses();
-  for (const [serviceKey, st] of Object.entries(allStatuses)) {
-    if (
-      (st.state === 'open' || st.state === 'half_open') &&
-      (!st.cooldownUntil || Date.parse(st.cooldownUntil) <= Date.now())
-    ) {
-      globalCircuitBreaker.reset(serviceKey);
-      recoveredCircuitBreakers.push(serviceKey);
-    }
-  }
-
-  lastBackgroundSummary = appStatuses;
-  return {
-    checkedAt,
-    cycle: backgroundMonitorCycles,
-    appStatuses,
-    recoveredCircuitBreakers,
-  };
+  return outcome.result;
 }
 
 export function startMasterUpgradeScheduler(): void {

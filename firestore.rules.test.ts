@@ -11,11 +11,12 @@ export function runFirestoreRulesAuditTests() {
     'Missing global default-deny catch-all rule'
   );
 
-  // 2. Email spoofing protection
+  // 2. Claim + verified email protection without hardcoded personal email literal
   assert(
     rulesText.includes('request.auth.token.email_verified == true') &&
-      rulesText.includes("request.auth.token.email == 'psivakumar1974@gmail.com'"),
-    'Missing verified single-owner email gate'
+      rulesText.includes("request.auth.token.pbos_role == 'owner'") &&
+      !rulesText.includes('psivakumar1974@gmail.com'),
+    'Firestore rules must enforce claim-based owner verification with zero hardcoded owner email'
   );
 
   // 3. Every blueprint path has a corresponding match block

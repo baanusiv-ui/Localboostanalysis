@@ -31,11 +31,18 @@ import {
   type GoogleOAuthClientOverride,
 } from './src/lib/google-oauth.ts';
 import {
+  bumpDistributedAuthWatermark,
   requireAuth,
   requireRole,
   verifyRestaurantTenant,
   type AuthRequest,
 } from './src/middleware/auth.ts';
+import {
+  adminGovernanceRateLimiter,
+  authRateLimiter,
+  webhookRateLimiter,
+} from './src/middleware/rate-limit.ts';
+import { adminAuth } from './src/lib/firebase-admin.ts';
 import {
   generateCampaignCaptionAndPrompt,
   generateGrowthRecommendations,
@@ -96,7 +103,6 @@ import { startMasterUpgradeScheduler } from './src/services/self-healing-service
 import { normalizeCompetitorVerifiedFields } from './src/services/competitor-insights-agent.ts';
 import { geminiDataAnalyst } from './src/services/gemini-data-analyst.ts';
 import { LOCAL_EXPRESS_PORT, getPaanagamHandshakeSecret } from './src/lib/pos-handshake.ts';
-import { adminAuth } from './src/lib/firebase-admin.ts';
 import {
   fetchMetaAccountMetrics,
   normalizeMetaMetricsWindowDays,
@@ -301,12 +307,20 @@ app.get('/api/health/ai', (_req, res) => {
   res.json({
     status: 'ok',
     checkedAt: new Date().toISOString(),
-    provider: 'gemini',
+    provider: aiSummary.primaryProvider,
     model: aiSummary.model,
     environment: aiSummary.environment,
-    connectionStatus: aiSummary.geminiConfigured ? 'configured' : 'missing',
+    connectionStatus: aiSummary.airouterConfigured || aiSummary.geminiConfigured ? 'configured' : 'missing',
     maskedKey: aiSummary.maskedPrimaryKey,
-    architecture: 'builtin-gemini-gateway',
+    architecture: 'airouter-primary-gemini-fallback',
+  });
+});
+
+app.get('/api/health/ready', (_req, res) => {
+  res.json({
+    status: 'ready',
+    service: 'paanagam-intelligence-api',
+    timestamp: new Date().toISOString(),
   });
 });
 
@@ -322,7 +336,7 @@ app.get('/api/media/:mediaId', (req, res) => {
 });
 
 // Auth & Session Context
-app.get('/api/v1/auth/me', requireAuth, async (req: AuthRequest, res) => {
+app.get('/api/v1/auth/me', authRateLimiter, requireAuth, async (req: AuthRequest, res) => {
   try {
     if (!req.memberRole || !req.organisationId) {
       return res.status(403).json({ error: 'Forbidden: Verified workspace membership required.' });
@@ -7633,7 +7647,7 @@ app.post('/api/v1/notifications/:notifId/read', requireAuth, async (req: AuthReq
 });
 
 // Team RBAC Role Management (Owner only — never permits self-escalation or granting 'owner')
-app.post('/api/v1/organisation/members/:memberId/role', requireAuth, requireRole(['owner']), async (req: AuthRequest, res) => {
+app.post('/api/v1/organisation/members/:memberId/role', adminGovernanceRateLimiter, requireAuth, requireRole(['owner']), async (req: AuthRequest, res) => {
   try {
     const memberId = Number(req.params.memberId);
     if (!Number.isInteger(memberId) || memberId <= 0) {
@@ -7681,17 +7695,43 @@ app.post('/api/v1/organisation/members/:memberId/role', requireAuth, requireRole
       patchPayload.assignedOutletIds = rawOutlets;
       if (rawOutlets[0]) patchPayload.outletId = rawOutlets[0];
     }
+    const requestedStatus = typeof req.body?.status === 'string' ? req.body.status.trim().toLowerCase() : '';
+    if (requestedStatus === 'active' || requestedStatus === 'suspended') {
+      patchPayload.status = requestedStatus;
+    }
 
     const updated = await patchDoc(
       `organisations/${orgId}/members/${memberId}`,
       patchPayload,
       token
     );
+
+    const targetUid = String(existingMember.userUid || '');
+    if (targetUid && !targetUid.startsWith('invited_')) {
+      await bumpDistributedAuthWatermark(targetUid);
+      try {
+        if (typeof (adminAuth as any).setCustomUserClaims === 'function') {
+          const userRec = await adminAuth.getUser(targetUid).catch(() => null);
+          const existingClaims = (userRec?.customClaims || {}) as Record<string, any>;
+          await adminAuth.setCustomUserClaims(targetUid, {
+            ...existingClaims,
+            pbos_role: patchPayload.status === 'suspended' ? 'suspended' : role,
+            pbos_org_id: orgId,
+          });
+        }
+        if (patchPayload.status === 'suspended' && typeof (adminAuth as any).revokeRefreshTokens === 'function') {
+          await adminAuth.revokeRefreshTokens(targetUid);
+        }
+      } catch (claimErr: any) {
+        console.warn('[RBAC] Non-fatal custom claim / revocation sync warning:', claimErr?.message || claimErr);
+      }
+    }
+
     await logAudit({
       organisationId: orgId,
       ownerUid: req.user!.uid,
       actorUid: req.user!.uid,
-      action: 'update_member_role',
+      action: patchPayload.status === 'suspended' ? 'suspend_member' : 'update_member_role',
       entityType: 'organisation_member',
       entityId: memberId,
       metadata: patchPayload,
@@ -7704,7 +7744,7 @@ app.post('/api/v1/organisation/members/:memberId/role', requireAuth, requireRole
 });
 
 // Invite / Add Team Member (Owner only — supports all 7 PBOS non-owner roles + outlet assignment)
-app.post('/api/v1/organisation/members', requireAuth, requireRole(['owner']), async (req: AuthRequest, res) => {
+app.post('/api/v1/organisation/members', adminGovernanceRateLimiter, requireAuth, requireRole(['owner']), async (req: AuthRequest, res) => {
   try {
     const token = req.idToken!;
     const ownerUid = req.user!.uid;
@@ -9718,8 +9758,8 @@ const handleWhatsappWebhookInbound: express.RequestHandler = async (req, res) =>
   }
 };
 
-app.get(WHATSAPP_WEBHOOK_PATHS, handleWhatsappWebhookVerification);
-app.post(WHATSAPP_WEBHOOK_PATHS, handleWhatsappWebhookInbound);
+app.get(WHATSAPP_WEBHOOK_PATHS, webhookRateLimiter, handleWhatsappWebhookVerification);
+app.post(WHATSAPP_WEBHOOK_PATHS, webhookRateLimiter, handleWhatsappWebhookInbound);
 
 // Meta WhatsApp Business Cloud API Direct Webhook (/webhook) -> Gemini Reply -> Meta Graph API
 app.get(['/webhook', '/webhook/'], handleWhatsAppCloudWebhookGet);
