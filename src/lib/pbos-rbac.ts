@@ -50,6 +50,7 @@ export type PbosPermission =
   | 'executive_dashboard:read'
   | 'billing:read'
   | 'billing:create'
+  | 'billing:refund'
   | 'billing:offline_sync'
   | 'billing:print_receipt'
   | 'orders:read'
@@ -107,6 +108,7 @@ const ALL_INTERNAL_PERMISSIONS: readonly PbosPermission[] = [
   'executive_dashboard:read',
   'billing:read',
   'billing:create',
+  'billing:refund',
   'billing:offline_sync',
   'billing:print_receipt',
   'orders:read',
@@ -149,6 +151,7 @@ export const PBOS_ROLE_PERMISSIONS: Record<PbosRole, ReadonlySet<PbosPermission>
     // Managers: POS-only operational permissions (no owner Intelligence, Finance, Marketing, Website, SEO, or Settings)
     'billing:read',
     'billing:create',
+    'billing:refund',
     'billing:offline_sync',
     'billing:print_receipt',
     'orders:read',
@@ -165,6 +168,7 @@ export const PBOS_ROLE_PERMISSIONS: Record<PbosRole, ReadonlySet<PbosPermission>
     'public:qr_receipt',
   ]),
   accountant: new Set<PbosPermission>([
+    'billing:refund',
     'orders:read', 'staff_operations:read', 'finance:read',
     'finance:cash_balances', 'finance:reconcile',
   ]),
@@ -172,6 +176,7 @@ export const PBOS_ROLE_PERMISSIONS: Record<PbosRole, ReadonlySet<PbosPermission>
   cashier: new Set<PbosPermission>([
     'billing:read',
     'billing:create',
+    'billing:refund',
     'billing:offline_sync',
     'billing:print_receipt',
     'orders:read',
@@ -214,6 +219,7 @@ export const PBOS_ROLE_PERMISSIONS: Record<PbosRole, ReadonlySet<PbosPermission>
   operator: new Set<PbosPermission>([
     'billing:read',
     'billing:create',
+    'billing:refund',
     'billing:offline_sync',
     'billing:print_receipt',
     'orders:read',

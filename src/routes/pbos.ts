@@ -225,7 +225,7 @@ pbosProtectedRouter.get('/pos/shifts', requirePbosPermission('staff_operations:s
     res.json({ shifts: restricted ? shifts : shifts.map(blindShiftView), expenses });
   } catch (err: any) { res.status(resolveRouteErrorStatus(err, 503)).json({ error: err.message }); }
 });
-pbosProtectedRouter.post('/pos/shifts', requirePbosPermission('finance:reconcile'), async (req: AuthRequest, res) => {
+pbosProtectedRouter.post('/pos/shifts', requirePbosPermission('staff_operations:shift_close'), async (req: AuthRequest, res) => {
   try {
     const targetUid = String(req.body?.cashierUid || '');
     if (targetUid !== req.user!.uid) {
@@ -247,7 +247,7 @@ pbosProtectedRouter.post('/pos/petty-expenses', requirePbosPermission('staff_ope
   try { res.status(201).json(await submitPettyExpense(resolvePbosPersistenceAdapter(req.idToken), req.outletId!, req.user!.uid, req.body, req.organisationId)); }
   catch (err: any) { res.status(resolveRouteErrorStatus(err)).json({ error: err.message, code: err.code }); }
 });
-pbosProtectedRouter.post('/pos/petty-expenses/:id/decision', requirePbosPermission('finance:reconcile'), async (req: AuthRequest, res) => {
+pbosProtectedRouter.post('/pos/petty-expenses/:id/decision', requirePbosPermission('billing:refund'), async (req: AuthRequest, res) => {
   try {
     if (typeof req.body?.approve !== 'boolean') return res.status(422).json({ error: 'Explicit boolean approval required.' });
     res.json(await decidePettyExpense(resolvePbosPersistenceAdapter(req.idToken), req.outletId!, req.user!.uid, String(req.params.id), req.body.approve, req.organisationId));
@@ -280,7 +280,7 @@ pbosProtectedRouter.delete('/pos/held/:id', requirePbosPermission('billing:creat
   try { await cancelHeldCart(resolvePbosPersistenceAdapter(req.idToken), req.outletId!, req.params.id, req.user!.uid, req.organisationId); res.json({ ok: true }); }
   catch (err: any) { res.status(resolveRouteErrorStatus(err, 400)).json({ error: err.message, code: err.code }); }
 });
-pbosProtectedRouter.post('/pos/refunds', requirePbosPermission('finance:reconcile'), async (req: AuthRequest, res) => {
+pbosProtectedRouter.post('/pos/refunds', requirePbosPermission('billing:refund'), async (req: AuthRequest, res) => {
   try { res.json({ record: await refundCommercialBill(resolvePbosPersistenceAdapter(req.idToken), req.outletId!, req.user!.uid, req.body, req.organisationId) }); }
   catch (err: any) { res.status(resolveRouteErrorStatus(err, 400)).json({ error: err.message, code: err.code }); }
 });
