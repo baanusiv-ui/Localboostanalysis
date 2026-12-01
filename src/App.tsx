@@ -472,7 +472,7 @@ function AuthenticatedApp() {
       const targetId =
         preferredRestaurantId ||
         activeRestaurantIdRef.current ||
-        meData.restaurants[0]?.id ||
+        meData.restaurants?.[0]?.id ||
         null;
       if (targetId) {
         activeRestaurantIdRef.current = targetId;
