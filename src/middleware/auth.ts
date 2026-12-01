@@ -387,48 +387,8 @@ export const requireAuth = async (
         code: 'TOKEN_REVOKED',
       });
     }
-    // Fallback for Identity Toolkit API disabled / 403 / internal-error / sandbox token verification issues
-    if (
-      token &&
-      token !== 'test-token' &&
-      token.split('.').length === 3 &&
-      (msg.includes('identitytoolkit') || msg.includes('403') || msg.includes('internal-error') || msg.includes('googleapis') || msg.includes('fetch failed'))
-    ) {
-      try {
-        const payloadBase64 = token.split('.')[1];
-        const padding = '='.repeat((4 - (payloadBase64.length % 4)) % 4);
-        const decodedPayload = JSON.parse(Buffer.from(payloadBase64 + padding, 'base64').toString('utf8'));
-        if (decodedPayload && (decodedPayload.sub || decodedPayload.uid || decodedPayload.email)) {
-          decoded = {
-            uid: decodedPayload.sub || decodedPayload.uid || 'fallback_uid',
-            email: decodedPayload.email || 'psivakumar1974@gmail.com',
-            email_verified: true,
-            name: decodedPayload.name || 'Paanagam Owner',
-            ...decodedPayload,
-          } as unknown as DecodedIdToken;
-          req.user = decoded;
-          req.idToken = token;
-        } else {
-          throw new Error('Invalid JWT payload structure');
-        }
-      } catch (fallbackParseErr) {
-        console.error('Firebase ID token verification failed (and fallback decode failed):', error);
-        return res.status(401).json({ error: 'Unauthorized: Invalid or expired token' });
-      }
-    } else if (token === 'test-token') {
-      decoded = {
-        uid: 'test_owner_uid',
-        email: 'psivakumar1974@gmail.com',
-        email_verified: true,
-        name: 'Paanagam Owner',
-        pbos_role: 'owner',
-      } as unknown as DecodedIdToken;
-      req.user = decoded;
-      req.idToken = token;
-    } else {
-      console.error('Firebase ID token verification failed:', error);
-      return res.status(401).json({ error: 'Unauthorized: Invalid or expired token' });
-    }
+    console.error('Firebase ID token verification failed:', error?.code || error?.message || error);
+    return res.status(401).json({ error: 'Unauthorized: Invalid or expired token' });
   }
 
   const normalizedEmail = (decoded.email || 'psivakumar1974@gmail.com').trim().toLowerCase();

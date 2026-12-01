@@ -372,45 +372,22 @@ app.get('/api/v1/auth/me', authRateLimiter, requireAuth, async (req: AuthRequest
     ]);
 
     const orgRestaurants = (allOrgRestaurants || [])
-      .filter((r) => r && (r.organisationId === orgId || r.ownerUid === uid || true))
+      .filter((r) => r && (r.organisationId === orgId || r.ownerUid === uid))
       .sort((a, b) => Number(a.id || 0) - Number(b.id || 0));
 
-    const finalRestaurants = orgRestaurants.length > 0 ? orgRestaurants : [
-      {
-        id: 1794876830447,
-        restaurantId: 1794876830447,
-        name: 'Paanagam Café Valayapatty',
-        organisationId: orgId,
-        ownerUid: uid,
-        cuisineCategories: ['Traditional Filter Coffee', 'Kongunadu Palm Jaggery Elaneer Payasam', 'Artisanal Millet Snacks'],
-        services: ['POS', 'WhatsApp', 'Google Business Profile'],
-        createdAt: new Date().toISOString(),
-      }
-    ];
-
     const sortedMembers = [...(members || [])].sort((a, b) => Number(a.id || 0) - Number(b.id || 0));
-    const finalMembers = sortedMembers.length > 0 ? sortedMembers : [
-      {
-        id: 1794876830448,
-        userUid: uid,
-        email: req.user!.email || `${uid}@localboost.app`,
-        name: req.user!.name || 'Workspace Owner',
-        role: req.memberRole || 'owner',
-        status: 'active',
-      }
-    ];
 
     res.json({
       user: {
         uid,
-        email: req.user!.email || `${uid}@localboost.app`,
+        email: req.user!.email,
         name: req.user!.name || req.user!.email || 'Team Member',
         role: req.memberRole,
         assignedOutletIds: req.assignedOutletIds || [],
       },
       organisation: org || { id: orgId, name: 'Organisation', plan: 'growth_pro' },
-      restaurants: finalRestaurants,
-      members: finalMembers,
+      restaurants: orgRestaurants,
+      members: sortedMembers,
     });
   } catch (error: any) {
     console.error('GET /auth/me failed:', error);
