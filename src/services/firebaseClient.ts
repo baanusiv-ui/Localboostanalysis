@@ -1,3 +1,4 @@
+/// <reference types="vite/client" />
 import { getApps, initializeApp, type FirebaseApp } from 'firebase/app';
 import { getAuth, signInWithEmailAndPassword, signOut, type Auth, type User } from 'firebase/auth';
 
