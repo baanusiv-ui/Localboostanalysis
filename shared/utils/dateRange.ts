@@ -22,6 +22,20 @@ function formatIstDate(date: Date): string {
   }).format(date);
 }
 
+function isValidCalendarDate(dateStr: string): boolean {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateStr);
+  if (!match) return false;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const d = new Date(Date.UTC(year, month - 1, day));
+  return (
+    d.getUTCFullYear() === year &&
+    d.getUTCMonth() === month - 1 &&
+    d.getUTCDate() === day
+  );
+}
+
 export function resolveIstDateRange(
   rawQuery: Record<string, unknown>,
   now: Date = new Date(),
@@ -32,6 +46,9 @@ export function resolveIstDateRange(
   if (parsed.range === 'custom') {
     if (!parsed.from || !parsed.to) {
       throw new Error('Custom date range requires both from and to (YYYY-MM-DD).');
+    }
+    if (!isValidCalendarDate(parsed.from) || !isValidCalendarDate(parsed.to)) {
+      throw new Error('Invalid calendar date in custom range.');
     }
     if (parsed.from > parsed.to) {
       throw new Error('from date must be less than or equal to to date.');

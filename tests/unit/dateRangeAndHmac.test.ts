@@ -19,12 +19,17 @@ describe('IST Date Range & HMAC Replay Protection', () => {
 
   it('verifies HMAC signatures and blocks nonce replay', () => {
     const secret = 'test-secret';
-    const ts = '1700000000';
-    const nonce = 'nonce-unique-1';
+    const nowSec = Math.floor(Date.now() / 1000);
+    const ts = String(nowSec);
+    const nonce = `nonce-unique-${nowSec}`;
     const sig = signHmacRequest(secret, ts, nonce, 'GET', '/api/v1/sales');
 
-    expect(verifyHmacSignature(secret, ts, nonce, 'GET', '/api/v1/sales', sig)).toBe(true);
+    expect(
+      verifyHmacSignature(secret, ts, nonce, 'GET', '/api/v1/sales', sig, { nowSeconds: nowSec }),
+    ).toBe(true);
     // Replay with same nonce must fail
-    expect(verifyHmacSignature(secret, ts, nonce, 'GET', '/api/v1/sales', sig)).toBe(false);
+    expect(
+      verifyHmacSignature(secret, ts, nonce, 'GET', '/api/v1/sales', sig, { nowSeconds: nowSec }),
+    ).toBe(false);
   });
 });
