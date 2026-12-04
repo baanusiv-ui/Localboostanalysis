@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import type { NextFunction, Request, Response } from 'express';
 
 declare global {
+  // eslint-disable-next-line @typescript-eslint/no-namespace -- Express request type augmentation
   namespace Express {
     interface Request {
       correlationId: string;
