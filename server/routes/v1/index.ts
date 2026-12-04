@@ -8,6 +8,7 @@ import { intelligenceRouter } from './intelligence.js';
 import { inventoryRouter } from './inventory.js';
 import { marketingRouter } from './marketing.js';
 import { operationsRouter } from './operations.js';
+import { whatsappRouter } from './whatsapp.js';
 
 export const v1Router = Router();
 
@@ -20,3 +21,4 @@ v1Router.use(operationsRouter);
 v1Router.use(customersRouter);
 v1Router.use(marketingRouter);
 v1Router.use(growthRouter);
+v1Router.use(whatsappRouter);
