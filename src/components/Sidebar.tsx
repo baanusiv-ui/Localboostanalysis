@@ -41,6 +41,23 @@ const MODULE_ICONS: Record<ModuleId, typeof LayoutDashboard> = {
   'settings-connections': Settings,
 };
 
+const NAV_GROUPS: ReadonlyArray<{ label: string; ids: readonly ModuleId[] }> = [
+  { label: 'Business', ids: ['executive-dashboard', 'sales-intelligence', 'finance-intelligence'] },
+  { label: 'Operations', ids: ['inventory-intelligence', 'recipe-sop-intelligence', 'staff-operations'] },
+  {
+    label: 'Growth',
+    ids: [
+      'customer-intelligence',
+      'marketing-intelligence',
+      'digital-growth-intelligence',
+      'whatsapp-crm',
+      'competitor-intelligence',
+    ],
+  },
+  { label: 'Intelligence', ids: ['ai-business-advisor', 'automation-centre', 'reports-alerts'] },
+  { label: 'Administration', ids: ['settings-connections'] },
+];
+
 interface SidebarProps {
   activeModule: ModuleId;
   onSelectModule: (id: ModuleId) => void;
@@ -61,7 +78,7 @@ export function Sidebar({
   language,
 }: SidebarProps) {
   const navContent = (
-    <div className="flex h-full flex-col bg-white border-r border-paanagam-200">
+    <div className="flex h-full flex-col border-r border-paanagam-200 bg-white">
       <div className="flex items-center justify-between border-b border-paanagam-200 px-4 py-4">
         {!collapsed && (
           <div className="min-w-0">
@@ -89,33 +106,48 @@ export function Sidebar({
         </button>
       </div>
 
-      <nav className="flex-1 space-y-1 overflow-y-auto p-2" aria-label="Primary modules">
-        {FRONTEND_MODULE_BOUNDARIES.map((mod) => {
-          const Icon = MODULE_ICONS[mod.id] ?? LayoutDashboard;
-          const isActive = activeModule === mod.id;
-          const label =
-            language === 'ta' ? `${mod.number}. ${MODULE_NAMES_TA[mod.id] ?? mod.name}` : `${mod.number}. ${mod.name}`;
+      <nav className="flex-1 space-y-4 overflow-y-auto p-2" aria-label="Primary modules">
+        {NAV_GROUPS.map((group) => (
+          <div key={group.label}>
+            {!collapsed && (
+              <p className="px-3 pb-1 text-[11px] font-semibold uppercase tracking-wider text-stone-400">
+                {group.label}
+              </p>
+            )}
+            <div className="space-y-0.5">
+              {group.ids.map((id) => {
+                const mod = FRONTEND_MODULE_BOUNDARIES.find((m) => m.id === id);
+                if (!mod) return null;
+                const Icon = MODULE_ICONS[mod.id] ?? LayoutDashboard;
+                const isActive = activeModule === mod.id;
+                const label =
+                  language === 'ta'
+                    ? `${mod.number}. ${MODULE_NAMES_TA[mod.id] ?? mod.name}`
+                    : `${mod.number}. ${mod.name}`;
 
-          return (
-            <button
-              key={mod.id}
-              type="button"
-              onClick={() => {
-                onSelectModule(mod.id);
-                onCloseMobile();
-              }}
-              title={label}
-              className={`flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-sm font-medium transition ${
-                isActive
-                  ? 'bg-paanagam-700 text-white'
-                  : 'text-stone-700 hover:bg-paanagam-100 hover:text-paanagam-900'
-              }`}
-            >
-              <Icon className="h-4 w-4 shrink-0" />
-              {!collapsed && <span className="truncate">{label}</span>}
-            </button>
-          );
-        })}
+                return (
+                  <button
+                    key={mod.id}
+                    type="button"
+                    onClick={() => {
+                      onSelectModule(mod.id);
+                      onCloseMobile();
+                    }}
+                    title={label}
+                    className={`flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-sm font-medium transition ${
+                      isActive
+                        ? 'bg-paanagam-700 text-white'
+                        : 'text-stone-700 hover:bg-paanagam-100 hover:text-paanagam-900'
+                    }`}
+                  >
+                    <Icon className="h-4 w-4 shrink-0" />
+                    {!collapsed && <span className="truncate">{label}</span>}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        ))}
       </nav>
     </div>
   );

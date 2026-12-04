@@ -1,8 +1,16 @@
 import { useState } from 'react';
-import { Activity, AlertTriangle, IndianRupee, TrendingUp } from 'lucide-react';
+import {
+  Activity,
+  IndianRupee,
+  Percent,
+  Receipt,
+  TrendingUp,
+  Wallet,
+} from 'lucide-react';
 import type { ModuleId } from '@shared/types/index.js';
 import { ChartContainer } from '../components/ui/ChartContainer';
 import { KpiCard } from '../components/ui/KpiCard';
+import { PageHeader } from '../components/ui/PageHeader';
 import { Sidebar } from '../components/Sidebar';
 import { TopBar } from '../components/TopBar';
 import { useFoundationStatus } from '../hooks/useFoundationStatus';
@@ -30,6 +38,7 @@ export function App() {
       : currentMod?.name ?? 'Executive Dashboard';
 
   const apiHealthy = loading ? null : error ? false : health?.status === 'ok';
+  const kpiState = loading ? 'loading' : error ? 'error' : 'disconnected';
 
   return (
     <div className="flex min-h-screen bg-paanagam-50 text-stone-900">
@@ -54,82 +63,55 @@ export function App() {
           apiHealthy={apiHealthy}
         />
 
-        <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-6 sm:px-6">
-          <div className="mb-6 flex items-start justify-between gap-4">
-            <div>
-              <h2 className="text-xl font-bold text-paanagam-900">{moduleTitle}</h2>
-              <p className="mt-1 text-sm text-stone-600">{t.disconnectedNotice}</p>
-            </div>
+        <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-6 sm:px-6">
+          <PageHeader
+            title={moduleTitle}
+            subtitle={t.disconnectedNotice}
+            statusTone={readiness?.status === 'ready' ? 'healthy' : 'neutral'}
+            statusLabel={readiness?.status === 'ready' ? 'Connected' : 'Disconnected'}
+            lastSyncedAt={null}
+          />
+
+          {/* Row 1: 6 Core Executive KPIs */}
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
+            <KpiCard title="Net Sales" state={kpiState} subtitle={t.noDataYet} icon={<IndianRupee className="h-4 w-4" />} errorMessage={error ?? undefined} />
+            <KpiCard title="Gross Profit" state={kpiState} subtitle={t.noDataYet} icon={<TrendingUp className="h-4 w-4" />} errorMessage={error ?? undefined} />
+            <KpiCard title="Net Operating Profit" state={kpiState} subtitle={t.noDataYet} icon={<Wallet className="h-4 w-4" />} errorMessage={error ?? undefined} />
+            <KpiCard title="Total Bills" state={kpiState} subtitle={t.noDataYet} icon={<Receipt className="h-4 w-4" />} errorMessage={error ?? undefined} />
+            <KpiCard title="Avg Bill Value" state={kpiState} subtitle={t.noDataYet} icon={<Activity className="h-4 w-4" />} errorMessage={error ?? undefined} />
+            <KpiCard title="Gross Margin" state={kpiState} subtitle={t.noDataYet} icon={<Percent className="h-4 w-4" />} errorMessage={error ?? undefined} />
           </div>
 
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            <KpiCard
-              title="Revenue (INR)"
-              state={loading ? 'loading' : error ? 'error' : 'disconnected'}
-              subtitle={t.noDataYet}
-              icon={<IndianRupee className="h-4 w-4" />}
-              errorMessage={error ?? undefined}
-            />
-            <KpiCard
-              title="Orders / Volume"
-              state={loading ? 'loading' : error ? 'error' : 'disconnected'}
-              subtitle={t.noDataYet}
-              icon={<TrendingUp className="h-4 w-4" />}
-              errorMessage={error ?? undefined}
-            />
-            <KpiCard
-              title="API Health"
-              state={loading ? 'loading' : error ? 'error' : 'ready'}
-              value={health?.status === 'ok' ? 'Healthy' : 'Offline'}
-              subtitle={health ? `Phase ${health.phase}` : undefined}
-              icon={<Activity className="h-4 w-4" />}
-              errorMessage={error ?? undefined}
-            />
-            <KpiCard
-              title="Integrations"
-              state={loading ? 'loading' : error ? 'error' : 'ready'}
-              value={readiness?.status === 'ready' ? 'Connected' : 'Degraded'}
-              subtitle={
-                readiness
-                  ? `FB: ${readiness.dependencies.firebaseAdmin.status}`
-                  : t.awaitingPipeline
-              }
-              icon={<AlertTriangle className="h-4 w-4" />}
-              errorMessage={error ?? undefined}
-            />
-          </div>
-
+          {/* Row 2: Revenue & Profit Trend + Hourly Sales */}
           <div className="mt-6 grid gap-6 lg:grid-cols-2">
             <ChartContainer
-              title={`${moduleTitle} — Trend`}
+              title="Revenue & Profit Trend"
               subtitle={`Range: ${dateRange}`}
-              state={loading ? 'loading' : error ? 'error' : 'disconnected'}
+              state={kpiState}
               emptyMessage={t.awaitingPipeline}
               errorMessage={error ?? undefined}
             />
             <ChartContainer
-              title={t.systemStatus}
-              subtitle="Genuine backend readiness"
-              state={loading ? 'loading' : error ? 'error' : 'ready'}
+              title="Hourly Sales Performance (05:00–20:00 IST)"
+              subtitle={`Range: ${dateRange}`}
+              state={kpiState}
+              emptyMessage={t.awaitingPipeline}
               errorMessage={error ?? undefined}
-            >
-              {readiness && (
-                <ul className="w-full space-y-2 text-sm text-stone-700">
-                  <li className="flex justify-between border-b border-stone-200 pb-1.5">
-                    <span>Firebase Admin</span>
-                    <span className="font-mono text-xs">{readiness.dependencies.firebaseAdmin.status}</span>
-                  </li>
-                  <li className="flex justify-between border-b border-stone-200 pb-1.5">
-                    <span>AIRouter</span>
-                    <span className="font-mono text-xs">{readiness.dependencies.aiRouter.status}</span>
-                  </li>
-                  <li className="flex justify-between">
-                    <span>Make EU2</span>
-                    <span className="font-mono text-xs">{readiness.dependencies.makeEu2.status}</span>
-                  </li>
-                </ul>
-              )}
-            </ChartContainer>
+            />
+          </div>
+
+          {/* Row 3: Best-Selling Products, Category Performance, Payment Breakdown */}
+          <div className="mt-6 grid gap-6 lg:grid-cols-3">
+            <ChartContainer title="Best-Selling Products" state={kpiState} emptyMessage={t.awaitingPipeline} />
+            <ChartContainer title="Category Performance" state={kpiState} emptyMessage={t.awaitingPipeline} />
+            <ChartContainer title="Payment Breakdown" state={kpiState} emptyMessage={t.awaitingPipeline} />
+          </div>
+
+          {/* Row 4: Inventory Alerts, Operational Alerts, AI Recommendations */}
+          <div className="mt-6 grid gap-6 lg:grid-cols-3">
+            <ChartContainer title="Inventory Alerts" state={kpiState} emptyMessage={t.awaitingPipeline} />
+            <ChartContainer title="Operational Alerts" state={kpiState} emptyMessage={t.awaitingPipeline} />
+            <ChartContainer title="AI Business Recommendations" state={kpiState} emptyMessage={t.awaitingPipeline} />
           </div>
         </main>
       </div>
