@@ -4,6 +4,7 @@ import {
   IndianRupee,
   Percent,
   Receipt,
+  RefreshCw,
   TrendingUp,
   Wallet,
 } from 'lucide-react';
@@ -11,12 +12,26 @@ import type { ModuleId } from '@shared/types/index.js';
 import { ChartContainer } from '../components/ui/ChartContainer';
 import { KpiCard } from '../components/ui/KpiCard';
 import { PageHeader } from '../components/ui/PageHeader';
+import { StatusBadge } from '../components/ui/StatusBadge';
 import { Sidebar } from '../components/Sidebar';
 import { TopBar } from '../components/TopBar';
 import { useFoundationStatus } from '../hooks/useFoundationStatus';
 import type { DateRangePreset, InterfaceLanguage } from '../i18n/translations';
 import { MODULE_NAMES_TA, TRANSLATIONS } from '../i18n/translations';
 import { FRONTEND_MODULE_BOUNDARIES } from '../modules';
+
+const CONNECTIONS_LIST = [
+  { id: 'firebase', name: 'Firebase (Auth & Firestore)', note: 'Owner authentication & persistence' },
+  { id: 'pos', name: 'Paanagam AI POS', note: 'baanusiv-ui/paanagam-ai-pos (read-only)' },
+  { id: 'website', name: 'Paanagam Website', note: '96degree.co.in (read-only)' },
+  { id: 'sop', name: 'SOP System', note: 'Preparation & hygiene checklists' },
+  { id: 'meta', name: 'Meta Business', note: 'Facebook & Instagram insights' },
+  { id: 'whatsapp', name: 'WhatsApp Business', note: 'Paanagam (+91 98436 77065)' },
+  { id: 'gbp', name: 'Google Business Profile', note: 'Reviews, ratings & search visibility' },
+  { id: 'ga4', name: 'Google Analytics 4', note: 'Website traffic & conversions' },
+  { id: 'airouter', name: 'AIRouter', note: 'Consolidated AI business analysis' },
+  { id: 'make_eu2', name: 'Make EU2', note: 'Authorized automation workflows' },
+] as const;
 
 export function App() {
   const [language, setLanguage] = useState<InterfaceLanguage>('en');
@@ -38,10 +53,10 @@ export function App() {
       : currentMod?.name ?? 'Executive Dashboard';
 
   const apiHealthy = loading ? null : error ? false : health?.status === 'ok';
-  const kpiState = loading ? 'loading' : error ? 'error' : 'disconnected';
+  const cardState = loading ? 'loading' : 'disconnected';
 
   return (
-    <div className="flex min-h-screen bg-paanagam-50 text-stone-900">
+    <div className="flex min-h-screen overflow-x-hidden bg-paanagam-50 text-stone-900">
       <Sidebar
         activeModule={activeModule}
         onSelectModule={setActiveModule}
@@ -63,56 +78,144 @@ export function App() {
           apiHealthy={apiHealthy}
         />
 
-        <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-6 sm:px-6">
+        <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-5 sm:px-6">
+          {/* Single Global Connection Banner */}
+          {(error || readiness?.status !== 'ready') && !loading && (
+            <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-900">
+              <span>
+                {error
+                  ? 'Backend API is currently unreachable. Start the server on port 4000 and retry.'
+                  : t.disconnectedNotice}
+              </span>
+              <button
+                type="button"
+                onClick={() => window.location.reload()}
+                className="inline-flex items-center gap-1.5 rounded-md border border-amber-300 bg-white px-2.5 py-1 font-medium text-amber-900 hover:bg-amber-100"
+              >
+                <RefreshCw className="h-3.5 w-3.5" />
+                Retry
+              </button>
+            </div>
+          )}
+
           <PageHeader
             title={moduleTitle}
-            subtitle={t.disconnectedNotice}
+            subtitle={t.subtitle}
             statusTone={readiness?.status === 'ready' ? 'healthy' : 'neutral'}
             statusLabel={readiness?.status === 'ready' ? 'Connected' : 'Disconnected'}
             lastSyncedAt={null}
           />
 
-          {/* Row 1: 6 Core Executive KPIs */}
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
-            <KpiCard title="Net Sales" state={kpiState} subtitle={t.noDataYet} icon={<IndianRupee className="h-4 w-4" />} errorMessage={error ?? undefined} />
-            <KpiCard title="Gross Profit" state={kpiState} subtitle={t.noDataYet} icon={<TrendingUp className="h-4 w-4" />} errorMessage={error ?? undefined} />
-            <KpiCard title="Net Operating Profit" state={kpiState} subtitle={t.noDataYet} icon={<Wallet className="h-4 w-4" />} errorMessage={error ?? undefined} />
-            <KpiCard title="Total Bills" state={kpiState} subtitle={t.noDataYet} icon={<Receipt className="h-4 w-4" />} errorMessage={error ?? undefined} />
-            <KpiCard title="Avg Bill Value" state={kpiState} subtitle={t.noDataYet} icon={<Activity className="h-4 w-4" />} errorMessage={error ?? undefined} />
-            <KpiCard title="Gross Margin" state={kpiState} subtitle={t.noDataYet} icon={<Percent className="h-4 w-4" />} errorMessage={error ?? undefined} />
-          </div>
+          {activeModule === 'executive-dashboard' && (
+            <>
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6">
+                <KpiCard title="Net Sales" state={cardState} subtitle={t.noDataYet} icon={<IndianRupee className="h-4 w-4" />} />
+                <KpiCard title="Gross Profit" state={cardState} subtitle={t.noDataYet} icon={<TrendingUp className="h-4 w-4" />} />
+                <KpiCard title="Net Operating Profit" state={cardState} subtitle={t.noDataYet} icon={<Wallet className="h-4 w-4" />} />
+                <KpiCard title="Total Bills" state={cardState} subtitle={t.noDataYet} icon={<Receipt className="h-4 w-4" />} />
+                <KpiCard title="Avg Bill Value" state={cardState} subtitle={t.noDataYet} icon={<Activity className="h-4 w-4" />} />
+                <KpiCard title="Gross Margin" state={cardState} subtitle={t.noDataYet} icon={<Percent className="h-4 w-4" />} />
+              </div>
 
-          {/* Row 2: Revenue & Profit Trend + Hourly Sales */}
-          <div className="mt-6 grid gap-6 lg:grid-cols-2">
-            <ChartContainer
-              title="Revenue & Profit Trend"
-              subtitle={`Range: ${dateRange}`}
-              state={kpiState}
-              emptyMessage={t.awaitingPipeline}
-              errorMessage={error ?? undefined}
-            />
-            <ChartContainer
-              title="Hourly Sales Performance (05:00–20:00 IST)"
-              subtitle={`Range: ${dateRange}`}
-              state={kpiState}
-              emptyMessage={t.awaitingPipeline}
-              errorMessage={error ?? undefined}
-            />
-          </div>
+              <div className="mt-5 grid gap-5 lg:grid-cols-2">
+                <ChartContainer title="Revenue & Profit Trend" subtitle={`Range: ${dateRange}`} state={cardState} emptyMessage={t.awaitingPipeline} />
+                <ChartContainer title="Hourly Sales Performance (05:00–20:00 IST)" subtitle={`Range: ${dateRange}`} state={cardState} emptyMessage={t.awaitingPipeline} />
+              </div>
 
-          {/* Row 3: Best-Selling Products, Category Performance, Payment Breakdown */}
-          <div className="mt-6 grid gap-6 lg:grid-cols-3">
-            <ChartContainer title="Best-Selling Products" state={kpiState} emptyMessage={t.awaitingPipeline} />
-            <ChartContainer title="Category Performance" state={kpiState} emptyMessage={t.awaitingPipeline} />
-            <ChartContainer title="Payment Breakdown" state={kpiState} emptyMessage={t.awaitingPipeline} />
-          </div>
+              <div className="mt-5 grid gap-5 lg:grid-cols-3">
+                <ChartContainer title="Best-Selling Products" state={cardState} emptyMessage={t.awaitingPipeline} />
+                <ChartContainer title="Category Performance" state={cardState} emptyMessage={t.awaitingPipeline} />
+                <ChartContainer title="Payment Breakdown" state={cardState} emptyMessage={t.awaitingPipeline} />
+              </div>
 
-          {/* Row 4: Inventory Alerts, Operational Alerts, AI Recommendations */}
-          <div className="mt-6 grid gap-6 lg:grid-cols-3">
-            <ChartContainer title="Inventory Alerts" state={kpiState} emptyMessage={t.awaitingPipeline} />
-            <ChartContainer title="Operational Alerts" state={kpiState} emptyMessage={t.awaitingPipeline} />
-            <ChartContainer title="AI Business Recommendations" state={kpiState} emptyMessage={t.awaitingPipeline} />
-          </div>
+              <div className="mt-5 grid gap-5 lg:grid-cols-3">
+                <ChartContainer title="Inventory Alerts" state={cardState} emptyMessage={t.awaitingPipeline} />
+                <ChartContainer title="Operational Alerts" state={cardState} emptyMessage={t.awaitingPipeline} />
+                <ChartContainer title="AI Business Recommendations" state={cardState} emptyMessage={t.awaitingPipeline} />
+              </div>
+            </>
+          )}
+
+          {activeModule === 'sales-intelligence' && (
+            <div className="grid gap-5 lg:grid-cols-2">
+              <ChartContainer title="Hourly & Peak-Hour Sales (05:00–20:00 IST)" subtitle={`Range: ${dateRange}`} state={cardState} emptyMessage={t.awaitingPipeline} />
+              <ChartContainer title="Dine-In vs Takeaway Split" state={cardState} emptyMessage={t.awaitingPipeline} />
+              <ChartContainer title="Payment Method Breakdown (Cash / UPI / Card)" state={cardState} emptyMessage={t.awaitingPipeline} />
+              <ChartContainer title="Discounts, Refunds & Break-Even" state={cardState} emptyMessage={t.awaitingPipeline} />
+            </div>
+          )}
+
+          {activeModule === 'finance-intelligence' && (
+            <div className="grid gap-5 lg:grid-cols-2">
+              <ChartContainer title="Profit & Margin Trends (Integer Paise)" subtitle={`Range: ${dateRange}`} state={cardState} emptyMessage={t.awaitingPipeline} />
+              <ChartContainer title="Fixed vs Variable Operating Expenses" state={cardState} emptyMessage={t.awaitingPipeline} />
+              <ChartContainer title="Cash & UPI Reconciliation" state={cardState} emptyMessage={t.awaitingPipeline} />
+              <ChartContainer title="Budget vs Actual & Break-Even" state={cardState} emptyMessage={t.awaitingPipeline} />
+            </div>
+          )}
+
+          {activeModule === 'inventory-intelligence' && (
+            <div className="grid gap-5 lg:grid-cols-2">
+              <ChartContainer title="Stock Coverage Days & Reorder Queue" state={cardState} emptyMessage={t.awaitingPipeline} />
+              <ChartContainer title="Low-Stock & Out-of-Stock Alerts" state={cardState} emptyMessage={t.awaitingPipeline} />
+              <ChartContainer title="FIFO Valuation & Supplier Purchases" state={cardState} emptyMessage={t.awaitingPipeline} />
+              <ChartContainer title="Wastage & Yield Analysis" state={cardState} emptyMessage={t.awaitingPipeline} />
+            </div>
+          )}
+
+          {activeModule === 'recipe-sop-intelligence' && (
+            <div className="grid gap-5 lg:grid-cols-2">
+              <ChartContainer title="Master Ingredient Costing & Recipe Variance" state={cardState} emptyMessage={t.awaitingPipeline} />
+              <ChartContainer title="SOP Opening, Closing & Hygiene Compliance" state={cardState} emptyMessage={t.awaitingPipeline} />
+            </div>
+          )}
+
+          {activeModule === 'staff-operations' && (
+            <div className="grid gap-5 lg:grid-cols-2">
+              <ChartContainer title="Attendance & Shift Coverage (05:00–20:00 IST)" state={cardState} emptyMessage={t.awaitingPipeline} />
+              <ChartContainer title="Sales per Labour Hour & Labour Cost %" state={cardState} emptyMessage={t.awaitingPipeline} />
+            </div>
+          )}
+
+          {activeModule === 'customer-intelligence' && (
+            <div className="grid gap-5 lg:grid-cols-2">
+              <ChartContainer title="RFM Segmentation & Repeat Purchase Rate" state={cardState} emptyMessage={t.awaitingPipeline} />
+              <ChartContainer title="Customer Lifetime Value (CLV) & Win-Back Queue" state={cardState} emptyMessage={t.awaitingPipeline} />
+            </div>
+          )}
+
+          {activeModule === 'settings-connections' && (
+            <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+              {CONNECTIONS_LIST.map((conn) => (
+                <div key={conn.id} className="rounded-xl border border-paanagam-200 bg-white p-4 shadow-sm">
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <h3 className="text-sm font-semibold text-paanagam-900">{conn.name}</h3>
+                      <p className="mt-0.5 text-xs text-stone-500">{conn.note}</p>
+                    </div>
+                    <StatusBadge tone="neutral" label="Not Configured" />
+                  </div>
+                  <p className="mt-3 text-xs text-stone-500">Last sync: Not yet verified</p>
+                </div>
+              ))}
+            </section>
+          )}
+
+          {![
+            'executive-dashboard',
+            'sales-intelligence',
+            'finance-intelligence',
+            'inventory-intelligence',
+            'recipe-sop-intelligence',
+            'staff-operations',
+            'customer-intelligence',
+            'settings-connections',
+          ].includes(activeModule) && (
+            <div className="grid gap-5 lg:grid-cols-2">
+              <ChartContainer title={`${moduleTitle} — Overview`} subtitle={`Range: ${dateRange}`} state={cardState} emptyMessage={t.awaitingPipeline} />
+              <ChartContainer title={`${moduleTitle} — Insights & Actions`} state={cardState} emptyMessage={t.awaitingPipeline} />
+            </div>
+          )}
         </main>
       </div>
     </div>

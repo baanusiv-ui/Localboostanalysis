@@ -24,7 +24,7 @@ export function ChartContainer({
         {subtitle && <p className="mt-0.5 text-xs text-stone-500">{subtitle}</p>}
       </div>
 
-      <div className="flex min-h-[220px] items-center justify-center rounded-lg border border-dashed border-stone-200 bg-stone-50/60 p-4">
+      <div className="flex min-h-[140px] items-center justify-center rounded-lg border border-dashed border-stone-200 bg-stone-50/60 p-4">
         {state === 'loading' && (
           <div className="h-32 w-full animate-pulse rounded bg-stone-200" />
         )}
