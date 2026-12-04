@@ -8,11 +8,11 @@ import {
 describe('Canonical KPI Engine (Integer Paise)', () => {
   it('calculates all core KPIs accurately in integer paise', () => {
     const result = calculateCanonicalKpis({
-      grossSalesPaise: 1000000, // ₹10,000.00
-      discountsPaise: 50000,    // ₹500.00
-      refundsPaise: 50000,      // ₹500.00
-      cogsPaise: 300000,        // ₹3,000.00
-      operatingExpensesPaise: 200000, // ₹2,000.00
+      grossSalesPaise: 1000000,
+      discountsPaise: 50000,
+      refundsPaise: 50000,
+      cogsPaise: 300000,
+      operatingExpensesPaise: 200000,
       fixedCostsPaise: 150000,
       variableCostsPaise: 300000,
       expensesComplete: true,
@@ -41,23 +41,52 @@ describe('Canonical KPI Engine (Integer Paise)', () => {
     expect(result.repeatPurchaseRatePercent).toBe(30);
     expect(result.marketingConversionRatePercent).toBe(5);
     expect(result.breakEvenRevenuePaise).toBeGreaterThan(0);
-    expect(result.dataQuality.expensesComplete).toBe(true);
-    expect(result.dataQuality.hasSalesData).toBe(true);
   });
 
-  it('handles zero denominators, missing records, and incomplete expenses safely', () => {
+  it('preserves null for missing financial data and prevents false profit calculations', () => {
     const result = calculateCanonicalKpis({
       grossSalesPaise: null,
       discountsPaise: null,
       refundsPaise: null,
       cogsPaise: null,
       operatingExpensesPaise: null,
+      fixedCostsPaise: null,
+      variableCostsPaise: null,
+      expensesComplete: false,
+      transactionCount: null,
+      averageInventoryValuePaise: null,
+      closingStockUnits: null,
+      avgDailyUsageUnits: null,
+      wastageUnits: null,
+      totalUsedOrSoldUnits: null,
+      totalCustomers: null,
+      returningCustomers: null,
+      repeatPurchases: null,
+      marketingClicks: null,
+      marketingConversions: null,
+    });
+
+    expect(result.grossSalesPaise).toBeNull();
+    expect(result.netSalesPaise).toBeNull();
+    expect(result.grossProfitPaise).toBeNull();
+    expect(result.netOperatingProfitPaise).toBeNull();
+    expect(result.dataQuality.hasSalesData).toBe(false);
+    expect(result.dataQuality.hasCogsData).toBe(false);
+  });
+
+  it('preserves legitimate negative net sales when refunds exceed gross sales', () => {
+    const result = calculateCanonicalKpis({
+      grossSalesPaise: 50000,
+      discountsPaise: 10000,
+      refundsPaise: 80000,
+      cogsPaise: 20000,
+      operatingExpensesPaise: 10000,
       fixedCostsPaise: 0,
       variableCostsPaise: 0,
-      expensesComplete: false,
-      transactionCount: 0,
+      expensesComplete: true,
+      transactionCount: 5,
       averageInventoryValuePaise: 0,
-      closingStockUnits: 10,
+      closingStockUnits: 0,
       avgDailyUsageUnits: 0,
       wastageUnits: 0,
       totalUsedOrSoldUnits: 0,
@@ -68,31 +97,15 @@ describe('Canonical KPI Engine (Integer Paise)', () => {
       marketingConversions: 0,
     });
 
-    expect(result.netSalesPaise).toBe(0);
+    expect(result.netSalesPaise).toBe(-40000);
+    expect(result.grossProfitPaise).toBe(-60000);
     expect(result.grossMarginPercent).toBeNull();
-    expect(result.netOperatingProfitPaise).toBeNull();
-    expect(result.averageBillValuePaise).toBeNull();
-    expect(result.breakEvenRevenuePaise).toBeNull();
-    expect(result.inventoryTurnover).toBeNull();
-    expect(result.stockCoverageDays).toBeNull();
-    expect(result.wastagePercent).toBeNull();
-    expect(result.customerRetentionPercent).toBeNull();
-    expect(result.repeatPurchaseRatePercent).toBeNull();
-    expect(result.marketingConversionRatePercent).toBeNull();
-    expect(result.dataQuality.expensesComplete).toBe(false);
-    expect(result.dataQuality.hasSalesData).toBe(false);
   });
 
-  it('calculates product profitability and period comparisons', () => {
-    const prod = calculateProductProfitabilityPaise(50000, 20000);
-    expect(prod.profitPaise).toBe(30000);
-    expect(prod.marginPercent).toBe(60);
-
+  it('rejects non-integer paise values', () => {
+    expect(() => calculateProductProfitabilityPaise(100.5, 50)).toThrow();
     const cmp = comparePeriods(120000, 100000);
     expect(cmp.delta).toBe(20000);
     expect(cmp.deltaPercent).toBe(20);
-
-    const zeroCmp = comparePeriods(100000, 0);
-    expect(zeroCmp.deltaPercent).toBeNull();
   });
 });

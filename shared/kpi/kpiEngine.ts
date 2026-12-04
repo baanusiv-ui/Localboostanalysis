@@ -28,17 +28,17 @@ export interface PeriodComparison {
 }
 
 export interface CanonicalKpiResult {
-  grossSalesPaise: number;
-  discountsPaise: number;
-  refundsPaise: number;
-  netSalesPaise: number;
-  cogsPaise: number;
-  grossProfitPaise: number;
+  grossSalesPaise: number | null;
+  discountsPaise: number | null;
+  refundsPaise: number | null;
+  netSalesPaise: number | null;
+  cogsPaise: number | null;
+  grossProfitPaise: number | null;
   grossMarginPercent: number | null;
-  operatingExpensesPaise: number;
+  operatingExpensesPaise: number | null;
   netOperatingProfitPaise: number | null;
   averageBillValuePaise: number | null;
-  transactionCount: number;
+  transactionCount: number | null;
   breakEvenRevenuePaise: number | null;
   inventoryTurnover: number | null;
   stockCoverageDays: number | null;
@@ -49,14 +49,15 @@ export interface CanonicalKpiResult {
   dataQuality: {
     expensesComplete: boolean;
     hasSalesData: boolean;
+    hasCogsData: boolean;
   };
 }
 
-function safeInt(value: number | null | undefined): number {
-  if (value === null || value === undefined || !Number.isFinite(value)) {
-    return 0;
+function assertSafePaise(value: number, fieldName: string): number {
+  if (!Number.isSafeInteger(value)) {
+    throw new Error(`${fieldName} must be a safe integer in paise.`);
   }
-  return Math.trunc(value);
+  return value;
 }
 
 function safeDividePercent(numerator: number, denominator: number): number | null {
@@ -67,36 +68,69 @@ function safeDividePercent(numerator: number, denominator: number): number | nul
 }
 
 export function calculateCanonicalKpis(input: KpiInput): CanonicalKpiResult {
-  const grossSalesPaise = safeInt(input.grossSalesPaise);
-  const discountsPaise = safeInt(input.discountsPaise);
-  const refundsPaise = safeInt(input.refundsPaise);
-  const netSalesPaise = Math.max(0, grossSalesPaise - discountsPaise - refundsPaise);
-  const cogsPaise = safeInt(input.cogsPaise);
-  const grossProfitPaise = netSalesPaise - cogsPaise;
-  const operatingExpensesPaise = safeInt(input.operatingExpensesPaise);
-  const transactionCount = Math.max(0, safeInt(input.transactionCount));
+  const grossSalesPaise =
+    input.grossSalesPaise !== null ? assertSafePaise(input.grossSalesPaise, 'grossSalesPaise') : null;
+  const discountsPaise =
+    input.discountsPaise !== null ? assertSafePaise(input.discountsPaise, 'discountsPaise') : 0;
+  const refundsPaise =
+    input.refundsPaise !== null ? assertSafePaise(input.refundsPaise, 'refundsPaise') : 0;
 
-  const grossMarginPercent = safeDividePercent(grossProfitPaise, netSalesPaise);
-  const netOperatingProfitPaise = input.expensesComplete
-    ? grossProfitPaise - operatingExpensesPaise
-    : null;
+  // Preserve legitimate negative net sales (e.g., refunds > gross sales) and null when sales missing
+  const netSalesPaise =
+    grossSalesPaise !== null ? grossSalesPaise - discountsPaise - refundsPaise : null;
 
+  const cogsPaise =
+    input.cogsPaise !== null ? assertSafePaise(input.cogsPaise, 'cogsPaise') : null;
+
+  // Prevent false profit calculations from missing COGS or missing net sales
+  const grossProfitPaise =
+    netSalesPaise !== null && cogsPaise !== null ? netSalesPaise - cogsPaise : null;
+
+  const grossMarginPercent =
+    grossProfitPaise !== null && netSalesPaise !== null && netSalesPaise > 0
+      ? safeDividePercent(grossProfitPaise, netSalesPaise)
+      : null;
+
+  const operatingExpensesPaise =
+    input.operatingExpensesPaise !== null
+      ? assertSafePaise(input.operatingExpensesPaise, 'operatingExpensesPaise')
+      : null;
+
+  // Prevent false net operating profit from incomplete expenses or missing gross profit
+  const netOperatingProfitPaise =
+    grossProfitPaise !== null && input.expensesComplete && operatingExpensesPaise !== null
+      ? grossProfitPaise - operatingExpensesPaise
+      : null;
+
+  const transactionCount = input.transactionCount;
   const averageBillValuePaise =
-    transactionCount > 0 ? Math.round(netSalesPaise / transactionCount) : null;
+    netSalesPaise !== null && transactionCount !== null && transactionCount > 0
+      ? Math.round(netSalesPaise / transactionCount)
+      : null;
 
   let breakEvenRevenuePaise: number | null = null;
-  const fixedCosts = safeInt(input.fixedCostsPaise);
-  const variableCosts = safeInt(input.variableCostsPaise);
-  if (netSalesPaise > 0 && fixedCosts > 0) {
+  const fixedCosts =
+    input.fixedCostsPaise !== null ? assertSafePaise(input.fixedCostsPaise, 'fixedCostsPaise') : null;
+  const variableCosts =
+    input.variableCostsPaise !== null
+      ? assertSafePaise(input.variableCostsPaise, 'variableCostsPaise')
+      : null;
+
+  if (netSalesPaise !== null && netSalesPaise > 0 && fixedCosts !== null && fixedCosts > 0 && variableCosts !== null) {
     const contributionMarginRatio = (netSalesPaise - variableCosts) / netSalesPaise;
     if (contributionMarginRatio > 0) {
       breakEvenRevenuePaise = Math.round(fixedCosts / contributionMarginRatio);
     }
   }
 
-  const avgInv = safeInt(input.averageInventoryValuePaise);
+  const avgInv =
+    input.averageInventoryValuePaise !== null
+      ? assertSafePaise(input.averageInventoryValuePaise, 'averageInventoryValuePaise')
+      : null;
   const inventoryTurnover =
-    avgInv > 0 ? Math.round((cogsPaise / avgInv) * 100) / 100 : null;
+    cogsPaise !== null && avgInv !== null && avgInv > 0
+      ? Math.round((cogsPaise / avgInv) * 100) / 100
+      : null;
 
   const stockCoverageDays =
     input.closingStockUnits !== null &&
@@ -135,8 +169,8 @@ export function calculateCanonicalKpis(input: KpiInput): CanonicalKpiResult {
 
   return {
     grossSalesPaise,
-    discountsPaise,
-    refundsPaise,
+    discountsPaise: input.discountsPaise !== null ? discountsPaise : null,
+    refundsPaise: input.refundsPaise !== null ? refundsPaise : null,
     netSalesPaise,
     cogsPaise,
     grossProfitPaise,
@@ -154,7 +188,8 @@ export function calculateCanonicalKpis(input: KpiInput): CanonicalKpiResult {
     marketingConversionRatePercent,
     dataQuality: {
       expensesComplete: input.expensesComplete,
-      hasSalesData: input.grossSalesPaise !== null && transactionCount > 0,
+      hasSalesData: grossSalesPaise !== null && (transactionCount ?? 0) > 0,
+      hasCogsData: cogsPaise !== null,
     },
   };
 }
@@ -163,8 +198,8 @@ export function calculateProductProfitabilityPaise(
   revenuePaise: number,
   cogsPaise: number,
 ): { profitPaise: number; marginPercent: number | null } {
-  const rev = safeInt(revenuePaise);
-  const cogs = safeInt(cogsPaise);
+  const rev = assertSafePaise(revenuePaise, 'revenuePaise');
+  const cogs = assertSafePaise(cogsPaise, 'cogsPaise');
   const profitPaise = rev - cogs;
   return {
     profitPaise,
