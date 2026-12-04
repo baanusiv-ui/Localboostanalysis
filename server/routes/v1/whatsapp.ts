@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { verifyMetaWebhookSignature } from '../../../shared/whatsapp/whatsappEngine.js';
 import { env } from '../../config/env.js';
 import { checkAiRouterReadiness } from '../../integrations/aiRouter.js';
 import { checkMakeEu2Readiness } from '../../integrations/makeEu2.js';
@@ -19,6 +20,18 @@ whatsappRouter.get('/whatsapp/webhook', (req, res) => {
     return;
   }
   res.status(403).json({ error: { code: 'FORBIDDEN', message: 'Webhook verification failed.' } });
+});
+
+whatsappRouter.post('/whatsapp/webhook', (req, res) => {
+  const appSecret = (process.env['META_APP_SECRET'] ?? '').trim();
+  const sig = req.header('x-hub-signature-256') ?? '';
+  const rawBody = JSON.stringify(req.body ?? {});
+
+  if (!verifyMetaWebhookSignature(appSecret, rawBody, sig)) {
+    res.status(401).json({ error: { code: 'INVALID_SIGNATURE', message: 'Invalid Meta signature.' } });
+    return;
+  }
+  res.status(200).json({ received: true });
 });
 
 whatsappRouter.get('/intelligence/whatsapp', requireOwnerAuth, (req, res) => {
