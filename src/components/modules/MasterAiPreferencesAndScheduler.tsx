@@ -17,6 +17,12 @@ import {
   type CanonicalConnectionState,
 } from '../ConnectionStatusBadge';
 
+interface AIRouterModelEntry {
+  id: string;
+  label: string;
+  ownedBy?: string;
+}
+
 interface PreferencesResponse {
   preferences: {
     theme: 'light' | 'dark';
@@ -27,13 +33,21 @@ interface PreferencesResponse {
     retentionPolicy: { dailyCount: number; weeklyCount: number; monthlyCount: number };
   };
   aiEngine: {
-    primaryProvider: string;
+    primaryProvider: 'airouter' | 'gemini' | 'openrouter' | 'openai' | string;
     textModel: string;
     imageModel: string;
     serverSideOnly: boolean;
+    baseUrl?: string;
+    airouterKeyStatus?: 'connected' | 'missing' | 'invalid';
+    airouterModel?: string;
+    availableAIRouterModels?: AIRouterModelEntry[];
+    airouterFetchedAt?: string;
+    airouterError?: string | null;
     canonicalState?: CanonicalConnectionState;
     operationalHealth?: string;
+    healthMessage?: string;
     quotaExhausted?: boolean;
+    geminiQuotaExhausted?: boolean;
     lastSuccessfulAiRequestAt?: string | null;
     recentFailureCount?: number;
     lastError?: string | null;
@@ -57,14 +71,25 @@ export function MasterAiPreferencesView({
   const [weeklyCount, setWeeklyCount] = useState(4);
   const [monthlyCount, setMonthlyCount] = useState(12);
   const [aiEngine, setAiEngine] = useState<PreferencesResponse['aiEngine'] | null>(null);
+  const [selectedProvider, setSelectedProvider] = useState<'airouter' | 'gemini' | 'openrouter' | 'openai'>('airouter');
+  const [selectedAirouterModel, setSelectedAirouterModel] = useState('');
+  const [refreshingModels, setRefreshingModels] = useState(false);
+  const [testingConn, setTestingConn] = useState(false);
+  const [testResult, setTestResult] = useState<{
+    ok: boolean;
+    message: string;
+    latencyMs?: number | null;
+    model?: string | null;
+  } | null>(null);
   const [showAdvancedAi, setShowAdvancedAi] = useState(false);
   const [saving, setSaving] = useState(false);
   const [savedMsg, setSavedMsg] = useState<string | null>(null);
 
-  const loadPrefs = useCallback(async () => {
+  const loadPrefs = useCallback(async (forceRefreshModels = false) => {
     try {
+      const qs = forceRefreshModels ? '?refreshModels=1' : '';
       const res = await apiRequest<PreferencesResponse>(
-        `/api/v1/restaurants/${restaurantId}/master/preferences`
+        `/api/v1/restaurants/${restaurantId}/master/preferences${qs}`
       );
       if (res.preferences) {
         setAiLanguage(res.preferences.aiLanguage || 'bilingual');
@@ -75,15 +100,74 @@ export function MasterAiPreferencesView({
         setWeeklyCount(res.preferences.retentionPolicy?.weeklyCount ?? 4);
         setMonthlyCount(res.preferences.retentionPolicy?.monthlyCount ?? 12);
       }
-      setAiEngine(res.aiEngine || null);
+      if (res.aiEngine) {
+        setAiEngine(res.aiEngine);
+        const prov = res.aiEngine.primaryProvider;
+        if (prov === 'airouter' || prov === 'gemini' || prov === 'openrouter' || prov === 'openai') {
+          setSelectedProvider(prov);
+        }
+        if (res.aiEngine.airouterModel) {
+          setSelectedAirouterModel(res.aiEngine.airouterModel);
+        } else if (res.aiEngine.availableAIRouterModels?.length) {
+          setSelectedAirouterModel(res.aiEngine.availableAIRouterModels[0].id);
+        }
+      }
     } catch {
       // Keep local defaults
     }
   }, [restaurantId]);
 
   useEffect(() => {
-    void loadPrefs();
+    void loadPrefs(false);
   }, [loadPrefs]);
+
+  const handleRefreshModels = async () => {
+    setRefreshingModels(true);
+    setTestResult(null);
+    try {
+      await loadPrefs(true);
+    } finally {
+      setRefreshingModels(false);
+    }
+  };
+
+  const handleTestConnection = async () => {
+    setTestingConn(true);
+    setTestResult(null);
+    try {
+      const res = await apiRequest<{
+        ok: boolean;
+        provider: string;
+        keyStatus: 'connected' | 'missing' | 'invalid';
+        model: string | null;
+        latencyMs: number | null;
+        modelsCount: number;
+        models?: AIRouterModelEntry[];
+        message: string;
+        error?: string | null;
+      }>(`/api/v1/restaurants/${restaurantId}/master/ai/test-connection`, {
+        method: 'POST',
+        body: JSON.stringify({
+          provider: selectedProvider,
+          model: selectedProvider === 'airouter' ? selectedAirouterModel || undefined : undefined,
+        }),
+      });
+      setTestResult({
+        ok: res.ok,
+        message: res.ok ? res.message : res.error || res.message,
+        latencyMs: res.latencyMs,
+        model: res.model,
+      });
+      await loadPrefs(false);
+    } catch (err: any) {
+      setTestResult({
+        ok: false,
+        message: err?.message || 'AI connection test failed.',
+      });
+    } finally {
+      setTestingConn(false);
+    }
+  };
 
   const handleSave = async () => {
     setSaving(true);
@@ -98,15 +182,33 @@ export function MasterAiPreferencesView({
           backupScheduleIst,
           autoBackupEnabled,
           retentionPolicy: { dailyCount, weeklyCount, monthlyCount },
+          primaryProvider: selectedProvider,
+          airouterModel: selectedAirouterModel,
         }),
       });
-      setSavedMsg('Preferences saved to Paanagam Intelligence.');
+      await loadPrefs(false);
+      setSavedMsg('AI provider & workspace preferences saved to Paanagam Intelligence.');
     } catch (err: any) {
       setSavedMsg(err?.message || 'Unable to save preferences.');
     } finally {
       setSaving(false);
     }
   };
+
+  const airouterKeyStatus = aiEngine?.airouterKeyStatus || 'missing';
+  const airouterModels = aiEngine?.availableAIRouterModels || [];
+  const airouterStatusLabel =
+    airouterKeyStatus === 'connected'
+      ? 'Connected'
+      : airouterKeyStatus === 'invalid'
+        ? 'Invalid'
+        : 'Missing';
+  const airouterStatusColor =
+    airouterKeyStatus === 'connected'
+      ? 'text-emerald-700 dark:text-emerald-400'
+      : airouterKeyStatus === 'invalid'
+        ? 'text-rose-700 dark:text-rose-400'
+        : 'text-amber-700 dark:text-amber-400';
 
   return (
     <div className="space-y-5">
@@ -115,10 +217,10 @@ export function MasterAiPreferencesView({
           <div>
             <h2 className="font-display text-base font-semibold text-[#3B261C] dark:text-[#FFF8E7] flex items-center gap-2">
               <Sparkles className="w-4 h-4 text-[#C66A32] dark:text-[#D6A437]" />
-              <span>AI Engine &amp; Workspace Preferences</span>
+              <span>AI Provider Settings &amp; Workspace Preferences</span>
             </h2>
             <p className="text-xs text-[#6B5142] dark:text-[#D4C2AD] mt-0.5">
-              Built-in server-side Gemini powers Daily Briefings, Content Studio, Review Responder, New Menu Lab, and Owner Chat.
+              Text intelligence (captions, Growth Intelligence, GBP review replies, Daily Briefings, Owner Chat) routes via AIRouter with Built-in Gemini retained for images &amp; fallback.
             </p>
           </div>
           {aiEngine && (
@@ -129,6 +231,129 @@ export function MasterAiPreferencesView({
           )}
         </div>
 
+        {/* AIRouter Provider Configuration */}
+        <div className="rounded-xl border border-[#E8DEC8] dark:border-[#3E2B21] bg-[#FFF8E7]/70 dark:bg-[#2C1E17] p-4 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h3 className="text-xs font-semibold text-[#3B261C] dark:text-[#FFF8E7]">
+                Text AI Provider Configuration (Server-Side Secrets Only)
+              </h3>
+              <p className="text-[11px] text-[#6B5142] dark:text-[#D4C2AD] mt-0.5">
+                API key <code className="font-mono">AIROUTER_API_KEY</code> is stored exclusively on the server and never exposed in the browser.
+              </p>
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                disabled={refreshingModels}
+                onClick={() => void handleRefreshModels()}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[34px] rounded-lg border border-[#E8DEC8] dark:border-[#3E2B21] bg-white dark:bg-[#17100C] text-xs font-medium text-[#3B261C] dark:text-[#FFF8E7] cursor-pointer whitespace-nowrap shrink-0 disabled:opacity-50"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${refreshingModels ? 'animate-spin' : ''}`} />
+                <span>{refreshingModels ? 'Refreshing...' : 'Refresh Models'}</span>
+              </button>
+              <button
+                type="button"
+                disabled={testingConn}
+                onClick={() => void handleTestConnection()}
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 min-h-[34px] rounded-lg bg-[#3B261C] text-[#FFF8E7] dark:bg-[#D6A437] dark:text-[#17100C] text-xs font-medium cursor-pointer whitespace-nowrap shrink-0 disabled:opacity-50"
+              >
+                <Sparkles className="w-3.5 h-3.5" />
+                <span>{testingConn ? 'Testing...' : 'Test Connection'}</span>
+              </button>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-4 gap-3 text-xs">
+            <label className="block space-y-1">
+              <span className="font-medium text-[#3B261C] dark:text-[#FFF8E7]">Provider</span>
+              <select
+                value={selectedProvider}
+                onChange={(e) => setSelectedProvider(e.target.value as any)}
+                className="w-full px-3 py-2 rounded-lg border border-[#E8DEC8] dark:border-[#3E2B21] bg-white dark:bg-[#17100C] text-[#3B261C] dark:text-[#FFF8E7]"
+              >
+                <option value="airouter">AIRouter (Recommended)</option>
+                <option value="gemini">Built-in Gemini</option>
+                <option value="openrouter">OpenRouter</option>
+                <option value="openai">OpenAI</option>
+              </select>
+            </label>
+
+            <div className="space-y-1">
+              <span className="block font-medium text-[#3B261C] dark:text-[#FFF8E7]">Base URL</span>
+              <div className="px-3 py-2 rounded-lg border border-[#E8DEC8] dark:border-[#3E2B21] bg-white/80 dark:bg-[#17100C] font-mono text-[11px] text-[#6B5142] dark:text-[#D4C2AD] truncate">
+                {aiEngine?.baseUrl || 'https://api.airouter.in/v1'}
+              </div>
+            </div>
+
+            <div className="space-y-1">
+              <span className="block font-medium text-[#3B261C] dark:text-[#FFF8E7]">API Key Status</span>
+              <div className="px-3 py-2 rounded-lg border border-[#E8DEC8] dark:border-[#3E2B21] bg-white/80 dark:bg-[#17100C] flex items-center justify-between gap-2">
+                <span className={`font-semibold ${airouterStatusColor}`}>{airouterStatusLabel}</span>
+                <span className="font-mono text-[10px] text-[#6B5142] dark:text-[#D4C2AD]">
+                  {airouterModels.length} model(s)
+                </span>
+              </div>
+            </div>
+
+            <label className="block space-y-1">
+              <span className="font-medium text-[#3B261C] dark:text-[#FFF8E7]">Model (Live /v1/models)</span>
+              <select
+                value={selectedAirouterModel}
+                disabled={selectedProvider !== 'airouter' || airouterModels.length === 0}
+                onChange={(e) => setSelectedAirouterModel(e.target.value)}
+                className="w-full px-3 py-2 rounded-lg border border-[#E8DEC8] dark:border-[#3E2B21] bg-white dark:bg-[#17100C] font-mono text-[11px] text-[#3B261C] dark:text-[#FFF8E7] disabled:opacity-60"
+              >
+                {airouterModels.length === 0 ? (
+                  <option value="">
+                    {airouterKeyStatus === 'missing'
+                      ? 'Configure AIROUTER_API_KEY to load models'
+                      : 'No models returned by /v1/models'}
+                  </option>
+                ) : (
+                  airouterModels.map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.id}
+                    </option>
+                  ))
+                )}
+              </select>
+            </label>
+          </div>
+
+          {testResult && (
+            <div
+              className={`rounded-lg border px-3 py-2 text-xs flex items-start gap-2 ${
+                testResult.ok
+                  ? 'border-emerald-300 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/30 text-emerald-900 dark:text-emerald-200'
+                  : 'border-rose-300 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/30 text-rose-900 dark:text-rose-200'
+              }`}
+            >
+              {testResult.ok ? (
+                <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
+              ) : (
+                <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+              )}
+              <div className="space-y-0.5">
+                <p className="font-medium">{testResult.message}</p>
+                {(testResult.model || testResult.latencyMs !== null) && (
+                  <p className="font-mono text-[11px] opacity-80 tabular-nums">
+                    {testResult.model ? `Model: ${testResult.model}` : ''}
+                    {testResult.model && testResult.latencyMs != null ? ' · ' : ''}
+                    {testResult.latencyMs != null ? `Latency: ${testResult.latencyMs}ms` : ''}
+                  </p>
+                )}
+              </div>
+            </div>
+          )}
+
+          {aiEngine?.airouterError && !testResult && (
+            <p className="text-[11px] text-amber-800 dark:text-amber-300">
+              {aiEngine.airouterError}
+            </p>
+          )}
+        </div>
+
         {aiEngine?.quotaExhausted && (
           <div className="rounded-lg border border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 px-4 py-3 text-xs text-amber-900 dark:text-amber-200 flex items-start gap-2.5">
             <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
@@ -136,7 +361,7 @@ export function MasterAiPreferencesView({
               <p className="font-semibold">Built-in Gemini Quota / Rate Limit Active</p>
               <p className="mt-0.5">
                 {aiEngine.lastError ||
-                  'Recent Gemini requests returned HTTP 429 quota exhaustion. Wait for quota reset before running heavy AI generations.'}
+                  'Recent Gemini requests returned HTTP 429 quota exhaustion. Switch Provider to AIRouter or wait for quota reset.'}
               </p>
             </div>
           </div>
@@ -145,7 +370,9 @@ export function MasterAiPreferencesView({
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
           <div className="rounded-lg bg-[#FFF8E7]/70 dark:bg-[#2C1E17] p-3.5 space-y-2">
             <div className="flex items-center justify-between gap-2">
-              <p className="font-semibold text-[#3B261C] dark:text-[#FFF8E7]">Built-in Gemini Status</p>
+              <p className="font-semibold text-[#3B261C] dark:text-[#FFF8E7]">
+                Active Engine Summary ({selectedProvider.toUpperCase()})
+              </p>
               <button
                 type="button"
                 onClick={() => setShowAdvancedAi((v) => !v)}
@@ -170,13 +397,13 @@ export function MasterAiPreferencesView({
             {showAdvancedAi && (
               <div className="pt-2 border-t border-[#E8DEC8] dark:border-[#3E2B21] space-y-1 text-[11px] text-[#6B5142] dark:text-[#D4C2AD]">
                 <p>
-                  Text &amp; Reasoning: <span className="font-mono">{aiEngine?.textModel || 'gemini-2.5-flash'}</span>
+                  Text &amp; Reasoning: <span className="font-mono">{aiEngine?.textModel || selectedAirouterModel || 'Auto'}</span>
                 </p>
                 <p>
-                  Image Generation: <span className="font-mono">{aiEngine?.imageModel || 'gemini-2.5-flash-image'}</span>
+                  Image Generation: <span className="font-mono">{aiEngine?.imageModel || 'gemini-3.1-flash-lite-image'}</span>
                 </p>
                 <p>
-                  Recent Failures: <span className="font-mono">{aiEngine?.recentFailureCount ?? 0}</span> · Server-side only (no third-party AI gateways).
+                  Recent Gemini Failures: <span className="font-mono">{aiEngine?.recentFailureCount ?? 0}</span> · Server-side credentials only.
                 </p>
               </div>
             )}
@@ -298,7 +525,7 @@ export function MasterAiPreferencesView({
             type="button"
             disabled={saving}
             onClick={() => void handleSave()}
-            className="px-4 py-2 min-h-[40px] rounded-lg bg-[#3B261C] text-[#FFF8E7] dark:bg-[#D6A437] dark:text-[#17100C] text-xs font-medium cursor-pointer"
+            className="px-4 py-2 min-h-[40px] rounded-lg bg-[#3B261C] text-[#FFF8E7] dark:bg-[#D6A437] dark:text-[#17100C] text-xs font-medium cursor-pointer whitespace-nowrap shrink-0"
           >
             {saving ? 'Saving...' : 'Save Preferences'}
           </button>

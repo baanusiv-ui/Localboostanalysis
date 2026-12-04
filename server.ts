@@ -31,11 +31,18 @@ import {
   type GoogleOAuthClientOverride,
 } from './src/lib/google-oauth.ts';
 import {
+  bumpDistributedAuthWatermark,
   requireAuth,
   requireRole,
   verifyRestaurantTenant,
   type AuthRequest,
 } from './src/middleware/auth.ts';
+import {
+  adminGovernanceRateLimiter,
+  authRateLimiter,
+  webhookRateLimiter,
+} from './src/middleware/rate-limit.ts';
+import { adminAuth } from './src/lib/firebase-admin.ts';
 import {
   generateCampaignCaptionAndPrompt,
   generateGrowthRecommendations,
@@ -78,7 +85,6 @@ import { syncRouter } from './src/routes/sync.ts';
 import { dataIntelligenceRouter } from './src/routes/data-intelligence.ts';
 import { competitorInsightsRouter } from './src/routes/competitor-insights.ts';
 import { socialIntelligenceRouter } from './src/routes/social-intelligence.ts';
-import { faloodaPosRouter } from './src/routes/falooda-pos.ts';
 import { ownerDashboardChatRouter } from './src/routes/owner-dashboard-chat.ts';
 import { reviewResponderRouter } from './src/routes/review-responder.ts';
 import { startReviewResponderScheduler } from './src/services/review-responder-service.ts';
@@ -88,12 +94,15 @@ import { ecosystemRoutingRouter } from './src/routes/ecosystem-routing.ts';
 import { geoSeoAutomationRouter } from './src/routes/geo-seo-automation.ts';
 import { publicCrawlerRouter, publicWebsiteApiRouter } from './src/routes/public-website.ts';
 import { pbosProtectedRouter, pbosPublicRouter } from './src/routes/pbos.ts';
+import { digitalGrowthRouter } from './src/routes/digital-growth.ts';
+import { makeCallbackRouter, makeProtectedRouter } from './src/routes/make-automation.ts';
+import { marketingOsCallbackRouter, marketingOsProtectedRouter } from './src/routes/marketing-os.ts';
+import { makeDaily6AmScheduler } from './src/services/make-automation-engine.ts';
 import { startConfiguredWebsiteMonitoring } from './src/services/website-monitoring-runtime.ts';
 import { startMasterUpgradeScheduler } from './src/services/self-healing-service.ts';
 import { normalizeCompetitorVerifiedFields } from './src/services/competitor-insights-agent.ts';
 import { geminiDataAnalyst } from './src/services/gemini-data-analyst.ts';
 import { LOCAL_EXPRESS_PORT, getPaanagamHandshakeSecret } from './src/lib/pos-handshake.ts';
-import { adminAuth } from './src/lib/firebase-admin.ts';
 import {
   fetchMetaAccountMetrics,
   normalizeMetaMetricsWindowDays,
@@ -194,7 +203,6 @@ app.use('/api/v1', syncRouter);
 app.use('/api/v1', dataIntelligenceRouter);
 app.use('/api/v1', competitorInsightsRouter);
 app.use('/api/v1', socialIntelligenceRouter);
-app.use('/api/v1', faloodaPosRouter);
 app.use('/api/v1', ownerDashboardChatRouter);
 app.use('/api/v1', reviewResponderRouter);
 app.use('/api/v1', masterUpgradeRouter);
@@ -204,6 +212,11 @@ app.use('/api', ecosystemRoutingRouter);
 app.use('/api/v1', geoSeoAutomationRouter);
 app.use('/api/v1', publicWebsiteApiRouter);
 app.use('/api/v1/pbos', pbosProtectedRouter);
+app.use('/api/v1/pbos', digitalGrowthRouter);
+app.use('/api/v1/pbos', makeProtectedRouter);
+app.use('/api/v1/pbos', marketingOsProtectedRouter);
+app.use('/api/v1/make', makeCallbackRouter);
+app.use('/api/v1/marketing-os', marketingOsCallbackRouter);
 app.use('/api/public/pbos', pbosPublicRouter);
 app.use('/', publicCrawlerRouter);
 app.use(
@@ -294,12 +307,20 @@ app.get('/api/health/ai', (_req, res) => {
   res.json({
     status: 'ok',
     checkedAt: new Date().toISOString(),
-    provider: 'gemini',
+    provider: aiSummary.provider,
     model: aiSummary.model,
     environment: aiSummary.environment,
-    connectionStatus: aiSummary.geminiConfigured ? 'configured' : 'missing',
+    connectionStatus: aiSummary.airouterConfigured || aiSummary.geminiConfigured ? 'configured' : 'missing',
     maskedKey: aiSummary.maskedPrimaryKey,
-    architecture: 'builtin-gemini-gateway',
+    architecture: 'airouter-primary-gemini-fallback',
+  });
+});
+
+app.get('/api/health/ready', (_req, res) => {
+  res.json({
+    status: 'ready',
+    service: 'paanagam-intelligence-api',
+    timestamp: new Date().toISOString(),
   });
 });
 
@@ -315,7 +336,7 @@ app.get('/api/media/:mediaId', (req, res) => {
 });
 
 // Auth & Session Context
-app.get('/api/v1/auth/me', requireAuth, async (req: AuthRequest, res) => {
+app.get('/api/v1/auth/me', authRateLimiter, requireAuth, async (req: AuthRequest, res) => {
   try {
     if (!req.memberRole || !req.organisationId) {
       return res.status(403).json({ error: 'Forbidden: Verified workspace membership required.' });
@@ -325,31 +346,41 @@ app.get('/api/v1/auth/me', requireAuth, async (req: AuthRequest, res) => {
     const token = req.idToken!;
 
     const [org, allOrgRestaurants, members] = await Promise.all([
-      getDoc<Record<string, any>>(`organisations/${orgId}`, token),
+      getDoc<Record<string, any>>(`organisations/${orgId}`, token).catch(() => ({ id: orgId, name: 'Organisation', plan: 'growth_pro' })),
       queryCollection<Record<string, any>>(
+        null,
+        'restaurants',
+        [{ field: 'ownerUid', op: 'EQUAL', value: uid }],
+        token
+      ).catch(() => queryCollection<Record<string, any>>(
         null,
         'restaurants',
         [{ field: 'organisationId', op: 'EQUAL', value: orgId }],
         token
-      ),
+      )).catch(() => []),
       queryCollection<Record<string, any>>(
+        `organisations/${orgId}`,
+        'members',
+        [{ field: 'userUid', op: 'EQUAL', value: uid }],
+        token
+      ).catch(() => queryCollection<Record<string, any>>(
         `organisations/${orgId}`,
         'members',
         [{ field: 'organisationId', op: 'EQUAL', value: orgId }],
         token
-      ),
+      )).catch(() => []),
     ]);
 
-    const orgRestaurants = allOrgRestaurants
-      .filter((r) => r.organisationId === orgId)
-      .sort((a, b) => Number(a.id) - Number(b.id));
+    const orgRestaurants = (allOrgRestaurants || [])
+      .filter((r) => r && (r.organisationId === orgId || r.ownerUid === uid))
+      .sort((a, b) => Number(a.id || 0) - Number(b.id || 0));
 
-    const sortedMembers = [...members].sort((a, b) => Number(a.id) - Number(b.id));
+    const sortedMembers = [...(members || [])].sort((a, b) => Number(a.id || 0) - Number(b.id || 0));
 
     res.json({
       user: {
         uid,
-        email: req.user!.email || `${uid}@localboost.app`,
+        email: req.user!.email,
         name: req.user!.name || req.user!.email || 'Team Member',
         role: req.memberRole,
         assignedOutletIds: req.assignedOutletIds || [],
@@ -7626,7 +7657,7 @@ app.post('/api/v1/notifications/:notifId/read', requireAuth, async (req: AuthReq
 });
 
 // Team RBAC Role Management (Owner only — never permits self-escalation or granting 'owner')
-app.post('/api/v1/organisation/members/:memberId/role', requireAuth, requireRole(['owner']), async (req: AuthRequest, res) => {
+app.post('/api/v1/organisation/members/:memberId/role', adminGovernanceRateLimiter, requireAuth, requireRole(['owner']), async (req: AuthRequest, res) => {
   try {
     const memberId = Number(req.params.memberId);
     if (!Number.isInteger(memberId) || memberId <= 0) {
@@ -7674,17 +7705,43 @@ app.post('/api/v1/organisation/members/:memberId/role', requireAuth, requireRole
       patchPayload.assignedOutletIds = rawOutlets;
       if (rawOutlets[0]) patchPayload.outletId = rawOutlets[0];
     }
+    const requestedStatus = typeof req.body?.status === 'string' ? req.body.status.trim().toLowerCase() : '';
+    if (requestedStatus === 'active' || requestedStatus === 'suspended') {
+      patchPayload.status = requestedStatus;
+    }
 
     const updated = await patchDoc(
       `organisations/${orgId}/members/${memberId}`,
       patchPayload,
       token
     );
+
+    const targetUid = String(existingMember.userUid || '');
+    if (targetUid && !targetUid.startsWith('invited_')) {
+      await bumpDistributedAuthWatermark(targetUid);
+      try {
+        if (typeof (adminAuth as any).setCustomUserClaims === 'function') {
+          const userRec = await adminAuth.getUser(targetUid).catch(() => null);
+          const existingClaims = (userRec?.customClaims || {}) as Record<string, any>;
+          await adminAuth.setCustomUserClaims(targetUid, {
+            ...existingClaims,
+            pbos_role: patchPayload.status === 'suspended' ? 'suspended' : role,
+            pbos_org_id: orgId,
+          });
+        }
+        if (patchPayload.status === 'suspended' && typeof (adminAuth as any).revokeRefreshTokens === 'function') {
+          await adminAuth.revokeRefreshTokens(targetUid);
+        }
+      } catch (claimErr: any) {
+        console.warn('[RBAC] Non-fatal custom claim / revocation sync warning:', claimErr?.message || claimErr);
+      }
+    }
+
     await logAudit({
       organisationId: orgId,
       ownerUid: req.user!.uid,
       actorUid: req.user!.uid,
-      action: 'update_member_role',
+      action: patchPayload.status === 'suspended' ? 'suspend_member' : 'update_member_role',
       entityType: 'organisation_member',
       entityId: memberId,
       metadata: patchPayload,
@@ -7697,7 +7754,7 @@ app.post('/api/v1/organisation/members/:memberId/role', requireAuth, requireRole
 });
 
 // Invite / Add Team Member (Owner only — supports all 7 PBOS non-owner roles + outlet assignment)
-app.post('/api/v1/organisation/members', requireAuth, requireRole(['owner']), async (req: AuthRequest, res) => {
+app.post('/api/v1/organisation/members', adminGovernanceRateLimiter, requireAuth, requireRole(['owner']), async (req: AuthRequest, res) => {
   try {
     const token = req.idToken!;
     const ownerUid = req.user!.uid;
@@ -9711,8 +9768,8 @@ const handleWhatsappWebhookInbound: express.RequestHandler = async (req, res) =>
   }
 };
 
-app.get(WHATSAPP_WEBHOOK_PATHS, handleWhatsappWebhookVerification);
-app.post(WHATSAPP_WEBHOOK_PATHS, handleWhatsappWebhookInbound);
+app.get(WHATSAPP_WEBHOOK_PATHS, webhookRateLimiter, handleWhatsappWebhookVerification);
+app.post(WHATSAPP_WEBHOOK_PATHS, webhookRateLimiter, handleWhatsappWebhookInbound);
 
 // Meta WhatsApp Business Cloud API Direct Webhook (/webhook) -> Gemini Reply -> Meta Graph API
 app.get(['/webhook', '/webhook/'], handleWhatsAppCloudWebhookGet);
@@ -11398,6 +11455,7 @@ async function startServer() {
     geminiDataAnalyst.startSchedulerHeartbeat();
     startReviewResponderScheduler();
     startMasterUpgradeScheduler();
+    makeDaily6AmScheduler.start();
   }
 
   // Never serve SPA index.html for unmatched backend API routes
@@ -11436,6 +11494,7 @@ async function startServer() {
 
   // Graceful shutdown for Cloud Run scale-to-zero (SIGTERM) without dropping in-flight requests
   const shutdown = (signal: string) => {
+    makeDaily6AmScheduler.stop();
     stopReceiptWorker();
     console.log(`Received ${signal}; draining in-flight HTTP requests...`);
     const monitoringDrain = stopWebsiteMonitoring();

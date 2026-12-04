@@ -415,7 +415,8 @@ export function normalizeWebhookMessageType(rawType: unknown): WhatsappMessageTy
   if (t === 'audio' || t === 'voice') return 'audio';
   if (t === 'document') return 'document';
   if (t === 'location') return 'location';
-  if (t === 'interactive' || t === 'button') return 'interactive';
+  if (t === 'interactive') return 'interactive';
+  if (t === 'button') return 'text';
   return 'text';
 }
 

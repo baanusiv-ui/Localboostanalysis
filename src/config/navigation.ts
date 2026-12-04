@@ -107,11 +107,6 @@ export const NAV_SECTIONS: NavSectionConfig[] = [
         description: 'Fast GST billing, printable QR receipts, and offline queue recovery',
       },
       {
-        id: 'falooda_pos',
-        label: 'Specialty Counter POS',
-        description: 'Falooda & specialty beverage counter with KOT and offline cache',
-      },
-      {
         id: 'device_sync',
         label: 'Devices & Offline Sync',
         description: 'Standalone POS terminals and offline bill synchronization',
@@ -250,6 +245,24 @@ export const NAV_SECTIONS: NavSectionConfig[] = [
     ],
   },
   {
+    id: 'facilities_utilities',
+    label: 'Facilities & Utilities',
+    shortLabel: 'Facilities',
+    subtitle: 'Equipment, EB, Smart Plugs, CCTV, Gas & Compliance',
+    accentHex: PAANAGAM_BRAND_COLORS.sop,
+    icon: Boxes,
+    defaultSubTab: 'equipment_register',
+    allowedRoles: ['owner', 'administrator'],
+    subTabs: [
+      { id: 'equipment_register', label: 'Equipment Register', description: 'Fixed-asset-linked equipment, warranty, AMC & maintenance' },
+      { id: 'eb_electricity', label: 'EB Electricity', description: 'Meter readings, period-allocated bills, tariffs & alerts' },
+      { id: 'smart_plugs_iot', label: 'Smart Plugs & IoT', description: 'Monitoring-only telemetry & critical equipment protection' },
+      { id: 'cctv_nvr', label: 'CCTV & NVR', description: 'Camera health, POS event bookmarks & privacy-safe footfall' },
+      { id: 'gas_water_utilities', label: 'Gas, Water & Utilities', description: 'Weight-based LPG cylinder tracking, water & recurring utilities' },
+      { id: 'compliance_licences', label: 'Compliance & Licences', description: 'FSSAI, GST, trade licence, fire safety & renewals' },
+    ],
+  },
+  {
     id: 'customers_loyalty',
     label: 'Customers and Loyalty',
     shortLabel: 'Loyalty',
@@ -286,6 +299,11 @@ export const NAV_SECTIONS: NavSectionConfig[] = [
     defaultSubTab: 'meta_social',
     allowedRoles: ['owner', 'administrator', 'manager', 'marketing_staff', 'viewer'],
     subTabs: [
+      {
+        id: 'marketing_os',
+        label: 'AI Marketing OS',
+        description: '20-Skill Gemini Router, Brand Guardian, Transactional Outbox & 10 Make Scenarios',
+      },
       {
         id: 'meta_social',
         label: 'Facebook & Instagram',
@@ -346,6 +364,11 @@ export const NAV_SECTIONS: NavSectionConfig[] = [
         description: '19 optimization disciplines and evidence availability',
       },
       {
+        id: 'digital_growth',
+        label: 'Digital Growth Hub',
+        description: 'Unified 19-discipline Growth, Search, GEO/AEO, Voice, CRO, ORM & Retention Engine',
+      },
+      {
         id: 'gbp',
         label: 'Google Business Profile & Reviews',
         description: 'GBP health, Gemini sentiment analysis, and bilingual review replies',
@@ -391,6 +414,11 @@ export const NAV_SECTIONS: NavSectionConfig[] = [
         id: 'system_diagnostics',
         label: 'Self-Healing & Diagnostics',
         description: 'Runtime health, anomaly detection, and automatic recovery',
+      },
+      {
+        id: 'make_automation',
+        label: 'Make.com Social Automation',
+        description: 'Event-driven Make webhooks, 6 AM IST Gemini Post Writer, blueprints, and Free-Plan monitor',
       },
       {
         id: 'failures',
@@ -447,3 +475,47 @@ export const NAV_SECTIONS: NavSectionConfig[] = [
     ],
   },
 ];
+
+export type PbosWorkspaceId = 'intelligence' | 'pos';
+
+export interface WorkspaceSidebarItem {
+  id: NavSectionId;
+  label: string;
+}
+
+/**
+ * Paanagam Intelligence — Owner-only 10-item simplified sidebar.
+ */
+export const INTELLIGENCE_SIDEBAR_ITEMS: readonly WorkspaceSidebarItem[] = [
+  { id: 'executive_dashboard', label: 'Overview' },
+  { id: 'billing', label: 'POS' },
+  { id: 'inventory_purchases', label: 'Inventory & Purchases' },
+  { id: 'recipes_sop', label: 'Menu, Recipes & SOP' },
+  { id: 'finance', label: 'Finance & Accounting' },
+  { id: 'staff_operations', label: 'Staff & Operations' },
+  { id: 'facilities_utilities', label: 'Facilities & Utilities' },
+  { id: 'customers_loyalty', label: 'Customers & Loyalty' },
+  { id: 'marketing', label: 'Marketing & Growth' },
+  { id: 'whatsapp_communications', label: 'WhatsApp' },
+  { id: 'settings', label: 'Settings' },
+];
+
+export const POS_CASHIER_SUBTABS: readonly SubTabConfig[] = [
+  { id: 'pos_billing', label: 'Billing', description: 'Canonical POS billing & checkout' },
+  { id: 'bills_and_receipts', label: 'Bills and receipts', description: 'Issued bills & QR/WhatsApp receipts' },
+  { id: 'held_bills', label: 'Held bills', description: 'Suspended & resumed bills' },
+  { id: 'my_shift', label: 'My shift', description: 'Blind cashier shift open & close' },
+];
+
+export const POS_MANAGER_SUBTABS: readonly SubTabConfig[] = [
+  { id: 'pos_billing', label: 'Billing', description: 'Canonical POS billing & checkout' },
+  { id: 'bills_and_refunds', label: 'Bills and refunds', description: 'Issued bills & authorized refunds' },
+  { id: 'held_bills', label: 'Held bills', description: 'Suspended & resumed bills' },
+  { id: 'stock_and_purchases', label: 'Stock and purchases', description: 'Outlet stock & purchase entries' },
+  { id: 'pos_operating_expenses', label: 'POS operating expenses', description: 'Outlet operating expenses' },
+  { id: 'shift_reconciliation', label: 'Shift reconciliation', description: 'Cashier shift reconciliation' },
+];
+
+export function resolveDefaultWorkspaceForRole(role: PbosRole | string | undefined): PbosWorkspaceId {
+  return role === 'owner' ? 'intelligence' : 'pos';
+}

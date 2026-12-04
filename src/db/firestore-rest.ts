@@ -8,10 +8,22 @@ const PROJECT_ID = firebaseConfig.projectId;
 const DATABASE_ID = firebaseConfig.firestoreDatabaseId || '(default)';
 const DOCS_BASE_URL = `https://firestore.googleapis.com/v1/projects/${PROJECT_ID}/databases/${DATABASE_ID}/documents`;
 
-let idSeq = 0;
+const ID_EPOCH_MS = 1_700_000_000_000;
+let lastIdBucket = 0;
+let idSeq = crypto.randomInt(0, 4096);
+
 export function nextNumericId(): number {
-  idSeq = (idSeq + 1) % 100;
-  return Date.now() * 100 + idSeq;
+  const nowBucket = Math.max(1, Date.now() - ID_EPOCH_MS);
+  if (nowBucket > lastIdBucket) {
+    lastIdBucket = nowBucket;
+    idSeq = crypto.randomInt(0, 4096);
+  } else {
+    idSeq = (idSeq + 1) & 0xfff;
+    if (idSeq === 0) {
+      lastIdBucket += 1;
+    }
+  }
+  return lastIdBucket * 4096 + idSeq;
 }
 
 type FirestoreValue =

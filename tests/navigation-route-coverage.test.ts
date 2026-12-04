@@ -13,7 +13,7 @@ function runNavigationRouteCoverageTests() {
   const appSource = fs.readFileSync(path.resolve(process.cwd(), 'src/App.tsx'), 'utf-8');
 
   // 1. Verify exact 14-section PBOS structure
-  assert.equal(NAV_SECTIONS.length, 14, 'NAV_SECTIONS must contain exactly 14 PBOS primary sections');
+  assert.equal(NAV_SECTIONS.length, 15, 'NAV_SECTIONS must contain 15 PBOS internal sections');
   assert.deepEqual(
     NAV_SECTIONS.map((s) => s.id),
     [
@@ -25,6 +25,7 @@ function runNavigationRouteCoverageTests() {
       'recipes_sop',
       'staff_operations',
       'website_management',
+      'facilities_utilities',
       'customers_loyalty',
       'marketing',
       'whatsapp_communications',
@@ -45,6 +46,7 @@ function runNavigationRouteCoverageTests() {
       'Recipes and SOP',
       'Staff and Operations',
       'Website Management',
+      'Facilities & Utilities',
       'Customers and Loyalty',
       'Marketing',
       'WhatsApp and Communications',
@@ -56,6 +58,10 @@ function runNavigationRouteCoverageTests() {
   );
 
   assert.equal(NAV_SECTIONS.find(s => s.id === 'seo_geo')?.defaultSubTab, 'growth_overview');
+  for (const [section, subTab] of [['marketing', 'marketing_os'], ['seo_geo', 'digital_growth'], ['automations', 'make_automation']] as const) {
+    assert.ok(NAV_SECTIONS.find(s => s.id === section)?.subTabs.some(t => t.id === subTab));
+    assert.ok(ROUTE_REGISTRY[`${section}:${subTab}`]);
+  }
   assert.ok(ROUTE_REGISTRY['seo_geo:growth_overview']);
 
   // Verify official Paanagam colour tokens

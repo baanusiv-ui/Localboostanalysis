@@ -38,9 +38,25 @@ import {
   Sun,
   X,
 } from 'lucide-react';
-import { NAV_SECTIONS, type MainSectionId } from './config/navigation';
+import { NAV_SECTIONS, INTELLIGENCE_SIDEBAR_ITEMS, resolveDefaultWorkspaceForRole, type MainSectionId } from './config/navigation';
+import FacilitiesAndUtilitiesModule from './components/modules/FacilitiesAndUtilitiesModule';
 import { resolveNavigationTarget, type PrimarySectionId } from './config/routeRegistry';
 
+const MakeAutomationModule = lazy(() =>
+  import('./components/modules/MakeAutomationModule').then((m) => ({
+    default: m.MakeAutomationModule,
+  }))
+);
+const MarketingOsModule = lazy(() =>
+  import('./components/modules/MarketingOsModule').then((m) => ({
+    default: m.MarketingOsModule,
+  }))
+);
+const DigitalGrowthDashboard = lazy(() =>
+  import('./components/growth/DigitalGrowthDashboard').then((m) => ({
+    default: m.DigitalGrowthDashboard,
+  }))
+);
 const GrowthOverview = lazy(() => import('./components/modules/GrowthOverview'));
 
 clearLegacyGoogleOAuthClientCache();
@@ -225,11 +241,6 @@ const CanonicalCapitalModule = lazy(() => import('./components/pos/CanonicalCapi
 const PublicWebsitePage = lazy(() =>
   import('./components/PublicWebsitePage').then((m) => ({
     default: m.PublicWebsitePage,
-  }))
-);
-const FaloodaPosModule = lazy(() =>
-  import('./components/modules/FaloodaPosModule').then((m) => ({
-    default: m.FaloodaPosModule,
   }))
 );
 const LaunchPlannerView = lazy(() =>
@@ -462,7 +473,7 @@ function AuthenticatedApp() {
       const targetId =
         preferredRestaurantId ||
         activeRestaurantIdRef.current ||
-        meData.restaurants[0]?.id ||
+        meData.restaurants?.[0]?.id ||
         null;
       if (targetId) {
         activeRestaurantIdRef.current = targetId;
@@ -631,7 +642,14 @@ function AuthenticatedApp() {
   }
 
   const role: WorkspaceRole = me?.user?.role || 'customer';
-  const visibleSections = NAV_SECTIONS.filter((sec) => canAccessPbosSection(role, sec.id));
+  const workspaceMode = resolveDefaultWorkspaceForRole(role);
+  const visibleSections =
+    workspaceMode === 'intelligence'
+      ? INTELLIGENCE_SIDEBAR_ITEMS.map((item) => {
+          const base = NAV_SECTIONS.find((s) => s.id === item.id);
+          return base ? { ...base, label: item.label, shortLabel: item.label } : null;
+        }).filter((s): s is (typeof NAV_SECTIONS)[number] => Boolean(s))
+      : NAV_SECTIONS.filter((sec) => canAccessPbosSection(role, sec.id));
   const activeSectionDef =
     visibleSections.find((s) => s.id === route.section) ||
     NAV_SECTIONS.find((s) => s.id === route.section) ||
@@ -810,14 +828,8 @@ function AuthenticatedApp() {
       // 2. BILLING (3 sub-tabs)
       case 'billing:pos_counter':
         return <CanonicalPosBillingModule userRole={role} />;
-      case 'billing:falooda_pos':
-        return (
-          <FaloodaPosModule
-            workspace={workspace}
-            userRole={legacyRole}
-            onRefresh={refreshWorkspace}
-          />
-        );
+      case 'billing:falooda_pos': // Legacy saved navigation target.
+        return <CanonicalPosBillingModule userRole={role} />;
       case 'billing:device_sync':
         return (
           <DeviceAndSyncAdminPanel
@@ -897,6 +909,18 @@ function AuthenticatedApp() {
         return <PublicValayapattyCafePage embedded />;
 
       // 9. CUSTOMERS AND LOYALTY (3 sub-tabs)
+      case 'facilities_utilities:equipment_register':
+      case 'facilities_utilities:eb_electricity':
+      case 'facilities_utilities:smart_plugs_iot':
+      case 'facilities_utilities:cctv_nvr':
+      case 'facilities_utilities:gas_water_utilities':
+      case 'facilities_utilities:compliance_licences':
+        return (
+          <FacilitiesAndUtilitiesModule
+            activeSubTab={route.subTab}
+            onSubTabChange={(subTab) => setRoute({ section: 'facilities_utilities', subTab })}
+          />
+        );
       case 'customers_loyalty:crm':
         return (
           <RestaurantCrmView
@@ -924,6 +948,12 @@ function AuthenticatedApp() {
         );
 
       // 10. MARKETING (3 sub-tabs)
+      case 'marketing:marketing_os':
+        return (
+          <MarketingOsModule
+            onNavigate={handleLegacyOrPaletteNavigate}
+          />
+        );
       case 'marketing:meta_social':
         return (
           <div className="space-y-6">
@@ -1005,6 +1035,19 @@ function AuthenticatedApp() {
       // 12. SEO AND GEO (4 sub-tabs)
       case 'seo_geo:growth_overview':
         return <GrowthOverview key={restaurantId} restaurantId={restaurantId} />;
+      case 'seo_geo:digital_growth':
+        return (
+          <DigitalGrowthDashboard
+            restaurantId={restaurantId}
+            workspace={workspace}
+            userRole={legacyRole}
+            canManage={canManage}
+            onRefresh={refreshWorkspace}
+            onNavigate={handleLegacyOrPaletteNavigate}
+            gmbConnectionStatus={gmbConnectionStatus}
+            onGmbConnectionStatusChange={setGmbConnectionStatus}
+          />
+        );
       case 'seo_geo:gbp':
         return (
           <div className="space-y-6">
@@ -1075,6 +1118,8 @@ function AuthenticatedApp() {
         );
       case 'automations:system_diagnostics':
         return <MasterSystemHealthModule restaurantId={restaurantId} />;
+      case 'automations:make_automation':
+        return <MakeAutomationModule restaurantId={restaurantId} canManage={canManage} onRefreshGrowth={refreshWorkspace} />;
       case 'automations:failures':
         return (
           <EcosystemConnectionsModule

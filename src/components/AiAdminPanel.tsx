@@ -136,8 +136,9 @@ export function AiAdminPanel({
   const [checkingHealth, setCheckingHealth] = useState(false);
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
-  const [primaryProvider, setPrimaryProvider] = useState<'openrouter' | 'gemini' | 'openai'>('openrouter');
-  const [alternateProvider, setAlternateProvider] = useState<'openrouter' | 'gemini' | 'openai' | 'none'>('none');
+  const [primaryProvider, setPrimaryProvider] = useState<'airouter' | 'openrouter' | 'gemini' | 'openai'>('airouter');
+  const [alternateProvider, setAlternateProvider] = useState<'airouter' | 'openrouter' | 'gemini' | 'openai' | 'none'>('none');
+  const [airouterModel, setAirouterModel] = useState('');
   const [openrouterModel, setOpenrouterModel] = useState(DEFAULT_FREE_MODEL);
   const [geminiModel, setGeminiModel] = useState('gemini-4-hydrogen');
   const [openaiModel, setOpenaiModel] = useState('gpt-4o-mini');
@@ -171,8 +172,14 @@ export function AiAdminPanel({
     if (data.freeModelStatus) {
       setLiveFreeStatus(data.freeModelStatus);
     }
-    setPrimaryProvider(data.config.primaryProvider || 'openrouter');
+    setPrimaryProvider(data.config.primaryProvider || 'airouter');
     setAlternateProvider(data.config.alternateProvider || 'none');
+    setAirouterModel(
+      data.config.airouterModel ||
+        data.availableAIRouterModels?.[0]?.id ||
+        data.providers?.airouter?.defaultModel ||
+        ''
+    );
     const defaultModel = data.config.openrouterModel || DEFAULT_FREE_MODEL;
     setOpenrouterModel(defaultModel);
     setGeminiModel(data.config.geminiModel || 'gemini-4-hydrogen');
@@ -255,6 +262,7 @@ export function AiAdminPanel({
           body: JSON.stringify({
             primaryProvider,
             alternateProvider,
+            airouterModel: airouterModel.trim(),
             openrouterModel: openrouterModel.trim(),
             geminiModel: geminiModel.trim(),
             openaiModel: openaiModel.trim(),
@@ -273,7 +281,7 @@ export function AiAdminPanel({
       await onUpdated?.();
       setFeedback({
         type: 'ok',
-        text: `Saved Unified AI Gateway configuration (Primary: ${res.config.primaryProvider.toUpperCase()} · Image Engine: ${res.config.defaultImageProvider?.toUpperCase()} · Fallback: ${res.config.fallbackEnabled ? res.config.alternateProvider.toUpperCase() : 'DISABLED'}).`,
+        text: `Saved Paanagam AI Gateway configuration (Primary: ${res.config.primaryProvider.toUpperCase()} · Image Engine: ${res.config.defaultImageProvider?.toUpperCase()} · Fallback: ${res.config.fallbackEnabled ? res.config.alternateProvider.toUpperCase() : 'DISABLED'}).`,
       });
     } catch (err: any) {
       setFeedback({
@@ -290,19 +298,24 @@ export function AiAdminPanel({
     setRefreshingCatalogue(true);
     setFeedback(null);
     try {
-      const res = await apiRequest<{ success: boolean; totalDiscovered: number; models: OpenRouterModelOption[] }>(
+      const res = await apiRequest<{
+        success: boolean;
+        totalDiscovered: number;
+        models: OpenRouterModelOption[];
+        airouter?: { totalDiscovered: number; keyStatus: string; error: string | null };
+      }>(
         `/api/v1/restaurants/${restaurantId}/ai-admin/models/refresh`,
         { method: 'POST', body: JSON.stringify({}) }
       );
       await loadState();
       setFeedback({
         type: 'ok',
-        text: `Refreshed OpenRouter model catalogue live (${res.totalDiscovered} models available).`,
+        text: `Refreshed live models (AIRouter: ${res.airouter?.totalDiscovered ?? 0} [${res.airouter?.keyStatus || 'checked'}] · OpenRouter: ${res.totalDiscovered}).`,
       });
     } catch (err: any) {
       setFeedback({
         type: 'err',
-        text: err?.message || 'Failed to refresh OpenRouter model catalogue.',
+        text: err?.message || 'Failed to refresh AI model catalogue.',
       });
     } finally {
       setRefreshingCatalogue(false);
@@ -441,7 +454,7 @@ export function AiAdminPanel({
     }
   };
 
-  const handleLiveHealthCheck = async (targetProvider?: 'openrouter' | 'gemini' | 'openai') => {
+  const handleLiveHealthCheck = async (targetProvider?: 'airouter' | 'openrouter' | 'gemini' | 'openai') => {
     if (!canConfigure) return;
     setCheckingHealth(true);
     setFeedback(null);
@@ -457,11 +470,13 @@ export function AiAdminPanel({
             ? {
                 provider: targetProvider,
                 model:
-                  targetProvider === 'openrouter'
-                    ? openrouterModel.trim()
-                    : targetProvider === 'gemini'
-                      ? geminiModel.trim()
-                      : openaiModel.trim(),
+                  targetProvider === 'airouter'
+                    ? airouterModel.trim() || undefined
+                    : targetProvider === 'openrouter'
+                      ? openrouterModel.trim()
+                      : targetProvider === 'gemini'
+                        ? geminiModel.trim()
+                        : openaiModel.trim(),
               }
             : {}
         ),
@@ -513,11 +528,13 @@ export function AiAdminPanel({
   }
 
   const activeModelDisplay =
-    primaryProvider === 'openrouter'
-      ? openrouterModel
-      : primaryProvider === 'gemini'
-        ? geminiModel
-        : openaiModel;
+    primaryProvider === 'airouter'
+      ? airouterModel || adminState?.availableAIRouterModels?.[0]?.id || 'Auto (/v1/models)'
+      : primaryProvider === 'openrouter'
+        ? openrouterModel
+        : primaryProvider === 'gemini'
+          ? geminiModel
+          : openaiModel;
 
   const activeProviderCred = adminState?.providers?.[primaryProvider];
   const activeLiveHealth = healthList.find((h) => h.provider === primaryProvider);
@@ -525,6 +542,7 @@ export function AiAdminPanel({
   const freeStatus = liveFreeStatus || adminState?.freeModelStatus;
   const requestCount = adminState?.telemetry?.requestCount ?? adminState?.telemetry?.totalCalls ?? 0;
   const taskCatalog = adminState?.taskCatalog?.length ? adminState.taskCatalog : DEFAULT_TASK_CATALOG;
+  const airouterModels = adminState?.availableAIRouterModels || [];
   const modelOptions = adminState?.availableOpenRouterModels?.length
     ? adminState.availableOpenRouterModels
     : DEFAULT_OPENROUTER_MODELS;
@@ -544,9 +562,15 @@ export function AiAdminPanel({
       : activeLiveHealth.errorCode
         ? `${activeLiveHealth.status.toUpperCase()} · ${activeLiveHealth.errorCode}`
         : activeLiveHealth.status.toUpperCase()
-    : activeProviderCred?.configured
-      ? 'Key Configured (Run Test)'
-      : 'API Key Missing';
+    : primaryProvider === 'airouter'
+      ? adminState?.airouterMeta?.keyStatus === 'connected'
+        ? 'Connected'
+        : adminState?.airouterMeta?.keyStatus === 'invalid'
+          ? 'Invalid API Key'
+          : 'API Key Missing'
+      : activeProviderCred?.configured
+        ? 'Key Configured (Run Test)'
+        : 'API Key Missing';
 
   const connectionStatusColorClass = activeLiveHealth
     ? activeLiveHealth.status === 'healthy'
@@ -566,14 +590,14 @@ export function AiAdminPanel({
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-b border-slate-200 pb-4">
         <div className="space-y-1">
           <h2 className="text-base font-semibold text-slate-900">
-            AI Provider Status — OpenRouter Text Intelligence
+            Paanagam Intelligence — AI Provider Gateway
           </h2>
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-500">
-            <span>{envMode === 'production' ? 'Production (Render)' : 'Development'}</span>
+            <span>{envMode === 'production' ? 'Production' : 'Development'}</span>
             <span aria-hidden="true">·</span>
-            <span>OpenAI-Compatible Gateway</span>
+            <span>AIRouter ({adminState?.environmentProfile?.airouterBaseUrl || 'https://api.airouter.in/v1'}) + Built-in Gemini</span>
             <span aria-hidden="true">·</span>
-            <span>Paid Fallback: {fallbackEnabled && alternateProvider !== 'none' ? alternateProvider.toUpperCase() : 'Disabled'}</span>
+            <span>Fallback: {fallbackEnabled && alternateProvider !== 'none' ? alternateProvider.toUpperCase() : 'Disabled'}</span>
             <span aria-hidden="true">·</span>
             <span>Secrets Server-Side Only</span>
           </div>
@@ -710,11 +734,13 @@ export function AiAdminPanel({
             <div>
               <p className="text-xs text-slate-500">Active Provider</p>
               <p className="text-sm font-semibold text-slate-900 mt-1">
-                {primaryProvider === 'openrouter'
-                  ? 'OpenRouter'
-                  : primaryProvider === 'gemini'
-                    ? 'Google Gemini'
-                    : 'OpenAI'}
+                {primaryProvider === 'airouter'
+                  ? 'AIRouter'
+                  : primaryProvider === 'openrouter'
+                    ? 'OpenRouter'
+                    : primaryProvider === 'gemini'
+                      ? 'Google Gemini'
+                      : 'OpenAI'}
               </p>
             </div>
             <div>
@@ -880,7 +906,7 @@ export function AiAdminPanel({
               </div>
 
               <div className="divide-y divide-slate-200 border-t border-b border-slate-200 text-xs">
-                {(['openrouter', 'gemini', 'openai'] as const).map((key) => {
+                {(['airouter', 'openrouter', 'gemini', 'openai'] as const).map((key) => {
                   const cred = adminState.providers[key];
                   if (!cred) return null;
                   const live = healthList.find((h) => h.provider === key);
@@ -895,21 +921,27 @@ export function AiAdminPanel({
                       ? 'Primary'
                       : fallbackEnabled && alternateProvider === key
                         ? 'Fallback'
-                        : 'Disabled by default';
+                        : 'Standby';
+                  const providerTitle =
+                    key === 'airouter'
+                      ? 'AIRouter'
+                      : key === 'openrouter'
+                        ? 'OpenRouter'
+                        : key === 'gemini'
+                          ? 'Google Gemini'
+                          : 'OpenAI';
                   return (
                     <div key={key} className="py-3 flex items-start justify-between gap-3">
                       <div className="space-y-1 min-w-0">
                         <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                          <span className="font-semibold text-slate-900">
-                            {key === 'openrouter' ? 'OpenRouter' : key === 'gemini' ? 'Google Gemini' : 'OpenAI'}
-                          </span>
+                          <span className="font-semibold text-slate-900">{providerTitle}</span>
                           <span className="text-slate-400" aria-hidden="true">·</span>
                           <span className={primaryProvider === key ? 'font-medium text-blue-700' : 'text-slate-500'}>
                             {roleLabel}
                           </span>
                           <span className="text-slate-400" aria-hidden="true">·</span>
                           <span className="font-mono text-[11px] text-slate-600 truncate">
-                            {cred.defaultModel}
+                            {cred.defaultModel || 'Select from /v1/models'}
                           </span>
                         </div>
                         <p className="text-[11px] text-slate-600 flex items-center gap-1.5">
@@ -921,6 +953,12 @@ export function AiAdminPanel({
                             </code>
                           </span>
                         </p>
+                        {key === 'airouter' && (
+                          <p className="text-[11px] text-slate-500 font-mono truncate">
+                            Base URL: {'baseUrl' in cred && cred.baseUrl ? cred.baseUrl : 'https://api.airouter.in/v1'} · Models:{' '}
+                            {airouterModels.length}
+                          </p>
+                        )}
                         {key === 'openrouter' && adminState.environmentProfile && (
                           <p className="text-[11px] text-slate-500 font-mono truncate">
                             POST {adminState.environmentProfile.openrouterBaseUrl}/chat/completions · Referer:{' '}
@@ -957,12 +995,24 @@ export function AiAdminPanel({
                                   : live.status === 'unconfigured'
                                     ? 'text-slate-500'
                                     : 'text-red-700'
-                              : cred.configured
-                                ? 'text-emerald-700'
-                                : 'text-slate-500'
+                              : key === 'airouter' && adminState.providers.airouter?.keyStatus === 'invalid'
+                                ? 'text-red-700'
+                                : cred.configured
+                                  ? 'text-emerald-700'
+                                  : 'text-slate-500'
                           }`}
                         >
-                          {live ? live.status.toUpperCase() : cred.configured ? 'CONFIGURED' : 'DISABLED'}
+                          {live
+                            ? live.status.toUpperCase()
+                            : key === 'airouter'
+                              ? adminState.providers.airouter?.keyStatus === 'connected'
+                                ? 'CONNECTED'
+                                : adminState.providers.airouter?.keyStatus === 'invalid'
+                                  ? 'INVALID'
+                                  : 'MISSING'
+                              : cred.configured
+                                ? 'CONFIGURED'
+                                : 'MISSING'}
                         </span>
                         {live && live.latencyMs !== null && (
                           <span className="text-[11px] text-slate-500">{live.latencyMs} ms</span>
@@ -973,7 +1023,7 @@ export function AiAdminPanel({
                           onClick={() => handleLiveHealthCheck(key)}
                           className="text-[11px] font-sans font-medium text-blue-700 hover:underline cursor-pointer disabled:opacity-50"
                         >
-                          Test {key === 'openrouter' ? 'OpenRouter' : key === 'gemini' ? 'Gemini' : 'OpenAI'}
+                          Test {providerTitle}
                         </button>
                       </div>
                     </div>
@@ -1018,13 +1068,14 @@ export function AiAdminPanel({
                     disabled={saving || resetting}
                     value={primaryProvider}
                     onChange={(e) =>
-                      setPrimaryProvider(e.target.value as 'openrouter' | 'gemini' | 'openai')
+                      setPrimaryProvider(e.target.value as 'airouter' | 'openrouter' | 'gemini' | 'openai')
                     }
                     className="w-full px-2.5 py-2 border border-slate-300 rounded-md bg-white"
                   >
-                    <option value="openrouter">OpenRouter (Free Models Primary)</option>
-                    <option value="gemini">Google Gemini Direct (Requires Funding)</option>
-                    <option value="openai">OpenAI Direct (Requires Funding)</option>
+                    <option value="airouter">AIRouter (https://api.airouter.in/v1)</option>
+                    <option value="gemini">Google Gemini Direct</option>
+                    <option value="openrouter">OpenRouter</option>
+                    <option value="openai">OpenAI Direct</option>
                   </select>
                 </div>
 
@@ -1036,21 +1087,50 @@ export function AiAdminPanel({
                     disabled={saving || resetting}
                     value={alternateProvider}
                     onChange={(e) => {
-                      const val = e.target.value as 'openrouter' | 'gemini' | 'openai' | 'none';
+                      const val = e.target.value as 'airouter' | 'openrouter' | 'gemini' | 'openai' | 'none';
                       setAlternateProvider(val);
                       if (val === 'none') setFallbackEnabled(false);
                     }}
                     className="w-full px-2.5 py-2 border border-slate-300 rounded-md bg-white"
                   >
-                    <option value="none">None (No Paid Fallback — Recommended)</option>
+                    <option value="none">None (Disabled)</option>
+                    {primaryProvider !== 'airouter' && (
+                      <option value="airouter">AIRouter (Fallback)</option>
+                    )}
                     {primaryProvider !== 'gemini' && (
-                      <option value="gemini">Google Gemini (Only if funded)</option>
+                      <option value="gemini">Google Gemini (Built-in Fallback)</option>
                     )}
                     {primaryProvider !== 'openai' && (
                       <option value="openai">OpenAI (Only if funded)</option>
                     )}
                     {primaryProvider !== 'openrouter' && (
                       <option value="openrouter">OpenRouter (Fallback)</option>
+                    )}
+                  </select>
+                </div>
+
+                <div className="sm:col-span-2">
+                  <label className="block text-[11px] font-medium text-slate-700 mb-1">
+                    AIRouter Text Model (Dynamic from GET /v1/models)
+                  </label>
+                  <select
+                    disabled={saving || resetting || airouterModels.length === 0}
+                    value={airouterModel}
+                    onChange={(e) => setAirouterModel(e.target.value)}
+                    className="w-full px-2.5 py-2 border border-slate-300 rounded-md bg-white text-xs font-mono disabled:opacity-60"
+                  >
+                    {airouterModels.length === 0 ? (
+                      <option value="">
+                        {adminState.providers.airouter?.keyStatus === 'missing'
+                          ? 'Configure AIROUTER_API_KEY on server to load models'
+                          : 'Click Refresh Catalogue to load AIRouter /v1/models'}
+                      </option>
+                    ) : (
+                      airouterModels.map((m) => (
+                        <option key={m.id} value={m.id}>
+                          {m.id}
+                        </option>
+                      ))
                     )}
                   </select>
                 </div>

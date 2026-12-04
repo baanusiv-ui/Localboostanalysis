@@ -6,7 +6,7 @@ import {
   type AuthRequest,
 } from '../middleware/auth.ts';
 import { queryCollection } from '../db/firestore-rest.ts';
-import { verifyAppRequest } from '../lib/pos-handshake.ts';
+import { verifyAppRequestAsync } from '../lib/pos-handshake.ts';
 import {
   deriveEcosystemDisplayStatusAndDimensions,
   ECOSYSTEM_APP_ORDER,
@@ -98,7 +98,7 @@ async function verifyOwnerCtx(req: AuthRequest, res: Response) {
  * and immediately routes them without storing business payloads.
  */
 ecosystemRoutingRouter.post('/routing/events', async (req: Request, res: Response) => {
-  const auth = verifyAppRequest({
+  const auth = await verifyAppRequestAsync({
     headers: req.headers,
     method: 'POST',
     path: req.originalUrl ? req.originalUrl.split('?')[0] : '/api/v1/routing/events',
@@ -125,8 +125,8 @@ ecosystemRoutingRouter.post('/routing/events', async (req: Request, res: Respons
  * POST /api/intelligence/register (standardized canonical registration endpoint)
  * Authenticated dynamic hosting URL + metadata registration so connections survive Cloud Run URL changes.
  */
-const handleEndpointRegistration = (req: Request, res: Response) => {
-  const auth = verifyAppRequest({
+const handleEndpointRegistration = async (req: Request, res: Response) => {
+  const auth = await verifyAppRequestAsync({
     headers: req.headers,
     method: 'POST',
     path: req.originalUrl ? req.originalUrl.split('?')[0] : req.path,
@@ -199,8 +199,8 @@ ecosystemRoutingRouter.post('/v1/intelligence/register', handleEndpointRegistrat
  * POST /api/intelligence/heartbeat (and /api/v1/intelligence/heartbeat)
  * Authenticated periodic or on-deploy heartbeat that keeps liveness current and auto-updates changed URLs.
  */
-const handleAppHeartbeat = (req: Request, res: Response) => {
-  const auth = verifyAppRequest({
+const handleAppHeartbeat = async (req: Request, res: Response) => {
+  const auth = await verifyAppRequestAsync({
     headers: req.headers,
     method: 'POST',
     path: req.originalUrl ? req.originalUrl.split('?')[0] : req.path,
@@ -257,8 +257,8 @@ ecosystemRoutingRouter.post('/v1/intelligence/heartbeat', handleAppHeartbeat);
  * POST /api/integration/v1/events/ack
  * Authenticated destination acknowledgment for routed events (metadata only; zero payload storage).
  */
-const handleEventAcknowledge = (req: Request, res: Response) => {
-  const auth = verifyAppRequest({
+const handleEventAcknowledge = async (req: Request, res: Response) => {
+  const auth = await verifyAppRequestAsync({
     headers: req.headers,
     method: 'POST',
     path: req.originalUrl ? req.originalUrl.split('?')[0] : req.path,
@@ -396,7 +396,7 @@ ecosystemRoutingRouter.get('/intelligence/manifest', handleIntegrationManifest);
  * and routes status back to POS without retaining invoice payloads.
  */
 ecosystemRoutingRouter.post('/routing/whatsapp/receipt-status', async (req: Request, res: Response) => {
-  const auth = verifyAppRequest({
+  const auth = await verifyAppRequestAsync({
     headers: req.headers,
     method: 'POST',
     path: '/api/v1/routing/whatsapp/receipt-status',
@@ -791,7 +791,7 @@ ecosystemRoutingRouter.post('/v1/intelligence/telemetry/push', handleTelemetryPo
  * Accepts either signed app handshake headers OR authenticated owner/manager session token.
  */
 const handleTelemetryDatasetGet = async (req: Request, res: Response) => {
-  const appAuth = verifyAppRequest({
+  const appAuth = await verifyAppRequestAsync({
     headers: req.headers as Record<string, string | string[] | undefined>,
     method: req.method,
     path: req.path,
@@ -849,7 +849,7 @@ ecosystemRoutingRouter.post('/v1/intelligence/sync', handleIntelligenceSync);
  * Authenticated on-demand download of live in-memory POS telemetry datasets (no permanent DB duplication).
  */
 const handleIntelligenceDownload = async (req: Request, res: Response) => {
-  const appAuth = verifyAppRequest({
+  const appAuth = await verifyAppRequestAsync({
     headers: req.headers as Record<string, string | string[] | undefined>,
     method: req.method,
     path: req.path,

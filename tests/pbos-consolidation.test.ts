@@ -490,7 +490,7 @@ test('4. Firebase consolidation migration engine backs up, migrates idempotently
 });
 
 test('5. PBOS 14-section navigation, Warm Ivory / Dark Walnut palette, and public storefront route are wired', () => {
-  assert.equal(NAV_SECTIONS.length, 14);
+  assert.equal(NAV_SECTIONS.length, 15);
   assert.deepEqual(
     NAV_SECTIONS.map((s) => s.label),
     [
@@ -502,6 +502,7 @@ test('5. PBOS 14-section navigation, Warm Ivory / Dark Walnut palette, and publi
       'Recipes and SOP',
       'Staff and Operations',
       'Website Management',
+      'Facilities & Utilities',
       'Customers and Loyalty',
       'Marketing',
       'WhatsApp and Communications',

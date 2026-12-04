@@ -2512,7 +2512,7 @@ export async function runStudioSocialCaptionAgent(params: {
     promptVersion: 'v1.1.0',
     preferredProvider: requestedProvider,
     systemPrompt: [
-      'You are the LocalBoost Caption Studio Punchy Caption Specialist for Tamil Nadu restaurants.',
+      'You are the Paanagam Intelligence Caption Studio Punchy Caption Specialist for Tamil Nadu restaurants.',
       'Generate ONE primary caption package with a strong opening hook, short punchy emotionally engaging conversational Tamil (tamilCaption FIRST), clear CTA, local hashtags, and ONE English translation (englishCaption SECOND).',
       'Sell the dining experience, aroma, and craving rather than merely listing ingredients.',
       includeAlternatives
@@ -3073,7 +3073,7 @@ export async function runStudioVideoGeneration(params: {
     promptId: 'content_video_brief',
     promptVersion: 'v1.1.0',
     systemPrompt: [
-      'You are the LocalBoost Short-Form Restaurant Video Director.',
+      'You are the Paanagam Intelligence Short-Form Restaurant Video Director.',
       'Create a 15-20 second production-ready vertical video script and 4-scene shot-by-shot storyboard.',
       'Write Tamil voiceover/overlays naturally when voiceoverLanguage is ta or bilingual. Never fabricate discounts.',
     ].join(' '),
@@ -3483,7 +3483,7 @@ export async function transitionStudioCampaignWorkflow(params: {
   }
 
   const err: any = new Error(
-    `Live ${targetChannel} post dispatch requires an active Graph/GBP publishing scope token. LocalBoost refuses to fabricate simulated post URLs.`
+    `Live ${targetChannel} post dispatch requires an active Graph/GBP publishing scope token. Paanagam Intelligence refuses to fabricate simulated post URLs.`
   );
   err.status = 422;
   err.code = 'LIVE_PUBLISH_SCOPE_REQUIRED';

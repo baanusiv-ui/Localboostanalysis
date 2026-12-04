@@ -1,8 +1,19 @@
+import { publicStorefrontRateLimiter } from '../middleware/rate-limit.ts';
+import { getReceiptEngagementOptions, recordReceiptEngagement, submitReceiptFeedback, getReceiptRetentionIntelligence } from '../services/pbos-receipt-engagement.ts';
 import {createWebsiteMonitoringAccess} from '../services/website-monitoring-access.ts';
 import {createVerifiedWebsiteLookup} from '../services/website-monitoring-registry.ts';
 import { openCashierShift, getCashierShift, closeCashierShift } from '../services/pbos-shift-service.ts';
 import { recordPettyCashEntry } from '../services/pbos-finance-service.ts';
 import { reconcileBankBatch } from '../services/pbos-bank-reconciliation.ts';
+import {
+  getFacilitiesWorkspace,
+  upsertFacilitiesEquipment,
+  recordEbReading,
+  upsertSmartPlug,
+  upsertCctvCamera,
+  recordGasWaterUtility,
+  upsertComplianceLicence,
+} from '../services/pbos-facilities-service.ts';
 /**
  * Paanagam Business OS (PBOS) — Unified Operational & Public Storefront Routes
  *
@@ -38,6 +49,7 @@ import { approveCapitalTerms } from '../services/pbos-capital-terms-service.ts';
 
 import { openCanonicalShift, submitPettyExpense, decidePettyExpense, closeCanonicalShift, blindShiftView, normalizeCanonicalShift } from '../services/pbos-shift-accounting.ts';
 import {
+  acknowledgeProcurementAlert,
   adjustInventoryAndSyncWebsite,
   confirmBillPayment,
   cancelPendingCounterBill,
@@ -215,7 +227,7 @@ pbosProtectedRouter.get('/pos/shifts', requirePbosPermission('staff_operations:s
     res.json({ shifts: restricted ? shifts : shifts.map(blindShiftView), expenses });
   } catch (err: any) { res.status(resolveRouteErrorStatus(err, 503)).json({ error: err.message }); }
 });
-pbosProtectedRouter.post('/pos/shifts', requirePbosPermission('finance:reconcile'), async (req: AuthRequest, res) => {
+pbosProtectedRouter.post('/pos/shifts', requirePbosPermission('staff_operations:shift_close'), async (req: AuthRequest, res) => {
   try {
     const targetUid = String(req.body?.cashierUid || '');
     if (targetUid !== req.user!.uid) {
@@ -237,7 +249,7 @@ pbosProtectedRouter.post('/pos/petty-expenses', requirePbosPermission('staff_ope
   try { res.status(201).json(await submitPettyExpense(resolvePbosPersistenceAdapter(req.idToken), req.outletId!, req.user!.uid, req.body, req.organisationId)); }
   catch (err: any) { res.status(resolveRouteErrorStatus(err)).json({ error: err.message, code: err.code }); }
 });
-pbosProtectedRouter.post('/pos/petty-expenses/:id/decision', requirePbosPermission('finance:reconcile'), async (req: AuthRequest, res) => {
+pbosProtectedRouter.post('/pos/petty-expenses/:id/decision', requirePbosPermission('pos:petty_expense_approve'), async (req: AuthRequest, res) => {
   try {
     if (typeof req.body?.approve !== 'boolean') return res.status(422).json({ error: 'Explicit boolean approval required.' });
     res.json(await decidePettyExpense(resolvePbosPersistenceAdapter(req.idToken), req.outletId!, req.user!.uid, String(req.params.id), req.body.approve, req.organisationId));
@@ -263,14 +275,14 @@ pbosProtectedRouter.get('/pos/workspace', requirePbosPermission('billing:read'),
   catch (err: any) { res.status(resolveRouteErrorStatus(err, 503)).json({ error: err.message, code: err.code }); }
 });
 pbosProtectedRouter.post('/pos/held', requirePbosPermission('billing:create'), async (req: AuthRequest, res) => {
-  try { res.status(201).json({ held: await holdCart(resolvePbosPersistenceAdapter(req.idToken), req.outletId!, req.user!.uid, req.body) }); }
+  try { res.status(201).json({ held: await holdCart(resolvePbosPersistenceAdapter(req.idToken), req.outletId!, req.user!.uid, req.body, req.organisationId) }); }
   catch (err: any) { res.status(resolveRouteErrorStatus(err, 400)).json({ error: err.message, code: err.code }); }
 });
 pbosProtectedRouter.delete('/pos/held/:id', requirePbosPermission('billing:create'), async (req: AuthRequest, res) => {
-  try { await cancelHeldCart(resolvePbosPersistenceAdapter(req.idToken), req.outletId!, req.params.id, req.user!.uid); res.json({ ok: true }); }
+  try { await cancelHeldCart(resolvePbosPersistenceAdapter(req.idToken), req.outletId!, req.params.id, req.user!.uid, req.organisationId); res.json({ ok: true }); }
   catch (err: any) { res.status(resolveRouteErrorStatus(err, 400)).json({ error: err.message, code: err.code }); }
 });
-pbosProtectedRouter.post('/pos/refunds', requirePbosPermission('finance:reconcile'), async (req: AuthRequest, res) => {
+pbosProtectedRouter.post('/pos/refunds', requirePbosPermission('billing:refund'), async (req: AuthRequest, res) => {
   try { res.json({ record: await refundCommercialBill(resolvePbosPersistenceAdapter(req.idToken), req.outletId!, req.user!.uid, req.body, req.organisationId) }); }
   catch (err: any) { res.status(resolveRouteErrorStatus(err, 400)).json({ error: err.message, code: err.code }); }
 });
@@ -540,6 +552,7 @@ pbosProtectedRouter.get('/inventory', requirePbosPermission('inventory:read'), a
       ok: true,
       outletId,
       inventory: state.inventory,
+      procurementAlerts: state.procurementAlerts,
       purchases: state.purchases,
       catalog: state.catalog,
     });
@@ -547,6 +560,26 @@ pbosProtectedRouter.get('/inventory', requirePbosPermission('inventory:read'), a
     res.status(resolveRouteErrorStatus(err, 500)).json({ error: err?.message || 'Unable to load inventory.' });
   }
 });
+
+pbosProtectedRouter.post(
+  '/inventory/procurement-alerts/:alertId/acknowledge',
+  requirePbosPermission('inventory:write'),
+  async (req: AuthRequest, res: Response) => {
+    try {
+      const alert = await acknowledgeProcurementAlert({
+        outletId: req.outletId!,
+        alertId: String(req.params.alertId || ''),
+        actorUid: req.user!.uid,
+        idToken: req.idToken,
+      });
+      res.json({ ok: true, alert });
+    } catch (err: any) {
+      res.status(resolveRouteErrorStatus(err, 400)).json({
+        error: err?.message || 'Unable to acknowledge procurement alert.',
+      });
+    }
+  }
+);
 
 pbosProtectedRouter.post(
   '/inventory/adjust',
@@ -847,6 +880,127 @@ pbosProtectedRouter.post('/migration/rollback', requirePbosPermission('migration
 // ============================================================================
 export const pbosPublicRouter = Router();
 
+pbosProtectedRouter.get('/facilities/workspace', requirePbosPermission('settings:read'), async (req: AuthRequest, res: Response) => {
+  try {
+    if (req.memberRole !== 'owner') {
+      return res.status(403).json({ error: 'Owner authorization required for Facilities & Utilities' });
+    }
+    const outletId = req.outletId!;
+    const data = await getFacilitiesWorkspace(req.organisationId!, outletId);
+    res.json({ ok: true, ...data });
+  } catch (err: any) {
+    res.status(resolveRouteErrorStatus(err, 400)).json({ error: err?.message || 'Failed to load facilities workspace' });
+  }
+});
+
+pbosProtectedRouter.post('/facilities/equipment', requirePbosPermission('settings:read'), async (req: AuthRequest, res: Response) => {
+  try {
+    if (req.memberRole !== 'owner') {
+      return res.status(403).json({ error: 'Owner authorization required' });
+    }
+    const outletId = req.outletId!;
+    const record = await upsertFacilitiesEquipment({
+      ...req.body,
+      organisationId: req.organisationId!,
+      outletId,
+      updatedBy: req.user?.email || req.user?.uid || 'owner',
+    });
+    res.json({ ok: true, record });
+  } catch (err: any) {
+    res.status(resolveRouteErrorStatus(err, 400)).json({ error: err?.message || 'Failed to save equipment' });
+  }
+});
+
+pbosProtectedRouter.post('/facilities/eb-readings', requirePbosPermission('settings:read'), async (req: AuthRequest, res: Response) => {
+  try {
+    if (req.memberRole !== 'owner') {
+      return res.status(403).json({ error: 'Owner authorization required' });
+    }
+    const outletId = req.outletId!;
+    const record = await recordEbReading({
+      ...req.body,
+      organisationId: req.organisationId!,
+      outletId,
+      updatedBy: req.user?.email || req.user?.uid || 'owner',
+    });
+    res.json({ ok: true, record });
+  } catch (err: any) {
+    res.status(resolveRouteErrorStatus(err, 400)).json({ error: err?.message || 'Failed to save EB reading' });
+  }
+});
+
+pbosProtectedRouter.post('/facilities/smart-plugs', requirePbosPermission('settings:read'), async (req: AuthRequest, res: Response) => {
+  try {
+    if (req.memberRole !== 'owner') {
+      return res.status(403).json({ error: 'Owner authorization required' });
+    }
+    const outletId = req.outletId!;
+    const record = await upsertSmartPlug({
+      ...req.body,
+      organisationId: req.organisationId!,
+      outletId,
+      updatedBy: req.user?.email || req.user?.uid || 'owner',
+    });
+    res.json({ ok: true, record });
+  } catch (err: any) {
+    res.status(resolveRouteErrorStatus(err, 400)).json({ error: err?.message || 'Failed to save smart plug' });
+  }
+});
+
+pbosProtectedRouter.post('/facilities/cctv', requirePbosPermission('settings:read'), async (req: AuthRequest, res: Response) => {
+  try {
+    if (req.memberRole !== 'owner') {
+      return res.status(403).json({ error: 'Owner authorization required' });
+    }
+    const outletId = req.outletId!;
+    const record = await upsertCctvCamera({
+      ...req.body,
+      organisationId: req.organisationId!,
+      outletId,
+      updatedBy: req.user?.email || req.user?.uid || 'owner',
+    });
+    res.json({ ok: true, record });
+  } catch (err: any) {
+    res.status(resolveRouteErrorStatus(err, 400)).json({ error: err?.message || 'Failed to save CCTV camera' });
+  }
+});
+
+pbosProtectedRouter.post('/facilities/gas-water', requirePbosPermission('settings:read'), async (req: AuthRequest, res: Response) => {
+  try {
+    if (req.memberRole !== 'owner') {
+      return res.status(403).json({ error: 'Owner authorization required' });
+    }
+    const outletId = req.outletId!;
+    const record = await recordGasWaterUtility({
+      ...req.body,
+      organisationId: req.organisationId!,
+      outletId,
+      updatedBy: req.user?.email || req.user?.uid || 'owner',
+    });
+    res.json({ ok: true, record });
+  } catch (err: any) {
+    res.status(resolveRouteErrorStatus(err, 400)).json({ error: err?.message || 'Failed to save utility record' });
+  }
+});
+
+pbosProtectedRouter.post('/facilities/compliance', requirePbosPermission('settings:read'), async (req: AuthRequest, res: Response) => {
+  try {
+    if (req.memberRole !== 'owner') {
+      return res.status(403).json({ error: 'Owner authorization required' });
+    }
+    const outletId = req.outletId!;
+    const record = await upsertComplianceLicence({
+      ...req.body,
+      organisationId: req.organisationId!,
+      outletId,
+      updatedBy: req.user?.email || req.user?.uid || 'owner',
+    });
+    res.json({ ok: true, record });
+  } catch (err: any) {
+    res.status(resolveRouteErrorStatus(err, 400)).json({ error: err?.message || 'Failed to save compliance record' });
+  }
+});
+
 pbosPublicRouter.get('/storefront', async (req: Request, res: Response) => {
   try {
     const outletId = String(req.query.outletId || DEFAULT_PBOS_OUTLET_ID);
@@ -916,4 +1070,40 @@ pbosPublicRouter.get('/receipts/:receiptToken', async (req: Request, res: Respon
   } catch (err: any) {
     res.status(resolveRouteErrorStatus(err, 503)).json({ error: err?.message || 'Receipt lookup failed.' });
   }
+});
+
+
+// Smart receipt engagement: explicit customer actions, never inferred from a GET or a review-link click.
+pbosPublicRouter.get('/receipts/:receiptToken/engagement', publicStorefrontRateLimiter, async (req: Request,res:Response)=>{
+  res.setHeader('Cache-Control','no-store');
+  res.setHeader('Referrer-Policy','no-referrer');
+  try{
+    const options=await getReceiptEngagementOptions(resolvePbosPersistenceAdapter(),req.params.receiptToken);
+    if(!options)return res.status(404).json({error:'Receipt engagement unavailable.'});
+    res.json({ok:true,...options});
+  }catch{res.status(503).json({error:'Receipt engagement unavailable.'});}
+});
+pbosPublicRouter.post('/receipts/:receiptToken/engagement', publicStorefrontRateLimiter, async (req:Request,res:Response)=>{
+  res.setHeader('Cache-Control','no-store');
+  try{
+    const result=await recordReceiptEngagement(resolvePbosPersistenceAdapter(),req.params.receiptToken,req.body?.event);
+    if(!result)return res.status(404).json({error:'Receipt engagement unavailable.'});
+    res.json({ok:true,...result});
+  }catch(e){const status=e instanceof PbosPersistenceError?e.statusCode:503;res.status(status).json({error:status===422?'Invalid receipt event.':'Receipt engagement unavailable.'});}
+});
+pbosPublicRouter.post('/receipts/:receiptToken/feedback', publicStorefrontRateLimiter, async(req:Request,res:Response)=>{
+  res.setHeader('Cache-Control','no-store');
+  try{
+    const result=await submitReceiptFeedback(resolvePbosPersistenceAdapter(),req.params.receiptToken,req.body?.rating,req.body?.comment);
+    if(!result)return res.status(404).json({error:'Receipt engagement unavailable.'});
+    res.status(result.recorded?201:200).json({ok:true,...result});
+  }catch(e){const status=e instanceof PbosPersistenceError?e.statusCode:503;res.status(status).json({error:status===422?'Invalid rating or feedback.':'Receipt feedback unavailable.'});}
+});
+pbosProtectedRouter.get('/intelligence/customer-retention',requirePbosPermission('customers_loyalty:read'),async(req:AuthRequest,res:Response)=>{
+  res.setHeader('Cache-Control','no-store');
+  if(req.memberRole!=='owner'||!req.organisationId||!req.outletId)return res.status(403).json({error:'Verified owner access required.'});
+  try{
+    const data=await getReceiptRetentionIntelligence(resolvePbosPersistenceAdapter(),{orgId:req.organisationId,outletId:req.outletId},{from:req.query.from===undefined?undefined:String(req.query.from),to:req.query.to===undefined?undefined:String(req.query.to)});
+    res.json({ok:true,...data});
+  }catch(e){const status=e instanceof PbosPersistenceError?e.statusCode:503;res.status(status).json({error:status===422?'Invalid reporting period.':'Customer retention intelligence unavailable.'});}
 });

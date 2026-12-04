@@ -47,7 +47,7 @@ export function computeDedupeHash(input: string): string {
 export function assertReadOnlyPosMethod(method: string): 'GET' {
   if (method.toUpperCase() !== 'GET') {
     throw new Error(
-      `POS Safety Violation: Method "${method}" blocked. LocalBoost POS integration is strictly READ-ONLY (GET only).`
+      `POS Safety Violation: Method "${method}" blocked. Paanagam Intelligence POS integration is strictly READ-ONLY (GET only).`
     );
   }
   return 'GET';
@@ -2634,7 +2634,7 @@ nativeModulesRouter.post(
 
       const headers: Record<string, string> = {
         Accept: 'application/json',
-        'User-Agent': 'LocalBoost-ReadOnly-Monitor/1.0',
+        'User-Agent': 'PaanagamIntelligence-ReadOnly-Monitor/1.0',
       };
       if (authType === 'bearer') {
         headers[headerName || 'Authorization'] = secret.startsWith('Bearer ')
@@ -3651,7 +3651,7 @@ nativeModulesRouter.post(
         idToken: token,
         moduleId: 'financial_intelligence',
         taskType: 'financial_intelligence',
-        agentName: 'LocalBoost Cost Optimization Specialist',
+        agentName: 'Paanagam Intelligence Cost Optimization Specialist',
         systemPrompt: [
           'You are a senior South Indian restaurant financial controller and menu engineering advisor for Paanagam.',
           'CRITICAL ZERO-FABRICATION RULE: Base every recommendation STRICTLY on the verified JSON metrics provided.',

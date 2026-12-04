@@ -81,7 +81,7 @@ export function useCanonicalPos(outletId: string, role: WorkspaceRole) {
     finally{cancellationInFlight.current=false;setCancelling(false);}
   };
   return { canCancelPending,cancelPending,cancelling,snapshot, loading, error, notice, pendingCount, refresh, sync, completePosSale, actorKey: `${uid}:${snapshot?.orgId}:${outletId}`,
-    canRefund: hasPbosPermission(role, 'finance:reconcile'), selectedBranchId: outletId, language, setLanguage,
+    canRefund: hasPbosPermission(role, 'billing:refund'), selectedBranchId: outletId, language, setLanguage,
     ...(snapshot || {}), customers: [] as Array<{ id: string; phone: string; name: string; whatsappConsent: boolean }>,
     whatsappConfig: { enabled: snapshot?.receiptConfigured === true },
     resolveRecipeImage: ({ productId }: { productId: string; [key: string]: unknown }) => ({

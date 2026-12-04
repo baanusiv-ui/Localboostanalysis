@@ -3,6 +3,7 @@ import path from 'path';
 import { eq } from 'drizzle-orm';
 import { db } from './index.ts';
 import { users } from './schema.ts';
+import type { PbosRole } from '../lib/pbos-rbac.ts';
 
 export function isSqlConfigured(): boolean {
   const sqlHost = process.env.SQL_HOST;
@@ -24,11 +25,11 @@ export async function getOrCreateSqlUser(params: {
   uid: string;
   email: string;
   name?: string;
-  role?: 'owner' | 'manager' | 'operator';
+  role?: PbosRole;
 }) {
   const cleanEmail = params.email.trim();
   const cleanName = (params.name || cleanEmail.split('@')[0] || 'Restaurant Owner').trim();
-  const role = params.role || 'viewer';
+  const role: PbosRole = params.role || 'viewer';
 
   try {
     const result = await db

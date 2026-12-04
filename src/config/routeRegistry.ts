@@ -45,20 +45,13 @@ export const ROUTE_REGISTRY: Record<string, RouteRegistryEntry> = {
     mappedComponents: ['EcosystemConnectionsModule'],
   },
 
-  // 2. Billing (3)
+  // 2. Billing (2)
   'billing:pos_counter': {
     routeId: 'billing:pos_counter',
     section: 'billing',
     subTab: 'pos_counter',
     label: 'POS Billing & Bill QR',
     mappedComponents: ['CanonicalPosBillingModule', 'OriginalPosBilling'],
-  },
-  'billing:falooda_pos': {
-    routeId: 'billing:falooda_pos',
-    section: 'billing',
-    subTab: 'falooda_pos',
-    label: 'Specialty Counter POS',
-    mappedComponents: ['FaloodaPosModule'],
   },
   'billing:device_sync': {
     routeId: 'billing:device_sync',
@@ -161,6 +154,50 @@ export const ROUTE_REGISTRY: Record<string, RouteRegistryEntry> = {
     mappedComponents: ['PublicValayapattyCafePage'],
   },
 
+  // Facilities & Utilities (6)
+  'facilities_utilities:equipment_register': {
+    routeId: 'facilities_utilities:equipment_register',
+    section: 'facilities_utilities',
+    subTab: 'equipment_register',
+    label: 'Equipment Register',
+    mappedComponents: ['FacilitiesAndUtilitiesModule'],
+  },
+  'facilities_utilities:eb_electricity': {
+    routeId: 'facilities_utilities:eb_electricity',
+    section: 'facilities_utilities',
+    subTab: 'eb_electricity',
+    label: 'EB Electricity',
+    mappedComponents: ['FacilitiesAndUtilitiesModule'],
+  },
+  'facilities_utilities:smart_plugs_iot': {
+    routeId: 'facilities_utilities:smart_plugs_iot',
+    section: 'facilities_utilities',
+    subTab: 'smart_plugs_iot',
+    label: 'Smart Plugs & IoT',
+    mappedComponents: ['FacilitiesAndUtilitiesModule'],
+  },
+  'facilities_utilities:cctv_nvr': {
+    routeId: 'facilities_utilities:cctv_nvr',
+    section: 'facilities_utilities',
+    subTab: 'cctv_nvr',
+    label: 'CCTV & NVR',
+    mappedComponents: ['FacilitiesAndUtilitiesModule'],
+  },
+  'facilities_utilities:gas_water_utilities': {
+    routeId: 'facilities_utilities:gas_water_utilities',
+    section: 'facilities_utilities',
+    subTab: 'gas_water_utilities',
+    label: 'Gas, Water & Utilities',
+    mappedComponents: ['FacilitiesAndUtilitiesModule'],
+  },
+  'facilities_utilities:compliance_licences': {
+    routeId: 'facilities_utilities:compliance_licences',
+    section: 'facilities_utilities',
+    subTab: 'compliance_licences',
+    label: 'Compliance & Licences',
+    mappedComponents: ['FacilitiesAndUtilitiesModule'],
+  },
+
   // 9. Customers and Loyalty (3)
   'customers_loyalty:crm': {
     routeId: 'customers_loyalty:crm',
@@ -185,6 +222,13 @@ export const ROUTE_REGISTRY: Record<string, RouteRegistryEntry> = {
   },
 
   // 10. Marketing (3)
+  'marketing:marketing_os': {
+    routeId: 'marketing:marketing_os',
+    section: 'marketing',
+    subTab: 'marketing_os',
+    label: 'AI Marketing OS',
+    mappedComponents: ['MarketingOsModule'],
+  },
   'marketing:meta_social': {
     routeId: 'marketing:meta_social',
     section: 'marketing',
@@ -232,6 +276,13 @@ export const ROUTE_REGISTRY: Record<string, RouteRegistryEntry> = {
 
   // 12. SEO and GEO (4)
   'seo_geo:growth_overview': { routeId: 'seo_geo:growth_overview', section: 'seo_geo', subTab: 'growth_overview', label: 'Growth Overview', mappedComponents: ['GrowthOverview'] },
+  'seo_geo:digital_growth': {
+    routeId: 'seo_geo:digital_growth',
+    section: 'seo_geo',
+    subTab: 'digital_growth',
+    label: 'Digital Growth Hub',
+    mappedComponents: ['DigitalGrowthDashboard'],
+  },
   'seo_geo:gbp': {
     routeId: 'seo_geo:gbp',
     section: 'seo_geo',
@@ -282,6 +333,13 @@ export const ROUTE_REGISTRY: Record<string, RouteRegistryEntry> = {
     subTab: 'system_diagnostics',
     label: 'Self-Healing & Diagnostics',
     mappedComponents: ['MasterSystemHealthModule'],
+  },
+  'automations:make_automation': {
+    routeId: 'automations:make_automation',
+    section: 'automations',
+    subTab: 'make_automation',
+    label: 'Make.com Social Automation',
+    mappedComponents: ['MakeAutomationModule'],
   },
   'automations:failures': {
     routeId: 'automations:failures',
@@ -465,6 +523,8 @@ const LEGACY_ROUTE_REDIRECTS: Record<string, ResolvedNavTarget> = {
   competitors: { section: 'seo_geo', subTab: 'seo' },
   connections_hub: { section: 'executive_dashboard', subTab: 'connection_health' },
   governance: { section: 'settings', subTab: 'users_and_permissions' },
+  digital_growth: { section: 'seo_geo', subTab: 'digital_growth' },
+  'marketing:whatsapp': { section: 'whatsapp_communications', subTab: 'whatsapp_inbox' },
   restaurant_profile: { section: 'settings', subTab: 'business_profile' },
 };
 

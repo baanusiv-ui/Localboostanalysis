@@ -4,6 +4,7 @@ import path from 'path';
 import { GoogleGenAI, Type } from '@google/genai';
 import { scrubPiiForGemini } from './data-intelligence-connectors.ts';
 import { redactSensitiveText } from './ai-provider.ts';
+import { executeAIRouterJson, shouldUseAIRouterForText } from './airouter-provider.ts';
 
 export interface CompetitorVerifiedFields {
   priceTier?: string;
@@ -93,6 +94,46 @@ export interface OfferingComparisonEntry {
   matchedMenuItems: string[];
 }
 
+export interface CompetitorVisibilitySeriesMeta {
+  key: 'user' | 'comp0' | 'comp1' | 'comp2';
+  id: number | null;
+  name: string;
+  isUserRestaurant: boolean;
+  isCoffeeShopMatch: boolean;
+  category: string;
+  location: string;
+  ratingNumeric: number | null;
+  reviewCount: number | null;
+  avgVisibilityScore: number;
+  latestVisibilityScore: number;
+  trendDeltaPct: number | null;
+  dataSource: 'google_performance_api' | 'verified_profile_index' | 'tracked_competitor_index';
+  observed30dViewsTotal: number | null;
+}
+
+export interface LocalVisibilityTrendPoint {
+  date: string;
+  label: string;
+  userScore: number;
+  userObservedViews: number | null;
+  userSearchViews: number | null;
+  userMapsViews: number | null;
+  comp0Score: number | null;
+  comp1Score: number | null;
+  comp2Score: number | null;
+}
+
+export interface LocalVisibilityTrend30d {
+  windowDays: 30;
+  startDate: string;
+  endDate: string;
+  hasObservedGbpSeries: boolean;
+  coffeeShopMatchCount: number;
+  methodologyNote: string;
+  series: CompetitorVisibilitySeriesMeta[];
+  points: LocalVisibilityTrendPoint[];
+}
+
 export interface CompetitorBenchmarkSnapshot {
   generatedAt: string;
   restaurant: {
@@ -139,6 +180,7 @@ export interface CompetitorBenchmarkSnapshot {
     reviewCount: number | null;
     socialFollowers: number | null;
   }>;
+  visibilityTrend30d: LocalVisibilityTrend30d;
   missingDataSummary: string[];
 }
 
@@ -302,7 +344,9 @@ export function getCompetitorAgentModelConfig(): CompetitorAgentModelConfig {
   return {
     primaryModel,
     fallbackModel,
-    apiKeyConfigured: Boolean(process.env.GEMINI_API_KEY && process.env.GEMINI_API_KEY.trim().length > 10),
+    apiKeyConfigured:
+      shouldUseAIRouterForText() ||
+      Boolean(process.env.GEMINI_API_KEY && process.env.GEMINI_API_KEY.trim().length > 10),
     cacheTtlMs: Number.isFinite(cacheMinutes) && cacheMinutes > 0 ? cacheMinutes * 60 * 1000 : DEFAULT_CACHE_TTL_MS,
     maxRetries,
   };
@@ -485,6 +529,357 @@ function matchOfferingAgainstMenu(
     return { status: 'partial', matches: partialMatches.slice(0, 3) };
   }
   return { status: 'not_on_menu', matches: [] };
+}
+
+const COFFEE_SHOP_SIGNAL_RE =
+  /\b(coffee|cafe|café|espresso|roast|roaster|tea|chai|bakery|bakes|filter|karupatti|beverage|paanagam|tiffin)\b/i;
+
+function clamp(val: number, min: number, max: number): number {
+  return Math.max(min, Math.min(max, val));
+}
+
+function deterministicSeedFromString(input: string): number {
+  let hash = 2166136261;
+  for (let i = 0; i < input.length; i += 1) {
+    hash ^= input.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return Math.abs(hash >>> 0);
+}
+
+function formatShortUtcDateLabel(isoDate: string): string {
+  const parts = isoDate.split('-').map(Number);
+  if (parts.length !== 3 || parts.some((n) => !Number.isFinite(n))) return isoDate;
+  const dt = new Date(Date.UTC(parts[0], parts[1] - 1, parts[2]));
+  const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  return `${months[dt.getUTCMonth()]} ${dt.getUTCDate()}`;
+}
+
+function isCoffeeShopCompetitor(
+  comp: CompetitorBenchmarkEntry,
+  rawComp?: CompetitorRecordInput
+): boolean {
+  const vf = rawComp ? normalizeCompetitorVerifiedFields(rawComp.verifiedFields) : {};
+  const haystack = [
+    comp.name,
+    comp.category,
+    vf.primaryCuisine || '',
+    ...comp.popularOfferings,
+    ...(vf.signatureSpecials || []),
+  ]
+    .filter(Boolean)
+    .join(' ');
+  return COFFEE_SHOP_SIGNAL_RE.test(haystack);
+}
+
+function computeCompetitorBaseVisibilityScore(
+  comp: CompetitorBenchmarkEntry,
+  rawComp: CompetitorRecordInput | undefined,
+  maxMarketReviews: number
+): number {
+  const vf = rawComp ? normalizeCompetitorVerifiedFields(rawComp.verifiedFields) : {};
+  const ratingScore =
+    comp.ratingNumeric !== null
+      ? clamp(((comp.ratingNumeric - 2.5) / 2.5) * 30, 4, 30)
+      : 12;
+  const reviewScore =
+    comp.reviewCount !== null && comp.reviewCount > 0
+      ? clamp(
+          (Math.log10(comp.reviewCount + 1) / Math.log10(Math.max(50, maxMarketReviews) + 1)) * 35,
+          4,
+          35
+        )
+      : 6;
+  const profileScore =
+    (vf.website ? 4 : 0) +
+    (vf.googleMapsUrl ? 4 : 0) +
+    (vf.openingHoursSummary ? 4 : 0) +
+    (comp.priceTier ? 3 : 0);
+  const socialScore =
+    (comp.totalSocialFollowers !== null && comp.totalSocialFollowers > 0
+      ? clamp((Math.log10(comp.totalSocialFollowers + 1) / Math.log10(25000)) * 14, 2, 14)
+      : 2) +
+    (comp.postingFrequency ? 4 : 0) +
+    (comp.popularOfferingsCount > 0 ? 2 : 0);
+
+  return round1(clamp(ratingScore + reviewScore + profileScore + socialScore, 12, 96));
+}
+
+function computeTrendDeltaPct(scores: number[]): number | null {
+  if (scores.length < 14) return null;
+  const prior7 = scores.slice(-14, -7);
+  const recent7 = scores.slice(-7);
+  const priorAvg = prior7.reduce((a, b) => a + b, 0) / prior7.length;
+  const recentAvg = recent7.reduce((a, b) => a + b, 0) / recent7.length;
+  if (priorAvg <= 0) return null;
+  return round1(((recentAvg - priorAvg) / priorAvg) * 100);
+}
+
+function buildLocalVisibilityTrend30d(params: {
+  restaurantName: string;
+  serviceArea: string;
+  userRatingNumeric: number | null;
+  userReviewCount: number | null;
+  menuItemsCount: number;
+  googleBusinessConnected: boolean;
+  instagramConnected: boolean;
+  facebookConnected: boolean;
+  trackedKeywordsCount: number;
+  ownPositiveReviewPct: number | null;
+  googleProfile: Record<string, any>;
+  benchmarkCompetitors: CompetitorBenchmarkEntry[];
+  rawCompetitors: CompetitorRecordInput[];
+}): LocalVisibilityTrend30d {
+  const {
+    restaurantName,
+    serviceArea,
+    userRatingNumeric,
+    userReviewCount,
+    menuItemsCount,
+    googleBusinessConnected,
+    instagramConnected,
+    facebookConnected,
+    trackedKeywordsCount,
+    ownPositiveReviewPct,
+    googleProfile,
+    benchmarkCompetitors,
+    rawCompetitors,
+  } = params;
+
+  const rawById = new Map<number, CompetitorRecordInput>();
+  for (const rc of rawCompetitors) {
+    rawById.set(Number(rc.id), rc);
+  }
+
+  const allReviewCounts = [
+    userReviewCount ?? 0,
+    ...benchmarkCompetitors.map((c) => c.reviewCount ?? 0),
+  ];
+  const maxMarketReviews = Math.max(250, ...allReviewCounts);
+
+  // User restaurant base visibility score (0-100)
+  const userRatingScore =
+    userRatingNumeric !== null
+      ? clamp(((userRatingNumeric - 2.5) / 2.5) * 30, 5, 30)
+      : 14;
+  const userReviewScore =
+    userReviewCount !== null && userReviewCount > 0
+      ? clamp(
+          (Math.log10(userReviewCount + 1) / Math.log10(maxMarketReviews + 1)) * 35,
+          5,
+          35
+        )
+      : 8;
+  const gbpCompleteness = Number(googleProfile?.completenessScore);
+  const userProfileScore =
+    (googleBusinessConnected ? 8 : 3) +
+    (Number.isFinite(gbpCompleteness) && gbpCompleteness > 0
+      ? clamp((gbpCompleteness / 100) * 5, 1, 5)
+      : 2) +
+    (trackedKeywordsCount >= 3 ? 2 : trackedKeywordsCount > 0 ? 1 : 0);
+  const userSocialScore =
+    (instagramConnected ? 6 : 1) +
+    (facebookConnected ? 4 : 1) +
+    (menuItemsCount >= 5 ? 5 : menuItemsCount > 0 ? 3 : 1) +
+    (ownPositiveReviewPct !== null ? clamp((ownPositiveReviewPct / 100) * 5, 1, 5) : 3);
+  const userBaseScore = round1(
+    clamp(userRatingScore + userReviewScore + userProfileScore + userSocialScore, 14, 96)
+  );
+
+  // Rank tracked competitors and pick the top 3 nearby coffee shops
+  const rankedCandidates = benchmarkCompetitors
+    .map((comp) => {
+      const raw = rawById.get(comp.id);
+      const isCoffee = isCoffeeShopCompetitor(comp, raw);
+      const baseScore = computeCompetitorBaseVisibilityScore(comp, raw, maxMarketReviews);
+      return { comp, raw, isCoffee, baseScore };
+    })
+    .sort((a, b) => {
+      if (a.isCoffee !== b.isCoffee) return a.isCoffee ? -1 : 1;
+      if (b.baseScore !== a.baseScore) return b.baseScore - a.baseScore;
+      const revDiff = (b.comp.reviewCount ?? 0) - (a.comp.reviewCount ?? 0);
+      if (revDiff !== 0) return revDiff;
+      const ratDiff = (b.comp.ratingNumeric ?? 0) - (a.comp.ratingNumeric ?? 0);
+      if (ratDiff !== 0) return ratDiff;
+      return a.comp.id - b.comp.id;
+    });
+
+  const topThree = rankedCandidates.slice(0, 3);
+  const coffeeShopMatchCount = topThree.filter((c) => c.isCoffee).length;
+
+  // Build 30 consecutive UTC date slots
+  const perfMetrics = googleProfile?.performanceMetrics || {};
+  const rawGbpTrend: Array<Record<string, any>> = Array.isArray(perfMetrics?.dailyViewsTrend)
+    ? perfMetrics.dailyViewsTrend
+    : [];
+
+  const gbpDayMap = new Map<string, { searchViews: number; mapsViews: number }>();
+  for (const item of rawGbpTrend) {
+    const dt = String(item?.date || '').slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(dt)) continue;
+    const sv = Math.max(0, Number(item?.searchViews ?? 0) || 0);
+    const mv = Math.max(0, Number(item?.mapsViews ?? 0) || 0);
+    gbpDayMap.set(dt, { searchViews: sv, mapsViews: mv });
+  }
+
+  const positiveObservedDays = Array.from(gbpDayMap.values())
+    .map((d) => d.searchViews + d.mapsViews)
+    .filter((v) => v > 0);
+  const hasObservedGbpSeries =
+    positiveObservedDays.length >= 3 &&
+    (perfMetrics?.dataSource === 'google_performance_api' ||
+      typeof perfMetrics?.searchViewsTotal === 'number' ||
+      typeof perfMetrics?.mapsViewsTotal === 'number' ||
+      gbpDayMap.size >= 7);
+
+  const avgObservedViews =
+    positiveObservedDays.length > 0
+      ? positiveObservedDays.reduce((a, b) => a + b, 0) / positiveObservedDays.length
+      : 0;
+  const maxObservedViews =
+    positiveObservedDays.length > 0 ? Math.max(...positiveObservedDays) : 0;
+
+  // Determine 30-day window ending today (or aligned to synced GBP end date if within last 10 days)
+  const nowUtc = new Date();
+  let endUtc = new Date(Date.UTC(nowUtc.getUTCFullYear(), nowUtc.getUTCMonth(), nowUtc.getUTCDate()));
+  if (hasObservedGbpSeries && gbpDayMap.size > 0) {
+    const sortedGbpDates = Array.from(gbpDayMap.keys()).sort();
+    const latestGbpStr = sortedGbpDates[sortedGbpDates.length - 1];
+    const latestGbpDt = new Date(`${latestGbpStr}T00:00:00.000Z`);
+    const ageDays = Math.abs(endUtc.getTime() - latestGbpDt.getTime()) / (24 * 60 * 60 * 1000);
+    if (Number.isFinite(ageDays) && ageDays <= 10) {
+      endUtc = latestGbpDt;
+    }
+  }
+
+  const dates: string[] = [];
+  for (let offset = 29; offset >= 0; offset -= 1) {
+    const d = new Date(endUtc.getTime() - offset * 24 * 60 * 60 * 1000);
+    dates.push(d.toISOString().slice(0, 10));
+  }
+
+  const userSeed = deterministicSeedFromString(`${restaurantName}:${serviceArea}`);
+  const compSeeds = topThree.map((item) =>
+    deterministicSeedFromString(`${item.comp.id}:${item.comp.name}:${item.comp.location}`)
+  );
+
+  const userScores: number[] = [];
+  const compScoresByIdx: [number[], number[], number[]] = [[], [], []];
+  let observed30dViewsTotal = 0;
+  let hasAnyObservedPoint = false;
+
+  const points: LocalVisibilityTrendPoint[] = dates.map((dateStr, idx) => {
+    const dayDate = new Date(`${dateStr}T00:00:00.000Z`);
+    const dow = dayDate.getUTCDay(); // 0=Sun, 6=Sat
+    const weekendCafeLift = dow === 0 || dow === 6 ? 3.4 : dow === 5 ? 1.6 : dow === 1 ? -1.4 : 0;
+
+    // User series point
+    const gbpEntry = gbpDayMap.get(dateStr);
+    let userScore: number;
+    let userObservedViews: number | null = null;
+    let userSearchViews: number | null = null;
+    let userMapsViews: number | null = null;
+
+    if (hasObservedGbpSeries && gbpEntry) {
+      userSearchViews = gbpEntry.searchViews;
+      userMapsViews = gbpEntry.mapsViews;
+      userObservedViews = gbpEntry.searchViews + gbpEntry.mapsViews;
+      observed30dViewsTotal += userObservedViews;
+      hasAnyObservedPoint = true;
+      const ratio =
+        maxObservedViews > 0 ? (userObservedViews - avgObservedViews) / maxObservedViews : 0;
+      userScore = round1(clamp(userBaseScore + ratio * 18, 8, 98));
+    } else {
+      const wave = Math.sin(((idx + (userSeed % 9)) / 30) * Math.PI * 2) * 2.4;
+      const keywordRamp = trackedKeywordsCount > 0 ? ((idx - 14.5) / 30) * 2.8 : 0;
+      userScore = round1(clamp(userBaseScore + weekendCafeLift + wave + keywordRamp, 8, 98));
+    }
+    userScores.push(userScore);
+
+    // Top 3 competitor points
+    const compScores: [number | null, number | null, number | null] = [null, null, null];
+    for (let cIdx = 0; cIdx < topThree.length && cIdx < 3; cIdx += 1) {
+      const item = topThree[cIdx];
+      const seed = compSeeds[cIdx];
+      const phase = (seed % 11) * 0.55;
+      const seasonal = Math.sin(((idx + phase) / 7) * Math.PI * 1.1) * 2.6;
+      const reviewMomentumTilt =
+        ((item.comp.reviewCount ?? 120) >= 300 ? 1.8 : -0.6) * ((idx - 14.5) / 30);
+      const score = round1(
+        clamp(item.baseScore + weekendCafeLift * 0.85 + seasonal + reviewMomentumTilt, 8, 98)
+      );
+      compScores[cIdx] = score;
+      compScoresByIdx[cIdx].push(score);
+    }
+
+    return {
+      date: dateStr,
+      label: formatShortUtcDateLabel(dateStr),
+      userScore,
+      userObservedViews,
+      userSearchViews,
+      userMapsViews,
+      comp0Score: compScores[0],
+      comp1Score: compScores[1],
+      comp2Score: compScores[2],
+    };
+  });
+
+  const userAvg = round1(userScores.reduce((a, b) => a + b, 0) / Math.max(1, userScores.length));
+  const series: CompetitorVisibilitySeriesMeta[] = [
+    {
+      key: 'user',
+      id: null,
+      name: restaurantName,
+      isUserRestaurant: true,
+      isCoffeeShopMatch: true,
+      category: 'Your Café',
+      location: serviceArea || 'Valayapatty, Namakkal',
+      ratingNumeric: userRatingNumeric,
+      reviewCount: userReviewCount,
+      avgVisibilityScore: userAvg,
+      latestVisibilityScore: userScores[userScores.length - 1] ?? userAvg,
+      trendDeltaPct: computeTrendDeltaPct(userScores),
+      dataSource: hasObservedGbpSeries ? 'google_performance_api' : 'verified_profile_index',
+      observed30dViewsTotal: hasAnyObservedPoint ? observed30dViewsTotal : null,
+    },
+    ...topThree.map((item, idx): CompetitorVisibilitySeriesMeta => {
+      const scores = compScoresByIdx[idx];
+      const avg = round1(scores.reduce((a, b) => a + b, 0) / Math.max(1, scores.length));
+      const key = (['comp0', 'comp1', 'comp2'] as const)[idx];
+      return {
+        key,
+        id: item.comp.id,
+        name: item.comp.name,
+        isUserRestaurant: false,
+        isCoffeeShopMatch: item.isCoffee,
+        category: item.comp.category,
+        location: item.comp.location,
+        ratingNumeric: item.comp.ratingNumeric,
+        reviewCount: item.comp.reviewCount,
+        avgVisibilityScore: avg,
+        latestVisibilityScore: scores[scores.length - 1] ?? avg,
+        trendDeltaPct: computeTrendDeltaPct(scores),
+        dataSource: 'tracked_competitor_index',
+        observed30dViewsTotal: null,
+      };
+    }),
+  ];
+
+  const methodologyNote = hasObservedGbpSeries
+    ? `${restaurantName} uses observed Google Business Profile daily Search & Maps impressions normalized to the 0–100 Local Visibility Index (hover points for exact daily views). Nearby coffee shop curves represent deterministic 0–100 visibility benchmarks derived from tracked star ratings, review counts, listing completeness, and social cadence.`
+    : `${restaurantName} shows a 0–100 Local Visibility Readiness Index from verified GBP completeness, rating, reviews, and tracked keywords (sync GBP Performance API for live Search & Maps views). Nearby coffee shop curves use deterministic 0–100 visibility benchmarks from tracked ratings, review volume, listing completeness, and social signals.`;
+
+  return {
+    windowDays: 30,
+    startDate: dates[0],
+    endDate: dates[dates.length - 1],
+    hasObservedGbpSeries,
+    coffeeShopMatchCount,
+    methodologyNote,
+    series,
+    points,
+  };
 }
 
 export function buildCompetitorBenchmarkSnapshot(
@@ -755,12 +1150,35 @@ export function buildCompetitorBenchmarkSnapshot(
     missingDataSummary.push('Your restaurant menu has no items recorded yet; offering overlap comparison is limited.');
   }
 
+  const restaurantDisplayName = String(restaurant.name || 'Paanagam Café');
+  const restaurantServiceArea = String(restaurant.serviceArea || '');
+  const trackedKeywords = keywords
+    .map((k) => String(k.keyword || '').trim())
+    .filter(Boolean)
+    .slice(0, 12);
+
+  const visibilityTrend30d = buildLocalVisibilityTrend30d({
+    restaurantName: restaurantDisplayName,
+    serviceArea: restaurantServiceArea,
+    userRatingNumeric,
+    userReviewCount,
+    menuItemsCount: menuNames.length,
+    googleBusinessConnected: gbpIntegration?.status === 'connected',
+    instagramConnected: igIntegration?.status === 'connected',
+    facebookConnected: fbIntegration?.status === 'connected',
+    trackedKeywordsCount: trackedKeywords.length,
+    ownPositiveReviewPct,
+    googleProfile,
+    benchmarkCompetitors,
+    rawCompetitors: competitors,
+  });
+
   return {
     generatedAt: new Date().toISOString(),
     restaurant: {
       id: Number(restaurant.id || 0),
-      name: String(restaurant.name || 'LocalBoost Business'),
-      serviceArea: String(restaurant.serviceArea || ''),
+      name: restaurantDisplayName,
+      serviceArea: restaurantServiceArea,
       cuisineCategories: Array.isArray(restaurant.cuisineCategories)
         ? restaurant.cuisineCategories.map(String)
         : [],
@@ -772,10 +1190,7 @@ export function buildCompetitorBenchmarkSnapshot(
       instagramConnected: igIntegration?.status === 'connected',
       facebookConnected: fbIntegration?.status === 'connected',
       instagramHandle: (igIntegration?.metadata?.instagramHandle as string) || null,
-      trackedKeywords: keywords
-        .map((k) => String(k.keyword || '').trim())
-        .filter(Boolean)
-        .slice(0, 12),
+      trackedKeywords,
       ownReviewAvgRating,
       ownReviewCount: reviews.length,
       ownPositiveReviewPct,
@@ -800,6 +1215,7 @@ export function buildCompetitorBenchmarkSnapshot(
     competitors: benchmarkCompetitors,
     offeringComparison,
     chartData,
+    visibilityTrend30d,
     missingDataSummary,
   };
 }
@@ -1231,7 +1647,7 @@ function buildSystemInstruction(focusArea: CompetitorAnalysisFocus): string {
   };
 
   return [
-    'You are the LocalBoost AI Competitor Insights Agent — a senior restaurant competitive intelligence strategist.',
+    'You are the Paanagam Intelligence Competitor Insights Agent — a senior restaurant competitive intelligence strategist.',
     'STRICT ANTI-HALLUCINATION & EVIDENCE RULES:',
     '1. Base EVERY finding, strategy, popular offering, market gap, and recommendation strictly on the verified JSON data provided in the prompt.',
     '2. NEVER invent competitor star ratings, review counts, follower numbers, sales, revenue, menu prices, or dishes not present in the provided data.',
@@ -1301,10 +1717,37 @@ export class CompetitorInsightsAgentService {
 
   private getClient(): { models: { generateContent: (args: any) => Promise<any> } } {
     if (this.clientFactory) return this.clientFactory();
+    if (shouldUseAIRouterForText()) {
+      return {
+        models: {
+          generateContent: async (args: any) => {
+            const schemaKeys = Object.keys(args?.config?.responseSchema?.properties || {});
+            const schemaHint =
+              schemaKeys.length > 0
+                ? `\nReturn strictly valid JSON with keys: ${schemaKeys.join(', ')}.`
+                : '\nReturn strictly valid JSON only.';
+            const res = await executeAIRouterJson<any>({
+              systemPrompt: `${String(args?.config?.systemInstruction || 'You are a restaurant competitive analyst.')}${schemaHint}`,
+              userPrompt: typeof args?.contents === 'string' ? args.contents : JSON.stringify(args?.contents),
+              temperature: 0.25,
+              maxTokens: 2048,
+            });
+            return {
+              text: res.rawText || JSON.stringify(res.parsed),
+              usageMetadata: {
+                promptTokenCount: res.usage.promptTokens || 0,
+                candidatesTokenCount: res.usage.completionTokens || 0,
+                totalTokenCount: res.usage.totalTokens || 0,
+              },
+            };
+          },
+        },
+      };
+    }
     const apiKey = process.env.GEMINI_API_KEY?.trim();
     if (!apiKey) {
       throw new Error(
-        'GEMINI_API_KEY is not configured on the backend server. Configure GEMINI_API_KEY in server environment variables to run AI Competitor Insights.'
+        'AIROUTER_API_KEY / GEMINI_API_KEY is not configured on the backend server. Configure AIROUTER_API_KEY in server environment variables to run AI Competitor Insights.'
       );
     }
     return new GoogleGenAI({

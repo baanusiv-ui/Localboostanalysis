@@ -5,6 +5,29 @@ service cloud.firestore {
     match /pbos_cashier_shifts/{shiftId} { allow read, write: if false; }
     match /pbos_petty_cash_entries/{entryId} { allow read, write: if false; }
     match /pbos_bank_settlements/{settlementId} { allow read, write: if false; }
+    // Marketing and procurement records are server-owned; use authorized PBOS API routes.
+    match /pbosMarketingSkills/{docId} { allow read, write: if false; }
+    match /pbosSkillVersions/{docId} { allow read, write: if false; }
+    match /pbosSkillExecutions/{docId} { allow read, write: if false; }
+    match /pbosBrandKnowledge/{docId} { allow read, write: if false; }
+    match /pbosMarketingContent/{docId} { allow read, write: if false; }
+    match /pbosContentCalendar/{docId} { allow read, write: if false; }
+    match /pbosMarketingCampaigns/{docId} { allow read, write: if false; }
+    match /pbosCreativeAssets/{docId} { allow read, write: if false; }
+    match /pbosMarketingApprovals/{docId} { allow read, write: if false; }
+    match /pbosAutomationJobs/{docId} { allow read, write: if false; }
+    match /pbosAutomationRuns/{docId} { allow read, write: if false; }
+    match /pbosMarketingOutbox/{docId} { allow read, write: if false; }
+    match /pbosDeliveryEvents/{docId} { allow read, write: if false; }
+    match /pbosMarketingMetrics/{docId} { allow read, write: if false; }
+    match /pbosCompetitorSnapshots/{docId} { allow read, write: if false; }
+    match /pbosSentimentInsights/{docId} { allow read, write: if false; }
+    match /pbosLoyaltyRecommendations/{docId} { allow read, write: if false; }
+    match /pbosSeoGeoReports/{docId} { allow read, write: if false; }
+    match /pbosMarketingAuditLogs/{docId} { allow read, write: if false; }
+    match /pbosIntegrationStatus/{docId} { allow read, write: if false; }
+    match /pbosAiUsage/{docId} { allow read, write: if false; }
+    match /pbosProcurementAlerts/{docId} { allow read, write: if false; }
     // Global default-deny safety net
     match /{document=**} {
       allow read, write: if false;
@@ -26,13 +49,24 @@ service cloud.firestore {
       return request.auth != null && request.auth.uid is string;
     }
 
-    function isSingleAuthorizedUser() {
+    function hasVerifiedEmail() {
       return request.auth.token.email_verified == true
-        && request.auth.token.email == 'psivakumar1974@gmail.com';
+        && request.auth.token.email is string;
+    }
+
+    function hasOwnerClaim() {
+      return hasVerifiedEmail()
+        && request.auth.token.pbos_role == 'owner';
+    }
+
+    function isCanonicalOwnerUserDoc() {
+      return hasVerifiedEmail()
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'owner';
     }
 
     function isVerifiedUser() {
-      return isSignedIn() && isSingleAuthorizedUser();
+      return isSignedIn() && hasVerifiedEmail();
     }
 
     function isOwner(uid) {
@@ -52,7 +86,7 @@ service cloud.firestore {
     }
 
     function isAuthenticatedRestaurantOwner(restaurantId) {
-      return isSignedIn()
+      return isVerifiedUser()
         && exists(/databases/$(database)/documents/restaurants/$(restaurantId))
         && get(/databases/$(database)/documents/restaurants/$(restaurantId)).data.ownerUid == request.auth.uid;
     }
@@ -100,7 +134,7 @@ service cloud.firestore {
         && data.uid == request.auth.uid
         && data.email is string && data.email.size() > 0 && data.email.size() <= 254
         && data.name is string && data.name.size() > 0 && data.name.size() <= 160
-        && (!('role' in data) || data.role in ['owner', 'administrator', 'manager', 'operator', 'viewer'])
+        && (!('role' in data) || data.role in ['owner', 'administrator', 'manager', 'cashier', 'kitchen_staff', 'marketing_staff', 'customer', 'operator', 'viewer'])
         && (!('defaultOrganisationId' in data) || data.defaultOrganisationId == null || data.defaultOrganisationId is int)
         && data.createdAt is string && data.createdAt.size() <= 64
         && (!('updatedAt' in data) || (data.updatedAt is string && data.updatedAt.size() <= 64));
@@ -1548,7 +1582,10 @@ service cloud.firestore {
     match /users/{uid} {
       allow get: if isValidId(uid) && isOwner(uid);
       allow list: if isVerifiedUser() && resource.data.uid == request.auth.uid;
-      allow create: if isValidId(uid) && isOwner(uid) && isValidUser(incoming());
+      allow create: if isValidId(uid) && isSignedIn() && hasVerifiedEmail()
+        && request.auth.uid == uid
+        && isValidUser(incoming())
+        && (!('role' in incoming()) || incoming().role in ['customer', 'viewer'] || hasOwnerClaim());
       allow update: if isValidId(uid) && isOwner(uid) && isValidUser(incoming())
         && incoming().uid == existing().uid
         && incoming().createdAt == existing().createdAt
@@ -1601,8 +1638,8 @@ service cloud.firestore {
     }
 
     match /restaurants/{restaurantId} {
-      allow get: if isValidId(restaurantId) && isVerifiedUser() && existing().ownerUid == request.auth.uid;
-      allow list: if isVerifiedUser() && resource.data.ownerUid == request.auth.uid;
+      allow get: if isValidId(restaurantId) && isVerifiedUser() && (existing().ownerUid == request.auth.uid || (request.auth.token.pbos_org_id != null && existing().organisationId == request.auth.token.pbos_org_id));
+      allow list: if isVerifiedUser() && (resource.data.ownerUid == request.auth.uid || (request.auth.token.pbos_org_id != null && resource.data.organisationId == request.auth.token.pbos_org_id));
       allow create: if isValidId(restaurantId) && isVerifiedUser() && isValidRestaurant(incoming());
       allow update: if isValidId(restaurantId) && isVerifiedUser() && existing().ownerUid == request.auth.uid
         && isValidRestaurant(incoming())
