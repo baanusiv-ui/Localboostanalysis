@@ -4,6 +4,7 @@ import { financeRouter } from './finance.js';
 import { healthRouter } from './health.js';
 import { intelligenceRouter } from './intelligence.js';
 import { inventoryRouter } from './inventory.js';
+import { operationsRouter } from './operations.js';
 
 export const v1Router = Router();
 
@@ -12,3 +13,4 @@ v1Router.use(authRouter);
 v1Router.use(intelligenceRouter);
 v1Router.use(financeRouter);
 v1Router.use(inventoryRouter);
+v1Router.use(operationsRouter);
