@@ -1,3 +1,5 @@
+import { publicStorefrontRateLimiter } from '../middleware/rate-limit.ts';
+import { getReceiptEngagementOptions, recordReceiptEngagement, submitReceiptFeedback, getReceiptRetentionIntelligence } from '../services/pbos-receipt-engagement.ts';
 import {createWebsiteMonitoringAccess} from '../services/website-monitoring-access.ts';
 import {createVerifiedWebsiteLookup} from '../services/website-monitoring-registry.ts';
 import { openCashierShift, getCashierShift, closeCashierShift } from '../services/pbos-shift-service.ts';
@@ -1068,4 +1070,40 @@ pbosPublicRouter.get('/receipts/:receiptToken', async (req: Request, res: Respon
   } catch (err: any) {
     res.status(resolveRouteErrorStatus(err, 503)).json({ error: err?.message || 'Receipt lookup failed.' });
   }
+});
+
+
+// Smart receipt engagement: explicit customer actions, never inferred from a GET or a review-link click.
+pbosPublicRouter.get('/receipts/:receiptToken/engagement', publicStorefrontRateLimiter, async (req: Request,res:Response)=>{
+  res.setHeader('Cache-Control','no-store');
+  res.setHeader('Referrer-Policy','no-referrer');
+  try{
+    const options=await getReceiptEngagementOptions(resolvePbosPersistenceAdapter(),req.params.receiptToken);
+    if(!options)return res.status(404).json({error:'Receipt engagement unavailable.'});
+    res.json({ok:true,...options});
+  }catch{res.status(503).json({error:'Receipt engagement unavailable.'});}
+});
+pbosPublicRouter.post('/receipts/:receiptToken/engagement', publicStorefrontRateLimiter, async (req:Request,res:Response)=>{
+  res.setHeader('Cache-Control','no-store');
+  try{
+    const result=await recordReceiptEngagement(resolvePbosPersistenceAdapter(),req.params.receiptToken,req.body?.event);
+    if(!result)return res.status(404).json({error:'Receipt engagement unavailable.'});
+    res.json({ok:true,...result});
+  }catch(e){const status=e instanceof PbosPersistenceError?e.statusCode:503;res.status(status).json({error:status===422?'Invalid receipt event.':'Receipt engagement unavailable.'});}
+});
+pbosPublicRouter.post('/receipts/:receiptToken/feedback', publicStorefrontRateLimiter, async(req:Request,res:Response)=>{
+  res.setHeader('Cache-Control','no-store');
+  try{
+    const result=await submitReceiptFeedback(resolvePbosPersistenceAdapter(),req.params.receiptToken,req.body?.rating,req.body?.comment);
+    if(!result)return res.status(404).json({error:'Receipt engagement unavailable.'});
+    res.status(result.recorded?201:200).json({ok:true,...result});
+  }catch(e){const status=e instanceof PbosPersistenceError?e.statusCode:503;res.status(status).json({error:status===422?'Invalid rating or feedback.':'Receipt feedback unavailable.'});}
+});
+pbosProtectedRouter.get('/intelligence/customer-retention',requirePbosPermission('customers_loyalty:read'),async(req:AuthRequest,res:Response)=>{
+  res.setHeader('Cache-Control','no-store');
+  if(req.memberRole!=='owner'||!req.organisationId||!req.outletId)return res.status(403).json({error:'Verified owner access required.'});
+  try{
+    const data=await getReceiptRetentionIntelligence(resolvePbosPersistenceAdapter(),{orgId:req.organisationId,outletId:req.outletId},{from:req.query.from===undefined?undefined:String(req.query.from),to:req.query.to===undefined?undefined:String(req.query.to)});
+    res.json({ok:true,...data});
+  }catch(e){const status=e instanceof PbosPersistenceError?e.statusCode:503;res.status(status).json({error:status===422?'Invalid reporting period.':'Customer retention intelligence unavailable.'});}
 });
