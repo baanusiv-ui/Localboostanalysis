@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { aiAdvisorRouter } from './aiAdvisor.js';
 import { authRouter } from './auth.js';
+import { automationRouter } from './automation.js';
 import { customersRouter } from './customers.js';
 import { financeRouter } from './finance.js';
 import { growthRouter } from './growth.js';
@@ -24,3 +25,4 @@ v1Router.use(marketingRouter);
 v1Router.use(growthRouter);
 v1Router.use(whatsappRouter);
 v1Router.use(aiAdvisorRouter);
+v1Router.use(automationRouter);
