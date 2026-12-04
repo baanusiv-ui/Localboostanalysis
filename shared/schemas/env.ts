@@ -16,6 +16,7 @@ export const serverEnvSchema = z.object({
   DEFAULT_OUTLET_ID: z.string().default('valayapatty-namakkal'),
   AIROUTER_API_KEY: z.string().optional().default(''),
   AIROUTER_BASE_URL: z.string().optional().default(''),
+  AIROUTER_MODEL: z.string().optional().default('paanagam-default'),
   MAKE_EU2_WEBHOOK_URL: z.string().optional().default(''),
   MAKE_EU2_API_KEY: z.string().optional().default(''),
   META_BUSINESS_ID: z.string().optional().default('1220162205109484'),

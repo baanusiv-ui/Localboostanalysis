@@ -30,7 +30,7 @@ export async function queryAiRouter(
         Authorization: `Bearer ${env.AIROUTER_API_KEY}`,
       },
       body: JSON.stringify({
-        model: 'paanagam-default',
+        model: env.AIROUTER_MODEL || 'paanagam-default',
         messages: [
           {
             role: 'system',

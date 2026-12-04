@@ -25,7 +25,12 @@ whatsappRouter.get('/whatsapp/webhook', (req, res) => {
 whatsappRouter.post('/whatsapp/webhook', (req, res) => {
   const appSecret = (process.env['META_APP_SECRET'] ?? '').trim();
   const sig = req.header('x-hub-signature-256') ?? '';
-  const rawBody = (req as typeof req & { rawBody?: string }).rawBody ?? JSON.stringify(req.body ?? {});
+  const rawBody = (req as typeof req & { rawBody?: string }).rawBody;
+
+  if (rawBody === undefined) {
+    res.status(400).json({ error: { code: 'MISSING_RAW_BODY', message: 'Raw request body is required.' } });
+    return;
+  }
 
   if (!verifyMetaWebhookSignature(appSecret, rawBody, sig)) {
     res.status(401).json({ error: { code: 'INVALID_SIGNATURE', message: 'Invalid Meta signature.' } });

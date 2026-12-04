@@ -70,8 +70,19 @@ automationRouter.get('/intelligence/reports/:reportType/export.csv', (req, res) 
     return;
   }
 
-  const header = ['reportType', 'orgId', 'outletId', 'generatedAt'].map(escapeCsvCell).join(',');
-  const row = [reportType, req.owner?.orgId ?? '', req.owner?.outletId ?? '', new Date().toISOString()]
+  const header = ['reportType', 'metric', 'value', 'unit', 'provenance', 'orgId', 'outletId', 'generatedAt']
+    .map(escapeCsvCell)
+    .join(',');
+  const row = [
+    reportType,
+    'data_completeness',
+    '0',
+    'percent',
+    'awaiting_live_source',
+    req.owner?.orgId ?? '',
+    req.owner?.outletId ?? '',
+    new Date().toISOString(),
+  ]
     .map(escapeCsvCell)
     .join(',');
 
