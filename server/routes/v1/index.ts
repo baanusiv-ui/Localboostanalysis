@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { authRouter } from './auth.js';
+import { customersRouter } from './customers.js';
 import { financeRouter } from './finance.js';
 import { healthRouter } from './health.js';
 import { intelligenceRouter } from './intelligence.js';
@@ -14,3 +15,4 @@ v1Router.use(intelligenceRouter);
 v1Router.use(financeRouter);
 v1Router.use(inventoryRouter);
 v1Router.use(operationsRouter);
+v1Router.use(customersRouter);
