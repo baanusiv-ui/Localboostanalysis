@@ -16,3 +16,18 @@ export async function fetchReadiness(): Promise<ReadinessResponse> {
   }
   return (await res.json()) as ReadinessResponse;
 }
+
+export async function fetchAuthenticatedModule<T>(
+  path: string,
+  idToken: string,
+): Promise<T> {
+  const res = await fetch(path, {
+    headers: {
+      Authorization: `Bearer ${idToken}`,
+    },
+  });
+  if (!res.ok) {
+    throw new Error(`Authenticated request to ${path} failed with status ${res.status}`);
+  }
+  return (await res.json()) as T;
+}

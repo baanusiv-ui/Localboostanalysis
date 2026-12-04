@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { REPORT_TYPES } from '../../../shared/automation/automationEngine.js';
+import { REPORT_TYPES, escapeCsvCell } from '../../../shared/automation/automationEngine.js';
 import { resolveIstDateRange } from '../../../shared/utils/dateRange.js';
 import { checkMakeEu2Readiness } from '../../integrations/makeEu2.js';
 import { requireOwnerAuth } from '../../middleware/auth.js';
@@ -55,6 +55,29 @@ automationRouter.get('/intelligence/reports', (req, res) => {
     reports: [],
     correlationId: req.correlationId,
   });
+});
+
+automationRouter.get('/intelligence/reports/:reportType/export.csv', (req, res) => {
+  const reportType = String(req.params['reportType'] ?? '');
+  if (!(REPORT_TYPES as readonly string[]).includes(reportType)) {
+    res.status(400).json({
+      error: {
+        code: 'INVALID_REPORT_TYPE',
+        message: `Unsupported report type: ${reportType}`,
+        correlationId: req.correlationId,
+      },
+    });
+    return;
+  }
+
+  const header = ['reportType', 'orgId', 'outletId', 'generatedAt'].map(escapeCsvCell).join(',');
+  const row = [reportType, req.owner?.orgId ?? '', req.owner?.outletId ?? '', new Date().toISOString()]
+    .map(escapeCsvCell)
+    .join(',');
+
+  res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+  res.setHeader('Content-Disposition', `attachment; filename="${reportType}.csv"`);
+  res.status(200).send(`${header}\n${row}\n`);
 });
 
 automationRouter.get('/intelligence/alerts', (req, res) => {
