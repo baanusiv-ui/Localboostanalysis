@@ -77,14 +77,18 @@ export function calculateCanonicalKpis(input: KpiInput): CanonicalKpiResult {
 
   // Preserve legitimate negative net sales (e.g., refunds > gross sales) and null when sales missing
   const netSalesPaise =
-    grossSalesPaise !== null ? grossSalesPaise - discountsPaise - refundsPaise : null;
+    grossSalesPaise !== null
+      ? assertSafePaise(grossSalesPaise - discountsPaise - refundsPaise, 'netSalesPaise')
+      : null;
 
   const cogsPaise =
     input.cogsPaise !== null ? assertSafePaise(input.cogsPaise, 'cogsPaise') : null;
 
   // Prevent false profit calculations from missing COGS or missing net sales
   const grossProfitPaise =
-    netSalesPaise !== null && cogsPaise !== null ? netSalesPaise - cogsPaise : null;
+    netSalesPaise !== null && cogsPaise !== null
+      ? assertSafePaise(netSalesPaise - cogsPaise, 'grossProfitPaise')
+      : null;
 
   const grossMarginPercent =
     grossProfitPaise !== null && netSalesPaise !== null && netSalesPaise > 0

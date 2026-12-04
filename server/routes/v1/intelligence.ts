@@ -1,43 +1,105 @@
 import { Router } from 'express';
+import { calculateCanonicalKpis } from '../../../shared/kpi/kpiEngine.js';
+import { salesSummarySchema } from '../../../shared/schemas/firestore.js';
+import { resolveIstDateRange } from '../../../shared/utils/dateRange.js';
 import { checkAiRouterReadiness } from '../../integrations/aiRouter.js';
+import { getFirestoreDb } from '../../integrations/firebaseAdmin.js';
 import { checkPosAdapterReadiness } from '../../integrations/posAdapter.js';
 import { checkWebsiteAdapterReadiness } from '../../integrations/websiteAdapter.js';
 import { requireOwnerAuth } from '../../middleware/auth.js';
+import { OutletScopedRepository } from '../../repositories/baseRepository.js';
 
 export const intelligenceRouter = Router();
+const salesRepo = new OutletScopedRepository('sales_daily', salesSummarySchema);
 
 intelligenceRouter.use('/intelligence', requireOwnerAuth);
 
-intelligenceRouter.get('/intelligence/executive', (req, res) => {
-  const range = String(req.query['range'] ?? 'daily');
+intelligenceRouter.get('/intelligence/executive', async (req, res) => {
+  let resolvedRange;
+  try {
+    resolvedRange = resolveIstDateRange(req.query);
+  } catch (err) {
+    res.status(400).json({
+      error: {
+        code: 'INVALID_DATE_RANGE',
+        message: err instanceof Error ? err.message : 'Invalid date range.',
+        correlationId: req.correlationId,
+      },
+    });
+    return;
+  }
+
   const pos = checkPosAdapterReadiness();
   const website = checkWebsiteAdapterReadiness();
   const aiRouter = checkAiRouterReadiness();
 
+  const orgId = req.owner?.orgId ?? '';
+  const outletId = req.owner?.outletId ?? '';
+
+  let kpis = null;
+  let dataState: 'ready' | 'disconnected' | 'insufficient_data' = 'disconnected';
+
+  if (getFirestoreDb() && orgId && outletId) {
+    const summary = await salesRepo.getById(orgId, outletId, resolvedRange.toDate);
+    if (summary) {
+      kpis = calculateCanonicalKpis({
+        grossSalesPaise: summary.grossSalesPaise,
+        discountsPaise: summary.discountsPaise,
+        refundsPaise: summary.refundsPaise,
+        cogsPaise: null,
+        operatingExpensesPaise: null,
+        fixedCostsPaise: null,
+        variableCostsPaise: null,
+        expensesComplete: false,
+        transactionCount: summary.transactionCount,
+        averageInventoryValuePaise: null,
+        closingStockUnits: null,
+        avgDailyUsageUnits: null,
+        wastageUnits: null,
+        totalUsedOrSoldUnits: null,
+        totalCustomers: null,
+        returningCustomers: null,
+        repeatPurchases: null,
+        marketingClicks: null,
+        marketingConversions: null,
+      });
+      dataState = 'ready';
+    } else {
+      dataState = 'insufficient_data';
+    }
+  }
+
   res.status(200).json({
-    range,
-    orgId: req.owner?.orgId,
-    outletId: req.owner?.outletId,
-    dataState: pos.status === 'connected' ? 'ready' : 'disconnected',
-    sources: {
-      pos,
-      website,
-      aiRouter,
-    },
-    kpis: null,
-    comparisons: null,
+    range: resolvedRange,
+    orgId,
+    outletId,
+    dataState,
+    sources: { pos, website, aiRouter },
+    kpis,
     alerts: [],
     aiDailyBriefing: null,
     correlationId: req.correlationId,
   });
 });
 
-intelligenceRouter.get('/intelligence/sales', (req, res) => {
-  const range = String(req.query['range'] ?? 'daily');
-  const pos = checkPosAdapterReadiness();
+intelligenceRouter.get('/intelligence/sales', async (req, res) => {
+  let resolvedRange;
+  try {
+    resolvedRange = resolveIstDateRange(req.query);
+  } catch (err) {
+    res.status(400).json({
+      error: {
+        code: 'INVALID_DATE_RANGE',
+        message: err instanceof Error ? err.message : 'Invalid date range.',
+        correlationId: req.correlationId,
+      },
+    });
+    return;
+  }
 
+  const pos = checkPosAdapterReadiness();
   res.status(200).json({
-    range,
+    range: resolvedRange,
     orgId: req.owner?.orgId,
     outletId: req.owner?.outletId,
     dataState: pos.status === 'connected' ? 'ready' : 'disconnected',
@@ -45,17 +107,11 @@ intelligenceRouter.get('/intelligence/sales', (req, res) => {
     hourlySales: [],
     peakHours: [],
     categorySales: [],
-    channelSplit: {
-      dineInPaise: null,
-      takeawayPaise: null,
-    },
+    channelSplit: { dineInPaise: null, takeawayPaise: null },
     paymentMethods: [],
     topProducts: [],
     slowProducts: [],
-    discountsAndRefunds: {
-      discountsPaise: null,
-      refundsPaise: null,
-    },
+    discountsAndRefunds: { discountsPaise: null, refundsPaise: null },
     breakEvenRevenuePaise: null,
     correlationId: req.correlationId,
   });
