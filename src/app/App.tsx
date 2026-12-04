@@ -1,95 +1,138 @@
 import { useState } from 'react';
-import { BUSINESS_CONFIG } from '@shared/constants/business.js';
+import { Activity, AlertTriangle, IndianRupee, TrendingUp } from 'lucide-react';
+import type { ModuleId } from '@shared/types/index.js';
+import { ChartContainer } from '../components/ui/ChartContainer';
+import { KpiCard } from '../components/ui/KpiCard';
+import { Sidebar } from '../components/Sidebar';
+import { TopBar } from '../components/TopBar';
 import { useFoundationStatus } from '../hooks/useFoundationStatus';
-import type { InterfaceLanguage } from '../i18n/translations';
-import { TRANSLATIONS } from '../i18n/translations';
-import { FoundationLayout } from '../layouts/FoundationLayout';
+import type { DateRangePreset, InterfaceLanguage } from '../i18n/translations';
+import { MODULE_NAMES_TA, TRANSLATIONS } from '../i18n/translations';
 import { FRONTEND_MODULE_BOUNDARIES } from '../modules';
 
 export function App() {
   const [language, setLanguage] = useState<InterfaceLanguage>('en');
+  const [dateRange, setDateRange] = useState<DateRangePreset>('today');
+  const [activeModule, setActiveModule] = useState<ModuleId>('executive-dashboard');
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+
   const { health, readiness, error, loading } = useFoundationStatus();
   const t = TRANSLATIONS[language];
 
+  const currentMod =
+    FRONTEND_MODULE_BOUNDARIES.find((m) => m.id === activeModule) ??
+    FRONTEND_MODULE_BOUNDARIES[0];
+
+  const moduleTitle =
+    language === 'ta'
+      ? MODULE_NAMES_TA[currentMod?.id ?? 'executive-dashboard'] ?? currentMod?.name ?? 'Executive Dashboard'
+      : currentMod?.name ?? 'Executive Dashboard';
+
+  const apiHealthy = loading ? null : error ? false : health?.status === 'ok';
+
   return (
-    <FoundationLayout language={language} onToggleLanguage={setLanguage}>
-      <div className="mb-6 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
-        {t.devPreviewNotice}
-      </div>
+    <div className="flex min-h-screen bg-paanagam-50 text-stone-900">
+      <Sidebar
+        activeModule={activeModule}
+        onSelectModule={setActiveModule}
+        collapsed={sidebarCollapsed}
+        onToggleCollapse={() => setSidebarCollapsed((c) => !c)}
+        mobileOpen={mobileMenuOpen}
+        onCloseMobile={() => setMobileMenuOpen(false)}
+        language={language}
+      />
 
-      <div className="grid gap-6 md:grid-cols-2">
-        <section className="rounded-xl border border-paanagam-200 bg-white p-5 shadow-sm">
-          <h2 className="text-base font-semibold text-paanagam-900">{t.businessProfile}</h2>
-          <dl className="mt-4 space-y-2 text-sm">
-            <div className="flex justify-between">
-              <dt className="text-stone-500">{t.locationLabel}</dt>
-              <dd className="font-medium text-stone-900">{BUSINESS_CONFIG.location}</dd>
-            </div>
-            <div className="flex justify-between">
-              <dt className="text-stone-500">{t.hoursLabel}</dt>
-              <dd className="font-medium text-stone-900">{BUSINESS_CONFIG.operatingHours}</dd>
-            </div>
-            <div className="flex justify-between">
-              <dt className="text-stone-500">{t.openingLabel}</dt>
-              <dd className="font-medium text-stone-900">{BUSINESS_CONFIG.openingDate}</dd>
-            </div>
-            <div className="flex justify-between">
-              <dt className="text-stone-500">{t.accessLabel}</dt>
-              <dd className="font-medium text-stone-900">Owner Only</dd>
-            </div>
-          </dl>
-        </section>
+      <div className="flex min-w-0 flex-1 flex-col">
+        <TopBar
+          title={t.appTitle}
+          language={language}
+          onToggleLanguage={setLanguage}
+          dateRange={dateRange}
+          onChangeDateRange={setDateRange}
+          onOpenMobileMenu={() => setMobileMenuOpen(true)}
+          apiHealthy={apiHealthy}
+        />
 
-        <section className="rounded-xl border border-paanagam-200 bg-white p-5 shadow-sm">
-          <h2 className="text-base font-semibold text-paanagam-900">{t.systemStatus}</h2>
-          {loading ? (
-            <p className="mt-4 text-sm text-stone-500">Checking backend status...</p>
-          ) : error ? (
-            <p className="mt-4 text-sm text-red-600">{error}</p>
-          ) : (
-            <div className="mt-4 space-y-3 text-sm">
-              <div className="flex items-center justify-between">
-                <span className="text-stone-500">{t.apiHealth}</span>
-                <span className="rounded bg-emerald-100 px-2 py-0.5 text-xs font-medium text-emerald-800">
-                  {health?.status ?? 'unknown'}
-                </span>
-              </div>
-              <div className="flex items-center justify-between">
-                <span className="text-stone-500">{t.apiReadiness}</span>
-                <span className="rounded bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800">
-                  {readiness?.status ?? 'unknown'}
-                </span>
-              </div>
+        <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-6 sm:px-6">
+          <div className="mb-6 flex items-start justify-between gap-4">
+            <div>
+              <h2 className="text-xl font-bold text-paanagam-900">{moduleTitle}</h2>
+              <p className="mt-1 text-sm text-stone-600">{t.disconnectedNotice}</p>
+            </div>
+          </div>
+
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            <KpiCard
+              title="Revenue (INR)"
+              state={loading ? 'loading' : error ? 'error' : 'disconnected'}
+              subtitle={t.noDataYet}
+              icon={<IndianRupee className="h-4 w-4" />}
+              errorMessage={error ?? undefined}
+            />
+            <KpiCard
+              title="Orders / Volume"
+              state={loading ? 'loading' : error ? 'error' : 'disconnected'}
+              subtitle={t.noDataYet}
+              icon={<TrendingUp className="h-4 w-4" />}
+              errorMessage={error ?? undefined}
+            />
+            <KpiCard
+              title="API Health"
+              state={loading ? 'loading' : error ? 'error' : 'ready'}
+              value={health?.status === 'ok' ? 'Healthy' : 'Offline'}
+              subtitle={health ? `Phase ${health.phase}` : undefined}
+              icon={<Activity className="h-4 w-4" />}
+              errorMessage={error ?? undefined}
+            />
+            <KpiCard
+              title="Integrations"
+              state={loading ? 'loading' : error ? 'error' : 'ready'}
+              value={readiness?.status === 'ready' ? 'Connected' : 'Degraded'}
+              subtitle={
+                readiness
+                  ? `FB: ${readiness.dependencies.firebaseAdmin.status}`
+                  : t.awaitingPipeline
+              }
+              icon={<AlertTriangle className="h-4 w-4" />}
+              errorMessage={error ?? undefined}
+            />
+          </div>
+
+          <div className="mt-6 grid gap-6 lg:grid-cols-2">
+            <ChartContainer
+              title={`${moduleTitle} — Trend`}
+              subtitle={`Range: ${dateRange}`}
+              state={loading ? 'loading' : error ? 'error' : 'disconnected'}
+              emptyMessage={t.awaitingPipeline}
+              errorMessage={error ?? undefined}
+            />
+            <ChartContainer
+              title={t.systemStatus}
+              subtitle="Genuine backend readiness"
+              state={loading ? 'loading' : error ? 'error' : 'ready'}
+              errorMessage={error ?? undefined}
+            >
               {readiness && (
-                <ul className="mt-2 space-y-1 border-t border-stone-100 pt-2 text-xs text-stone-600">
-                  <li>Firebase Admin: {readiness.dependencies.firebaseAdmin.status}</li>
-                  <li>AIRouter: {readiness.dependencies.aiRouter.status}</li>
-                  <li>Make EU2: {readiness.dependencies.makeEu2.status}</li>
+                <ul className="w-full space-y-2 text-sm text-stone-700">
+                  <li className="flex justify-between border-b border-stone-200 pb-1.5">
+                    <span>Firebase Admin</span>
+                    <span className="font-mono text-xs">{readiness.dependencies.firebaseAdmin.status}</span>
+                  </li>
+                  <li className="flex justify-between border-b border-stone-200 pb-1.5">
+                    <span>AIRouter</span>
+                    <span className="font-mono text-xs">{readiness.dependencies.aiRouter.status}</span>
+                  </li>
+                  <li className="flex justify-between">
+                    <span>Make EU2</span>
+                    <span className="font-mono text-xs">{readiness.dependencies.makeEu2.status}</span>
+                  </li>
                 </ul>
               )}
-            </div>
-          )}
-        </section>
+            </ChartContainer>
+          </div>
+        </main>
       </div>
-
-      <section className="mt-8 rounded-xl border border-paanagam-200 bg-white p-5 shadow-sm">
-        <h2 className="text-base font-semibold text-paanagam-900">{t.moduleBoundaries}</h2>
-        <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          {FRONTEND_MODULE_BOUNDARIES.map((mod) => (
-            <div
-              key={mod.id}
-              className="flex items-center justify-between rounded-lg border border-stone-200 bg-stone-50 px-3 py-2.5"
-            >
-              <span className="text-sm font-medium text-stone-800">
-                {mod.number}. {mod.name}
-              </span>
-              <span className="rounded bg-stone-200 px-2 py-0.5 text-xs text-stone-700">
-                {t.scaffoldedLabel}
-              </span>
-            </div>
-          ))}
-        </div>
-      </section>
-    </FoundationLayout>
+    </div>
   );
 }

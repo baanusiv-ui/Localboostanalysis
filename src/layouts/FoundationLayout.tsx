@@ -24,7 +24,7 @@ export function FoundationLayout({
             <div className="flex items-center gap-3">
               <h1 className="text-xl font-bold text-paanagam-900">{t.appTitle}</h1>
               <span className="rounded-full bg-paanagam-100 px-3 py-0.5 text-xs font-medium text-paanagam-800">
-                {t.phaseBadge}
+                {t.ownerOnlyBadge}
               </span>
             </div>
             <p className="mt-0.5 text-sm text-stone-600">
