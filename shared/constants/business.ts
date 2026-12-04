@@ -1,0 +1,48 @@
+export const BUSINESS_CONFIG = {
+  applicationName: 'Paanagam Intelligence',
+  businessName: 'Paanagam Café',
+  location: 'Valayapatty, Namakkal, Tamil Nadu',
+  openingDate: '2026-12-27',
+  operatingHours: '05:00–20:00 IST',
+  currency: 'INR',
+  monetaryStorage: 'integer_paise',
+  timezone: 'Asia/Kolkata',
+  primaryInterfaceLanguages: ['ta', 'en'] as const,
+  marketingContentLanguages: ['ta', 'en', 'hi'] as const,
+  accessModel: 'owner_only',
+  tagline: 'காபியும் கதையும்',
+} as const;
+
+export const APPROVED_MODULES = [
+  { id: 'executive-dashboard', number: 1, name: 'Executive Dashboard', status: 'scaffolded' },
+  { id: 'sales-intelligence', number: 2, name: 'Sales Intelligence', status: 'scaffolded' },
+  { id: 'finance-intelligence', number: 3, name: 'Finance Intelligence', status: 'scaffolded' },
+  { id: 'inventory-intelligence', number: 4, name: 'Inventory Intelligence', status: 'scaffolded' },
+  { id: 'recipe-sop-intelligence', number: 5, name: 'Recipe & SOP Intelligence', status: 'scaffolded' },
+  { id: 'staff-operations', number: 6, name: 'Staff & Operations', status: 'scaffolded' },
+  { id: 'customer-intelligence', number: 7, name: 'Customer Intelligence', status: 'scaffolded' },
+  { id: 'marketing-intelligence', number: 8, name: 'Marketing Intelligence', status: 'scaffolded' },
+  { id: 'digital-growth-intelligence', number: 9, name: 'Digital Growth Intelligence', status: 'scaffolded' },
+  { id: 'whatsapp-crm', number: 10, name: 'WhatsApp & CRM', status: 'scaffolded' },
+  { id: 'competitor-intelligence', number: 11, name: 'Competitor Intelligence', status: 'scaffolded' },
+  { id: 'ai-business-advisor', number: 12, name: 'AI Business Advisor', status: 'scaffolded' },
+  { id: 'automation-centre', number: 13, name: 'Automation Centre', status: 'scaffolded' },
+  { id: 'reports-alerts', number: 14, name: 'Reports & Alerts', status: 'scaffolded' },
+  { id: 'settings-connections', number: 15, name: 'Settings & Connections', status: 'scaffolded' },
+] as const;
+
+export const STRICT_EXCLUSIONS = [
+  'POS billing',
+  'Cashier dashboard',
+  'Falooda POS',
+  'KOT',
+  'Credit sales',
+  'Commercial invoicing',
+  'Website management',
+  'Website ordering',
+  'Public storefront',
+  'Metricool',
+  'OpenRouter',
+  'GST development',
+  'Unauthorised paid upgrades',
+] as const;
