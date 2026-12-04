@@ -1,0 +1,217 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Assumed Data Model
+    // ===============================================================
+    //
+    // Multi-tenant hierarchy for Paanagam Intelligence (Paanagam Café, Valayapatty, Namakkal):
+    //
+    // 1. organizations/{orgId}
+    //    - name: string (required, 1..120 chars)
+    //    - ownerUid: string (required, immutable)
+    //    - createdAt: timestamp (required, immutable)
+    //
+    // 2. organizations/{orgId}/audit_logs/{logId}
+    //    - Server-only writes (Admin SDK). Owner-only read.
+    //    - action: string, actorUid: string, timestamp: timestamp, details: map
+    //
+    // 3. organizations/{orgId}/outlets/{outletId}
+    //    - orgId: string (required, matches path, immutable)
+    //    - outletId: string (required, matches path, immutable)
+    //    - name: string (required, 1..120 chars)
+    //    - location: string (optional, 0..200 chars)
+    //    - ownerUid: string (optional, matches auth.uid, immutable)
+    //    - createdAt: timestamp (optional, immutable)
+    //    - updatedAt: timestamp (optional)
+    //
+    // 4. organizations/{orgId}/outlets/{outletId}/{collection}/{docId}
+    //    Collections: sales_daily, finance_ledger, inventory_items, recipes,
+    //                 staff_shifts, customers, campaigns, growth_metrics,
+    //                 alerts, settings
+    //    - orgId: string (required, matches path, immutable)
+    //    - outletId: string (required, matches path, immutable)
+    //    - ownerUid: string (optional, matches auth.uid, immutable)
+    //    - createdAt: timestamp (optional, immutable)
+    //    - updatedAt: timestamp (optional)
+    //
+    // ===============================================================
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    // Check if the user is authenticated with a verified email
+    function isAuthenticated() {
+      return request.auth != null
+        && request.auth.token.email_verified == true;
+    }
+
+    // Check if the authenticated user holds the 'owner' custom claim
+    function isOwner() {
+      return isAuthenticated()
+        && request.auth.token.role == 'owner';
+    }
+
+    // Check if the user's custom claim orgId matches the requested orgId
+    function belongsToOrg(orgId) {
+      return isAuthenticated()
+        && request.auth.token.orgId is string
+        && request.auth.token.orgId == orgId;
+    }
+
+    // Check if the user's custom claim orgId and outletId match the path
+    function belongsToOutlet(orgId, outletId) {
+      return belongsToOrg(orgId)
+        && request.auth.token.outletId is string
+        && request.auth.token.outletId == outletId;
+    }
+
+    // Combined owner + organization + outlet isolation check
+    function isOwnerOfOutlet(orgId, outletId) {
+      return isOwner() && belongsToOutlet(orgId, outletId);
+    }
+
+    // Validate string length bounds (DoS / resource exhaustion protection)
+    function isValidString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    // Validate core tenant isolation fields on outlet-scoped documents
+    function isValidOutletRecord(orgId, outletId) {
+      let data = request.resource.data;
+      return data.keys().size() <= 100
+        && data.orgId is string
+        && data.orgId == orgId
+        && data.outletId is string
+        && data.outletId == outletId
+        && (!('ownerUid' in data) || (data.ownerUid is string && data.ownerUid == request.auth.uid))
+        && (!('createdAt' in data) || data.createdAt is timestamp)
+        && (!('updatedAt' in data) || data.updatedAt is timestamp);
+    }
+
+    // Ensure tenant and ownership fields cannot be mutated on update
+    function isImmutableOrgOutlet() {
+      let incoming = request.resource.data;
+      let existing = resource.data;
+      return incoming.orgId == existing.orgId
+        && incoming.outletId == existing.outletId
+        && (!('ownerUid' in existing) || incoming.ownerUid == existing.ownerUid)
+        && (!('createdAt' in existing) || incoming.createdAt == existing.createdAt);
+    }
+
+    // Validate outlet document schema
+    function isValidOutlet(orgId, outletId) {
+      let data = request.resource.data;
+      return isValidOutletRecord(orgId, outletId)
+        && isValidString(data.name, 1, 120)
+        && (!('location' in data) || isValidString(data.location, 0, 200));
+    }
+
+    // ===============================================================
+    // Default Deny-All at Root
+    // ===============================================================
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ===============================================================
+    // Organization & Outlet Hierarchy
+    // ===============================================================
+    match /organizations/{orgId} {
+      // Owners can read their own organization metadata; writes are server-managed
+      allow read: if isOwner() && belongsToOrg(orgId);
+      allow write: if false;
+
+      // Security Audit Logs: server-only write, owner-only read
+      match /audit_logs/{logId} {
+        allow read: if isOwner() && belongsToOrg(orgId);
+        allow create, update, delete: if false;
+      }
+
+      // Outlet configuration and intelligence collections
+      match /outlets/{outletId} {
+        allow read: if isOwnerOfOutlet(orgId, outletId);
+        allow create: if isOwnerOfOutlet(orgId, outletId)
+          && isValidOutlet(orgId, outletId);
+        allow update: if isOwnerOfOutlet(orgId, outletId)
+          && isValidOutlet(orgId, outletId)
+          && isImmutableOrgOutlet();
+        allow delete: if false;
+
+        // Intelligence Data Collections
+        match /sales_daily/{docId} {
+          allow read: if isOwnerOfOutlet(orgId, outletId);
+          allow create: if isOwnerOfOutlet(orgId, outletId) && isValidOutletRecord(orgId, outletId);
+          allow update: if isOwnerOfOutlet(orgId, outletId) && isValidOutletRecord(orgId, outletId) && isImmutableOrgOutlet();
+          allow delete: if isOwnerOfOutlet(orgId, outletId);
+        }
+
+        match /finance_ledger/{docId} {
+          allow read: if isOwnerOfOutlet(orgId, outletId);
+          allow create: if isOwnerOfOutlet(orgId, outletId) && isValidOutletRecord(orgId, outletId);
+          allow update: if isOwnerOfOutlet(orgId, outletId) && isValidOutletRecord(orgId, outletId) && isImmutableOrgOutlet();
+          allow delete: if isOwnerOfOutlet(orgId, outletId);
+        }
+
+        match /inventory_items/{docId} {
+          allow read: if isOwnerOfOutlet(orgId, outletId);
+          allow create: if isOwnerOfOutlet(orgId, outletId) && isValidOutletRecord(orgId, outletId);
+          allow update: if isOwnerOfOutlet(orgId, outletId) && isValidOutletRecord(orgId, outletId) && isImmutableOrgOutlet();
+          allow delete: if isOwnerOfOutlet(orgId, outletId);
+        }
+
+        match /recipes/{docId} {
+          allow read: if isOwnerOfOutlet(orgId, outletId);
+          allow create: if isOwnerOfOutlet(orgId, outletId) && isValidOutletRecord(orgId, outletId);
+          allow update: if isOwnerOfOutlet(orgId, outletId) && isValidOutletRecord(orgId, outletId) && isImmutableOrgOutlet();
+          allow delete: if isOwnerOfOutlet(orgId, outletId);
+        }
+
+        match /staff_shifts/{docId} {
+          allow read: if isOwnerOfOutlet(orgId, outletId);
+          allow create: if isOwnerOfOutlet(orgId, outletId) && isValidOutletRecord(orgId, outletId);
+          allow update: if isOwnerOfOutlet(orgId, outletId) && isValidOutletRecord(orgId, outletId) && isImmutableOrgOutlet();
+          allow delete: if isOwnerOfOutlet(orgId, outletId);
+        }
+
+        match /customers/{docId} {
+          allow read: if isOwnerOfOutlet(orgId, outletId);
+          allow create: if isOwnerOfOutlet(orgId, outletId) && isValidOutletRecord(orgId, outletId);
+          allow update: if isOwnerOfOutlet(orgId, outletId) && isValidOutletRecord(orgId, outletId) && isImmutableOrgOutlet();
+          allow delete: if isOwnerOfOutlet(orgId, outletId);
+        }
+
+        match /campaigns/{docId} {
+          allow read: if isOwnerOfOutlet(orgId, outletId);
+          allow create: if isOwnerOfOutlet(orgId, outletId) && isValidOutletRecord(orgId, outletId);
+          allow update: if isOwnerOfOutlet(orgId, outletId) && isValidOutletRecord(orgId, outletId) && isImmutableOrgOutlet();
+          allow delete: if isOwnerOfOutlet(orgId, outletId);
+        }
+
+        match /growth_metrics/{docId} {
+          allow read: if isOwnerOfOutlet(orgId, outletId);
+          allow create: if isOwnerOfOutlet(orgId, outletId) && isValidOutletRecord(orgId, outletId);
+          allow update: if isOwnerOfOutlet(orgId, outletId) && isValidOutletRecord(orgId, outletId) && isImmutableOrgOutlet();
+          allow delete: if isOwnerOfOutlet(orgId, outletId);
+        }
+
+        match /alerts/{docId} {
+          allow read: if isOwnerOfOutlet(orgId, outletId);
+          allow create: if isOwnerOfOutlet(orgId, outletId) && isValidOutletRecord(orgId, outletId);
+          allow update: if isOwnerOfOutlet(orgId, outletId) && isValidOutletRecord(orgId, outletId) && isImmutableOrgOutlet();
+          allow delete: if isOwnerOfOutlet(orgId, outletId);
+        }
+
+        match /settings/{docId} {
+          allow read: if isOwnerOfOutlet(orgId, outletId);
+          allow create: if isOwnerOfOutlet(orgId, outletId) && isValidOutletRecord(orgId, outletId);
+          allow update: if isOwnerOfOutlet(orgId, outletId) && isValidOutletRecord(orgId, outletId) && isImmutableOrgOutlet();
+          allow delete: if isOwnerOfOutlet(orgId, outletId);
+        }
+      }
+    }
+  }
+}
