@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { onAuthStateChanged } from 'firebase/auth';
 import { AnalyticsDashboard } from '../components/AnalyticsDashboard';
+import { MetaMarketingDashboard } from '../components/MetaMarketingDashboard';
 import { OwnerLogin } from '../components/OwnerLogin';
 import {
   Activity,
@@ -24,6 +25,7 @@ import { MODULE_NAMES_TA, TRANSLATIONS } from '../i18n/translations';
 import { FRONTEND_MODULE_BOUNDARIES } from '../modules';
 import { fetchAuthenticatedModule } from '../services/apiClient';
 import { getFirebaseClientAuth } from '../services/firebaseClient';
+import { formatPaiseToInr } from '../utils/currency';
 
 interface LiveIntegrationItem {
   id: string;
@@ -60,19 +62,27 @@ export function App() {
   const [authChecked, setAuthChecked] = useState(false);
   const [liveIntegrations, setLiveIntegrations] = useState<LiveIntegrationItem[] | null>(null);
   const [refreshingIntegrations, setRefreshingIntegrations] = useState(false);
+  const [integrationsError, setIntegrationsError] = useState<string | null>(null);
+  const [execSummary, setExecSummary] = useState<{
+    netSalesPaise?: number | null;
+    transactionCount?: number | null;
+  } | null>(null);
+  const [execDataState, setExecDataState] = useState<'ready' | 'disconnected'>('disconnected');
 
   const firebaseAuth = getFirebaseClientAuth();
 
   async function refreshIntegrationStatuses(token: string) {
     setRefreshingIntegrations(true);
+    setIntegrationsError(null);
     try {
       const res = await fetchAuthenticatedModule<{ integrations: LiveIntegrationItem[] }>(
         '/api/v1/intelligence/integrations/status',
         token,
       );
       setLiveIntegrations(res.integrations);
-    } catch {
+    } catch (err) {
       setLiveIntegrations(null);
+      setIntegrationsError(err instanceof Error ? err.message : 'Failed to load integration statuses.');
     } finally {
       setRefreshingIntegrations(false);
     }
@@ -82,7 +92,27 @@ export function App() {
     if (ownerToken && activeModule === 'settings-connections') {
       void refreshIntegrationStatuses(ownerToken);
     }
-  }, [ownerToken, activeModule]);
+    if (ownerToken && activeModule === 'executive-dashboard') {
+      const rangeMap: Record<DateRangePreset, string> = {
+        today: 'daily',
+        '7d': 'weekly',
+        '30d': 'monthly',
+        month: 'monthly',
+      };
+      fetchAuthenticatedModule<{
+        dataState?: 'ready' | 'disconnected';
+        kpis?: { summary?: { netSalesPaise?: number; transactionCount?: number } };
+      }>(`/api/v1/intelligence/executive?range=${rangeMap[dateRange]}`, ownerToken)
+        .then((res) => {
+          setExecSummary(res.kpis?.summary ?? null);
+          setExecDataState(res.dataState === 'ready' ? 'ready' : 'disconnected');
+        })
+        .catch(() => {
+          setExecSummary(null);
+          setExecDataState('disconnected');
+        });
+    }
+  }, [ownerToken, activeModule, dateRange]);
 
   useEffect(() => {
     if (!firebaseAuth) {
@@ -180,18 +210,30 @@ export function App() {
           <PageHeader
             title={moduleTitle}
             subtitle={t.subtitle}
-            statusTone={readiness?.status === 'ready' ? 'healthy' : 'neutral'}
-            statusLabel={readiness?.status === 'ready' ? 'Connected' : 'Disconnected'}
-            lastSyncedAt={null}
+            statusTone={readiness?.status === 'ready' || execDataState === 'ready' ? 'healthy' : 'neutral'}
+            statusLabel={readiness?.status === 'ready' || execDataState === 'ready' ? 'Connected' : 'Disconnected'}
+            lastSyncedAt={execDataState === 'ready' ? 'Live POS' : null}
           />
 
           {activeModule === 'executive-dashboard' && (
             <>
               <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6">
-                <KpiCard title="Net Sales" state={cardState} subtitle={t.noDataYet} icon={<IndianRupee className="h-4 w-4" />} />
+                <KpiCard
+                  title="Net Sales"
+                  state={loading ? 'loading' : execSummary?.netSalesPaise !== undefined && execSummary?.netSalesPaise !== null ? 'ready' : 'disconnected'}
+                  value={execSummary?.netSalesPaise !== undefined && execSummary?.netSalesPaise !== null ? formatPaiseToInr(execSummary.netSalesPaise) : undefined}
+                  subtitle={execSummary ? 'Live POS' : t.noDataYet}
+                  icon={<IndianRupee className="h-4 w-4" />}
+                />
                 <KpiCard title="Gross Profit" state={cardState} subtitle={t.noDataYet} icon={<TrendingUp className="h-4 w-4" />} />
                 <KpiCard title="Net Operating Profit" state={cardState} subtitle={t.noDataYet} icon={<Wallet className="h-4 w-4" />} />
-                <KpiCard title="Total Bills" state={cardState} subtitle={t.noDataYet} icon={<Receipt className="h-4 w-4" />} />
+                <KpiCard
+                  title="Total Bills"
+                  state={loading ? 'loading' : execSummary?.transactionCount !== undefined && execSummary?.transactionCount !== null ? 'ready' : 'disconnected'}
+                  value={execSummary?.transactionCount !== undefined && execSummary?.transactionCount !== null ? String(execSummary.transactionCount) : undefined}
+                  subtitle={execSummary ? 'Live POS' : t.noDataYet}
+                  icon={<Receipt className="h-4 w-4" />}
+                />
                 <KpiCard title="Avg Bill Value" state={cardState} subtitle={t.noDataYet} icon={<Activity className="h-4 w-4" />} />
                 <KpiCard title="Gross Margin" state={cardState} subtitle={t.noDataYet} icon={<Percent className="h-4 w-4" />} />
               </div>
@@ -284,6 +326,12 @@ export function App() {
                 )}
               </div>
 
+              {integrationsError && (
+                <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
+                  {integrationsError}
+                </div>
+              )}
+
               <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
                 {(liveIntegrations ?? CONNECTIONS_LIST.map((c) => ({
                   id: c.id,
@@ -327,6 +375,13 @@ export function App() {
             </section>
           )}
 
+          {activeModule === 'marketing-intelligence' && (
+            <MetaMarketingDashboard
+              language={language}
+              dateRange={dateRange}
+            />
+          )}
+
           {![
             'executive-dashboard',
             'sales-intelligence',
@@ -335,6 +390,7 @@ export function App() {
             'recipe-sop-intelligence',
             'staff-operations',
             'customer-intelligence',
+            'marketing-intelligence',
             'settings-connections',
             'digital-growth-intelligence',
           ].includes(activeModule) && (

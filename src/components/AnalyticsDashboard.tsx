@@ -37,7 +37,7 @@ export function AnalyticsDashboard() {
     } catch { setError('Analytics unavailable. Verify owner access, GA4 credentials and backend connectivity.'); }
     finally { setLoading(false); }
   }
-  if (!authorized) return <OwnerLogin onLoginSuccess={() => setAuthorized(true)} />;
+  if (!authorized && !getFirebaseClientAuth()?.currentUser) return <OwnerLogin onLoginSuccess={() => setAuthorized(true)} />;
   return <section className="space-y-4" aria-label="Website analytics">
     <div className="flex flex-wrap items-center gap-3">
       <label>Report period <select className="rounded border p-2" value={range} disabled={loading || adviceLoading} onChange={e => { setRange(e.target.value); setReports(null); }}>
