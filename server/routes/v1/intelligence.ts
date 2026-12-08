@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { fetchGa4Report } from '../../integrations/ga4.js';
 import { calculateCanonicalKpis } from '../../../shared/kpi/kpiEngine.js';
 import { salesSummarySchema } from '../../../shared/schemas/firestore.js';
 import { resolveIstDateRange } from '../../../shared/utils/dateRange.js';
@@ -115,4 +116,22 @@ intelligenceRouter.get('/intelligence/sales', async (req, res) => {
     breakEvenRevenuePaise: null,
     correlationId: req.correlationId,
   });
+});
+
+intelligenceRouter.get('/intelligence/analytics', async (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  let range;
+  try {
+    range = resolveIstDateRange(req.query);
+    if (Date.parse(range.toDate) - Date.parse(range.fromDate) > 92 * 86400000) throw new Error('Range too long');
+  } catch {
+    res.status(400).json({ error: { code: 'INVALID_DATE_RANGE', message: 'Select a valid range of at most 93 days.', correlationId: req.correlationId } });
+    return;
+  }
+  try {
+    const reports = await fetchGa4Report(range);
+    res.json({ range, dataState: 'ready', reports, correlationId: req.correlationId });
+  } catch {
+    res.status(503).json({ range, dataState: 'disconnected', error: { code: 'GA4_UNAVAILABLE', message: 'Analytics reporting is unavailable. Check server configuration and property access.', correlationId: req.correlationId } });
+  }
 });
