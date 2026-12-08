@@ -1,0 +1,31 @@
+services:
+  - type: web
+    name: paanagam-intelligence-api
+    runtime: node
+    plan: free
+    buildCommand: npm ci && npm run build:server
+    startCommand: node dist-server/server/index.js
+    healthCheckPath: /api/v1/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: CORS_ORIGIN
+        value: https://paanagam-intelligence.web.app
+      - key: OWNER_UID
+        sync: false
+      - key: OWNER_EMAIL
+        value: paanagamvpt@gmail.com
+      - key: FIREBASE_PROJECT_ID
+        value: paanagam-intelligence
+      - key: FIREBASE_CLIENT_EMAIL
+        sync: false
+      - key: FIREBASE_PRIVATE_KEY
+        sync: false
+      - key: POS_API_BASE_URL
+        value: https://paanagampos-1000670241728.asia-southeast1.run.app
+      - key: POS_API_KEY
+        value: pnm_intel_export_v1
+      - key: POS_TENANT_SCOPE
+        value: paanagam-cafe:valayapatty-namakkal
+      - key: INTELLIGENCE_HMAC_SECRET
+        sync: false
