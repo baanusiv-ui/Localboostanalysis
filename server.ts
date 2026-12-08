@@ -233,12 +233,6 @@ app.get('/wacrm-widget.js', (_req, res) => {
   res.sendFile(path.resolve(__dirname, 'public', 'wacrm-widget.js'));
 });
 app.use('/', publicCrawlerRouter);
-app.use(
-  '/assets/falooda',
-  express.static(path.resolve(__dirname, 'public', 'assets', 'falooda'), {
-    maxAge: '30d',
-  })
-);
 app.use('/integration/localboost/v1', localboostIntegrationRouter);
 
 const parsedEnvPort = Number(process.env.PORT);

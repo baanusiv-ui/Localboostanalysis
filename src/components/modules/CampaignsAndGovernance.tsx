@@ -22,7 +22,6 @@ import {
 } from '../../lib/governance-permissions';
 import { AiAdminPanel } from '../AiAdminPanel';
 import { ComplianceValidatorPanel } from '../ComplianceValidatorPanel';
-import { DeviceAndSyncAdminPanel } from '../DeviceAndSyncAdminPanel';
 import {
   Bell,
   Calendar,
@@ -2236,21 +2235,11 @@ export function GovernanceAndAuditView({
       )}
 
       {showEmbeddedAdmin && (
-        <>
-          {/* Central AI Provider Administration & Telemetry */}
-          <AiAdminPanel
-            restaurantId={workspace.restaurant.id}
-            userRole={embeddedPanelRole}
-            onUpdated={onRefresh}
-          />
-
-          {/* Standalone Android & Windows PC Device Management & Two-Way Sync Console */}
-          <DeviceAndSyncAdminPanel
-            restaurantId={workspace.restaurant.id}
-            userRole={embeddedPanelRole}
-            onUpdated={onRefresh}
-          />
-        </>
+        <AiAdminPanel
+          restaurantId={workspace.restaurant.id}
+          userRole={embeddedPanelRole}
+          onUpdated={onRefresh}
+        />
       )}
 
       {/* AI Execution Runs & Immutable Audit Trail */}

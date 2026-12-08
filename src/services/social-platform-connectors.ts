@@ -1673,10 +1673,15 @@ async function fetchFacebookPostInsightsResilient(
   ) {
     missingPermissions.push('read_insights');
   } else if (primaryRes.status === 400 || primaryRes.json?.error?.code === 100) {
-    // Fallback to minimal universal v21.0 post insight metrics
+    // Fallback across legacy v21 and modern Meta Graph (post_media_view) metrics
     const fallbackBatches = [
       'post_impressions_unique,post_impressions,post_impressions_organic_unique,post_impressions_paid_unique,post_clicks',
       'post_impressions_unique,post_impressions',
+      'post_media_view_unique,post_media_view,post_clicks',
+      'post_media_view,post_clicks',
+      'post_media_view',
+      'post_impressions_unique',
+      'post_impressions',
     ];
     for (const batch of fallbackBatches) {
       const fbRes = await fetchJsonWithRetry(
@@ -1693,8 +1698,14 @@ async function fetchFacebookPostInsightsResilient(
   }
 
   return {
-    reach: metricMap.get('post_impressions_unique') ?? null,
-    impressions: metricMap.get('post_impressions') ?? null,
+    reach:
+      metricMap.get('post_impressions_unique') ??
+      metricMap.get('post_media_view_unique') ??
+      null,
+    impressions:
+      metricMap.get('post_impressions') ??
+      metricMap.get('post_media_view') ??
+      null,
     organicReach: metricMap.get('post_impressions_organic_unique') ?? null,
     paidReach: metricMap.get('post_impressions_paid_unique') ?? null,
     organicImpressions: metricMap.get('post_impressions_organic') ?? null,
@@ -1758,10 +1769,13 @@ async function fetchInstagramMediaInsightsResilient(
   ) {
     missingPermissions.push('instagram_manage_insights');
   } else if (insRes.status === 400 || insRes.json?.error?.code === 100) {
-    // Fallback to universally supported IG Graph v21.0 metrics when impressions or profile_visits is rejected
+    // Fallback progressively down to universal `reach` when newer or legacy metrics fail on a media type
     const fallbackSets = [
       'reach,views,saved,shares,total_interactions',
       'reach,saved,shares,total_interactions',
+      'reach,views,saved',
+      'reach,saved',
+      'reach',
     ];
     for (const set of fallbackSets) {
       const fbRes = await fetchJsonWithRetry(

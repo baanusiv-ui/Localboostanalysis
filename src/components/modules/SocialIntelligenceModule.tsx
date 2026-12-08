@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Bar,
   BarChart,
@@ -257,45 +257,98 @@ export function SocialIntelligenceView({
     setPreviewMode(false);
   }, [selectedComment?.id, selectedComment?.replyDraft?.updatedAt]);
 
-  const handleSyncPlatforms = async (platform: 'all' | SocialPlatformId) => {
-    if (!canManage) return;
-    setSyncingPlatform(platform);
-    setNotice(null);
-    try {
-      const res = await apiRequest<{
-        syncedAtIst: string;
-        results: Array<{
-          platform: SocialPlatformId;
-          status: string;
-          postsSynced: number;
-          commentsSynced: number;
-          reviewsSynced: number;
-          tokenExpired: boolean;
-          errorMessage: string | null;
-        }>;
-      }>(`/api/v1/restaurants/${restaurantId}/social-intel/sync`, {
-        method: 'POST',
-        body: JSON.stringify({ platform }),
-      });
+  const autoSyncedRestaurantRef = useRef<number | null>(null);
 
-      const summaryLines = res.results.map((r) => {
-        const base = `${PLATFORM_LABELS[r.platform]}: ${r.postsSynced} posts, ${r.commentsSynced + r.reviewsSynced} comments/reviews (${r.status})`;
-        return r.errorMessage && r.status !== 'success' ? `${base} — ${r.errorMessage}` : base;
-      });
-      const anyError = res.results.some((r) => r.tokenExpired || r.status === 'error');
-      const anyPartial = res.results.some((r) => r.status === 'partial' || r.status === 'rate_limited');
-      setNotice({
-        type: anyError ? 'err' : anyPartial ? 'warn' : 'ok',
-        text: `Sync finished (${res.syncedAtIst})\n${summaryLines.join('\n')}`,
-      });
-      await Promise.all([loadOverview(), loadSentiment(), loadGrowth()]);
-      if (selectedPostId) await loadPostDetail(selectedPostId);
-    } catch (err: any) {
-      setNotice({ type: 'err', text: err?.message || 'Social platform sync failed.' });
-    } finally {
-      setSyncingPlatform(null);
+  const handleSyncPlatforms = useCallback(
+    async (platform: 'all' | SocialPlatformId) => {
+      if (!canManage) return;
+      setSyncingPlatform(platform);
+      setNotice(null);
+      try {
+        const res = await apiRequest<{
+          syncedAtIst: string;
+          results: Array<{
+            platform: SocialPlatformId;
+            status: string;
+            postsSynced: number;
+            commentsSynced: number;
+            reviewsSynced: number;
+            tokenExpired: boolean;
+            errorMessage: string | null;
+          }>;
+        }>(`/api/v1/restaurants/${restaurantId}/social-intel/sync`, {
+          method: 'POST',
+          body: JSON.stringify({ platform }),
+        });
+
+        const summaryLines = res.results.map((r) => {
+          const base = `${PLATFORM_LABELS[r.platform]}: ${r.postsSynced} posts, ${r.commentsSynced + r.reviewsSynced} comments/reviews (${r.status})`;
+          return r.errorMessage && r.status !== 'success' ? `${base} — ${r.errorMessage}` : base;
+        });
+        const anyError = res.results.some((r) => r.tokenExpired || r.status === 'error');
+        const anyPartial = res.results.some((r) => r.status === 'partial' || r.status === 'rate_limited');
+        setNotice({
+          type: anyError ? 'err' : anyPartial ? 'warn' : 'ok',
+          text: `Sync finished (${res.syncedAtIst})\n${summaryLines.join('\n')}`,
+        });
+        await Promise.all([loadOverview(), loadSentiment(), loadGrowth()]);
+        if (selectedPostId) await loadPostDetail(selectedPostId);
+      } catch (err: any) {
+        setNotice({ type: 'err', text: err?.message || 'Social platform sync failed.' });
+      } finally {
+        setSyncingPlatform(null);
+      }
+    },
+    [canManage, restaurantId, loadOverview, loadSentiment, loadGrowth, selectedPostId, loadPostDetail]
+  );
+
+  useEffect(() => {
+    if (!canManage || syncingPlatform || !overview) return;
+    if (autoSyncedRestaurantRef.current === restaurantId) return;
+    const hasActiveConnectedAccount = overview.accounts.some(
+      (acc) => acc.connectionStatus === 'connected' && acc.hasActiveOAuthToken
+    );
+    if (!hasActiveConnectedAccount) return;
+    const needsInitialFetch =
+      overview.summary.totalPosts === 0 ||
+      (overview.summary.totalPosts > 0 &&
+        overview.summary.totalReach === null &&
+        (overview.syncLogs?.length ?? 0) === 0);
+    if (!needsInitialFetch) return;
+    autoSyncedRestaurantRef.current = restaurantId;
+    void handleSyncPlatforms('all');
+  }, [canManage, syncingPlatform, overview, restaurantId, handleSyncPlatforms]);
+
+  const reachBreakdown = useMemo(() => {
+    const posts = overview?.posts || [];
+    let fbReach = 0;
+    let hasFbReach = false;
+    let igReach = 0;
+    let hasIgReach = false;
+    for (const post of posts) {
+      const r = post.latestMetrics?.reach;
+      if (r !== null && r !== undefined && !Number.isNaN(r)) {
+        if (post.platform === 'facebook') {
+          fbReach += r;
+          hasFbReach = true;
+        } else if (post.platform === 'instagram') {
+          igReach += r;
+          hasIgReach = true;
+        }
+      }
     }
-  };
+    const hasActiveMetaToken = (overview?.accounts || []).some(
+      (acc) =>
+        (acc.platform === 'facebook' || acc.platform === 'instagram') &&
+        acc.connectionStatus === 'connected' &&
+        acc.hasActiveOAuthToken
+    );
+    return {
+      fbReach: hasFbReach ? fbReach : null,
+      igReach: hasIgReach ? igReach : null,
+      hasActiveMetaToken,
+    };
+  }, [overview]);
 
   const handleOpenPostDetail = (postId: number) => {
     setSelectedPostId(postId);
@@ -701,7 +754,7 @@ export function SocialIntelligenceView({
       )}
 
       {/* Connected Accounts Strip (Reuses existing OAuth — never displays OAuth config forms) */}
-      <section className="grid grid-cols-1 md:grid-cols-3 gap-4">
+      <section className="grid grid-cols-3 gap-2">
         {(overview?.accounts || []).map((acc) => {
           const needsOAuthToken = acc.connectionStatus === 'connected' && !acc.hasActiveOAuthToken;
           const isFullyConnected = acc.connectionStatus === 'connected' && acc.hasActiveOAuthToken;
@@ -716,18 +769,18 @@ export function SocialIntelligenceView({
           return (
             <div
               key={acc.platform}
-              className="bg-white border border-slate-200 rounded-lg p-4 flex flex-col justify-between gap-3"
+              className="min-w-0 bg-white border border-slate-200 rounded-lg px-2.5 py-2 flex flex-col justify-between gap-1"
             >
-              <div className="space-y-1.5 min-w-0">
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2 min-w-0">
+              <div className="space-y-0.5 min-w-0">
+                <div className="flex items-center justify-between gap-1.5 min-w-0">
+                  <div className="flex items-center gap-1.5 min-w-0">
                     <PlatformIcon platform={acc.platform} />
-                    <span className="text-xs font-semibold text-slate-900 truncate">
+                    <span className="text-[11px] font-semibold text-slate-900 truncate">
                       {PLATFORM_LABELS[acc.platform]}
                     </span>
                   </div>
                   <span
-                    className={`text-[11px] font-medium shrink-0 ${
+                    className={`text-[10px] font-medium shrink-0 whitespace-nowrap ${
                       isFullyConnected
                         ? 'text-emerald-700'
                         : needsOAuthToken
@@ -747,82 +800,86 @@ export function SocialIntelligenceView({
                   </span>
                 </div>
 
-                <div className="space-y-0.5 min-w-0">
-                  <p className="text-xs text-slate-800 font-medium break-words">
-                    {primaryAccountTitle}
-                  </p>
+                <p
+                  className="text-[11px] text-slate-800 font-medium truncate"
+                  title={secondaryAccountMeta ? `${primaryAccountTitle} · ${secondaryAccountMeta}` : primaryAccountTitle}
+                >
+                  {primaryAccountTitle}
                   {secondaryAccountMeta && (
-                    <p className="text-[11px] font-mono text-slate-500 break-all">
-                      {secondaryAccountMeta}
-                    </p>
+                    <span className="font-mono text-[10px] text-slate-500 font-normal">
+                      {' · '}{secondaryAccountMeta}
+                    </span>
                   )}
-                </div>
-
-                <p className="text-[11px] font-mono text-slate-500 break-words">
-                  {acc.lastSyncedIst
-                    ? `Synced ${acc.lastSyncedIst}`
-                    : needsOAuthToken
-                      ? 'Ready to sync after token authorization'
-                      : 'Not synced yet'}
                 </p>
 
                 {needsOAuthToken && !acc.lastError && (
-                  <p className="text-[11px] text-slate-600 leading-relaxed pt-0.5">
-                    Identity linked. Authorize {providerAuthLabel} in Channel Connections to sync live posts &amp; comments.
+                  <p
+                    className="text-[10px] text-slate-500 truncate"
+                    title={`Identity linked. Authorize ${providerAuthLabel} in Channel Connections to sync live posts & comments.`}
+                  >
+                    Authorize {providerAuthLabel} to sync posts
                   </p>
                 )}
 
                 {acc.lastError && (
-                  <p className="text-[11px] text-amber-800 leading-relaxed pt-0.5 break-words">
+                  <p className="text-[10px] text-amber-800 line-clamp-1" title={acc.lastError}>
                     {acc.lastError}
                   </p>
                 )}
               </div>
 
-              {canManage && (isFullyConnected || needsOAuthToken || acc.connectionStatus === 'expired') && (
-                <div className="pt-2 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
-                  {isFullyConnected ? (
-                    <>
-                      <button
-                        type="button"
-                        disabled={syncingPlatform !== null}
-                        onClick={() => void handleSyncPlatforms(acc.platform)}
-                        className="inline-flex items-center gap-1.5 text-xs font-medium text-blue-700 hover:text-blue-800 hover:underline cursor-pointer disabled:opacity-50"
-                      >
-                        <RefreshCw className={`w-3.5 h-3.5 ${syncingPlatform === acc.platform ? 'animate-spin' : ''}`} />
-                        <span>{syncingPlatform === acc.platform ? 'Syncing...' : 'Sync Now'}</span>
-                      </button>
-                      {acc.lastError && acc.platform === 'google_business' && (
+              <div className="flex items-center justify-between gap-1.5 pt-1 border-t border-slate-100 text-[10px] min-w-0">
+                <span className="font-mono text-[10px] text-slate-500 truncate">
+                  {acc.lastSyncedIst
+                    ? `Synced ${acc.lastSyncedIst}`
+                    : needsOAuthToken
+                      ? 'Awaiting token'
+                      : 'Not synced'}
+                </span>
+
+                {canManage && (isFullyConnected || needsOAuthToken || acc.connectionStatus === 'expired') && (
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {isFullyConnected ? (
+                      <>
                         <button
                           type="button"
-                          onClick={() => onNavigate('google')}
-                          className="text-[11px] font-medium text-amber-800 hover:text-amber-950 hover:underline cursor-pointer"
+                          disabled={syncingPlatform !== null}
+                          onClick={() => void handleSyncPlatforms(acc.platform)}
+                          className="inline-flex items-center gap-1 text-[10px] font-medium text-blue-700 hover:text-blue-800 hover:underline cursor-pointer disabled:opacity-50 whitespace-nowrap"
                         >
-                          Google OAuth Settings
+                          <RefreshCw className={`w-3 h-3 ${syncingPlatform === acc.platform ? 'animate-spin' : ''}`} />
+                          <span>{syncingPlatform === acc.platform ? 'Syncing...' : 'Sync'}</span>
                         </button>
-                      )}
-                    </>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        onNavigate(acc.platform === 'google_business' ? 'google' : 'meta_connections')
-                      }
-                      className="inline-flex items-center gap-1.5 text-xs font-medium text-blue-700 hover:text-blue-800 hover:underline cursor-pointer"
-                    >
-                      <span>
-                        {acc.connectionStatus === 'expired'
-                          ? acc.platform === 'google_business'
-                            ? 'Reconnect in Google Business'
-                            : 'Reconnect in Meta Accounts'
-                          : acc.platform === 'google_business'
-                            ? 'Authorize Google OAuth'
-                            : 'Connect in Meta Accounts'}
-                      </span>
-                    </button>
-                  )}
-                </div>
-              )}
+                        {acc.lastError && acc.platform === 'google_business' && (
+                          <button
+                            type="button"
+                            onClick={() => onNavigate('google')}
+                            className="text-[10px] font-medium text-amber-800 hover:text-amber-950 hover:underline cursor-pointer whitespace-nowrap"
+                          >
+                            OAuth
+                          </button>
+                        )}
+                      </>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onNavigate(acc.platform === 'google_business' ? 'google' : 'meta_connections')
+                        }
+                        className="inline-flex items-center gap-1 text-[10px] font-medium text-blue-700 hover:text-blue-800 hover:underline cursor-pointer whitespace-nowrap"
+                      >
+                        <span>
+                          {acc.connectionStatus === 'expired'
+                            ? 'Reconnect'
+                            : acc.platform === 'google_business'
+                              ? 'Authorize'
+                              : 'Connect'}
+                        </span>
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
             </div>
           );
         })}
@@ -868,20 +925,101 @@ export function SocialIntelligenceView({
           {/* Aggregate KPI Row */}
           <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
             <div className="bg-white border border-slate-200 rounded-lg p-4">
-              <p className="text-[11px] font-medium text-slate-500">Tracked Posts</p>
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-[11px] font-medium text-slate-500">Tracked Posts</p>
+                {canManage && (
+                  <button
+                    type="button"
+                    disabled={syncingPlatform !== null}
+                    onClick={() => void handleSyncPlatforms('all')}
+                    className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-600 hover:text-slate-900 disabled:opacity-50 cursor-pointer"
+                    title="Fetch latest posts from connected Facebook, Instagram, and Google Business Profile accounts"
+                  >
+                    <RefreshCw className={`w-3 h-3 ${syncingPlatform !== null ? 'animate-spin' : ''}`} />
+                    {syncingPlatform !== null ? 'Fetching...' : 'Fetch'}
+                  </button>
+                )}
+              </div>
               <p className="text-2xl font-semibold font-mono tabular-nums text-slate-900 mt-1">
-                {overview?.summary.totalPosts ?? 0}
+                {syncingPlatform !== null && (overview?.summary.totalPosts ?? 0) === 0
+                  ? '…'
+                  : (overview?.summary.totalPosts ?? 0)}
               </p>
-              <p className="text-[11px] text-slate-500 font-mono tabular-nums mt-1">
-                FB {overview?.summary.facebookPosts ?? 0} · IG {overview?.summary.instagramPosts ?? 0} · GBP {overview?.summary.googlePosts ?? 0}
-              </p>
+              <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] text-slate-500 font-mono tabular-nums mt-1">
+                <button
+                  type="button"
+                  onClick={() => setPlatformFilter(platformFilter === 'facebook' ? 'all' : 'facebook')}
+                  className={`hover:text-slate-900 cursor-pointer ${
+                    platformFilter === 'facebook' ? 'text-slate-900 font-semibold underline' : ''
+                  }`}
+                >
+                  FB {overview?.summary.facebookPosts ?? 0}
+                </button>
+                <span>·</span>
+                <button
+                  type="button"
+                  onClick={() => setPlatformFilter(platformFilter === 'instagram' ? 'all' : 'instagram')}
+                  className={`hover:text-slate-900 cursor-pointer ${
+                    platformFilter === 'instagram' ? 'text-slate-900 font-semibold underline' : ''
+                  }`}
+                >
+                  IG {overview?.summary.instagramPosts ?? 0}
+                </button>
+                <span>·</span>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setPlatformFilter(platformFilter === 'google_business' ? 'all' : 'google_business')
+                  }
+                  className={`hover:text-slate-900 cursor-pointer ${
+                    platformFilter === 'google_business' ? 'text-slate-900 font-semibold underline' : ''
+                  }`}
+                >
+                  GBP {overview?.summary.googlePosts ?? 0}
+                </button>
+              </div>
             </div>
             <div className="bg-white border border-slate-200 rounded-lg p-4">
-              <p className="text-[11px] font-medium text-slate-500">Total Reach</p>
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-[11px] font-medium text-slate-500">Total Reach</p>
+                {canManage && (
+                  <button
+                    type="button"
+                    disabled={syncingPlatform !== null}
+                    onClick={() => void handleSyncPlatforms('all')}
+                    className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-600 hover:text-slate-900 disabled:opacity-50 cursor-pointer"
+                    title="Fetch live post reach & views from Meta Graph API"
+                  >
+                    <RefreshCw className={`w-3 h-3 ${syncingPlatform !== null ? 'animate-spin' : ''}`} />
+                    {syncingPlatform !== null ? 'Fetching...' : 'Fetch'}
+                  </button>
+                )}
+              </div>
               <p className="text-2xl font-semibold font-mono tabular-nums text-slate-900 mt-1">
-                {formatNumber(overview?.summary.totalReach)}
+                {syncingPlatform !== null && overview?.summary.totalReach === null
+                  ? '…'
+                  : formatNumber(overview?.summary.totalReach)}
               </p>
-              <p className="text-[11px] text-slate-500 mt-1">Supported platforms only</p>
+              <p
+                className="text-[11px] text-slate-500 font-mono tabular-nums mt-1 truncate"
+                title={
+                  overview?.summary.totalImpressions !== null &&
+                  overview?.summary.totalImpressions !== undefined
+                    ? `Total views / impressions: ${formatNumber(overview.summary.totalImpressions)}`
+                    : undefined
+                }
+              >
+                {syncingPlatform !== null
+                  ? 'Fetching live reach...'
+                  : reachBreakdown.fbReach !== null || reachBreakdown.igReach !== null
+                    ? `FB ${formatNumber(reachBreakdown.fbReach)} · IG ${formatNumber(reachBreakdown.igReach)}`
+                    : overview?.summary.totalImpressions !== null &&
+                        overview?.summary.totalImpressions !== undefined
+                      ? `Views ${formatNumber(overview.summary.totalImpressions)}`
+                      : !reachBreakdown.hasActiveMetaToken
+                        ? 'Connect Meta to fetch reach'
+                        : 'Click Fetch for post reach'}
+              </p>
             </div>
             <div className="bg-white border border-slate-200 rounded-lg p-4">
               <p className="text-[11px] font-medium text-slate-500">Total Engagement</p>

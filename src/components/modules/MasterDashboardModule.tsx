@@ -454,10 +454,10 @@ export function MasterDashboardModule({
               <div className="flex items-center gap-2 shrink-0">
                 <button
                   type="button"
-                  onClick={() => onNavigateTarget('billing', 'pos_counter')}
+                  onClick={() => onNavigateTarget('finance', 'financial_economics')}
                   className="px-3.5 py-2 rounded-lg bg-[#3B261C] hover:bg-[#4F3528] dark:bg-[#D6A437] dark:hover:bg-[#C6922B] text-[#FFF8E7] dark:text-[#17100C] text-xs font-medium transition-colors cursor-pointer"
                 >
-                  View POS Counter
+                  View Finance &amp; P&amp;L
                 </button>
               </div>
             </div>
