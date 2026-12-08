@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { AnalyticsDashboard } from '../components/AnalyticsDashboard';
 import {
   Activity,
   IndianRupee,
@@ -184,6 +185,8 @@ export function App() {
             </div>
           )}
 
+          {activeModule === 'digital-growth-intelligence' && <AnalyticsDashboard />}
+
           {activeModule === 'settings-connections' && (
             <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
               {CONNECTIONS_LIST.map((conn) => (
@@ -210,6 +213,7 @@ export function App() {
             'staff-operations',
             'customer-intelligence',
             'settings-connections',
+            'digital-growth-intelligence',
           ].includes(activeModule) && (
             <div className="grid gap-5 lg:grid-cols-2">
               <ChartContainer title={`${moduleTitle} — Overview`} subtitle={`Range: ${dateRange}`} state={cardState} emptyMessage={t.awaitingPipeline} />
