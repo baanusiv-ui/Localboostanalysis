@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { queryAiRouter } from '../../services/aiRouterService.js';
 import { fetchGa4Report } from '../../integrations/ga4.js';
 import { calculateCanonicalKpis } from '../../../shared/kpi/kpiEngine.js';
 import { salesSummarySchema } from '../../../shared/schemas/firestore.js';
@@ -133,5 +134,39 @@ intelligenceRouter.get('/intelligence/analytics', async (req, res) => {
     res.json({ range, dataState: 'ready', reports, correlationId: req.correlationId });
   } catch {
     res.status(503).json({ range, dataState: 'disconnected', error: { code: 'GA4_UNAVAILABLE', message: 'Analytics reporting is unavailable. Check server configuration and property access.', correlationId: req.correlationId } });
+  }
+});
+
+intelligenceRouter.post('/intelligence/analytics/advice', async (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  let range;
+  try {
+    range = resolveIstDateRange(req.query);
+    if (Date.parse(range.toDate) - Date.parse(range.fromDate) > 92 * 86400000) throw new Error('Range too long');
+  } catch {
+    res.status(400).json({ error: { code: 'INVALID_DATE_RANGE', message: 'Invalid reporting period.' } });
+    return;
+  }
+  try {
+    const reports = await fetchGa4Report(range);
+    type Row = { dimensionValues?: { value?: string }[]; metricValues?: { value?: string }[] };
+    const rows = (report: unknown): Row[] => (report as { rows?: Row[] }).rows ?? [];
+    const metrics = (row: Row | undefined) => (row?.metricValues ?? []).map(m => Number.isFinite(Number(m.value)) ? Number(m.value) : null);
+    const overview = metrics(rows(reports.overview)[0]);
+    if ((overview[1] ?? 0) < 30) {
+      res.json({ status: 'insufficient_data', answer: null });
+      return;
+    }
+    const events = ['view_menu', 'language_change', 'whatsapp_click', 'directions_click', 'qr_registration', 'campaign_social_click', 'chatbot_engagement', 'view_offers'];
+    const channels = ['Direct', 'Organic Search', 'Organic Social', 'Paid Search', 'Paid Social', 'Referral', 'Email', 'Unassigned', 'Organic Video'];
+    const select = (report: unknown, allowed: string[]) => rows(report).filter(r => allowed.includes(r.dimensionValues?.[0]?.value ?? '')).map(r => ({ name: r.dimensionValues?.[0]?.value, metrics: metrics(r) }));
+    const result = await queryAiRouter('Recommend up to three practical marketing actions for Paanagam Cafe. Cite the supplied counts, distinguish missing rows from zero, avoid causal claims and invented data. Do not recommend spending without evidence.', {
+      range, overview: { activeUsers: overview[0], sessions: overview[1], pageViews: overview[2], engagedSessions: overview[3] },
+      channels: select(reports.acquisition, channels), events: select(reports.events, events),
+      caveat: 'Only allowlisted aggregate rows; incomplete and possibly delayed. No revenue or attribution data.',
+    });
+    res.json({ status: result.status, answer: result.status === 'ready' ? result.answer : null });
+  } catch {
+    res.status(503).json({ status: 'unavailable', answer: null });
   }
 });

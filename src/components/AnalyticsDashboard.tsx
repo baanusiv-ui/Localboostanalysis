@@ -12,9 +12,23 @@ export function AnalyticsDashboard() {
   const [reports, setReports] = useState<Reports | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [advice, setAdvice] = useState('');
+  const [adviceLoading, setAdviceLoading] = useState(false);
+  async function analyze() {
+    setAdviceLoading(true); setAdvice('');
+    try {
+      const user = getFirebaseClientAuth()?.currentUser;
+      if (!user) throw new Error('Sign in required');
+      const response = await fetch('/api/v1/intelligence/analytics/advice?range=' + range, { method: 'POST', headers: { Authorization: 'Bearer ' + await user.getIdToken() } });
+      if (!response.ok) throw new Error('Unavailable');
+      const result = await response.json() as { status: string; answer: string | null };
+      setAdvice(result.status === 'ready' && result.answer ? result.answer : result.status === 'insufficient_data' ? 'Insufficient sessions for AI analysis.' : 'AI unavailable; use the rule-based recommendations.');
+    } catch { setAdvice('AI unavailable; use the rule-based recommendations.'); }
+    finally { setAdviceLoading(false); }
+  }
   const [loadedRange, setLoadedRange] = useState('');
   async function load() {
-    setLoading(true); setError(''); setReports(null);
+    setLoading(true); setError(''); setReports(null); setAdvice('');
     try {
       const user = getFirebaseClientAuth()?.currentUser;
       if (!user) throw new Error('Sign in required');
@@ -26,11 +40,11 @@ export function AnalyticsDashboard() {
   if (!authorized) return <OwnerLogin onLoginSuccess={() => setAuthorized(true)} />;
   return <section className="space-y-4" aria-label="Website analytics">
     <div className="flex flex-wrap items-center gap-3">
-      <label>Report period <select className="rounded border p-2" value={range} disabled={loading} onChange={e => { setRange(e.target.value); setReports(null); }}>
+      <label>Report period <select className="rounded border p-2" value={range} disabled={loading || adviceLoading} onChange={e => { setRange(e.target.value); setReports(null); }}>
         <option value="daily">Today</option><option value="weekly">Last 7 days</option><option value="monthly">This month</option>
       </select></label>
-      <button className="rounded bg-paanagam-700 px-4 py-2 text-white" disabled={loading} onClick={() => void load()}>{loading ? 'Loading…' : 'Load GA4 report'}</button>
-      <button className="rounded border px-4 py-2" disabled={loading} onClick={() => { setReports(null); setAuthorized(false); void signOutOwner().catch(() => {}); }}>Sign out</button>
+      <button className="rounded bg-paanagam-700 px-4 py-2 text-white" disabled={loading || adviceLoading} onClick={() => void load()}>{loading ? 'Loading…' : 'Load GA4 report'}</button>
+      <button className="rounded border px-4 py-2" disabled={loading || adviceLoading} onClick={() => { setReports(null); setAuthorized(false); void signOutOwner().catch(() => {}); }}>Sign out</button>
     </div>
     {error && <p role="alert" className="rounded border border-red-200 bg-red-50 p-3">{error}</p>}
     {!reports && !loading && !error && <p>Load a report to retrieve verified analytics.</p>}
@@ -41,6 +55,8 @@ export function AnalyticsDashboard() {
       </div>
       <section className="rounded-xl border bg-white p-4">
         <h3 className="font-semibold">Marketing recommendations</h3>
+        <button className="my-2 rounded border px-3 py-2" disabled={adviceLoading} onClick={() => void analyze()}>{adviceLoading ? 'Analyzing…' : 'Generate AI recommendations'}</button>
+        {advice && <p className="mb-3 whitespace-pre-wrap text-sm" role="status">{advice}</p>}
         <p className="text-xs text-stone-500">Rule-based guidance from this report, not AI-generated predictions.</p>
         <ul className="mt-3 list-disc space-y-2 pl-5 text-sm">
           {(() => {
