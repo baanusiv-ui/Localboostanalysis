@@ -1,4 +1,5 @@
 import { Router, type Response } from 'express';
+import { fetchMetaOrganicInsights, resolveOrganicInsightsRange } from '../services/meta-organic-insights.ts';
 import { getDoc, nextNumericId, patchDoc, queryCollection, setDoc } from '../db/firestore-rest.ts';
 import { decryptCredential, encryptCredential } from '../lib/crypto.ts';
 import { refreshGoogleAccessToken, type GoogleOAuthClientOverride } from '../lib/google-oauth.ts';
@@ -2533,6 +2534,58 @@ socialIntelligenceRouter.post(
       });
     } catch (error: any) {
       return handleAiRouteError(res, error, 'Post-campaign performance evaluation failed.');
+    }
+  }
+);
+
+
+/** Owner-only organic account metrics; does not synchronize posts or mutate provider credentials. */
+socialIntelligenceRouter.get(
+  '/restaurants/:restaurantId/social-intel/account-insights',
+  requireAuth,
+  requireRole(['owner']),
+  async (req: AuthRequest, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const { from, to } = req.query;
+    if (typeof from !== 'string' || typeof to !== 'string') {
+      return res.status(400).json({ error: 'Specify from and to as YYYY-MM-DD.' });
+    }
+    try { resolveOrganicInsightsRange(from, to); }
+    catch { return res.status(400).json({ error: 'Invalid reporting period; select at most 90 days ending no later than today.' }); }
+    try {
+      const restaurantId = Number(req.params.restaurantId);
+      const uid = req.user?.uid;
+      const token = req.idToken;
+      if (!uid || !token || !req.organisationId) return res.status(403).json({ error: 'Owner context required.' });
+      if (!await verifyRestaurantTenant(restaurantId, req.organisationId, token)) return res.status(404).json({ error: 'Restaurant not found.' });
+      const parent = 'restaurants/' + restaurantId;
+      const [metaDoc, fbDoc, igDoc, integrations] = await Promise.all([
+        getDoc<Record<string, any>>(parent + '/credentials/meta', token),
+        getDoc<Record<string, any>>(parent + '/credentials/facebook', token),
+        getDoc<Record<string, any>>(parent + '/credentials/instagram', token),
+        queryCollection<Record<string, any>>(parent, 'integrations', [{ field:'ownerUid', op:'EQUAL', value:uid }], token),
+      ]);
+      const owned = (doc: Record<string, any> | null | undefined) =>
+        doc?.ownerUid === uid ? safeDecryptRecord(doc) : {};
+      const meta = owned(metaDoc), fb = owned(fbDoc), ig = owned(igDoc);
+      const fbInt = integrations.find(row => row.provider === 'facebook' && row.ownerUid === uid);
+      const igInt = integrations.find(row => row.provider === 'instagram' && row.ownerUid === uid);
+      const choose = (...values: unknown[]): string | null => {
+        for (const value of values) if (typeof value === 'string' && value.trim()) return value.trim();
+        return null;
+      };
+      const fbId = choose(meta.pageId, fb.pageId, fbInt?.metadata?.facebookPageId);
+      const igId = choose(meta.instagramBusinessId, ig.instagramBusinessId, igInt?.metadata?.instagramBusinessId);
+      const social = await fetchMetaOrganicInsights({
+        facebook: { id:fbId, token:choose(fb.pageAccessToken, meta.pageAccessToken, fb.accessToken, meta.accessToken) },
+        instagram: { id:igId, token:choose(ig.accessToken, meta.accessToken) },
+        from, to,
+        version: process.env.META_GRAPH_API_VERSION,
+        appSecret: process.env.META_APP_SECRET,
+      });
+      return res.json({ range:{fromDate:from,toDate:to}, social });
+    } catch {
+      return res.status(503).json({ error: 'Organic account insights unavailable. Verify tenant credentials and provider configuration.' });
     }
   }
 );
