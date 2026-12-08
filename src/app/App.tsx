@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { AnalyticsDashboard } from '../components/AnalyticsDashboard';
+import { MetaMarketingDashboard } from '../components/MetaMarketingDashboard';
 import {
   Activity,
   IndianRupee,
@@ -85,8 +86,10 @@ export function App() {
             <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-900">
               <span>
                 {error
-                  ? 'Backend API is currently unreachable. Start the server on port 4000 and retry.'
-                  : t.disconnectedNotice}
+                  ? 'Backend API is currently unreachable. Check the configured API endpoint and retry.'
+                  : readiness?.dependencies.firebaseAdmin.status === 'connected'
+                    ? (language === 'ta' ? 'Firebase இணைக்கப்பட்டுள்ளது. சில விருப்ப இணைப்புகள் நிலுவையில் உள்ளன.' : 'Firebase is connected. Some optional integrations are not configured.')
+                    : t.disconnectedNotice}
               </span>
               <button
                 type="button"
@@ -103,7 +106,7 @@ export function App() {
             title={moduleTitle}
             subtitle={t.subtitle}
             statusTone={readiness?.status === 'ready' ? 'healthy' : 'neutral'}
-            statusLabel={readiness?.status === 'ready' ? 'Connected' : 'Disconnected'}
+            statusLabel={readiness?.status === 'ready' ? 'Connected' : apiHealthy ? 'API online — partial readiness' : 'Disconnected'}
             lastSyncedAt={null}
           />
 
@@ -185,6 +188,8 @@ export function App() {
             </div>
           )}
 
+          {activeModule === 'marketing-intelligence' && <MetaMarketingDashboard language={language} dateRange={dateRange} />}
+
           {activeModule === 'digital-growth-intelligence' && <AnalyticsDashboard />}
 
           {activeModule === 'settings-connections' && (
@@ -196,7 +201,7 @@ export function App() {
                       <h3 className="text-sm font-semibold text-paanagam-900">{conn.name}</h3>
                       <p className="mt-0.5 text-xs text-stone-500">{conn.note}</p>
                     </div>
-                    <StatusBadge tone="neutral" label="Not Configured" />
+                    <StatusBadge tone="neutral" label={conn.id === 'website' ? 'Excluded' : conn.id === 'whatsapp' ? 'On hold' : conn.id === 'meta' ? 'Check Marketing Intelligence' : conn.id === 'firebase' && readiness?.dependencies.firebaseAdmin.status === 'connected' ? 'Connected' : 'Not verified'} />
                   </div>
                   <p className="mt-3 text-xs text-stone-500">Last sync: Not yet verified</p>
                 </div>
@@ -214,6 +219,7 @@ export function App() {
             'customer-intelligence',
             'settings-connections',
             'digital-growth-intelligence',
+            'marketing-intelligence',
           ].includes(activeModule) && (
             <div className="grid gap-5 lg:grid-cols-2">
               <ChartContainer title={`${moduleTitle} — Overview`} subtitle={`Range: ${dateRange}`} state={cardState} emptyMessage={t.awaitingPipeline} />
