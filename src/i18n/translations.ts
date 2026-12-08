@@ -22,7 +22,7 @@ export const MODULE_NAMES_TA: Record<string, string> = {
   'sales-intelligence': 'விற்பனை நுண்ணறிவு',
   'finance-intelligence': 'நிதி நுண்ணறிவு',
   'inventory-intelligence': 'சரக்கு நுண்ணறிவு',
-  'recipe-sop-intelligence': 'செய்முறை & SOP',
+  'recipe-sop-intelligence': 'செய்முறை நுண்ணறிவு',
   'staff-operations': 'பணியாளர் & செயல்பாடு',
   'customer-intelligence': 'வாடிக்கையாளர் நுண்ணறிவு',
   'marketing-intelligence': 'சந்தைப்படுத்தல் நுண்ணறிவு',

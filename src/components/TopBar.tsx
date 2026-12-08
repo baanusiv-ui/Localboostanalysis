@@ -1,4 +1,4 @@
-import { Calendar, Menu } from 'lucide-react';
+import { Calendar, LogOut, Menu } from 'lucide-react';
 import type { DateRangePreset, InterfaceLanguage } from '../i18n/translations';
 import { DATE_RANGE_LABELS, TRANSLATIONS } from '../i18n/translations';
 
@@ -10,6 +10,8 @@ interface TopBarProps {
   onChangeDateRange: (range: DateRangePreset) => void;
   onOpenMobileMenu: () => void;
   apiHealthy: boolean | null;
+  ownerEmail?: string | null;
+  onLogout?: () => void;
 }
 
 export function TopBar({
@@ -20,6 +22,8 @@ export function TopBar({
   onChangeDateRange,
   onOpenMobileMenu,
   apiHealthy,
+  ownerEmail,
+  onLogout,
 }: TopBarProps) {
   const t = TRANSLATIONS[language];
   const ranges = DATE_RANGE_LABELS[language];
@@ -96,6 +100,18 @@ export function TopBar({
               தமிழ்
             </button>
           </div>
+
+          {onLogout && (
+            <button
+              type="button"
+              onClick={onLogout}
+              title={ownerEmail ?? 'Sign out'}
+              className="inline-flex items-center gap-1.5 rounded-md border border-paanagam-200 bg-white px-2.5 py-1.5 text-xs font-medium text-stone-700 hover:bg-paanagam-100"
+            >
+              <LogOut className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">Logout</span>
+            </button>
+          )}
         </div>
       </div>
     </header>

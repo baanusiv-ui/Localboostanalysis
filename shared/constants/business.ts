@@ -18,7 +18,7 @@ export const APPROVED_MODULES = [
   { id: 'sales-intelligence', number: 2, name: 'Sales Intelligence', status: 'scaffolded' },
   { id: 'finance-intelligence', number: 3, name: 'Finance Intelligence', status: 'scaffolded' },
   { id: 'inventory-intelligence', number: 4, name: 'Inventory Intelligence', status: 'scaffolded' },
-  { id: 'recipe-sop-intelligence', number: 5, name: 'Recipe & SOP Intelligence', status: 'scaffolded' },
+  { id: 'recipe-sop-intelligence', number: 5, name: 'Recipe Intelligence', status: 'scaffolded' },
   { id: 'staff-operations', number: 6, name: 'Staff & Operations', status: 'scaffolded' },
   { id: 'customer-intelligence', number: 7, name: 'Customer Intelligence', status: 'scaffolded' },
   { id: 'marketing-intelligence', number: 8, name: 'Marketing Intelligence', status: 'scaffolded' },

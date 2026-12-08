@@ -2,7 +2,6 @@ import { Router } from 'express';
 import { resolveIstDateRange } from '../../../shared/utils/dateRange.js';
 import { checkAiRouterReadiness } from '../../integrations/aiRouter.js';
 import { checkPosAdapterReadiness } from '../../integrations/posAdapter.js';
-import { checkSopAdapterReadiness } from '../../integrations/sopAdapter.js';
 import { requireOwnerAuth } from '../../middleware/auth.js';
 
 export const operationsRouter = Router();
@@ -25,20 +24,15 @@ operationsRouter.get('/intelligence/recipes-sop', (req, res) => {
     return;
   }
 
-  const sop = checkSopAdapterReadiness();
   const pos = checkPosAdapterReadiness();
 
   res.status(200).json({
     range: resolvedRange,
     orgId: req.owner?.orgId,
     outletId: req.owner?.outletId,
-    dataState: sop.status === 'connected' ? 'ready' : 'disconnected',
-    sources: { sop, pos },
+    dataState: pos.status === 'connected' ? 'ready' : 'disconnected',
+    sources: { pos },
     recipes: [],
-    sopCompliancePercent: null,
-    checklists: [],
-    foodSafetyAlerts: [],
-    deviations: [],
     correlationId: req.correlationId,
   });
 });

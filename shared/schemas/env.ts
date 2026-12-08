@@ -17,6 +17,8 @@ export const serverEnvSchema = z.object({
   AIROUTER_API_KEY: z.string().optional().default(''),
   AIROUTER_BASE_URL: z.string().optional().default(''),
   AIROUTER_MODEL: z.string().optional().default('paanagam-default'),
+  GEMINI_API_KEY: z.string().optional().default(''),
+  GEMINI_MODEL: z.string().optional().default('gemini-4-hydrogen'),
   MAKE_EU2_WEBHOOK_URL: z.string().optional().default(''),
   MAKE_EU2_API_KEY: z.string().optional().default(''),
   META_BUSINESS_ID: z.string().optional().default('1220162205109484'),

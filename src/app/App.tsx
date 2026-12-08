@@ -1,6 +1,7 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { onAuthStateChanged } from 'firebase/auth';
 import { AnalyticsDashboard } from '../components/AnalyticsDashboard';
-import { MetaMarketingDashboard } from '../components/MetaMarketingDashboard';
+import { OwnerLogin } from '../components/OwnerLogin';
 import {
   Activity,
   IndianRupee,
@@ -21,6 +22,20 @@ import { useFoundationStatus } from '../hooks/useFoundationStatus';
 import type { DateRangePreset, InterfaceLanguage } from '../i18n/translations';
 import { MODULE_NAMES_TA, TRANSLATIONS } from '../i18n/translations';
 import { FRONTEND_MODULE_BOUNDARIES } from '../modules';
+import { fetchAuthenticatedModule } from '../services/apiClient';
+import { getFirebaseClientAuth } from '../services/firebaseClient';
+
+interface LiveIntegrationItem {
+  id: string;
+  name: string;
+  configured: boolean;
+  status: 'connected' | 'degraded' | 'not_configured' | 'disconnected' | 'checking' | 'on_hold' | 'excluded';
+  lastVerifiedAt: string;
+  lastSyncedAt: string | null;
+  latencyMs: number | null;
+  diagnostic: string;
+  recommendedAction: string | null;
+}
 
 const CONNECTIONS_LIST = [
   { id: 'firebase', name: 'Firebase (Auth & Firestore)', note: 'Owner authentication & persistence' },
@@ -41,9 +56,71 @@ export function App() {
   const [activeModule, setActiveModule] = useState<ModuleId>('executive-dashboard');
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [ownerToken, setOwnerToken] = useState<string | null>(null);
+  const [authChecked, setAuthChecked] = useState(false);
+  const [liveIntegrations, setLiveIntegrations] = useState<LiveIntegrationItem[] | null>(null);
+  const [refreshingIntegrations, setRefreshingIntegrations] = useState(false);
+
+  const firebaseAuth = getFirebaseClientAuth();
+
+  async function refreshIntegrationStatuses(token: string) {
+    setRefreshingIntegrations(true);
+    try {
+      const res = await fetchAuthenticatedModule<{ integrations: LiveIntegrationItem[] }>(
+        '/api/v1/intelligence/integrations/status',
+        token,
+      );
+      setLiveIntegrations(res.integrations);
+    } catch {
+      setLiveIntegrations(null);
+    } finally {
+      setRefreshingIntegrations(false);
+    }
+  }
+
+  useEffect(() => {
+    if (ownerToken && activeModule === 'settings-connections') {
+      void refreshIntegrationStatuses(ownerToken);
+    }
+  }, [ownerToken, activeModule]);
+
+  useEffect(() => {
+    if (!firebaseAuth) {
+      setAuthChecked(true);
+      return;
+    }
+    const unsub = onAuthStateChanged(firebaseAuth, async (user) => {
+      if (user) {
+        const token = await user.getIdToken();
+        setOwnerToken(token);
+      } else {
+        setOwnerToken(null);
+      }
+      setAuthChecked(true);
+    });
+    return () => unsub();
+  }, [firebaseAuth]);
 
   const { health, readiness, error, loading } = useFoundationStatus();
   const t = TRANSLATIONS[language];
+
+  if (firebaseAuth && !authChecked) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-paanagam-50 text-sm text-stone-600">
+        Verifying owner session...
+      </div>
+    );
+  }
+
+  if (firebaseAuth && !ownerToken) {
+    return (
+      <OwnerLogin
+        onLoginSuccess={(token) => {
+          setOwnerToken(token);
+        }}
+      />
+    );
+  }
 
   const currentMod =
     FRONTEND_MODULE_BOUNDARIES.find((m) => m.id === activeModule) ??
@@ -86,10 +163,8 @@ export function App() {
             <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-900">
               <span>
                 {error
-                  ? 'Backend API is currently unreachable. Check the configured API endpoint and retry.'
-                  : readiness?.dependencies.firebaseAdmin.status === 'connected'
-                    ? (language === 'ta' ? 'Firebase இணைக்கப்பட்டுள்ளது. சில விருப்ப இணைப்புகள் நிலுவையில் உள்ளன.' : 'Firebase is connected. Some optional integrations are not configured.')
-                    : t.disconnectedNotice}
+                  ? 'Backend API is currently unreachable. Start the server on port 4000 and retry.'
+                  : t.disconnectedNotice}
               </span>
               <button
                 type="button"
@@ -106,7 +181,7 @@ export function App() {
             title={moduleTitle}
             subtitle={t.subtitle}
             statusTone={readiness?.status === 'ready' ? 'healthy' : 'neutral'}
-            statusLabel={readiness?.status === 'ready' ? 'Connected' : apiHealthy ? 'API online — partial readiness' : 'Disconnected'}
+            statusLabel={readiness?.status === 'ready' ? 'Connected' : 'Disconnected'}
             lastSyncedAt={null}
           />
 
@@ -188,24 +263,67 @@ export function App() {
             </div>
           )}
 
-          {activeModule === 'marketing-intelligence' && <MetaMarketingDashboard language={language} dateRange={dateRange} />}
-
           {activeModule === 'digital-growth-intelligence' && <AnalyticsDashboard />}
 
           {activeModule === 'settings-connections' && (
-            <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-              {CONNECTIONS_LIST.map((conn) => (
-                <div key={conn.id} className="rounded-xl border border-paanagam-200 bg-white p-4 shadow-sm">
-                  <div className="flex items-start justify-between gap-2">
-                    <div>
-                      <h3 className="text-sm font-semibold text-paanagam-900">{conn.name}</h3>
-                      <p className="mt-0.5 text-xs text-stone-500">{conn.note}</p>
+            <section className="space-y-4">
+              <div className="flex items-center justify-between">
+                <p className="text-xs text-stone-500">
+                  Live owner-authenticated integration verification (Asia/Kolkata)
+                </p>
+                {ownerToken && (
+                  <button
+                    type="button"
+                    onClick={() => void refreshIntegrationStatuses(ownerToken)}
+                    disabled={refreshingIntegrations}
+                    className="inline-flex items-center gap-1.5 rounded-md border border-paanagam-300 bg-white px-3 py-1.5 text-xs font-medium text-paanagam-900 hover:bg-paanagam-100 disabled:opacity-50"
+                  >
+                    <RefreshCw className={`h-3.5 w-3.5 ${refreshingIntegrations ? 'animate-spin' : ''}`} />
+                    {refreshingIntegrations ? 'Refreshing...' : 'Refresh All'}
+                  </button>
+                )}
+              </div>
+
+              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                {(liveIntegrations ?? CONNECTIONS_LIST.map((c) => ({
+                  id: c.id,
+                  name: c.name,
+                  configured: false,
+                  status: 'checking' as const,
+                  lastVerifiedAt: '',
+                  lastSyncedAt: null,
+                  latencyMs: null,
+                  diagnostic: c.note,
+                  recommendedAction: null,
+                }))).map((conn) => {
+                  const tone =
+                    conn.status === 'connected'
+                      ? 'healthy'
+                      : conn.status === 'degraded' || conn.status === 'on_hold'
+                        ? 'warning'
+                        : conn.status === 'disconnected'
+                          ? 'critical'
+                          : 'neutral';
+
+                  return (
+                    <div key={conn.id} className="rounded-xl border border-paanagam-200 bg-white p-4 shadow-sm">
+                      <div className="flex items-start justify-between gap-2">
+                        <div>
+                          <h3 className="text-sm font-semibold text-paanagam-900">{conn.name}</h3>
+                          <p className="mt-0.5 text-xs text-stone-500">{conn.diagnostic}</p>
+                        </div>
+                        <StatusBadge tone={tone} label={conn.status.replace('_', ' ')} />
+                      </div>
+                      <p className="mt-3 text-xs text-stone-500">
+                        Last verified: {conn.lastVerifiedAt ? new Date(conn.lastVerifiedAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }) : 'Pending'}
+                      </p>
+                      {conn.recommendedAction && (
+                        <p className="mt-1 text-xs text-amber-800">{conn.recommendedAction}</p>
+                      )}
                     </div>
-                    <StatusBadge tone="neutral" label={conn.id === 'website' ? 'Excluded' : conn.id === 'whatsapp' ? 'On hold' : conn.id === 'meta' ? 'Check Marketing Intelligence' : conn.id === 'firebase' && readiness?.dependencies.firebaseAdmin.status === 'connected' ? 'Connected' : 'Not verified'} />
-                  </div>
-                  <p className="mt-3 text-xs text-stone-500">Last sync: Not yet verified</p>
-                </div>
-              ))}
+                  );
+                })}
+              </div>
             </section>
           )}
 
@@ -219,7 +337,6 @@ export function App() {
             'customer-intelligence',
             'settings-connections',
             'digital-growth-intelligence',
-            'marketing-intelligence',
           ].includes(activeModule) && (
             <div className="grid gap-5 lg:grid-cols-2">
               <ChartContainer title={`${moduleTitle} — Overview`} subtitle={`Range: ${dateRange}`} state={cardState} emptyMessage={t.awaitingPipeline} />

@@ -6,7 +6,7 @@ import { salesSummarySchema } from '../../../shared/schemas/firestore.js';
 import { resolveIstDateRange } from '../../../shared/utils/dateRange.js';
 import { checkAiRouterReadiness } from '../../integrations/aiRouter.js';
 import { getFirestoreDb } from '../../integrations/firebaseAdmin.js';
-import { checkPosAdapterReadiness } from '../../integrations/posAdapter.js';
+import { checkPosAdapterReadiness, fetchPosSales } from '../../integrations/posAdapter.js';
 import { checkWebsiteAdapterReadiness } from '../../integrations/websiteAdapter.js';
 import { requireOwnerAuth } from '../../middleware/auth.js';
 import { OutletScopedRepository } from '../../repositories/baseRepository.js';
@@ -41,7 +41,15 @@ intelligenceRouter.get('/intelligence/executive', async (req, res) => {
   let kpis = null;
   let dataState: 'ready' | 'disconnected' | 'insufficient_data' = 'disconnected';
 
-  if (getFirestoreDb() && orgId && outletId) {
+  if (pos.configured) {
+    const posRes = await fetchPosSales(resolvedRange.fromDate, resolvedRange.toDate).catch(() => null);
+    if (posRes?.ok && posRes.data) {
+      dataState = 'ready';
+      kpis = posRes.data;
+    }
+  }
+
+  if (!kpis && getFirestoreDb() && orgId && outletId) {
     const summary = await salesRepo.getById(orgId, outletId, resolvedRange.toDate);
     if (summary) {
       kpis = calculateCanonicalKpis({
