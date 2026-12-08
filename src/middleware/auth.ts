@@ -257,6 +257,18 @@ function extractAssignedOutletsFromMemberDoc(member: Record<string, any> | undef
   return [];
 }
 
+export function matchesVerifiedMemberIdentity(
+  member: Record<string, unknown>,
+  uid: string,
+  verifiedEmail: string
+): boolean {
+  if (!uid) return false;
+  if (member.status === 'active' || member.status === 'suspended') return member.userUid === uid;
+  if (member.status !== 'invited') return false;
+  return Boolean(verifiedEmail.trim()) &&
+    String(member.email || '').trim().toLowerCase() === verifiedEmail.trim().toLowerCase();
+}
+
 export async function resolveVerifiedMemberFromBackend(params: {
   uid: string;
   email: string;
@@ -305,11 +317,27 @@ export async function resolveVerifiedMemberFromBackend(params: {
         if (params.requestedOrganisationId && Number(data.organisationId) !== params.requestedOrganisationId) {
           return false;
         }
-        return data.status === 'active' || data.status === 'invited' || data.status === 'suspended';
+        return matchesVerifiedMemberIdentity(data, params.uid, params.email);
       });
 
     if (matched) {
-      const m = matched.data;
+      let m = matched.data;
+      if (m.status === 'invited') {
+        // Re-read and bind the invitation atomically; do not rebind active identities by email.
+        const activated = await db.runTransaction(async tx => {
+          const snap = await tx.get(matched.docRef);
+          const current = snap.data() as Record<string, any> | undefined;
+          if (!current || !matchesVerifiedMemberIdentity(current, params.uid, params.email)) return null;
+          if (params.requestedOrganisationId && Number(current.organisationId) !== params.requestedOrganisationId) return null;
+          if (current.status === 'active' && current.userUid === params.uid) return current;
+          if (current.status !== 'invited') return null;
+          const patch = { userUid: params.uid, status: 'active', activatedAt: new Date().toISOString() };
+          tx.update(matched.docRef, patch);
+          return { ...current, ...patch };
+        });
+        if (!activated) return null;
+        m = activated;
+      }
       if (m.status === 'suspended') {
         return {
           organisationId: Number(m.organisationId),
@@ -320,15 +348,6 @@ export async function resolveVerifiedMemberFromBackend(params: {
           memberId: Number(m.id),
           ownerUid: String(m.ownerUid || ''),
         };
-      }
-
-      // First-login invitation activation preserving the exact backend-assigned role & outlets
-      if (m.status === 'invited' && String(m.email || '').toLowerCase() === params.email.toLowerCase()) {
-        await matched.docRef.update({
-          userUid: params.uid,
-          status: 'active',
-          activatedAt: new Date().toISOString(),
-        });
       }
 
       const orgId = Number(m.organisationId);
@@ -379,10 +398,11 @@ export async function resolveVerifiedMemberFromBackend(params: {
             params.idToken
           )
         );
+        // A REST fallback cannot activate an invitation. Only already bound identities qualify.
         const match = members.find(
-          (m) =>
-            m.userUid === params.uid ||
-            (params.email && String(m.email || '').trim().toLowerCase() === params.email.toLowerCase())
+          (m) => m.userUid === params.uid &&
+            Number(m.organisationId) === targetOrgId &&
+            (m.status === 'active' || m.status === 'suspended')
         );
         if (match) {
           const assigned = extractAssignedOutletsFromMemberDoc(match);
@@ -391,7 +411,7 @@ export async function resolveVerifiedMemberFromBackend(params: {
             role: normalizePbosRole(match.role),
             assignedOutletIds: assigned,
             authorizedOutletIds: assigned.length > 0 ? assigned : [DEFAULT_PBOS_OUTLET_ID],
-            status: (match.status as 'active' | 'invited' | 'suspended') || 'active',
+            status: match.status === 'suspended' ? 'suspended' : 'active',
             memberId: Number(match.id),
             ownerUid: String(match.ownerUid || ''),
           };
@@ -544,7 +564,7 @@ export const requireAuth = async (
         idToken: token,
       });
 
-      if (memberCtx?.status === 'suspended') {
+      if (memberCtx && memberCtx.status !== 'active') {
         return res.status(403).json({
           error: 'Access denied: Your workspace membership has been suspended.',
           code: 'WORKSPACE_MEMBERSHIP_REQUIRED',
