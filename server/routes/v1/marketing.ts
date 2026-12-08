@@ -4,7 +4,7 @@ import { resolveIstDateRange } from '../../../shared/utils/dateRange.js';
 import { checkAiRouterReadiness } from '../../integrations/aiRouter.js';
 import { checkGa4Readiness } from '../../integrations/ga4.js';
 import { checkGoogleBusinessReadiness } from '../../integrations/googleBusiness.js';
-import { checkMetaReadiness } from '../../integrations/meta.js';
+import { checkMetaReadiness, fetchMetaSocial } from '../../integrations/meta.js';
 import { checkWebsiteAdapterReadiness } from '../../integrations/websiteAdapter.js';
 import { checkWhatsAppReadiness } from '../../integrations/whatsapp.js';
 import { requireOwnerAuth } from '../../middleware/auth.js';
@@ -14,7 +14,7 @@ export const marketingRouter = Router();
 marketingRouter.use('/intelligence/marketing', requireOwnerAuth);
 marketingRouter.use('/intelligence/competitors', requireOwnerAuth);
 
-marketingRouter.get('/intelligence/marketing', (req, res) => {
+marketingRouter.get('/intelligence/marketing', async (req, res) => {
   let resolvedRange;
   try {
     resolvedRange = resolveIstDateRange(req.query);
@@ -29,7 +29,11 @@ marketingRouter.get('/intelligence/marketing', (req, res) => {
     return;
   }
 
-  const meta = checkMetaReadiness();
+  const social = await fetchMetaSocial(resolvedRange);
+  const baseMeta = checkMetaReadiness();
+  const meta = social.facebook.status.status === 'connected' && social.instagram.status.status === 'connected'
+    ? { status: 'connected' as const, configured: true, details: 'Facebook and Instagram API reads succeeded.' }
+    : baseMeta;
   const ga4 = checkGa4Readiness();
   const website = checkWebsiteAdapterReadiness();
   const whatsapp = checkWhatsAppReadiness();
@@ -42,6 +46,7 @@ marketingRouter.get('/intelligence/marketing', (req, res) => {
     dataState: meta.status === 'connected' ? 'ready' : 'disconnected',
     openingCountdownDays: daysUntilOpeningIst(),
     sources: { meta, ga4, website, whatsapp, aiRouter },
+    social,
     overview: {
       totalReach: null,
       engagementRatePercent: null,
