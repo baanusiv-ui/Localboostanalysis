@@ -1,0 +1,25 @@
+# Keep the full default ruleset. Only exact reviewed non-secret strings in the named files are excluded.
+# Real Firebase client API keys remain flagged until cloud API restrictions are verified.
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Reviewed non-secret storage identifier or idempotency test fixture"
+condition = "AND"
+regexTarget = "secret"
+paths = ['''(?:^|/)tests/original-pos/src/lib/intelligenceConnection\.ts$''']
+regexes = ['''^paanagam_pos_instance_id_v2$''']
+
+[[allowlists]]
+description = "Reviewed non-secret storage identifier or idempotency test fixture"
+condition = "AND"
+regexTarget = "secret"
+paths = ['''(?:^|/)tests/complete-audit-rectification\.test\.ts$''']
+regexes = ['''^idem-pay-synthetic-01$''', '''^idem-pay-uncertain-02$''', '''^idem-consent-01$''']
+
+[[allowlists]]
+description = "Reviewed non-secret storage identifier or idempotency test fixture"
+condition = "AND"
+regexTarget = "secret"
+paths = ['''(?:^|/)tests/ecosystem-federation\.test\.ts$''']
+regexes = ['''^idem_pos_receipt_9001$''']
