@@ -1,3 +1,4 @@
+import { MetaOrganicInsightsPanel } from './components/modules/MetaOrganicInsightsPanel';
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { onIdTokenChanged, signOut, type User } from 'firebase/auth';
 import {
@@ -966,6 +967,7 @@ function AuthenticatedApp() {
       case 'marketing:meta_social':
         return (
           <div className="space-y-6">
+            {role === 'owner' && <MetaOrganicInsightsPanel key={`${me?.user.uid}:${me?.organisation.id}:${restaurantId}`} restaurantId={restaurantId} />}
             <SocialIntelligenceView
               workspace={workspace}
               userRole={legacyRole}
