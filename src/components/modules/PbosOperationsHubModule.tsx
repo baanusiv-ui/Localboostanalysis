@@ -731,51 +731,70 @@ export function PbosOperationsHubModule({
             </div>
           )}
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {inventory.map((batch) => (
-              <div
-                key={batch.ingredientCode}
-                className="p-4 rounded-lg border border-[#E8DEC8] dark:border-[#3E2B21] bg-[#FFF8E7]/50 dark:bg-[#1B120E] space-y-2.5"
+          {inventory.length === 0 ? (
+            <div className="rounded-lg border border-dashed border-[#E8DEC8] dark:border-[#3E2B21] bg-[#FFF8E7]/40 dark:bg-[#1B120E] p-6 text-center space-y-3">
+              <p className="text-sm font-medium text-[#3E2723] dark:text-[#FFF8E7]">
+                No FIFO inventory batches recorded for this outlet yet.
+              </p>
+              <p className="text-xs text-[#6B5142] dark:text-[#D4C2AD] max-w-md mx-auto">
+                Record your first purchase lot or import outlet inventory to track FIFO expiry dates, safety reorder alerts, and live website stock sync.
+              </p>
+              <button
+                type="button"
+                onClick={() => void loadModeData()}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border border-[#E8DEC8] dark:border-[#3E2B21] text-[#3E2723] dark:text-[#FFF8E7] cursor-pointer"
               >
-                <div className="flex items-start justify-between gap-2">
-                  <div>
-                    <p className="text-xs font-semibold text-[#3E2723] dark:text-[#FFF8E7]">
-                      {batch.ingredientName}
-                    </p>
-                    <p className="text-[11px] text-[#6B5142] dark:text-[#D4C2AD] font-mono">
-                      {batch.ingredientCode} · Reorder &le; {batch.reorderThreshold} {batch.unit} · Safety &le;{' '}
-                      {batch.safetyThreshold ?? Math.round(batch.reorderThreshold * 1.25 * 100) / 100}{' '}
-                      {batch.unit}
-                    </p>
+                <RefreshCw className="w-3.5 h-3.5" />
+                Refresh Inventory
+              </button>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {inventory.map((batch) => (
+                <div
+                  key={batch.ingredientCode}
+                  className="p-4 rounded-lg border border-[#E8DEC8] dark:border-[#3E2B21] bg-[#FFF8E7]/50 dark:bg-[#1B120E] space-y-2.5"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <p className="text-xs font-semibold text-[#3E2723] dark:text-[#FFF8E7]">
+                        {batch.ingredientName}
+                      </p>
+                      <p className="text-[11px] text-[#6B5142] dark:text-[#D4C2AD] font-mono">
+                        {batch.ingredientCode} · Reorder &le; {batch.reorderThreshold} {batch.unit} · Safety &le;{' '}
+                        {batch.safetyThreshold ?? Math.round(batch.reorderThreshold * 1.25 * 100) / 100}{' '}
+                        {batch.unit}
+                      </p>
+                    </div>
+                    <span className="text-sm font-bold font-mono text-[#3478C9]">
+                      {batch.totalQuantity} {batch.unit}
+                    </span>
                   </div>
-                  <span className="text-sm font-bold font-mono text-[#3478C9]">
-                    {batch.totalQuantity} {batch.unit}
-                  </span>
+                  <div className="text-[11px] text-[#6B5142] dark:text-[#D4C2AD]">
+                    Active FIFO Lots: {(Array.isArray(batch.lots) ? batch.lots : []).map((l: any) => `${l.lotId} (${l.quantity}${batch.unit}, exp ${l.expiryDate})`).join(' · ') || 'None'}
+                  </div>
+                  <div className="flex items-center gap-2 pt-1">
+                    <button
+                      type="button"
+                      disabled={submitting}
+                      onClick={() => handleAdjustInventory(batch.ingredientCode, 5)}
+                      className="px-2.5 py-1.5 text-[11px] font-medium rounded-lg bg-[#26966C] text-white cursor-pointer"
+                    >
+                      +5 {batch.unit} Purchase Lot
+                    </button>
+                    <button
+                      type="button"
+                      disabled={submitting || batch.totalQuantity <= 0}
+                      onClick={() => handleAdjustInventory(batch.ingredientCode, -2)}
+                      className="px-2.5 py-1.5 text-[11px] font-medium rounded-lg border border-[#E8DEC8] dark:border-[#3E2B21] cursor-pointer disabled:opacity-40"
+                    >
+                      -2 {batch.unit} FIFO Usage
+                    </button>
+                  </div>
                 </div>
-                <div className="text-[11px] text-[#6B5142] dark:text-[#D4C2AD]">
-                  Active FIFO Lots: {batch.lots.map((l: any) => `${l.lotId} (${l.quantity}${batch.unit}, exp ${l.expiryDate})`).join(' · ') || 'None'}
-                </div>
-                <div className="flex items-center gap-2 pt-1">
-                  <button
-                    type="button"
-                    disabled={submitting}
-                    onClick={() => handleAdjustInventory(batch.ingredientCode, 5)}
-                    className="px-2.5 py-1.5 text-[11px] font-medium rounded-lg bg-[#26966C] text-white cursor-pointer"
-                  >
-                    +5 {batch.unit} Purchase Lot
-                  </button>
-                  <button
-                    type="button"
-                    disabled={submitting || batch.totalQuantity <= 0}
-                    onClick={() => handleAdjustInventory(batch.ingredientCode, -2)}
-                    className="px-2.5 py-1.5 text-[11px] font-medium rounded-lg border border-[#E8DEC8] dark:border-[#3E2B21] cursor-pointer disabled:opacity-40"
-                  >
-                    -2 {batch.unit} FIFO Usage
-                  </button>
-                </div>
-              </div>
-            ))}
-          </div>
+              ))}
+            </div>
+          )}
         </div>
       )}
 

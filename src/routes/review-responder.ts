@@ -20,6 +20,7 @@ import {
   type IncomingExternalReview,
   type ReviewResponderSource,
 } from '../services/review-responder-service.ts';
+import { auditLoggingService } from '../services/audit-logging-service.ts';
 
 export const reviewResponderRouter = Router();
 
@@ -253,8 +254,40 @@ reviewResponderRouter.post(
         idToken: verified.idToken,
       });
 
+      await auditLoggingService.logContentApproval({
+        organisationId: req.organisationId ?? null,
+        restaurantId: verified.restaurantId,
+        ownerUid: verified.ownerUid,
+        actorUid: verified.ownerUid,
+        actorEmail: verified.ownerEmail || null,
+        decision: 'approved',
+        entityType: 'review_reply_draft',
+        entityId: replyId,
+        targetLabel: `Review Reply Draft #${replyId}`,
+        outcome: 'success',
+        reason: 'Owner approved review reply draft.',
+        idToken: verified.idToken,
+      });
+
       res.json(updated);
     } catch (error: any) {
+      if (req.user?.uid) {
+        void auditLoggingService
+          .logContentApproval({
+            organisationId: req.organisationId ?? null,
+            restaurantId: Number(req.params.restaurantId) || null,
+            ownerUid: req.user.uid,
+            actorUid: req.user.uid,
+            actorEmail: req.user.email || null,
+            decision: 'approved',
+            entityType: 'review_reply_draft',
+            entityId: String(req.params.replyId || 'unknown'),
+            outcome: 'failure',
+            reason: error?.message || 'Failed to approve reply draft.',
+            idToken: req.idToken,
+          })
+          .catch(() => {});
+      }
       res.status(error?.status || 500).json({
         error: error?.message || 'Failed to approve reply draft.',
       });
@@ -322,6 +355,21 @@ reviewResponderRouter.post(
       const updated = await rejectReviewResponderReply({
         restaurantId: verified.restaurantId,
         replyId,
+        reason: reason || 'Rejected by owner',
+        idToken: verified.idToken,
+      });
+
+      await auditLoggingService.logContentApproval({
+        organisationId: req.organisationId ?? null,
+        restaurantId: verified.restaurantId,
+        ownerUid: verified.ownerUid,
+        actorUid: verified.ownerUid,
+        actorEmail: verified.ownerEmail || null,
+        decision: 'rejected',
+        entityType: 'review_reply_draft',
+        entityId: replyId,
+        targetLabel: `Review Reply Draft #${replyId}`,
+        outcome: 'blocked',
         reason: reason || 'Rejected by owner',
         idToken: verified.idToken,
       });

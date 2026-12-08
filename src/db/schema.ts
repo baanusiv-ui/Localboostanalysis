@@ -849,19 +849,31 @@ export const auditLogs = pgTable(
   'audit_logs',
   {
     id: serial('id').primaryKey(),
-    organisationId: integer('organisation_id')
-      .references(() => organisations.id, { onDelete: 'cascade' })
-      .notNull(),
+    organisationId: integer('organisation_id').references(() => organisations.id, {
+      onDelete: 'set null',
+    }),
+    tenantOrgRef: text('tenant_org_ref').notNull().default(''),
     restaurantId: integer('restaurant_id'),
+    tenantRestaurantRef: text('tenant_restaurant_ref').notNull().default(''),
     ownerUid: text('owner_uid').notNull().default(''),
     actorUid: text('actor_uid').notNull(),
+    actorType: text('actor_type').notNull().default('user'), // 'user' | 'agent' | 'system'
+    actorEmail: text('actor_email'),
+    category: text('category').notNull().default('general'), // 'content_approval' | 'ai_generation' | 'publishing_attempt' | 'governance' | 'general'
     action: text('action').notNull(),
     entityType: text('entity_type').notNull(),
     entityId: text('entity_id').notNull(),
+    targetLabel: text('target_label'),
+    outcome: text('outcome').notNull().default('success'), // 'success' | 'failure' | 'denied' | 'blocked' | 'queued' | 'pending'
+    outcomeReason: text('outcome_reason'),
     metadata: jsonb('metadata').$type<Record<string, unknown>>().notNull().default({}),
-    createdAt: timestamp('created_at').defaultNow().notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
   },
-  (table) => [index('audit_logs_org_created_idx').on(table.organisationId, table.createdAt)]
+  (table) => [
+    index('audit_logs_org_created_idx').on(table.organisationId, table.createdAt),
+    index('audit_logs_owner_category_created_idx').on(table.ownerUid, table.category, table.createdAt),
+    index('audit_logs_tenant_created_idx').on(table.tenantOrgRef, table.createdAt),
+  ]
 );
 
 // =============================================================================

@@ -1,7 +1,511 @@
 {
-  "reports": [],
+  "reports": [
+    {
+      "id": "rep_1796375538832_1b548626",
+      "restaurantId": 999001,
+      "module": "executive",
+      "createdAt": "2026-12-04T09:12:18.832Z",
+      "scheduleCadence": null,
+      "periodKey": null,
+      "dataFingerprint": "cbae393671962bd9237570b9",
+      "result": {
+        "analysis_date": "2026-12-04T09:12:17.627Z",
+        "period": "2026-11-28 to 2026-12-04 (7d)",
+        "data_sources": [],
+        "data_quality": {
+          "status": "limited",
+          "missing_data": [
+            "Google Analytics 4 (not connected)",
+            "Google Business Profile (not connected)",
+            "Meta (Facebook & Instagram) (not connected)",
+            "Customer Reviews (not connected)",
+            "Paanagam Intelligence Internal & POS (not connected)",
+            "Verified Competitors (not connected)",
+            "Google Search Console (keyword rankings/impressions require separate integration)",
+            "Verified POS sales & menu velocity summaries"
+          ],
+          "freshness": "No external analytics sources connected yet; connect GA4, GBP, Meta, or sync Reviews/POS."
+        },
+        "executive_summary": "No external analytics channels are connected yet; zero metrics were fabricated.",
+        "key_findings": [
+          "0 of 6 data sources are currently connected."
+        ],
+        "growth_opportunities": [
+          "Connect GA4 and Google Business Profile to unlock verified metrics."
+        ],
+        "risks": [
+          "Visibility blind spot without connected channels."
+        ],
+        "recommendations": [
+          {
+            "id": "rec_2e51e3a6bf",
+            "priority": "high",
+            "category": "Data Connections",
+            "finding": "All 6 analytics sources are disconnected",
+            "evidence": "connectedSourcesCount=0 out of 6 requested sources",
+            "recommended_action": "Connect GA4 Property ID and authorize Google Business Profile & Meta OAuth",
+            "expected_impact": "Enable verified cross-channel intelligence",
+            "confidence": "high"
+          }
+        ],
+        "forecast": {
+          "available": false,
+          "assumptions": [
+            "At least 14 days of verified historical metrics required"
+          ],
+          "prediction": "Unavailable due to missing connected data."
+        }
+      },
+      "execution": {
+        "requestId": "gda_2d24757ff55d",
+        "model": "gemini-3.1-flash-lite",
+        "fallbackUsed": true,
+        "fallbackReason": "HTTP 429 RESOURCE_EXHAUSTED",
+        "attemptCount": 4,
+        "cached": false,
+        "durationMs": 1203,
+        "promptTokens": 320,
+        "completionTokens": 180,
+        "totalTokens": 500,
+        "estimatedCostUsd": 0.000104,
+        "module": "executive",
+        "scheduleCadence": null,
+        "periodKey": null
+      }
+    },
+    {
+      "id": "rep_1796375491783_7f8b3df8",
+      "restaurantId": 999001,
+      "module": "executive",
+      "createdAt": "2026-12-04T09:11:31.783Z",
+      "scheduleCadence": null,
+      "periodKey": null,
+      "dataFingerprint": "cbae393671962bd9237570b9",
+      "result": {
+        "analysis_date": "2026-12-04T09:11:30.577Z",
+        "period": "2026-11-28 to 2026-12-04 (7d)",
+        "data_sources": [],
+        "data_quality": {
+          "status": "limited",
+          "missing_data": [
+            "Google Analytics 4 (not connected)",
+            "Google Business Profile (not connected)",
+            "Meta (Facebook & Instagram) (not connected)",
+            "Customer Reviews (not connected)",
+            "Paanagam Intelligence Internal & POS (not connected)",
+            "Verified Competitors (not connected)",
+            "Google Search Console (keyword rankings/impressions require separate integration)",
+            "Verified POS sales & menu velocity summaries"
+          ],
+          "freshness": "No external analytics sources connected yet; connect GA4, GBP, Meta, or sync Reviews/POS."
+        },
+        "executive_summary": "No external analytics channels are connected yet; zero metrics were fabricated.",
+        "key_findings": [
+          "0 of 6 data sources are currently connected."
+        ],
+        "growth_opportunities": [
+          "Connect GA4 and Google Business Profile to unlock verified metrics."
+        ],
+        "risks": [
+          "Visibility blind spot without connected channels."
+        ],
+        "recommendations": [
+          {
+            "id": "rec_dfabcf1cf6",
+            "priority": "high",
+            "category": "Data Connections",
+            "finding": "All 6 analytics sources are disconnected",
+            "evidence": "connectedSourcesCount=0 out of 6 requested sources",
+            "recommended_action": "Connect GA4 Property ID and authorize Google Business Profile & Meta OAuth",
+            "expected_impact": "Enable verified cross-channel intelligence",
+            "confidence": "high"
+          }
+        ],
+        "forecast": {
+          "available": false,
+          "assumptions": [
+            "At least 14 days of verified historical metrics required"
+          ],
+          "prediction": "Unavailable due to missing connected data."
+        }
+      },
+      "execution": {
+        "requestId": "gda_bea071a63e0d",
+        "model": "gemini-3.1-flash-lite",
+        "fallbackUsed": true,
+        "fallbackReason": "HTTP 429 RESOURCE_EXHAUSTED",
+        "attemptCount": 4,
+        "cached": false,
+        "durationMs": 1204,
+        "promptTokens": 320,
+        "completionTokens": 180,
+        "totalTokens": 500,
+        "estimatedCostUsd": 0.000104,
+        "module": "executive",
+        "scheduleCadence": null,
+        "periodKey": null
+      }
+    },
+    {
+      "id": "rep_1796375259060_a542ee7b",
+      "restaurantId": 999001,
+      "module": "executive",
+      "createdAt": "2026-12-04T09:07:39.060Z",
+      "scheduleCadence": null,
+      "periodKey": null,
+      "dataFingerprint": "cbae393671962bd9237570b9",
+      "result": {
+        "analysis_date": "2026-12-04T09:07:37.855Z",
+        "period": "2026-11-28 to 2026-12-04 (7d)",
+        "data_sources": [],
+        "data_quality": {
+          "status": "limited",
+          "missing_data": [
+            "Google Analytics 4 (not connected)",
+            "Google Business Profile (not connected)",
+            "Meta (Facebook & Instagram) (not connected)",
+            "Customer Reviews (not connected)",
+            "Paanagam Intelligence Internal & POS (not connected)",
+            "Verified Competitors (not connected)",
+            "Google Search Console (keyword rankings/impressions require separate integration)",
+            "Verified POS sales & menu velocity summaries"
+          ],
+          "freshness": "No external analytics sources connected yet; connect GA4, GBP, Meta, or sync Reviews/POS."
+        },
+        "executive_summary": "No external analytics channels are connected yet; zero metrics were fabricated.",
+        "key_findings": [
+          "0 of 6 data sources are currently connected."
+        ],
+        "growth_opportunities": [
+          "Connect GA4 and Google Business Profile to unlock verified metrics."
+        ],
+        "risks": [
+          "Visibility blind spot without connected channels."
+        ],
+        "recommendations": [
+          {
+            "id": "rec_bf586a6465",
+            "priority": "high",
+            "category": "Data Connections",
+            "finding": "All 6 analytics sources are disconnected",
+            "evidence": "connectedSourcesCount=0 out of 6 requested sources",
+            "recommended_action": "Connect GA4 Property ID and authorize Google Business Profile & Meta OAuth",
+            "expected_impact": "Enable verified cross-channel intelligence",
+            "confidence": "high"
+          }
+        ],
+        "forecast": {
+          "available": false,
+          "assumptions": [
+            "At least 14 days of verified historical metrics required"
+          ],
+          "prediction": "Unavailable due to missing connected data."
+        }
+      },
+      "execution": {
+        "requestId": "gda_f1210d38c5f9",
+        "model": "gemini-3.1-flash-lite",
+        "fallbackUsed": true,
+        "fallbackReason": "HTTP 429 RESOURCE_EXHAUSTED",
+        "attemptCount": 4,
+        "cached": false,
+        "durationMs": 1203,
+        "promptTokens": 320,
+        "completionTokens": 180,
+        "totalTokens": 500,
+        "estimatedCostUsd": 0.000104,
+        "module": "executive",
+        "scheduleCadence": null,
+        "periodKey": null
+      }
+    },
+    {
+      "id": "rep_1796374976199_752559e2",
+      "restaurantId": 999777,
+      "module": "executive",
+      "createdAt": "2026-12-04T09:02:56.199Z",
+      "scheduleCadence": "daily",
+      "periodKey": "2027-12-04",
+      "dataFingerprint": "f8e91814d5e61c833591b8ee",
+      "result": {
+        "analysis_date": "2026-12-04T09:02:56.198Z",
+        "period": "2026-10-24 to 2026-10-30 (7d)",
+        "data_sources": [
+          "Customer Reviews"
+        ],
+        "data_quality": {
+          "status": "limited",
+          "missing_data": [
+            "GA4"
+          ],
+          "freshness": "1/1 active"
+        },
+        "executive_summary": "1 verified 5-star review in the last 7 days.",
+        "key_findings": [
+          "Average rating is 5.0 across 1 review."
+        ],
+        "growth_opportunities": [
+          "Request more guest reviews via QR card."
+        ],
+        "risks": [
+          "Small sample size (n=1)."
+        ],
+        "recommendations": [
+          {
+            "id": "rec_safety_test_1",
+            "priority": "medium",
+            "category": "Reviews",
+            "finding": "Low review sample size",
+            "evidence": "Only 1 review recorded between 2026-10-24 and 2026-10-30",
+            "recommended_action": "Prepare QR review card draft for owner approval",
+            "expected_impact": "Increase verified monthly review volume",
+            "confidence": "medium"
+          }
+        ],
+        "forecast": {
+          "available": false,
+          "assumptions": [],
+          "prediction": "Insufficient history"
+        }
+      },
+      "execution": {
+        "requestId": "gda_7bc82f8677dc",
+        "model": "gemini-4-hydrogen",
+        "fallbackUsed": false,
+        "fallbackReason": null,
+        "attemptCount": 1,
+        "cached": false,
+        "durationMs": 1,
+        "promptTokens": 200,
+        "completionTokens": 120,
+        "totalTokens": 320,
+        "estimatedCostUsd": 0.000204,
+        "module": "executive",
+        "scheduleCadence": "daily",
+        "periodKey": "2027-12-04"
+      }
+    },
+    {
+      "id": "rep_1796374976195_f67e712c",
+      "restaurantId": 999001,
+      "module": "executive",
+      "createdAt": "2026-12-04T09:02:56.195Z",
+      "scheduleCadence": null,
+      "periodKey": null,
+      "dataFingerprint": "cbae393671962bd9237570b9",
+      "result": {
+        "analysis_date": "2026-12-04T09:02:54.990Z",
+        "period": "2026-11-28 to 2026-12-04 (7d)",
+        "data_sources": [],
+        "data_quality": {
+          "status": "limited",
+          "missing_data": [
+            "Google Analytics 4 (not connected)",
+            "Google Business Profile (not connected)",
+            "Meta (Facebook & Instagram) (not connected)",
+            "Customer Reviews (not connected)",
+            "Paanagam Intelligence Internal & POS (not connected)",
+            "Verified Competitors (not connected)",
+            "Google Search Console (keyword rankings/impressions require separate integration)",
+            "Verified POS sales & menu velocity summaries"
+          ],
+          "freshness": "No external analytics sources connected yet; connect GA4, GBP, Meta, or sync Reviews/POS."
+        },
+        "executive_summary": "No external analytics channels are connected yet; zero metrics were fabricated.",
+        "key_findings": [
+          "0 of 6 data sources are currently connected."
+        ],
+        "growth_opportunities": [
+          "Connect GA4 and Google Business Profile to unlock verified metrics."
+        ],
+        "risks": [
+          "Visibility blind spot without connected channels."
+        ],
+        "recommendations": [
+          {
+            "id": "rec_2ef2d3c924",
+            "priority": "high",
+            "category": "Data Connections",
+            "finding": "All 6 analytics sources are disconnected",
+            "evidence": "connectedSourcesCount=0 out of 6 requested sources",
+            "recommended_action": "Connect GA4 Property ID and authorize Google Business Profile & Meta OAuth",
+            "expected_impact": "Enable verified cross-channel intelligence",
+            "confidence": "high"
+          }
+        ],
+        "forecast": {
+          "available": false,
+          "assumptions": [
+            "At least 14 days of verified historical metrics required"
+          ],
+          "prediction": "Unavailable due to missing connected data."
+        }
+      },
+      "execution": {
+        "requestId": "gda_454bad0285eb",
+        "model": "gemini-3.1-flash-lite",
+        "fallbackUsed": true,
+        "fallbackReason": "HTTP 429 RESOURCE_EXHAUSTED",
+        "attemptCount": 4,
+        "cached": false,
+        "durationMs": 1202,
+        "promptTokens": 320,
+        "completionTokens": 180,
+        "totalTokens": 500,
+        "estimatedCostUsd": 0.000104,
+        "module": "executive",
+        "scheduleCadence": null,
+        "periodKey": null
+      }
+    }
+  ],
   "questions": [],
-  "outcomes": {},
-  "schedules": {},
+  "outcomes": {
+    "rec_2ef2d3c924": {
+      "recId": "rec_2ef2d3c924",
+      "restaurantId": 999001,
+      "reportId": "rep_1796374976195_f67e712c",
+      "category": "Data Connections",
+      "finding": "All 6 analytics sources are disconnected",
+      "recommendedAction": "Connect GA4 Property ID and authorize Google Business Profile & Meta OAuth",
+      "evidence": "connectedSourcesCount=0 out of 6 requested sources",
+      "status": "open",
+      "approvalId": null,
+      "draftContentItemId": null,
+      "autonomousExecutionBlocked": true,
+      "createdAt": "2026-12-04T09:02:56.195Z",
+      "updatedAt": "2026-12-04T09:02:56.195Z",
+      "baselineSnapshot": {
+        "capturedAt": "2026-12-04T09:02:54.990Z",
+        "overallGrowthScore": null,
+        "websiteTrafficUsers": null,
+        "gbpTotalInteractions": null,
+        "metaTotalReach": null,
+        "customerAverageRating": null,
+        "customerSentimentPositivePct": null
+      },
+      "latestOutcome": null
+    },
+    "rec_safety_test_1": {
+      "recId": "rec_safety_test_1",
+      "restaurantId": 999777,
+      "reportId": "rep_1796374976199_752559e2",
+      "category": "Reviews",
+      "finding": "Low review sample size",
+      "recommendedAction": "Prepare QR review card draft for owner approval",
+      "evidence": "Only 1 review recorded",
+      "status": "outcome_measured",
+      "approvalId": 5001,
+      "draftContentItemId": 6001,
+      "autonomousExecutionBlocked": true,
+      "createdAt": "2026-12-04T09:02:56.199Z",
+      "updatedAt": "2026-12-04T09:02:56.201Z",
+      "baselineSnapshot": {
+        "capturedAt": "2026-12-04T09:02:56.198Z",
+        "overallGrowthScore": 100,
+        "websiteTrafficUsers": null,
+        "gbpTotalInteractions": null,
+        "metaTotalReach": null,
+        "customerAverageRating": 5,
+        "customerSentimentPositivePct": 100
+      },
+      "latestOutcome": {
+        "measuredAt": "2026-12-04T09:02:56.198Z",
+        "overallGrowthScoreDelta": 0,
+        "websiteTrafficDelta": null,
+        "gbpInteractionsDelta": null,
+        "metaReachDelta": null,
+        "ratingDelta": 0,
+        "summary": "Measured delta vs baseline (2026-12-04): Growth Score +0 · Avg Rating +0"
+      }
+    },
+    "rec_bf586a6465": {
+      "recId": "rec_bf586a6465",
+      "restaurantId": 999001,
+      "reportId": "rep_1796375259060_a542ee7b",
+      "category": "Data Connections",
+      "finding": "All 6 analytics sources are disconnected",
+      "recommendedAction": "Connect GA4 Property ID and authorize Google Business Profile & Meta OAuth",
+      "evidence": "connectedSourcesCount=0 out of 6 requested sources",
+      "status": "open",
+      "approvalId": null,
+      "draftContentItemId": null,
+      "autonomousExecutionBlocked": true,
+      "createdAt": "2026-12-04T09:07:39.060Z",
+      "updatedAt": "2026-12-04T09:07:39.060Z",
+      "baselineSnapshot": {
+        "capturedAt": "2026-12-04T09:07:37.855Z",
+        "overallGrowthScore": null,
+        "websiteTrafficUsers": null,
+        "gbpTotalInteractions": null,
+        "metaTotalReach": null,
+        "customerAverageRating": null,
+        "customerSentimentPositivePct": null
+      },
+      "latestOutcome": null
+    },
+    "rec_dfabcf1cf6": {
+      "recId": "rec_dfabcf1cf6",
+      "restaurantId": 999001,
+      "reportId": "rep_1796375491783_7f8b3df8",
+      "category": "Data Connections",
+      "finding": "All 6 analytics sources are disconnected",
+      "recommendedAction": "Connect GA4 Property ID and authorize Google Business Profile & Meta OAuth",
+      "evidence": "connectedSourcesCount=0 out of 6 requested sources",
+      "status": "open",
+      "approvalId": null,
+      "draftContentItemId": null,
+      "autonomousExecutionBlocked": true,
+      "createdAt": "2026-12-04T09:11:31.783Z",
+      "updatedAt": "2026-12-04T09:11:31.783Z",
+      "baselineSnapshot": {
+        "capturedAt": "2026-12-04T09:11:30.577Z",
+        "overallGrowthScore": null,
+        "websiteTrafficUsers": null,
+        "gbpTotalInteractions": null,
+        "metaTotalReach": null,
+        "customerAverageRating": null,
+        "customerSentimentPositivePct": null
+      },
+      "latestOutcome": null
+    },
+    "rec_2e51e3a6bf": {
+      "recId": "rec_2e51e3a6bf",
+      "restaurantId": 999001,
+      "reportId": "rep_1796375538832_1b548626",
+      "category": "Data Connections",
+      "finding": "All 6 analytics sources are disconnected",
+      "recommendedAction": "Connect GA4 Property ID and authorize Google Business Profile & Meta OAuth",
+      "evidence": "connectedSourcesCount=0 out of 6 requested sources",
+      "status": "open",
+      "approvalId": null,
+      "draftContentItemId": null,
+      "autonomousExecutionBlocked": true,
+      "createdAt": "2026-12-04T09:12:18.832Z",
+      "updatedAt": "2026-12-04T09:12:18.832Z",
+      "baselineSnapshot": {
+        "capturedAt": "2026-12-04T09:12:17.627Z",
+        "overallGrowthScore": null,
+        "websiteTrafficUsers": null,
+        "gbpTotalInteractions": null,
+        "metaTotalReach": null,
+        "customerAverageRating": null,
+        "customerSentimentPositivePct": null
+      },
+      "latestOutcome": null
+    }
+  },
+  "schedules": {
+    "999777:daily:2027-12-04": {
+      "key": "999777:daily:2027-12-04",
+      "restaurantId": 999777,
+      "cadence": "daily",
+      "periodKey": "2027-12-04",
+      "reportId": "rep_1796374976199_752559e2",
+      "ranAt": "2026-12-04T09:02:56.199Z",
+      "status": "completed",
+      "errorMessage": null
+    }
+  },
   "ga4Credentials": {}
 }

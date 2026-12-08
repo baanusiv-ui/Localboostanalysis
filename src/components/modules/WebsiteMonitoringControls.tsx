@@ -1,7 +1,7 @@
 import {useState} from 'react';
 import {apiRequest} from '../../lib/api';
 type Config={url:string;enabled:boolean;updatedAt:number};
-export default function WebsiteMonitoringControls({restaurantId}:{restaurantId:number}){
+export default function WebsiteMonitoringControls({restaurantId:_restaurantId,organisationId}:{restaurantId:number;organisationId?:number}){
  const [website,setWebsite]=useState('');
  const [outlet,setOutlet]=useState('');
  const [loaded,setLoaded]=useState<{website:string;outlet:string;config:Config|null}|null>(null);
@@ -12,7 +12,9 @@ export default function WebsiteMonitoringControls({restaurantId}:{restaurantId:n
  if(!w||!o||busy)return;
  setBusy(true);setMessage('');setLoaded(null);
  try{
- const response=await apiRequest<{config:Config|null}>(`/api/v1/pbos/growth/monitoring/${encodeURIComponent(w)}`,{headers:{'X-Organisation-Id':String(restaurantId),'X-Outlet-Id':o},...(enabled===undefined?{}:{method:'PUT',body:JSON.stringify({enabled})})});
+ const headers:Record<string,string>={'X-Outlet-Id':o};
+ if(Number.isSafeInteger(organisationId)&&Number(organisationId)>0){headers['X-Organisation-Id']=String(organisationId);}
+ const response=await apiRequest<{config:Config|null}>(`/api/v1/pbos/growth/monitoring/${encodeURIComponent(w)}`,{headers,...(enabled===undefined?{}:{method:'PUT',body:JSON.stringify({enabled})})});
  setLoaded({website:w,outlet:o,config:response.config});
  }catch{setMessage('Monitoring settings unavailable. Check website verification, outlet and owner/admin permissions.');}
  finally{setBusy(false);}

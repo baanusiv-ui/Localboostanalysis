@@ -21,11 +21,23 @@ export const FacilitiesAndUtilitiesModule: React.FC<FacilitiesAndUtilitiesModule
   onSubTabChange,
   outletId = 'valayapatty-main',
 }) => {
-  const [tab, setTab] = useState<FacilitiesSubTab>(
-    (['equipment_register', 'eb_electricity', 'smart_plugs_iot', 'cctv_nvr', 'gas_water_utilities', 'compliance_licences'].includes(activeSubTab)
-      ? activeSubTab
-      : 'equipment_register') as FacilitiesSubTab
-  );
+  const VALID_TABS: FacilitiesSubTab[] = [
+    'equipment_register',
+    'eb_electricity',
+    'smart_plugs_iot',
+    'cctv_nvr',
+    'gas_water_utilities',
+    'compliance_licences',
+  ];
+  const normalizeSubTab = (value?: string): FacilitiesSubTab =>
+    value && VALID_TABS.includes(value as FacilitiesSubTab)
+      ? (value as FacilitiesSubTab)
+      : 'equipment_register';
+
+  const [tab, setTab] = useState<FacilitiesSubTab>(normalizeSubTab(activeSubTab));
+  useEffect(() => {
+    setTab(normalizeSubTab(activeSubTab));
+  }, [activeSubTab]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [workspace, setWorkspace] = useState<any>({
@@ -70,8 +82,15 @@ export const FacilitiesAndUtilitiesModule: React.FC<FacilitiesAndUtilitiesModule
     setError(null);
     try {
       const res = (await apiRequest(`/api/v1/pbos/facilities/workspace?outletId=${encodeURIComponent(outletId)}`)) as any;
-      if (res.ok) {
-        setWorkspace(res);
+      if (res?.ok) {
+        setWorkspace({
+          equipment: Array.isArray(res.equipment) ? res.equipment : [],
+          ebReadings: Array.isArray(res.ebReadings) ? res.ebReadings : [],
+          smartPlugs: Array.isArray(res.smartPlugs) ? res.smartPlugs : [],
+          cctv: Array.isArray(res.cctv) ? res.cctv : [],
+          gasWater: Array.isArray(res.gasWater) ? res.gasWater : [],
+          compliance: Array.isArray(res.compliance) ? res.compliance : [],
+        });
       }
     } catch (err: any) {
       setError(err?.message || 'Failed to load facilities data');
@@ -92,26 +111,31 @@ export const FacilitiesAndUtilitiesModule: React.FC<FacilitiesAndUtilitiesModule
   const handleSaveEquipment = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!eqName.trim()) return;
-    await apiRequest('/api/v1/pbos/facilities/equipment', {
-      method: 'POST',
-      body: JSON.stringify({
-        outletId,
-        name: eqName.trim(),
-        category: eqCategory,
-        brand: 'Standard',
-        model: 'Commercial',
-        serialNumber: eqSerial.trim() || `SN-${Date.now()}`,
-        qrCodeId: eqQr.trim() || `QR-${Date.now()}`,
-        maintenanceScheduleDays: 30,
-        repairExpensePaise: 0,
-        downtimeHours: 0,
-        condition: 'good',
-      }),
-    });
-    setEqName('');
-    setEqSerial('');
-    setEqQr('');
-    await loadWorkspace();
+    setError(null);
+    try {
+      await apiRequest('/api/v1/pbos/facilities/equipment', {
+        method: 'POST',
+        body: JSON.stringify({
+          outletId,
+          name: eqName.trim(),
+          category: eqCategory,
+          brand: 'Standard',
+          model: 'Commercial',
+          serialNumber: eqSerial.trim() || `SN-${Date.now()}`,
+          qrCodeId: eqQr.trim() || `QR-${Date.now()}`,
+          maintenanceScheduleDays: 30,
+          repairExpensePaise: 0,
+          downtimeHours: 0,
+          condition: 'good',
+        }),
+      });
+      setEqName('');
+      setEqSerial('');
+      setEqQr('');
+      await loadWorkspace();
+    } catch (err: any) {
+      setError(err?.message || 'Failed to save equipment');
+    }
   };
 
   const handleSaveEb = async (e: React.FormEvent) => {
@@ -122,97 +146,122 @@ export const FacilitiesAndUtilitiesModule: React.FC<FacilitiesAndUtilitiesModule
       setError('Current reading must be >= previous reading');
       return;
     }
+    setError(null);
     const today = new Date().toISOString().slice(0, 10);
-    await apiRequest('/api/v1/pbos/facilities/eb-readings', {
-      method: 'POST',
-      body: JSON.stringify({
-        outletId,
-        meterNumber: ebMeter,
-        readingDate: today,
-        previousReadingKwh: prev,
-        currentReadingKwh: curr,
-        tariffPaisePerKwh: Number(ebTariffPaise) || 850,
-        fixedChargePaise: 15000,
-        periodStart: today,
-        periodEnd: today,
-        paymentStatus: 'pending',
-      }),
-    });
-    setEbPrev('');
-    setEbCurr('');
-    await loadWorkspace();
+    try {
+      await apiRequest('/api/v1/pbos/facilities/eb-readings', {
+        method: 'POST',
+        body: JSON.stringify({
+          outletId,
+          meterNumber: ebMeter,
+          readingDate: today,
+          previousReadingKwh: prev,
+          currentReadingKwh: curr,
+          tariffPaisePerKwh: Number(ebTariffPaise) || 850,
+          fixedChargePaise: 15000,
+          periodStart: today,
+          periodEnd: today,
+          paymentStatus: 'pending',
+        }),
+      });
+      setEbPrev('');
+      setEbCurr('');
+      await loadWorkspace();
+    } catch (err: any) {
+      setError(err?.message || 'Failed to save EB reading');
+    }
   };
 
   const handleSavePlug = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!plugName.trim()) return;
-    await apiRequest('/api/v1/pbos/facilities/smart-plugs', {
-      method: 'POST',
-      body: JSON.stringify({
-        outletId,
-        deviceName: plugName.trim(),
-        equipmentCategory: plugCat,
-        status: 'unverified',
-      }),
-    });
-    setPlugName('');
-    await loadWorkspace();
+    setError(null);
+    try {
+      await apiRequest('/api/v1/pbos/facilities/smart-plugs', {
+        method: 'POST',
+        body: JSON.stringify({
+          outletId,
+          deviceName: plugName.trim(),
+          equipmentCategory: plugCat,
+          status: 'unverified',
+        }),
+      });
+      setPlugName('');
+      await loadWorkspace();
+    } catch (err: any) {
+      setError(err?.message || 'Failed to save smart plug');
+    }
   };
 
   const handleSaveCamera = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!camName.trim()) return;
-    await apiRequest('/api/v1/pbos/facilities/cctv', {
-      method: 'POST',
-      body: JSON.stringify({
-        outletId,
-        cameraName: camName.trim(),
-        location: camLoc,
-        gatewayStatus: 'unverified',
-        aggregateFootfallCount: 0,
-        bookmarks: [],
-      }),
-    });
-    setCamName('');
-    await loadWorkspace();
+    setError(null);
+    try {
+      await apiRequest('/api/v1/pbos/facilities/cctv', {
+        method: 'POST',
+        body: JSON.stringify({
+          outletId,
+          cameraName: camName.trim(),
+          location: camLoc,
+          gatewayStatus: 'unverified',
+          aggregateFootfallCount: 0,
+          bookmarks: [],
+        }),
+      });
+      setCamName('');
+      await loadWorkspace();
+    } catch (err: any) {
+      setError(err?.message || 'Failed to save CCTV camera');
+    }
   };
 
   const handleSaveUtility = async (e: React.FormEvent) => {
     e.preventDefault();
-    await apiRequest('/api/v1/pbos/facilities/gas-water', {
-      method: 'POST',
-      body: JSON.stringify({
-        outletId,
-        utilityType: utilType,
-        label: utilLabel.trim(),
-        tareWeightKg: utilType === 'lpg_cylinder' ? Number(utilTare) : undefined,
-        netWeightKg: utilType === 'lpg_cylinder' ? Number(utilNet) : undefined,
-        currentWeightKg: utilType === 'lpg_cylinder' ? Number(utilCurr) : undefined,
-        pricePaise: Math.round((Number(utilPriceRupees) || 0) * 100),
-        recordedDate: new Date().toISOString().slice(0, 10),
-      }),
-    });
-    await loadWorkspace();
+    setError(null);
+    try {
+      await apiRequest('/api/v1/pbos/facilities/gas-water', {
+        method: 'POST',
+        body: JSON.stringify({
+          outletId,
+          utilityType: utilType,
+          label: utilLabel.trim(),
+          tareWeightKg: utilType === 'lpg_cylinder' ? Number(utilTare) : undefined,
+          netWeightKg: utilType === 'lpg_cylinder' ? Number(utilNet) : undefined,
+          currentWeightKg: utilType === 'lpg_cylinder' ? Number(utilCurr) : undefined,
+          pricePaise: Math.round((Number(utilPriceRupees) || 0) * 100),
+          recordedDate: new Date().toISOString().slice(0, 10),
+        }),
+      });
+      await loadWorkspace();
+    } catch (err: any) {
+      setError(err?.message || 'Failed to save utility record');
+    }
   };
 
   const handleSaveCompliance = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!licRegNo.trim()) return;
-    await apiRequest('/api/v1/pbos/facilities/compliance', {
-      method: 'POST',
-      body: JSON.stringify({
-        outletId,
-        licenceType: licType,
-        registrationNumber: licRegNo.trim(),
-        applicable: true,
-        issueDate: new Date().toISOString().slice(0, 10),
-        expiryDate: licExpiry || new Date(Date.now() + 365 * 86_400_000).toISOString().slice(0, 10),
-        renewalStatus: 'valid',
-        responsiblePerson: 'Owner',
-      }),
-    });
-    setLicRegNo('');
-    await loadWorkspace();
+    setError(null);
+    try {
+      await apiRequest('/api/v1/pbos/facilities/compliance', {
+        method: 'POST',
+        body: JSON.stringify({
+          outletId,
+          licenceType: licType,
+          registrationNumber: licRegNo.trim(),
+          applicable: true,
+          issueDate: new Date().toISOString().slice(0, 10),
+          expiryDate: licExpiry || new Date(Date.now() + 365 * 86_400_000).toISOString().slice(0, 10),
+          renewalStatus: 'valid',
+          responsiblePerson: 'Owner',
+        }),
+      });
+      setLicRegNo('');
+      await loadWorkspace();
+    } catch (err: any) {
+      setError(err?.message || 'Failed to save compliance record');
+    }
   };
 
   const tabs: Array<{ id: FacilitiesSubTab; label: string; icon: React.ComponentType<{ className?: string }> }> = [

@@ -736,8 +736,10 @@ export function ContentStudioView({
               userRole={userRole}
               busy={busyAction}
               onSelectCampaign={(id) => setSelectedDailyCampaignId(id)}
-              onWorkflowAction={(cid, payload) =>
-                runAction(async () => {
+              onWorkflowAction={async (cid, payload) => {
+                setBusyAction(true);
+                setFeedback(null);
+                try {
                   const res = await apiRequest<{ campaign: DailyCampaignRecommendationRecord }>(
                     `/api/v1/restaurants/${restaurantId}/content-studio/campaigns/${cid}/workflow`,
                     {
@@ -745,9 +747,25 @@ export function ContentStudioView({
                       body: JSON.stringify(payload),
                     }
                   );
-                  return `Campaign #${cid} transitioned to "${res.campaign.status}".`;
-                })
-              }
+                  await Promise.all([loadStudioWorkspace(), onRefresh()]);
+                  setFeedback({
+                    type: 'ok',
+                    text: payload.overrideComplianceBlock
+                      ? `Campaign #${cid} transitioned to "${res.campaign.status}" with explicit owner compliance override.`
+                      : `Campaign #${cid} transitioned to "${res.campaign.status}".`,
+                  });
+                } catch (err: any) {
+                  setFeedback({
+                    type: 'err',
+                    text: err?.message || 'Action could not be completed.',
+                  });
+                  if (err?.code === 'COMPLIANCE_VALIDATION_FAILED' || err?.status === 422) {
+                    throw err;
+                  }
+                } finally {
+                  setBusyAction(false);
+                }
+              }}
             />
           )}
 

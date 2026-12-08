@@ -61,6 +61,17 @@ import {
   recordSopBomVerification,
   updateTrialPerformance,
 } from '../services/new-menu-lab-service.ts';
+import { computeGrowthScorecard } from '../services/growth-scorecard.ts';
+import {
+  auditLoggingService,
+  type AuditActorType,
+  type AuditCategory,
+  type AuditOutcome,
+} from '../services/audit-logging-service.ts';
+import {
+  PBOS_FIRESTORE_COLLECTIONS,
+  resolvePbosPersistenceAdapter,
+} from '../services/pbos-firestore-store.ts';
 
 export const masterUpgradeRouter = Router();
 
@@ -230,6 +241,7 @@ masterUpgradeRouter.get(
       );
 
       const driveToken = extractDriveHeader(req);
+      const pbosAdapter = resolvePbosPersistenceAdapter(ctx.idToken);
       const [
         preferencesDoc,
         reviews,
@@ -241,6 +253,9 @@ masterUpgradeRouter.get(
         publishingJobs,
         backups,
         services,
+        googleProfiles,
+        seoKeywords,
+        growthAudits,
       ] = await Promise.all([
         getDoc<AppPreferencesDoc>(
           `restaurants/${ctx.restaurantId}/appPreferences/default`,
@@ -260,6 +275,11 @@ masterUpgradeRouter.get(
           idToken: ctx.idToken,
           googleDriveConnected: Boolean(driveToken),
         }),
+        queryCollection<Record<string, any>>(`restaurants/${ctx.restaurantId}`, 'googleProfiles', [], ctx.idToken).catch(() => []),
+        queryCollection<Record<string, any>>(`restaurants/${ctx.restaurantId}`, 'keywords', [], ctx.idToken).catch(() => []),
+        pbosAdapter
+          .queryDocs<Record<string, any>>(PBOS_FIRESTORE_COLLECTIONS.growthAudits)
+          .catch(() => []),
       ]);
 
       const posTelemetry = getInMemoryHubTelemetryState(ctx.restaurantId);
@@ -393,11 +413,79 @@ masterUpgradeRouter.get(
         }
       }
 
+      const primaryGoogleProfile = googleProfiles[0] || null;
+      const gbpProfileCompleteness =
+        typeof primaryGoogleProfile?.completenessScore === 'number'
+          ? primaryGoogleProfile.completenessScore
+          : completenessScore;
+
+      const parsedKeywordScores = seoKeywords
+        .map((k) => Number(k.opportunityScore))
+        .filter((n) => Number.isFinite(n) && n > 0);
+      const avgKeywordOpportunityScore =
+        parsedKeywordScores.length > 0
+          ? parsedKeywordScores.reduce((a, b) => a + b, 0) / parsedKeywordScores.length
+          : null;
+
+      const normalizedAudits = growthAudits
+        .map((row) => {
+          const d = row.data || {};
+          const rawScore =
+            typeof d.overallScore === 'number'
+              ? d.overallScore
+              : typeof d.scores?.overall === 'number'
+                ? d.scores.overall
+                : typeof d.seoScore === 'number'
+                  ? d.seoScore
+                  : null;
+          return {
+            createdAt: String(d.createdAt || d.auditedAt || d.updatedAt || ''),
+            overallScore: rawScore,
+            technicalScore:
+              typeof d.scores?.technicalSeo === 'number' ? d.scores.technicalSeo : null,
+          };
+        })
+        .filter((a) => a.overallScore !== null);
+
+      const growthScorecard = computeGrowthScorecard({
+        googleBusiness: {
+          connected: gbpSvc?.state === 'CONNECTED',
+          profileExists: Boolean(primaryGoogleProfile || ctx.restaurant.googleMapsUrl),
+          completenessScore:
+            gbpSvc?.state === 'CONNECTED' || primaryGoogleProfile ? gbpProfileCompleteness : null,
+          profileViews: gbpSvc?.state === 'CONNECTED' ? (ctx.restaurant.gbpViews ?? null) : null,
+          directionRequests:
+            gbpSvc?.state === 'CONNECTED' ? (ctx.restaurant.gbpDirections ?? null) : null,
+          callClicks: gbpSvc?.state === 'CONNECTED' ? (ctx.restaurant.gbpCalls ?? null) : null,
+          lastSyncAt:
+            primaryGoogleProfile?.lastAuditAt ||
+            gbpSvc?.lastVerifiedAt ||
+            null,
+        },
+        reviews: {
+          averageRating: avgRating,
+          ratedReviewsCount: ratedReviews.length,
+          positiveCount,
+          totalInRangeCount: inRangeReviews.length,
+          pendingReplyDrafts,
+          datedReviews: inRangeReviews
+            .filter((r) => r.rating > 0 && r.createdAt)
+            .map((r) => ({ date: r.createdAt, rating: r.rating })),
+          lastReviewAt: latestReview?.createdAt || null,
+        },
+        seo: {
+          audits: normalizedAudits,
+          trackedKeywordsCount: seoKeywords.length,
+          avgKeywordOpportunityScore,
+        },
+      });
+
       res.json({
         generatedAt: new Date().toISOString(),
         range,
         preferences: prefs,
         openingCountdownDays,
+        growthScorecard,
         placeCard: {
           restaurantId: ctx.restaurantId,
           name: String(ctx.restaurant.name || 'Paanagam Café'),
@@ -919,8 +1007,39 @@ masterUpgradeRouter.post(
         { bypassCache }
       );
 
+      await auditLoggingService.logAiGeneration({
+        organisationId: ctx.organisationId,
+        restaurantId: ctx.restaurantId,
+        ownerUid: ctx.ownerUid,
+        actorUid: ctx.ownerUid,
+        agentName: 'paanagam-daily-briefing',
+        provider: 'gemini',
+        model: briefing.modelUsed || PAANAGAM_GEMINI_TEXT_MODEL,
+        moduleId: 'daily_briefing',
+        targetId: `${ctx.restaurantId}:${rangeLabel}`,
+        targetLabel: `Daily Briefing (${rangeLabel})`,
+        outcome: 'success',
+        metadata: { cached: Boolean(briefing.cached), rangeLabel },
+        idToken: ctx.idToken,
+      });
+
       res.json({ briefing });
     } catch (error: any) {
+      await auditLoggingService.logAiGeneration({
+        organisationId: req.organisationId ?? null,
+        restaurantId: Number(req.params.restaurantId) || null,
+        ownerUid: req.user?.uid || 'unknown',
+        actorUid: req.user?.uid || 'unknown',
+        agentName: 'paanagam-daily-briefing',
+        provider: 'gemini',
+        model: PAANAGAM_GEMINI_TEXT_MODEL,
+        moduleId: 'daily_briefing',
+        targetId: `${req.params.restaurantId}:daily_briefing`,
+        targetLabel: 'Daily Briefing',
+        outcome: 'failure',
+        outcomeReason: error?.message || 'Failed to generate AI Daily Briefing.',
+        idToken: req.idToken,
+      });
       res.status(500).json({ error: error?.message || 'Failed to generate AI Daily Briefing.' });
     }
   }
@@ -1146,8 +1265,36 @@ masterUpgradeRouter.post(
         scheduledAtIst,
       });
 
+      await auditLoggingService.logPublishingAttempt({
+        organisationId: ctx.organisationId,
+        restaurantId: ctx.restaurantId,
+        ownerUid: ctx.ownerUid,
+        actorUid: ctx.ownerUid,
+        actorEmail: req.user?.email || null,
+        channel,
+        entityType: 'publishing_job',
+        entityId: result.job?.id || title,
+        targetLabel: title,
+        outcome: 'queued',
+        metadata: { scheduledAtIst, deduplicated: Boolean(result.deduplicated) },
+        idToken: ctx.idToken,
+      });
+
       res.status(result.deduplicated ? 200 : 201).json(result);
     } catch (error: any) {
+      await auditLoggingService.logPublishingAttempt({
+        organisationId: req.organisationId ?? null,
+        restaurantId: Number(req.params.restaurantId) || null,
+        ownerUid: req.user?.uid || 'unknown',
+        actorUid: req.user?.uid || 'unknown',
+        actorEmail: req.user?.email || null,
+        channel: String(req.body?.channel || 'unknown'),
+        entityType: 'publishing_job',
+        entityId: String(req.body?.title || 'unknown'),
+        outcome: 'failure',
+        outcomeReason: error?.message || 'Failed to schedule publishing job.',
+        idToken: req.idToken,
+      });
       res.status(500).json({ error: error?.message || 'Failed to schedule publishing job.' });
     }
   }
@@ -1180,9 +1327,79 @@ masterUpgradeRouter.post(
         updated,
         ctx.idToken
       );
+
+      await auditLoggingService.logPublishingAttempt({
+        organisationId: ctx.organisationId,
+        restaurantId: ctx.restaurantId,
+        ownerUid: ctx.ownerUid,
+        actorUid: ctx.ownerUid,
+        actorEmail: req.user?.email || null,
+        channel: String(existing.channel || 'unknown'),
+        entityType: 'publishing_job',
+        entityId: jobId,
+        targetLabel: String(existing.title || jobId),
+        outcome: 'queued',
+        outcomeReason: 'Manual retry requested by owner',
+        idToken: ctx.idToken,
+      });
+
       res.json({ job: updated });
     } catch (error: any) {
       res.status(500).json({ error: error?.message || 'Failed to retry publishing job.' });
+    }
+  }
+);
+
+// Owner-scoped Accountability Audit Log Query (PostgreSQL audit_logs with graceful fallback)
+masterUpgradeRouter.get(
+  '/restaurants/:restaurantId/audit-logs',
+  requireAuth,
+  requireRole(['owner']),
+  async (req: AuthRequest, res: Response) => {
+    try {
+      const ctx = await verifyMasterOwner(req, res);
+      if (!ctx) return;
+
+      const allowedCategories = new Set<AuditCategory>([
+        'content_approval',
+        'ai_generation',
+        'publishing_attempt',
+        'governance',
+        'general',
+      ]);
+      const allowedOutcomes = new Set<AuditOutcome>([
+        'success',
+        'failure',
+        'denied',
+        'blocked',
+        'queued',
+        'pending',
+      ]);
+      const allowedActorTypes = new Set<AuditActorType>(['user', 'agent', 'system']);
+
+      const rawCat = typeof req.query.category === 'string' ? req.query.category : undefined;
+      const rawOut = typeof req.query.outcome === 'string' ? req.query.outcome : undefined;
+      const rawActor = typeof req.query.actorType === 'string' ? req.query.actorType : undefined;
+      const rawLimit = Number(req.query.limit || 50);
+
+      const result = await auditLoggingService.queryAuditLogs({
+        ownerUid: ctx.ownerUid,
+        organisationId: ctx.organisationId,
+        restaurantId: ctx.restaurantId,
+        category: rawCat && allowedCategories.has(rawCat as AuditCategory) ? (rawCat as AuditCategory) : undefined,
+        outcome: rawOut && allowedOutcomes.has(rawOut as AuditOutcome) ? (rawOut as AuditOutcome) : undefined,
+        actorType: rawActor && allowedActorTypes.has(rawActor as AuditActorType) ? (rawActor as AuditActorType) : undefined,
+        limit: Number.isFinite(rawLimit) ? rawLimit : 50,
+        idToken: ctx.idToken,
+      });
+
+      res.json({
+        ok: true,
+        count: result.logs.length,
+        logs: result.logs,
+      });
+    } catch (error: any) {
+      res.status(500).json({ error: error?.message || 'Failed to query audit logs.' });
     }
   }
 );

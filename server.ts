@@ -57,6 +57,13 @@ import {
   ensureNativeModulesBootstrapped,
   nativeModulesRouter,
 } from './src/routes/native-modules.ts';
+import { wacrmLeadRouter } from './src/routes/wacrm-lead.ts';
+import { auditLoggingService } from './src/services/audit-logging-service.ts';
+import {
+  validateContentCompliance,
+  type CompliancePlatform,
+  type ComplianceValidationReport,
+} from './src/services/compliance-validator-agent.ts';
 import {
   getActiveAiProviderSummary,
   validateAiConfigAtStartup,
@@ -218,6 +225,13 @@ app.use('/api/v1/pbos', marketingOsProtectedRouter);
 app.use('/api/v1/make', makeCallbackRouter);
 app.use('/api/v1/marketing-os', marketingOsCallbackRouter);
 app.use('/api/public/pbos', pbosPublicRouter);
+app.use('/api/wacrm', wacrmLeadRouter);
+app.get('/wacrm-widget.js', (_req, res) => {
+  res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
+  res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+  res.setHeader('Cache-Control', 'public, max-age=300');
+  res.sendFile(path.resolve(__dirname, 'public', 'wacrm-widget.js'));
+});
 app.use('/', publicCrawlerRouter);
 app.use(
   '/assets/falooda',
@@ -239,32 +253,32 @@ async function logAudit(params: {
   restaurantId?: number;
   ownerUid: string;
   actorUid: string;
+  actorEmail?: string | null;
   action: string;
   entityType: string;
   entityId: string | number;
+  targetLabel?: string | null;
+  outcome?: 'success' | 'failure' | 'denied' | 'blocked' | 'queued' | 'pending';
+  outcomeReason?: string | null;
   metadata?: Record<string, unknown>;
   idToken: string;
 }) {
   try {
-    const id = nextNumericId();
-    const { sanitizeAuditMetadata } = await import('./src/services/connection-registry.ts');
-    const safeMetadata = sanitizeAuditMetadata(params.metadata ?? {});
-    await setDoc(
-      `organisations/${params.organisationId}/auditLogs/${id}`,
-      {
-        id,
-        organisationId: params.organisationId,
-        restaurantId: params.restaurantId ?? null,
-        ownerUid: params.ownerUid,
-        actorUid: params.actorUid,
-        action: params.action,
-        entityType: params.entityType,
-        entityId: String(params.entityId),
-        metadata: safeMetadata,
-        createdAt: new Date().toISOString(),
-      },
-      params.idToken
-    );
+    await auditLoggingService.logPlatformAuditEvent({
+      organisationId: params.organisationId,
+      restaurantId: params.restaurantId ?? null,
+      ownerUid: params.ownerUid,
+      actorUid: params.actorUid,
+      actorEmail: params.actorEmail ?? null,
+      action: params.action,
+      entityType: params.entityType,
+      entityId: params.entityId,
+      targetLabel: params.targetLabel ?? null,
+      outcome: params.outcome,
+      outcomeReason: params.outcomeReason ?? null,
+      metadata: params.metadata ?? {},
+      idToken: params.idToken,
+    });
   } catch (err) {
     console.error('Audit log error:', err);
   }
@@ -361,12 +375,12 @@ app.get('/api/v1/auth/me', authRateLimiter, requireAuth, async (req: AuthRequest
       queryCollection<Record<string, any>>(
         `organisations/${orgId}`,
         'members',
-        [{ field: 'userUid', op: 'EQUAL', value: uid }],
+        [{ field: 'ownerUid', op: 'EQUAL', value: uid }],
         token
       ).catch(() => queryCollection<Record<string, any>>(
         `organisations/${orgId}`,
         'members',
-        [{ field: 'organisationId', op: 'EQUAL', value: orgId }],
+        [{ field: 'userUid', op: 'EQUAL', value: uid }],
         token
       )).catch(() => []),
     ]);
@@ -843,6 +857,31 @@ app.get('/api/v1/restaurants/:restaurantId/workspace', requireAuth, async (req: 
           }
         : googleProfile;
 
+    const assetById = new Map<number, Record<string, any>>();
+    for (const a of assetsList) {
+      if (a && typeof a.id === 'number') assetById.set(a.id, a);
+    }
+
+    const enrichedContentItems = contentList.map((item: Record<string, any>) => {
+      const linkedAsset = item.selectedAssetId ? assetById.get(Number(item.selectedAssetId)) : undefined;
+      const complianceReport = validateContentCompliance({
+        title: item.title,
+        platform: item.platform,
+        caption: item.caption,
+        hashtags: Array.isArray(item.hashtags) ? item.hashtags : [],
+        cta: item.cta,
+        hasMedia: Boolean(linkedAsset || item.selectedAssetId),
+        mediaType: linkedAsset?.type === 'video' ? 'video' : linkedAsset ? 'image' : null,
+        mediaFormat: linkedAsset?.outputFormat || null,
+        mediaUrl: linkedAsset?.dataUrl || null,
+        aspectRatio: linkedAsset?.aspectRatio || null,
+      });
+      return {
+        ...item,
+        complianceReport,
+      };
+    });
+
     res.json({
       restaurant,
       locations: locationsList,
@@ -854,7 +893,7 @@ app.get('/api/v1/restaurants/:restaurantId/workspace', requireAuth, async (req: 
       reviews: reviewsList,
       competitors: competitorsList,
       campaigns: campaignsList,
-      contentItems: contentList,
+      contentItems: enrichedContentItems,
       assets: assetsList,
       approvalEvents: eventsList.slice(0, 60),
       recommendations: recommendationsList,
@@ -7263,13 +7302,138 @@ app.put('/api/v1/content/:contentItemId', requireAuth, async (req: AuthRequest, 
   }
 });
 
-// Approval Engine Transitions
+// Compliance Validator Agent — On-demand pre-approval check against Facebook, Instagram, and Google API constraints
+app.post('/api/v1/compliance/validate', requireAuth, async (req: AuthRequest, res) => {
+  try {
+    const token = req.idToken!;
+    const uid = req.user!.uid;
+    const restaurantId = Number(req.body?.restaurantId);
+    if (!Number.isInteger(restaurantId) || restaurantId <= 0) {
+      return res.status(400).json({ error: 'Valid restaurantId is required.' });
+    }
+
+    const restaurant = await verifyRestaurantTenant(restaurantId, req.organisationId!, token);
+    if (!restaurant) return res.status(404).json({ error: 'Restaurant not found.' });
+
+    const allowedPlatforms = new Set<CompliancePlatform>(['facebook', 'instagram', 'google_business']);
+    const rawPlatforms = Array.isArray(req.body?.platforms)
+      ? req.body.platforms
+      : Array.isArray(req.body?.draft?.platforms)
+        ? req.body.draft.platforms
+        : null;
+    const requestedPlatforms = rawPlatforms
+      ? (rawPlatforms as unknown[])
+          .map((p) => String(p || '').trim().toLowerCase() as CompliancePlatform)
+          .filter((p) => allowedPlatforms.has(p))
+      : undefined;
+
+    let report: ComplianceValidationReport;
+    let entityId: string | number = 'draft';
+    let targetLabel = 'Content Draft';
+
+    if (req.body?.contentItemId) {
+      const contentItemId = Number(req.body.contentItemId);
+      if (!Number.isInteger(contentItemId) || contentItemId <= 0) {
+        return res.status(400).json({ error: 'Invalid contentItemId.' });
+      }
+      const item = await getDoc<Record<string, any>>(
+        `restaurants/${restaurant.id}/contentItems/${contentItemId}`,
+        token
+      );
+      if (!item) return res.status(404).json({ error: 'Content item not found.' });
+
+      const linkedAsset = item.selectedAssetId
+        ? await getDoc<Record<string, any>>(
+            `restaurants/${restaurant.id}/assets/${Number(item.selectedAssetId)}`,
+            token
+          ).catch(() => null)
+        : null;
+
+      report = validateContentCompliance({
+        title: item.title,
+        platform: item.platform,
+        platforms: requestedPlatforms && requestedPlatforms.length > 0 ? requestedPlatforms : undefined,
+        caption: item.caption,
+        hashtags: Array.isArray(item.hashtags) ? item.hashtags : [],
+        cta: item.cta,
+        ctaUrl: typeof req.body?.ctaUrl === 'string' ? req.body.ctaUrl.slice(0, 500) : null,
+        hasMedia: Boolean(linkedAsset || item.selectedAssetId),
+        mediaType: linkedAsset?.type === 'video' ? 'video' : linkedAsset ? 'image' : null,
+        mediaFormat: linkedAsset?.outputFormat || null,
+        mediaUrl: linkedAsset?.dataUrl || null,
+        aspectRatio: linkedAsset?.aspectRatio || null,
+      });
+      entityId = item.id;
+      targetLabel = `${item.title || 'Content Item'} (${item.platform || 'Multi-Channel'})`;
+    } else {
+      const draft = (req.body?.draft && typeof req.body.draft === 'object' ? req.body.draft : req.body) as Record<
+        string,
+        any
+      >;
+      report = validateContentCompliance({
+        title: typeof draft.title === 'string' ? draft.title.slice(0, 240) : null,
+        platform: typeof draft.platform === 'string' ? draft.platform.slice(0, 80) : null,
+        platforms: requestedPlatforms && requestedPlatforms.length > 0 ? requestedPlatforms : undefined,
+        postType: typeof draft.postType === 'string' ? draft.postType.slice(0, 40) : null,
+        caption: typeof draft.caption === 'string' ? draft.caption.slice(0, 70000) : '',
+        hashtags: Array.isArray(draft.hashtags)
+          ? draft.hashtags.slice(0, 60).map((h: unknown) => String(h || '').slice(0, 80))
+          : [],
+        cta: typeof draft.cta === 'string' ? draft.cta.slice(0, 500) : null,
+        ctaUrl: typeof draft.ctaUrl === 'string' ? draft.ctaUrl.slice(0, 500) : null,
+        hasMedia: Boolean(draft.hasMedia || draft.mediaUrl),
+        mediaType: draft.mediaType === 'video' ? 'video' : draft.mediaType === 'image' ? 'image' : null,
+        mediaFormat: typeof draft.mediaFormat === 'string' ? draft.mediaFormat.slice(0, 20) : null,
+        mediaUrl: typeof draft.mediaUrl === 'string' ? draft.mediaUrl.slice(0, 2000) : null,
+        aspectRatio: typeof draft.aspectRatio === 'string' ? draft.aspectRatio.slice(0, 20) : null,
+      });
+      targetLabel = `${String(draft.title || 'Draft').slice(0, 80)} (${report.evaluatedPlatforms.join(', ')})`;
+    }
+
+    void auditLoggingService
+      .logPlatformAuditEvent({
+        organisationId: req.organisationId ?? null,
+        restaurantId: restaurant.id,
+        ownerUid: restaurant.ownerUid || uid,
+        actorUid: 'agent:ComplianceValidatorAgent',
+        actorType: 'agent',
+        actorEmail: req.user!.email || null,
+        category: 'content_approval',
+        action: `compliance.validate.${report.status}`,
+        entityType: 'content_item',
+        entityId,
+        targetLabel,
+        outcome: report.status === 'blocked' ? 'blocked' : 'success',
+        outcomeReason: report.summary,
+        metadata: {
+          evaluatedPlatforms: report.evaluatedPlatforms,
+          blockersCount: report.blockersCount,
+          warningsCount: report.warningsCount,
+          issueCodes: report.issues.map((i) => i.code),
+        },
+        idToken: token,
+      })
+      .catch(() => {});
+
+    res.json({ report });
+  } catch (error: any) {
+    res.status(500).json({ error: error?.message || 'Compliance validation failed.' });
+  }
+});
+
+// Approval Engine Transitions (with Compliance Validator Agent pre-Approval Centre interception)
 app.post('/api/v1/approvals/:contentItemId/transition', requireAuth, async (req: AuthRequest, res) => {
   try {
     const contentItemId = Number(req.params.contentItemId);
     const token = req.idToken!;
     const uid = req.user!.uid;
-    const { restaurantId, action, reason = '', destinationAccount } = req.body;
+    const {
+      restaurantId,
+      action,
+      reason = '',
+      destinationAccount,
+      overrideComplianceBlock = false,
+    } = req.body;
 
     const restaurant = await verifyRestaurantTenant(Number(restaurantId), req.organisationId!, token);
     if (!restaurant) return res.status(404).json({ error: 'Restaurant not found.' });
@@ -7282,8 +7446,103 @@ app.post('/api/v1/approvals/:contentItemId/transition', requireAuth, async (req:
 
     if (action === 'approve' || action === 'reject') {
       if (req.memberRole === 'operator') {
+        await auditLoggingService.logContentApproval({
+          organisationId: req.organisationId!,
+          restaurantId: restaurant.id,
+          ownerUid: restaurant.ownerUid || uid,
+          actorUid: uid,
+          actorEmail: req.user!.email || null,
+          decision: action,
+          entityType: 'content_item',
+          entityId: item.id,
+          targetLabel: `${item.platform || 'content'} v${item.version ?? 1}`,
+          outcome: 'denied',
+          reason: 'Operators cannot approve or reject content; Owner or Manager role required.',
+          metadata: { role: req.memberRole, version: item.version },
+          idToken: token,
+        });
         return res.status(403).json({
           error: 'Role restriction: Operators cannot approve or reject content. Owner or Manager approval is required.',
+        });
+      }
+    }
+
+    // Intercept content with Compliance Validator Agent BEFORE it enters Approval Centre or gets approved
+    let complianceReport: ComplianceValidationReport | null = null;
+    const ownerOverrideApplied = Boolean(overrideComplianceBlock && req.memberRole === 'owner');
+    if (action === 'ready_for_review' || action === 'submit' || action === 'approve') {
+      const linkedAsset = item.selectedAssetId
+        ? await getDoc<Record<string, any>>(
+            `restaurants/${restaurant.id}/assets/${Number(item.selectedAssetId)}`,
+            token
+          ).catch(() => null)
+        : null;
+
+      complianceReport = validateContentCompliance({
+        title: item.title,
+        platform: item.platform,
+        caption: item.caption,
+        hashtags: Array.isArray(item.hashtags) ? item.hashtags : [],
+        cta: item.cta,
+        hasMedia: Boolean(linkedAsset || item.selectedAssetId),
+        mediaType: linkedAsset?.type === 'video' ? 'video' : linkedAsset ? 'image' : null,
+        mediaFormat: linkedAsset?.outputFormat || null,
+        mediaUrl: linkedAsset?.dataUrl || null,
+        aspectRatio: linkedAsset?.aspectRatio || null,
+      });
+
+      if (complianceReport.status === 'blocked' && !ownerOverrideApplied) {
+        const interceptNow = new Date().toISOString();
+        const interceptEvId = nextNumericId();
+        await setDoc(
+          `restaurants/${restaurant.id}/approvalEvents/${interceptEvId}`,
+          {
+            id: interceptEvId,
+            restaurantId: restaurant.id,
+            ownerUid: uid,
+            contentItemId: item.id,
+            contentVersion: item.version,
+            action: 'compliance_intercepted',
+            actorUid: uid,
+            actorEmail: req.user!.email || uid,
+            details: `Compliance Validator blocked ${action}: ${complianceReport.issues
+              .filter((i) => i.severity === 'blocker')
+              .map((i) => i.title)
+              .join('; ')}`.slice(0, 950),
+            createdAt: interceptNow,
+          },
+          token
+        ).catch(() => {});
+
+        await auditLoggingService.logPlatformAuditEvent({
+          organisationId: req.organisationId!,
+          restaurantId: restaurant.id,
+          ownerUid: restaurant.ownerUid || uid,
+          actorUid: 'agent:ComplianceValidatorAgent',
+          actorType: 'agent',
+          actorEmail: req.user!.email || null,
+          category: 'content_approval',
+          action: `compliance.intercepted.${action}`,
+          entityType: 'content_item',
+          entityId: item.id,
+          targetLabel: `${item.platform || 'content'} v${item.version ?? 1}`,
+          outcome: 'blocked',
+          outcomeReason: complianceReport.summary,
+          metadata: {
+            requestedAction: action,
+            blockersCount: complianceReport.blockersCount,
+            warningsCount: complianceReport.warningsCount,
+            blockerCodes: complianceReport.issues
+              .filter((i) => i.severity === 'blocker')
+              .map((i) => i.code),
+          },
+          idToken: token,
+        });
+
+        return res.status(422).json({
+          error: complianceReport.summary,
+          code: 'COMPLIANCE_VALIDATION_FAILED',
+          complianceReport,
         });
       }
     }
@@ -7295,12 +7554,19 @@ app.post('/api/v1/approvals/:contentItemId/transition', requireAuth, async (req:
 
     if (action === 'ready_for_review') {
       updates.approvalStatus = 'ready_for_review';
-      details = 'Marked ready for review.';
+      details =
+        complianceReport && complianceReport.warningsCount > 0
+          ? `Marked ready for review (${complianceReport.warningsCount} compliance warning(s) flagged for owner).`
+          : 'Marked ready for review (compliance validated).';
     } else if (action === 'submit') {
       updates.approvalStatus = 'pending_approval';
       if (destinationAccount) updates.destinationAccount = destinationAccount;
       eventAction = 'submitted';
-      details = `Submitted v${item.version} for owner approval.`;
+      details = ownerOverrideApplied
+        ? `Submitted v${item.version} for owner approval with owner compliance override (${complianceReport?.blockersCount ?? 0} blocker(s) acknowledged).`
+        : complianceReport && complianceReport.warningsCount > 0
+          ? `Submitted v${item.version} for owner approval (${complianceReport.warningsCount} compliance warning(s) highlighted).`
+          : `Submitted v${item.version} for owner approval (compliance validated).`;
     } else if (action === 'approve') {
       if (!String(item.caption || '').trim()) {
         return res.status(400).json({ error: 'Cannot approve empty caption.' });
@@ -7313,7 +7579,9 @@ app.post('/api/v1/approvals/:contentItemId/transition', requireAuth, async (req:
       updates.rejectionReason = null;
       if (destinationAccount) updates.destinationAccount = destinationAccount;
       eventAction = 'approved';
-      details = `Owner approved content v${item.version} for ${updates.destinationAccount || item.destinationAccount || item.platform}.`;
+      details = ownerOverrideApplied
+        ? `Owner approved content v${item.version} with explicit compliance override.`
+        : `Owner approved content v${item.version} for ${updates.destinationAccount || item.destinationAccount || item.platform}.`;
     } else if (action === 'reject') {
       updates.approvalStatus = 'rejected';
       updates.approvedVersion = null;
@@ -7355,20 +7623,51 @@ app.post('/api/v1/approvals/:contentItemId/transition', requireAuth, async (req:
       token
     );
 
-    await logAudit({
+    await auditLoggingService.logContentApproval({
       organisationId: req.organisationId!,
       restaurantId: restaurant.id,
-      ownerUid: uid,
+      ownerUid: restaurant.ownerUid || uid,
       actorUid: uid,
-      action: `approval.${eventAction}`,
+      actorEmail: req.user!.email || null,
+      decision: eventAction,
       entityType: 'content_item',
       entityId: item.id,
-      metadata: { version: item.version },
+      targetLabel: `${item.platform || 'content'} v${item.version ?? 1}`,
+      reason: String(details),
+      metadata: {
+        version: item.version,
+        platform: item.platform || null,
+        destinationAccount: updates.destinationAccount || item.destinationAccount || null,
+        complianceStatus: complianceReport?.status ?? null,
+        complianceBlockers: complianceReport?.blockersCount ?? 0,
+        complianceWarnings: complianceReport?.warningsCount ?? 0,
+        ownerOverrideApplied,
+      },
       idToken: token,
     });
 
-    res.json(updated);
+    res.json({
+      ...updated,
+      ...(complianceReport ? { complianceReport } : {}),
+    });
   } catch (error: any) {
+    if (req.user?.uid) {
+      void auditLoggingService
+        .logContentApproval({
+          organisationId: req.organisationId ?? null,
+          restaurantId: Number(req.body?.restaurantId) || null,
+          ownerUid: req.user.uid,
+          actorUid: req.user.uid,
+          actorEmail: req.user.email || null,
+          decision: String(req.body?.action || 'transition'),
+          entityType: 'content_item',
+          entityId: String(req.params.contentItemId || 'unknown'),
+          outcome: 'failure',
+          reason: error?.message || 'Approval transition failed',
+          idToken: req.idToken,
+        })
+        .catch(() => {});
+    }
     res.status(500).json({ error: error.message || 'Approval transition failed' });
   }
 });
@@ -7402,9 +7701,43 @@ app.post('/api/v1/publishing/:contentItemId/publish', requireAuth, requireRole([
     }
 
     if (item.approvalStatus === 'rejected') {
+      await auditLoggingService.logPublishingAttempt({
+        organisationId: req.organisationId!,
+        restaurantId: restaurant.id,
+        ownerUid: restaurant.ownerUid || uid,
+        actorUid: uid,
+        actorEmail: req.user!.email || null,
+        channel: String(item.platform || 'social'),
+        entityType: 'content_item',
+        entityId: item.id,
+        targetLabel: `${item.platform || 'social'} v${item.version ?? 1}`,
+        outcome: 'blocked',
+        outcomeReason: 'Rejected content cannot be published.',
+        metadata: { version: item.version, approvalStatus: item.approvalStatus },
+        idToken: token,
+      });
       return res.status(409).json({ error: 'Rejected content cannot be published.' });
     }
     if (item.approvalStatus !== 'approved' || item.approvedVersion !== item.version) {
+      await auditLoggingService.logPublishingAttempt({
+        organisationId: req.organisationId!,
+        restaurantId: restaurant.id,
+        ownerUid: restaurant.ownerUid || uid,
+        actorUid: uid,
+        actorEmail: req.user!.email || null,
+        channel: String(item.platform || 'social'),
+        entityType: 'content_item',
+        entityId: item.id,
+        targetLabel: `${item.platform || 'social'} v${item.version ?? 1}`,
+        outcome: 'blocked',
+        outcomeReason: 'Unapproved or modified content cannot enter publishing.',
+        metadata: {
+          version: item.version,
+          approvedVersion: item.approvedVersion ?? null,
+          approvalStatus: item.approvalStatus,
+        },
+        idToken: token,
+      });
       return res.status(409).json({
         error: 'Unapproved or modified content cannot enter publishing. Valid owner approval on current version is required.',
       });
@@ -7466,6 +7799,22 @@ app.post('/api/v1/publishing/:contentItemId/publish', requireAuth, requireRole([
         token
       );
 
+      await auditLoggingService.logPublishingAttempt({
+        organisationId: req.organisationId!,
+        restaurantId: restaurant.id,
+        ownerUid: restaurant.ownerUid || uid,
+        actorUid: uid,
+        actorEmail: req.user!.email || null,
+        channel: providerKey,
+        entityType: 'content_item',
+        entityId: item.id,
+        targetLabel: `${item.platform || providerKey} v${item.version ?? 1}`,
+        outcome: 'failure',
+        outcomeReason: failureReason,
+        metadata: { version: item.version, integrationStatus: integration?.status || 'disconnected' },
+        idToken: token,
+      });
+
       return res.status(422).json({ error: failureReason, contentItem: failedItem });
     }
 
@@ -7503,6 +7852,22 @@ app.post('/api/v1/publishing/:contentItemId/publish', requireAuth, requireRole([
         },
         token
       );
+
+      await auditLoggingService.logPublishingAttempt({
+        organisationId: req.organisationId!,
+        restaurantId: restaurant.id,
+        ownerUid: restaurant.ownerUid || uid,
+        actorUid: uid,
+        actorEmail: req.user!.email || null,
+        channel: providerKey,
+        entityType: 'content_item',
+        entityId: item.id,
+        targetLabel: `${item.platform || providerKey} v${item.version ?? 1}`,
+        outcome: 'failure',
+        outcomeReason: scopeReason,
+        metadata: { version: item.version, code: 'LIVE_PUBLISH_SCOPE_REQUIRED' },
+        idToken: token,
+      });
 
       return res.status(422).json({
         error: scopeReason,
@@ -7543,8 +7908,45 @@ app.post('/api/v1/publishing/:contentItemId/publish', requireAuth, requireRole([
       token
     );
 
+    await auditLoggingService.logPublishingAttempt({
+      organisationId: req.organisationId!,
+      restaurantId: restaurant.id,
+      ownerUid: restaurant.ownerUid || uid,
+      actorUid: uid,
+      actorEmail: req.user!.email || null,
+      channel: providerKey,
+      entityType: 'content_item',
+      entityId: item.id,
+      targetLabel: `${integration.accountIdentity || item.platform || providerKey} v${item.version ?? 1}`,
+      outcome: 'success',
+      outcomeReason: `Confirmed dispatch to ${integration.accountIdentity || providerKey}`,
+      metadata: {
+        version: item.version,
+        destinationAccount: integration.accountIdentity || null,
+        publishedPostUrl: confirmedExternalUrl,
+      },
+      idToken: token,
+    });
+
     res.json({ contentItem: published, idempotentReplay: false });
   } catch (error: any) {
+    if (req.user?.uid) {
+      void auditLoggingService
+        .logPublishingAttempt({
+          organisationId: req.organisationId ?? null,
+          restaurantId: Number(req.body?.restaurantId) || null,
+          ownerUid: req.user.uid,
+          actorUid: req.user.uid,
+          actorEmail: req.user.email || null,
+          channel: 'publishing',
+          entityType: 'content_item',
+          entityId: String(req.params.contentItemId || 'unknown'),
+          outcome: 'failure',
+          outcomeReason: error?.message || 'Publishing execution failed',
+          idToken: req.idToken,
+        })
+        .catch(() => {});
+    }
     res.status(500).json({ error: error.message || 'Publishing execution failed' });
   }
 });

@@ -33,6 +33,10 @@ import {
   ConnectionStatusBadge,
   type CanonicalConnectionState,
 } from '../ConnectionStatusBadge';
+import {
+  GrowthScorecardWidget,
+  type GrowthScorecardPayload,
+} from '../GrowthScorecardWidget';
 
 export type DashboardSubTab = 'overview' | 'daily_briefing' | 'action_centre' | 'alerts';
 
@@ -56,6 +60,7 @@ interface MasterDashboardPayload {
   generatedAt: string;
   range: { rangeKey: string; label: string; days: number };
   openingCountdownDays: number | null;
+  growthScorecard?: GrowthScorecardPayload;
   placeCard: PlaceCardData;
   posPerformance?: PosPerformanceSummary;
   growthOpportunity?: {
@@ -319,9 +324,15 @@ export function MasterDashboardModule({
         </div>
       </div>
 
-      {/* SUB-TAB 1: BUSINESS SUMMARY (6 Ordered Executive Sections) */}
+      {/* SUB-TAB 1: BUSINESS SUMMARY (Executive Scorecard + 6 Ordered Sections) */}
       {subTab === 'overview' && (
         <>
+          <GrowthScorecardWidget
+            scorecard={data.growthScorecard}
+            rangeLabel={data.range.label}
+            onNavigateTarget={onNavigateTarget}
+          />
+
           {/* 1. Actual POS Business Performance */}
           <section className="rounded-xl border border-[#E8DEC8] dark:border-[#3E2B21] bg-white dark:bg-[#221712] p-5 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2">

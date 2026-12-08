@@ -17,8 +17,10 @@ export function CanonicalCapitalModule({organisationId,outletId='valayapatty-mai
     const seq=++generation.current;setLoading(true);setError('');
     try{if(!Number.isSafeInteger(organisationId)||organisationId!<=0)throw new Error('Verified organisation required.');
       const result=await apiRequest<CapitalRegister>('/api/v1/pbos/finance/capital',{headers:{'X-Organisation-Id':String(organisationId),'X-Outlet-Id':outletId}});
+      if(!result?.scope)throw new Error('Capital register response was incomplete. Retry after refreshing.');
       if(result.scope.orgId!==organisationId||result.scope.outletId!==outletId)throw new Error('Capital register scope mismatch.');
-      const images=Object.fromEntries(await Promise.all(result.assets.map(async a=>[a.id,`data:image/svg+xml;charset=utf-8,${encodeURIComponent(await QRCode.toString(a.qrPayload,{type:'svg',width:180}))}`])));
+      const assetsList = Array.isArray(result.assets) ? result.assets : [];
+      const images=Object.fromEntries(await Promise.all(assetsList.map(async a=>[a.id,`data:image/svg+xml;charset=utf-8,${encodeURIComponent(await QRCode.toString(a.qrPayload,{type:'svg',width:180}))}`])));
       if(seq===generation.current){setData(result);setQr(images);}
     }catch(e:any){if(seq===generation.current){setData(null);setError(e.message);}}finally{if(seq===generation.current)setLoading(false);}
   },[organisationId,outletId]);

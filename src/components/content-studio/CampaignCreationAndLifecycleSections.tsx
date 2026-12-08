@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   apiRequest,
   type AssetItem,
+  type ComplianceValidationReport,
   type ContentStudioWorkspaceResponse,
   type DailyCampaignObjective,
   type DailyCampaignRecommendationRecord,
@@ -26,6 +27,7 @@ import {
   Sparkles,
   XCircle,
 } from 'lucide-react';
+import { ComplianceValidatorPanel } from '../ComplianceValidatorPanel';
 import { ResponsiveTableContainer } from '../ResponsiveTableContainer';
 
 const OBJECTIVES: DailyCampaignObjective[] = [
@@ -1952,6 +1954,7 @@ export function ApprovalAndPublishingSection({
       rejectionReason?: string;
       scheduledAt?: string;
       publishChannel?: string;
+      overrideComplianceBlock?: boolean;
     }
   ) => Promise<void>;
 }) {
@@ -1959,6 +1962,12 @@ export function ApprovalAndPublishingSection({
   const [rejectionReason, setRejectionReason] = useState('');
   const [scheduledAt, setScheduledAt] = useState('');
   const [publishChannel, setPublishChannel] = useState('Instagram');
+  const [complianceReport, setComplianceReport] = useState<ComplianceValidationReport | null>(null);
+  const [checkingCompliance, setCheckingCompliance] = useState(false);
+  const [interceptedWorkflow, setInterceptedWorkflow] = useState<{
+    action: 'submit_approval' | 'approve';
+    message: string;
+  } | null>(null);
 
   // Send to Make (PBOS AI Studio -> Make EU2 owner-approval webhook) state
   const [makePlatform, setMakePlatform] = useState<'Facebook' | 'Instagram' | 'Google Business Profile'>('Instagram');
@@ -2031,6 +2040,111 @@ export function ApprovalAndPublishingSection({
   const alreadySentToMake = Boolean(
     currentMakeFingerprint && sentMakeFingerprints[currentMakeFingerprint]
   );
+
+  const runCampaignComplianceCheck = async (campaign: DailyCampaignRecommendationRecord) => {
+    setCheckingCompliance(true);
+    try {
+      const linkedAsset = campaign.selectedImageAssetId
+        ? workspace.assets?.find((a) => a.id === campaign.selectedImageAssetId)
+        : undefined;
+      const combinedCaption = [
+        campaign.headline,
+        campaign.tamilCaption,
+        campaign.englishCaption,
+        campaign.offerDetails ? `Offer: ${campaign.offerDetails}` : '',
+        campaign.cta,
+      ]
+        .filter(Boolean)
+        .join('\n\n');
+
+      const res = await apiRequest<{ report: ComplianceValidationReport }>(
+        '/api/v1/compliance/validate',
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            restaurantId: workspace.restaurant.id,
+            draft: {
+              title: campaign.headline,
+              platform: publishChannel,
+              platforms: ['facebook', 'instagram', 'google_business'],
+              postType: makePostType,
+              caption: combinedCaption,
+              hashtags: campaign.hashtags || [],
+              cta: campaign.cta || '',
+              hasMedia: Boolean(linkedAsset || makeMediaUrl.trim()),
+              mediaType: linkedAsset?.type || (makeMediaUrl.trim() ? 'image' : null),
+              mediaFormat: linkedAsset?.outputFormat || null,
+              mediaUrl: makeMediaUrl.trim() || linkedAsset?.dataUrl || null,
+              aspectRatio: linkedAsset?.aspectRatio || null,
+            },
+          }),
+        }
+      );
+      if (res?.report) {
+        setComplianceReport(res.report);
+        if (res.report.status !== 'blocked') {
+          setInterceptedWorkflow(null);
+        }
+      }
+    } catch {
+      // Non-blocking preview error; server enforcement still runs on submission
+    } finally {
+      setCheckingCompliance(false);
+    }
+  };
+
+  useEffect(() => {
+    setInterceptedWorkflow(null);
+    if (!activeCampaign) {
+      setComplianceReport(null);
+      return;
+    }
+    let cancelled = false;
+    (async () => {
+      if (cancelled) return;
+      await runCampaignComplianceCheck(activeCampaign);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    activeCampaign?.id,
+    activeCampaign?.version,
+    activeCampaign?.selectedImageAssetId,
+    activeCampaign?.headline,
+    activeCampaign?.englishCaption,
+    activeCampaign?.tamilCaption,
+  ]);
+
+  const handleGuardedWorkflowAction = async (
+    action: 'submit_approval' | 'approve' | 'reject' | 'schedule' | 'publish',
+    extra?: {
+      rejectionReason?: string;
+      scheduledAt?: string;
+      publishChannel?: string;
+      overrideComplianceBlock?: boolean;
+    }
+  ) => {
+    if (!activeCampaign) return;
+    try {
+      await onWorkflowAction(activeCampaign.id, { action, ...extra });
+      setInterceptedWorkflow(null);
+    } catch (err: any) {
+      if (
+        (err?.code === 'COMPLIANCE_VALIDATION_FAILED' || err?.status === 422) &&
+        err?.data?.complianceReport
+      ) {
+        const report = err.data.complianceReport as ComplianceValidationReport;
+        setComplianceReport(report);
+        if (action === 'submit_approval' || action === 'approve') {
+          setInterceptedWorkflow({
+            action,
+            message: err?.message || report.summary,
+          });
+        }
+      }
+    }
+  };
 
   const handleSendToMake = async (forceRetry = false) => {
     if (!activeCampaign || sendingToMake) return;
@@ -2197,6 +2311,34 @@ export function ApprovalAndPublishingSection({
             </div>
           )}
 
+          {/* Pre-Approval Compliance Validator Gate */}
+          <ComplianceValidatorPanel
+            report={complianceReport}
+            loading={checkingCompliance}
+            interceptedMessage={interceptedWorkflow?.message || null}
+            onRevalidate={() => {
+              if (activeCampaign) void runCampaignComplianceCheck(activeCampaign);
+            }}
+            canOwnerOverride={
+              userRole === 'owner' &&
+              activeCampaign.status !== 'Published' &&
+              Boolean(interceptedWorkflow || complianceReport?.status === 'blocked')
+            }
+            ownerOverrideLabel={
+              (interceptedWorkflow?.action || 'submit_approval') === 'approve'
+                ? `Owner Override & Approve v${activeCampaign.version}`
+                : `Owner Override & Submit v${activeCampaign.version}`
+            }
+            onOwnerOverride={() =>
+              void handleGuardedWorkflowAction(
+                interceptedWorkflow?.action ||
+                  (activeCampaign.status === 'Awaiting Approval' ? 'approve' : 'submit_approval'),
+                { overrideComplianceBlock: true }
+              )
+            }
+            overrideBusy={busy}
+          />
+
           {/* Action Controls */}
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 pt-2">
             <div className="border border-slate-200 rounded-md p-4 space-y-3 text-xs">
@@ -2208,9 +2350,7 @@ export function ApprovalAndPublishingSection({
                     <button
                       type="button"
                       disabled={busy}
-                      onClick={() =>
-                        onWorkflowAction(activeCampaign.id, { action: 'submit_approval' })
-                      }
+                      onClick={() => void handleGuardedWorkflowAction('submit_approval')}
                       className="inline-flex items-center gap-1.5 px-3.5 py-2 font-medium text-white bg-blue-700 hover:bg-blue-800 disabled:opacity-50 rounded-md cursor-pointer whitespace-nowrap"
                     >
                       <Send className="w-3.5 h-3.5" />
@@ -2226,7 +2366,7 @@ export function ApprovalAndPublishingSection({
                       (activeCampaign.status === 'Approved' &&
                         activeCampaign.approvedVersion === activeCampaign.version)
                     }
-                    onClick={() => onWorkflowAction(activeCampaign.id, { action: 'approve' })}
+                    onClick={() => void handleGuardedWorkflowAction('approve')}
                     className="inline-flex items-center gap-1.5 px-3.5 py-2 font-medium text-white bg-emerald-700 hover:bg-emerald-800 disabled:opacity-50 rounded-md cursor-pointer whitespace-nowrap"
                   >
                     <CheckCircle2 className="w-3.5 h-3.5" />
@@ -2248,8 +2388,7 @@ export function ApprovalAndPublishingSection({
                     type="button"
                     disabled={busy}
                     onClick={() =>
-                      onWorkflowAction(activeCampaign.id, {
-                        action: 'reject',
+                      void handleGuardedWorkflowAction('reject', {
                         rejectionReason: rejectionReason.trim() || 'Requires revision',
                       })
                     }

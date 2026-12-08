@@ -6,7 +6,9 @@ import type { WorkspaceRole } from '../../lib/api';
 export function CanonicalPosBillingModule({ userRole, outletId = 'valayapatty-main' }: { userRole: WorkspaceRole; outletId?: string }) {
   const model = useCanonicalPos(outletId, userRole);
   const [selected,setSelected]=useState<{id:string;actor:string}|null>(null);
-  const pending=model.snapshot?.pendingCounterBills||[];
+  const snapshot = model.snapshot && Array.isArray(model.snapshot.products) ? model.snapshot : null;
+  const products = Array.isArray(snapshot?.products) ? snapshot.products : [];
+  const pending = Array.isArray(snapshot?.pendingCounterBills) ? snapshot.pendingCounterBills : [];
   const chosen=selected?.actor===model.actorKey?pending.find(b=>b.billId===selected.id):undefined;
   return <section className="space-y-4">
     {model.error && <p role="alert" className="rounded-lg border border-red-400 p-3">{model.error}</p>}
@@ -25,8 +27,8 @@ export function CanonicalPosBillingModule({ userRole, outletId = 'valayapatty-ma
       <button disabled={model.cancelling} onClick={()=>setSelected(null)}>Keep bill</button>
       <button disabled={model.cancelling} onClick={async()=>{if(await model.cancelPending(chosen.billId))setSelected(null);}}>Confirm cancellation</button>
     </div>}
-    {!model.snapshot ? <p>{model.loading ? 'Loading outlet catalog and held bills…' : 'POS data is unavailable. Retry after checking your connection and outlet permissions.'}</p> :
-      <><p className="text-sm">{model.snapshot.products.length ? `${model.snapshot.products.length} outlet menu items` : 'No menu items configured for this outlet. Import or publish approved products before billing.'}</p>
-        <OriginalPosBilling key={model.actorKey} bindings={{ ...model, ...model.snapshot }} /></>}
+    {!snapshot ? <p>{model.loading ? 'Loading outlet catalog and held bills…' : 'POS data is unavailable. Retry after checking your connection and outlet permissions.'}</p> :
+      <><p className="text-sm">{products.length ? `${products.length} outlet menu items` : 'No menu items configured for this outlet. Import or publish approved products before billing.'}</p>
+        <OriginalPosBilling key={model.actorKey} bindings={{ ...model, ...snapshot, products }} /></>}
   </section>;
 }

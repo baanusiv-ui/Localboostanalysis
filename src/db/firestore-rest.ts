@@ -549,6 +549,66 @@ export async function queryCollection<T = Record<string, any>>(
   }
 }
 
+export async function queryCollectionWithIds<T = Record<string, any>>(
+  parentDocPath: string | null,
+  collectionId: string,
+  filters: QueryFilter[],
+  idToken: string
+): Promise<Array<{ id: string; data: T }>> {
+  const targetUrl = parentDocPath
+    ? `${DOCS_BASE_URL}/${parentDocPath}:runQuery`
+    : `${DOCS_BASE_URL}:runQuery`;
+
+  const structuredQuery: Record<string, any> = {
+    from: [{ collectionId }],
+  };
+
+  if (filters.length === 1) {
+    structuredQuery.where = {
+      fieldFilter: {
+        field: { fieldPath: filters[0].field },
+        op: filters[0].op,
+        value: toFirestoreValue(filters[0].value),
+      },
+    };
+  } else if (filters.length > 1) {
+    structuredQuery.where = {
+      compositeFilter: {
+        op: 'AND',
+        filters: filters.map((f) => ({
+          fieldFilter: {
+            field: { fieldPath: f.field },
+            op: f.op,
+            value: toFirestoreValue(f.value),
+          },
+        })),
+      },
+    };
+  }
+
+  const res = await fetch(targetUrl, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${idToken}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({ structuredQuery }),
+  });
+
+  if (!res.ok) {
+    throw await parseFirestoreError(res, `QUERY ${parentDocPath || ''}/${collectionId}`);
+  }
+
+  const rows: any[] = await res.json();
+  if (!Array.isArray(rows)) return [];
+  return rows
+    .filter((row) => row && row.document)
+    .map((row) => ({
+      id: String(row.document.name || '').split('/').pop() || '',
+      data: fromFirestoreDoc<T>(row.document),
+    }));
+}
+
 // Media storage helper so generated AI images never exceed Firestore's 1 MB doc limit
 const MEDIA_DIR = path.join(os.tmpdir(), 'localboost-media');
 const memoryMediaCache = new Map<string, { buffer: Buffer; mimeType: string }>();
@@ -630,22 +690,53 @@ export async function getTransactionDocRest<T>(docPath: string, idToken: string,
 }
 
 export async function queryTransactionCollectionRest<T>(
-  collectionId: string, filter: { field: string; value: unknown } | undefined,
-  idToken: string, transaction: string
+  collectionId: string,
+  filter:
+    | { field: string; value: unknown }
+    | Array<{ field: string; value: unknown }>
+    | undefined,
+  idToken: string,
+  transaction: string
 ): Promise<Array<{ id: string; data: T }>> {
   const structuredQuery: Record<string, unknown> = { from: [{ collectionId }] };
-  if (filter) structuredQuery.where = { fieldFilter: {
-    field: { fieldPath: filter.field }, op: 'EQUAL', value: toFirestoreValue(filter.value),
-  } };
+  const filters = Array.isArray(filter) ? filter : filter ? [filter] : [];
+  if (filters.length === 1) {
+    structuredQuery.where = {
+      fieldFilter: {
+        field: { fieldPath: filters[0].field },
+        op: 'EQUAL',
+        value: toFirestoreValue(filters[0].value),
+      },
+    };
+  } else if (filters.length > 1) {
+    structuredQuery.where = {
+      compositeFilter: {
+        op: 'AND',
+        filters: filters.map((f) => ({
+          fieldFilter: {
+            field: { fieldPath: f.field },
+            op: 'EQUAL',
+            value: toFirestoreValue(f.value),
+          },
+        })),
+      },
+    };
+  }
   const res = await fetch(`${DOCS_BASE_URL}:runQuery`, {
-    method: 'POST', headers: { Authorization: `Bearer ${idToken}`, 'Content-Type': 'application/json' },
+    method: 'POST',
+    headers: { Authorization: `Bearer ${idToken}`, 'Content-Type': 'application/json' },
     body: JSON.stringify({ transaction, structuredQuery }),
   });
   if (!res.ok) throw await parseFirestoreError(res, 'TRANSACTION_QUERY');
   const rows: any = await res.json();
-  return rows.filter((row: any) => row.document).map((row: any) => ({
-    id: row.document.name.split('/').pop(), data: fromFirestoreDoc<T>(row.document),
-  }));
+  return Array.isArray(rows)
+    ? rows
+        .filter((row: any) => row && row.document)
+        .map((row: any) => ({
+          id: String(row.document.name || '').split('/').pop() || '',
+          data: fromFirestoreDoc<T>(row.document),
+        }))
+    : [];
 }
 
 export interface RestCommitWrite {
@@ -660,8 +751,20 @@ export async function commitTransactionRest(
   writes: RestCommitWrite[],
   idToken: string
 ): Promise<void> {
+  // Firestore rejects multiple writes to the same document in a single commit.
+  const dedupedByPath = new Map<string, RestCommitWrite>();
+  for (const w of writes) {
+    const prev = dedupedByPath.get(w.docPath);
+    if (prev && prev.currentExists === false && w.type === 'set') {
+      dedupedByPath.set(w.docPath, { ...w, currentExists: false });
+    } else {
+      dedupedByPath.set(w.docPath, w);
+    }
+  }
+  const finalWrites = Array.from(dedupedByPath.values());
+
   const docNamePrefix = `projects/${PROJECT_ID}/databases/${DATABASE_ID}/documents`;
-  const formattedWrites = writes.map((w) => {
+  const formattedWrites = finalWrites.map((w) => {
     const name = `${docNamePrefix}/${w.docPath}`;
     if (w.type === 'delete') {
       return { delete: name };
@@ -690,7 +793,7 @@ export async function commitTransactionRest(
     }),
   });
   if (!res.ok) throw await parseFirestoreError(res, 'COMMIT_TRANSACTION');
-  for (const w of writes) {
+  for (const w of finalWrites) {
     invalidateCacheForDocPath(w.docPath);
   }
 }

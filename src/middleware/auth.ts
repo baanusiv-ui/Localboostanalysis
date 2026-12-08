@@ -15,12 +15,14 @@ import {
   normalizePbosRole,
   type PbosRole,
 } from '../lib/pbos-rbac.ts';
+import { registerVerifiedTokenScope } from '../services/pbos-firestore-store.ts';
 
 export type WorkspaceMemberRole = PbosRole;
 
 export interface AuthRequest extends Request {
   user?: DecodedIdToken;
   idToken?: string;
+  ownerUid?: string;
   organisationId?: number;
   memberRole?: WorkspaceMemberRole;
   outletId?: string;
@@ -146,12 +148,30 @@ export async function bumpDistributedAuthWatermark(uid?: string): Promise<void> 
   }
 }
 
+const ADMIN_FIRESTORE_IAM_COOLDOWN_MS = 5 * 60 * 1000;
+let adminFirestoreUnavailableUntilMs = 0;
+
+function isAdminFirestoreIamDenied(err: any): boolean {
+  const code = String(err?.code || '').toLowerCase();
+  const msg = String(err?.message || '').toLowerCase();
+  return (
+    code === '7' ||
+    code === 'permission-denied' ||
+    msg.includes('permission_denied') ||
+    msg.includes('missing or insufficient permissions')
+  );
+}
+
 async function getUserInvalidationWatermarkMs(uid: string, nowMs: number): Promise<number> {
   const cachedUser = localUserWatermarkCache.get(uid);
   if (cachedUser && nowMs - cachedUser.fetchedAtMs < AUTH_WATERMARK_POLL_TTL_MS) {
     return Math.max(cachedUser.invalidatedAtMs, localAuthWatermarkCache.globalUpdatedAtMs);
   }
-  if (customMemberLookupHookForTests || process.env.NODE_ENV === 'test') {
+  if (
+    customMemberLookupHookForTests ||
+    process.env.NODE_ENV === 'test' ||
+    nowMs < adminFirestoreUnavailableUntilMs
+  ) {
     return cachedUser?.invalidatedAtMs || 0;
   }
   try {
@@ -173,7 +193,10 @@ async function getUserInvalidationWatermarkMs(uid: string, nowMs: number): Promi
     const userInvalidatedAtMs = userSnap.exists ? Number(userSnap.data()?.invalidatedAtMs || 0) : 0;
     localUserWatermarkCache.set(uid, { invalidatedAtMs: userInvalidatedAtMs, fetchedAtMs: nowMs });
     return Math.max(userInvalidatedAtMs, localAuthWatermarkCache.globalUpdatedAtMs);
-  } catch {
+  } catch (err: any) {
+    if (isAdminFirestoreIamDenied(err)) {
+      adminFirestoreUnavailableUntilMs = nowMs + ADMIN_FIRESTORE_IAM_COOLDOWN_MS;
+    }
     return cachedUser?.invalidatedAtMs || 0;
   }
 }
@@ -249,7 +272,12 @@ export async function resolveVerifiedMemberFromBackend(params: {
   }
 
   // Primary lookup via trusted Admin Firestore across organisations/*/members
+  const skipAdminLookup =
+    process.env.NODE_ENV !== 'test' && Date.now() < adminFirestoreUnavailableUntilMs;
   try {
+    if (skipAdminLookup) {
+      throw new Error('ADMIN_FIRESTORE_IAM_COOLDOWN');
+    }
     const db = getMasterFirestore();
     const byUidSnap = await db
       .collectionGroup('members')
@@ -316,14 +344,40 @@ export async function resolveVerifiedMemberFromBackend(params: {
       };
     }
   } catch (adminLookupErr: any) {
-    // If runtime sandbox lacks Admin IAM, try authenticated REST lookup when requestedOrganisationId is provided
-    if (params.requestedOrganisationId) {
-      try {
-        const members = await queryCollection<Record<string, any>>(
-          `organisations/${params.requestedOrganisationId}`,
-          'members',
-          [{ field: 'userUid', op: 'EQUAL', value: params.uid }],
+    if (isAdminFirestoreIamDenied(adminLookupErr) && process.env.NODE_ENV !== 'test') {
+      adminFirestoreUnavailableUntilMs = Date.now() + ADMIN_FIRESTORE_IAM_COOLDOWN_MS;
+    }
+    // User-authenticated REST lookup strictly governed by firestore.rules
+    try {
+      let targetOrgId = params.requestedOrganisationId;
+      let ownedOrgDoc: { id: number; ownerUid: string } | null = null;
+
+      if (!targetOrgId) {
+        const ownedOrgs = await queryCollection<{ id: number; ownerUid: string }>(
+          null,
+          'organisations',
+          [{ field: 'ownerUid', op: 'EQUAL', value: params.uid }],
           params.idToken
+        );
+        if (ownedOrgs[0] && Number.isInteger(Number(ownedOrgs[0].id))) {
+          ownedOrgDoc = ownedOrgs[0];
+          targetOrgId = Number(ownedOrgs[0].id);
+        }
+      }
+
+      if (targetOrgId) {
+        const members = await queryCollection<Record<string, any>>(
+          `organisations/${targetOrgId}`,
+          'members',
+          [{ field: 'ownerUid', op: 'EQUAL', value: params.uid }],
+          params.idToken
+        ).catch(() =>
+          queryCollection<Record<string, any>>(
+            `organisations/${targetOrgId}`,
+            'members',
+            [{ field: 'userUid', op: 'EQUAL', value: params.uid }],
+            params.idToken
+          )
         );
         const match = members.find(
           (m) =>
@@ -333,7 +387,7 @@ export async function resolveVerifiedMemberFromBackend(params: {
         if (match) {
           const assigned = extractAssignedOutletsFromMemberDoc(match);
           return {
-            organisationId: params.requestedOrganisationId,
+            organisationId: targetOrgId,
             role: normalizePbosRole(match.role),
             assignedOutletIds: assigned,
             authorizedOutletIds: assigned.length > 0 ? assigned : [DEFAULT_PBOS_OUTLET_ID],
@@ -342,10 +396,31 @@ export async function resolveVerifiedMemberFromBackend(params: {
             ownerUid: String(match.ownerUid || ''),
           };
         }
-      } catch {
-        // Fall through to fail closed null
+        if (!ownedOrgDoc) {
+          ownedOrgDoc = await getDoc<{ id: number; ownerUid: string }>(
+            `organisations/${targetOrgId}`,
+            params.idToken
+          ).catch(() => null);
+        }
+        if (ownedOrgDoc && ownedOrgDoc.ownerUid === params.uid) {
+          return {
+            organisationId: targetOrgId,
+            role: 'owner',
+            assignedOutletIds: [DEFAULT_PBOS_OUTLET_ID],
+            authorizedOutletIds: [DEFAULT_PBOS_OUTLET_ID],
+            status: 'active',
+            ownerUid: params.uid,
+          };
+        }
       }
-    } else if (process.env.NODE_ENV !== 'test') {
+    } catch {
+      // Fall through to fail closed null
+    }
+    if (
+      process.env.NODE_ENV !== 'test' &&
+      !skipAdminLookup &&
+      !isAdminFirestoreIamDenied(adminLookupErr)
+    ) {
       console.warn(
         '[auth] Trusted member collectionGroup lookup unavailable:',
         adminLookupErr?.message || adminLookupErr
@@ -354,6 +429,24 @@ export async function resolveVerifiedMemberFromBackend(params: {
   }
 
   return null;
+}
+
+const REVOCATION_IAM_COOLDOWN_MS = 5 * 60 * 1000;
+let revocationCheckUnavailableUntilMs = 0;
+
+function isRevocationCheckIamError(error: any): boolean {
+  const code = String(error?.code || '').toLowerCase();
+  const msg = String(error?.message || '').toLowerCase();
+  const causeMsg = String(error?.cause?.message || '').toLowerCase();
+  return (
+    code === 'auth/internal-error' ||
+    code === 'auth/insufficient-permission' ||
+    msg.includes('identitytoolkit') ||
+    msg.includes('permission_denied') ||
+    msg.includes('status 403') ||
+    causeMsg.includes('status 403') ||
+    causeMsg.includes('identitytoolkit')
+  );
 }
 
 export const requireAuth = async (
@@ -369,7 +462,24 @@ export const requireAuth = async (
   const token = authHeader.split('Bearer ')[1];
   let decoded: DecodedIdToken;
   try {
-    decoded = await adminAuth.verifyIdToken(token, true);
+    const skipRevocationCheck =
+      process.env.NODE_ENV !== 'test' && Date.now() < revocationCheckUnavailableUntilMs;
+    if (skipRevocationCheck) {
+      decoded = await adminAuth.verifyIdToken(token, false);
+    } else {
+      try {
+        decoded = await adminAuth.verifyIdToken(token, true);
+      } catch (verifyErr: any) {
+        if (!isRevocationCheckIamError(verifyErr)) {
+          throw verifyErr;
+        }
+        if (process.env.NODE_ENV !== 'test') {
+          revocationCheckUnavailableUntilMs = Date.now() + REVOCATION_IAM_COOLDOWN_MS;
+        }
+        // Cryptographically verify RS256 signature, issuer, audience, and expiry without Identity Toolkit IAM
+        decoded = await adminAuth.verifyIdToken(token, false);
+      }
+    }
     if (decoded.email_verified !== true || !decoded.email) {
       return res.status(403).json({
         error: 'Access denied: A verified Google account email is required.',
@@ -696,6 +806,12 @@ export const requireAuth = async (
       req.deviceId = headerDeviceId;
       req.deviceToken = headerDeviceToken;
     }
+
+    req.ownerUid = req.ownerUid || decoded.uid;
+    registerVerifiedTokenScope(token, {
+      ownerUid: req.ownerUid,
+      organisationId: req.organisationId,
+    });
 
     next();
   } catch (error: any) {

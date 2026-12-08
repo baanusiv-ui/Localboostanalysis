@@ -76,6 +76,18 @@ interface ModuleErrorBoundaryState {
   lastResetKey: string;
 }
 
+function isStaleChunkOrReactMismatchError(error: Error | null | undefined): boolean {
+  const msg = String(error?.message || '');
+  return (
+    /Cannot read properties of null \(reading 'use(?:State|Effect|Ref|Context|Memo|Callback|Reducer)'\)/i.test(msg) ||
+    /Invalid hook call/i.test(msg) ||
+    /Failed to fetch dynamically imported module/i.test(msg) ||
+    /Importing a module script failed/i.test(msg)
+  );
+}
+
+const STALE_BUNDLE_RELOAD_KEY = 'pbos_stale_bundle_reload_ts';
+
 export class ModuleErrorBoundary extends Component<
   ModuleErrorBoundaryProps,
   ModuleErrorBoundaryState
@@ -115,6 +127,18 @@ export class ModuleErrorBoundary extends Component<
 
   componentDidCatch(error: Error, info: ErrorInfo) {
     console.error(`ModuleErrorBoundary [${this.props.moduleLabel}] caught error:`, error, info);
+    if (typeof window !== 'undefined' && isStaleChunkOrReactMismatchError(error)) {
+      try {
+        const lastReload = Number(window.sessionStorage.getItem(STALE_BUNDLE_RELOAD_KEY) || '0');
+        const now = Date.now();
+        if (!Number.isFinite(lastReload) || now - lastReload > 15_000) {
+          window.sessionStorage.setItem(STALE_BUNDLE_RELOAD_KEY, String(now));
+          window.location.reload();
+        }
+      } catch {
+        // ignore storage errors in restricted iframes
+      }
+    }
   }
 
   render() {
@@ -130,14 +154,24 @@ export class ModuleErrorBoundary extends Component<
           <p className="text-sm text-[#6B5142] dark:text-[#D4C2AD] leading-relaxed">
             {this.state.message}
           </p>
-          <button
-            type="button"
-            onClick={() => this.setState({ hasError: false, message: '' })}
-            className="px-4 py-2 min-h-[40px] text-xs font-medium bg-[#3B261C] hover:bg-[#2A1A13] dark:bg-[#D6A437] dark:text-[#17100C] text-[#FFF8E7] rounded-lg inline-flex items-center gap-2 cursor-pointer"
-          >
-            <RefreshCw className="w-3.5 h-3.5" />
-            <span>Retry Module</span>
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => this.setState({ hasError: false, message: '' })}
+              className="px-4 py-2 min-h-[40px] text-xs font-medium bg-[#3B261C] hover:bg-[#2A1A13] dark:bg-[#D6A437] dark:text-[#17100C] text-[#FFF8E7] rounded-lg inline-flex items-center gap-2 cursor-pointer"
+            >
+              <RefreshCw className="w-3.5 h-3.5" />
+              <span>Retry Module</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => window.location.reload()}
+              className="px-4 py-2 min-h-[40px] text-xs font-medium border border-[#E8DEC8] dark:border-[#3E2B21] text-[#3B261C] dark:text-[#FFF8E7] hover:bg-[#FFFBF2] dark:hover:bg-[#2B1D16] rounded-lg inline-flex items-center gap-2 cursor-pointer"
+            >
+              <RefreshCw className="w-3.5 h-3.5" />
+              <span>Reload Page</span>
+            </button>
+          </div>
         </div>
       );
     }

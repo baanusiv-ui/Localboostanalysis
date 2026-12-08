@@ -526,6 +526,18 @@ const LEGACY_ROUTE_REDIRECTS: Record<string, ResolvedNavTarget> = {
   digital_growth: { section: 'seo_geo', subTab: 'digital_growth' },
   'marketing:whatsapp': { section: 'whatsapp_communications', subTab: 'whatsapp_inbox' },
   restaurant_profile: { section: 'settings', subTab: 'business_profile' },
+  connections: { section: 'executive_dashboard', subTab: 'connection_health' },
+  channel_connections: { section: 'executive_dashboard', subTab: 'connection_health' },
+  marketing_studio: { section: 'marketing', subTab: 'meta_social' },
+  studio: { section: 'marketing', subTab: 'meta_social' },
+  approvals: { section: 'marketing', subTab: 'content_calendar' },
+  campaigns: { section: 'marketing', subTab: 'meta_social' },
+  google: { section: 'seo_geo', subTab: 'google_services' },
+  meta_connections: { section: 'marketing', subTab: 'meta_connections' },
+  pos: { section: 'billing', subTab: 'pos_counter' },
+  launch: { section: 'staff_operations', subTab: 'launch_ops' },
+  intelligence: { section: 'executive_dashboard', subTab: 'data_intelligence' },
+  consultant: { section: 'executive_dashboard', subTab: 'data_intelligence' },
 };
 
 export function resolveNavigationTarget(

@@ -152,17 +152,19 @@ function makeId(prefix: string): string {
 async function listCollection<T extends { organisationId: number; outletId: string }>(
   collection: string,
   organisationId: number,
-  outletId: string
+  outletId: string,
+  idToken?: string
 ): Promise<T[]> {
-  const docs = await resolvePbosPersistenceAdapter().queryDocs<T>(collection, { field: 'organisationId', value: organisationId });
+  const docs = await resolvePbosPersistenceAdapter(idToken).queryDocs<T>(collection, { field: 'organisationId', value: organisationId });
   return docs.map((d) => d.data).filter((d) => d.outletId === outletId);
 }
 
 async function saveTenantScopedRecord<T extends { id: string; organisationId: number; outletId: string }>(
   collection: string,
-  record: T
+  record: T,
+  idToken?: string
 ): Promise<T> {
-  const adapter = resolvePbosPersistenceAdapter();
+  const adapter = resolvePbosPersistenceAdapter(idToken);
   await adapter.runTransaction(async (tx) => {
     const existing = await tx.get<T>(collection, record.id);
     if (existing) {
@@ -177,21 +179,23 @@ async function saveTenantScopedRecord<T extends { id: string; organisationId: nu
 
 export async function getFacilitiesWorkspace(
   organisationId: number,
-  outletId: string
+  outletId: string,
+  idToken?: string
 ): Promise<FacilitiesWorkspaceSnapshot> {
   const [equipment, ebReadings, smartPlugs, cctv, gasWater, compliance] = await Promise.all([
-    listCollection<FacilitiesEquipmentRecord>('pbosFacilitiesEquipment', organisationId, outletId),
-    listCollection<FacilitiesEbReadingRecord>('pbosFacilitiesEbReadings', organisationId, outletId),
-    listCollection<FacilitiesSmartPlugRecord>('pbosFacilitiesSmartPlugs', organisationId, outletId),
-    listCollection<FacilitiesCctvRecord>('pbosFacilitiesCctv', organisationId, outletId),
-    listCollection<FacilitiesGasWaterRecord>('pbosFacilitiesGasWater', organisationId, outletId),
-    listCollection<FacilitiesComplianceRecord>('pbosFacilitiesCompliance', organisationId, outletId),
+    listCollection<FacilitiesEquipmentRecord>('pbosFacilitiesEquipment', organisationId, outletId, idToken),
+    listCollection<FacilitiesEbReadingRecord>('pbosFacilitiesEbReadings', organisationId, outletId, idToken),
+    listCollection<FacilitiesSmartPlugRecord>('pbosFacilitiesSmartPlugs', organisationId, outletId, idToken),
+    listCollection<FacilitiesCctvRecord>('pbosFacilitiesCctv', organisationId, outletId, idToken),
+    listCollection<FacilitiesGasWaterRecord>('pbosFacilitiesGasWater', organisationId, outletId, idToken),
+    listCollection<FacilitiesComplianceRecord>('pbosFacilitiesCompliance', organisationId, outletId, idToken),
   ]);
   return { equipment, ebReadings, smartPlugs, cctv, gasWater, compliance };
 }
 
 export async function upsertFacilitiesEquipment(
-  input: Omit<FacilitiesEquipmentRecord, 'id' | 'updatedAt'> & { id?: string }
+  input: Omit<FacilitiesEquipmentRecord, 'id' | 'updatedAt'> & { id?: string },
+  idToken?: string
 ): Promise<FacilitiesEquipmentRecord> {
   const id = input.id || makeId('eq');
   const record: FacilitiesEquipmentRecord = {
@@ -199,7 +203,7 @@ export async function upsertFacilitiesEquipment(
     id,
     updatedAt: new Date().toISOString(),
   };
-  await saveTenantScopedRecord('pbosFacilitiesEquipment', record);
+  await saveTenantScopedRecord('pbosFacilitiesEquipment', record, idToken);
   return record;
 }
 
@@ -207,7 +211,8 @@ export async function recordEbReading(
   input: Omit<
     FacilitiesEbReadingRecord,
     'id' | 'kwhConsumed' | 'estimatedBillPaise' | 'allocatedDailyPaise' | 'updatedAt'
-  > & { id?: string }
+  > & { id?: string },
+  idToken?: string
 ): Promise<FacilitiesEbReadingRecord> {
   if (input.currentReadingKwh < input.previousReadingKwh) {
     throw new Error('Current meter reading cannot be less than previous reading');
@@ -231,7 +236,7 @@ export async function recordEbReading(
     allocatedDailyPaise,
     updatedAt: new Date().toISOString(),
   };
-  await saveTenantScopedRecord('pbosFacilitiesEbReadings', record);
+  await saveTenantScopedRecord('pbosFacilitiesEbReadings', record, idToken);
   return record;
 }
 
@@ -239,7 +244,8 @@ export async function upsertSmartPlug(
   input: Omit<FacilitiesSmartPlugRecord, 'id' | 'criticalCutoffProtected' | 'monitoringOnly' | 'updatedAt'> & {
     id?: string;
     monitoringOnly?: boolean;
-  }
+  },
+  idToken?: string
 ): Promise<FacilitiesSmartPlugRecord> {
   const critical = isCriticalEquipmentCategory(`${input.deviceName} ${input.equipmentCategory}`);
   const id = input.id || makeId('plug');
@@ -250,12 +256,13 @@ export async function upsertSmartPlug(
     monitoringOnly: critical ? true : (input.monitoringOnly ?? true),
     updatedAt: new Date().toISOString(),
   };
-  await saveTenantScopedRecord('pbosFacilitiesSmartPlugs', record);
+  await saveTenantScopedRecord('pbosFacilitiesSmartPlugs', record, idToken);
   return record;
 }
 
 export async function upsertCctvCamera(
-  input: Omit<FacilitiesCctvRecord, 'id' | 'facialRecognitionEnabled' | 'updatedAt'> & { id?: string }
+  input: Omit<FacilitiesCctvRecord, 'id' | 'facialRecognitionEnabled' | 'updatedAt'> & { id?: string },
+  idToken?: string
 ): Promise<FacilitiesCctvRecord> {
   const id = input.id || makeId('cam');
   const record: FacilitiesCctvRecord = {
@@ -264,14 +271,15 @@ export async function upsertCctvCamera(
     facialRecognitionEnabled: false,
     updatedAt: new Date().toISOString(),
   };
-  await saveTenantScopedRecord('pbosFacilitiesCctv', record);
+  await saveTenantScopedRecord('pbosFacilitiesCctv', record, idToken);
   return record;
 }
 
 export async function recordGasWaterUtility(
   input: Omit<FacilitiesGasWaterRecord, 'id' | 'kgConsumed' | 'remainingKg' | 'costPerKgPaise' | 'refillAlert' | 'updatedAt'> & {
     id?: string;
-  }
+  },
+  idToken?: string
 ): Promise<FacilitiesGasWaterRecord> {
   let kgConsumed: number | undefined;
   let remainingKg: number | undefined;
@@ -297,12 +305,13 @@ export async function recordGasWaterUtility(
     refillAlert,
     updatedAt: new Date().toISOString(),
   };
-  await saveTenantScopedRecord('pbosFacilitiesGasWater', record);
+  await saveTenantScopedRecord('pbosFacilitiesGasWater', record, idToken);
   return record;
 }
 
 export async function upsertComplianceLicence(
-  input: Omit<FacilitiesComplianceRecord, 'id' | 'updatedAt'> & { id?: string }
+  input: Omit<FacilitiesComplianceRecord, 'id' | 'updatedAt'> & { id?: string },
+  idToken?: string
 ): Promise<FacilitiesComplianceRecord> {
   const id = input.id || makeId('lic');
   const record: FacilitiesComplianceRecord = {
@@ -310,6 +319,6 @@ export async function upsertComplianceLicence(
     id,
     updatedAt: new Date().toISOString(),
   };
-  await saveTenantScopedRecord('pbosFacilitiesCompliance', record);
+  await saveTenantScopedRecord('pbosFacilitiesCompliance', record, idToken);
   return record;
 }

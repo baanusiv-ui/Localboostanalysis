@@ -455,7 +455,7 @@ export function EcosystemConnectionsModule({
   const filteredApps =
     mode === 'pos' || mode === 'website' || mode === 'sop'
       ? apps.filter((a) => a.appKey === mode)
-      : apps;
+      : apps.filter((a) => a.appKey !== 'sop');
 
   const renderAppCard = (app: EcosystemAppCardData) => {
     const isExpanded = Boolean(expandedDiagnostics[app.appKey]);
@@ -640,7 +640,7 @@ export function EcosystemConnectionsModule({
             <div>
               <h2 className="text-base font-bold text-[#3E2723] dark:text-[#FFF8E7]">
                 {mode === 'connections_all'
-                  ? 'Permanent 4-App Firebase Registry & Live Connection Status'
+                  ? 'Permanent Firebase Registry & Live Connection Status'
                   : `${filteredApps[0]?.displayName || mode.toUpperCase()} Connection`}
               </h2>
               <p className="text-xs text-[#6B5449] dark:text-[#C5B3A4]">

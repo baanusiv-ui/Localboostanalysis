@@ -12,6 +12,7 @@ import {
   ShoppingBag,
   Star,
 } from 'lucide-react';
+import { WhatsAppChatWidget } from './WhatsAppChatWidget';
 
 interface PublicWebsitePageProps {
   receiptToken?: string | null;
@@ -19,6 +20,7 @@ interface PublicWebsitePageProps {
 
 export function PublicWebsitePage({ receiptToken }: PublicWebsitePageProps) {
   const [lang, setLang] = useState<'en' | 'ta'>('en');
+  const [receiptChatOpen, setReceiptChatOpen] = useState(false);
   const [storefront, setStorefront] = useState<any>(null);
   const [receipt, setReceipt] = useState<any>(null);
   const [loading, setLoading] = useState(true);
@@ -126,30 +128,46 @@ export function PublicWebsitePage({ receiptToken }: PublicWebsitePageProps) {
 
   // Privacy-protected Customer QR Receipt View (/receipt/:token)
   if (receiptToken) {
+    const defaultGuestName =
+      receipt?.customerName && receipt.customerName !== 'Walk-in Guest'
+        ? String(receipt.customerName)
+        : '';
+
     return (
-      <div className="min-h-screen bg-[#FFF8E7] text-[#3E2723] p-4 sm:p-8 flex items-center justify-center">
+      <div className="min-h-screen bg-[#FFF8E7] text-[#3E2723] p-4 sm:p-8 pb-24 flex items-center justify-center">
         <div className="max-w-md w-full bg-white rounded-2xl border border-[#E8DEC8] shadow-sm p-6 space-y-4">
-          <div className="flex items-center justify-between border-b border-[#E8DEC8] pb-3">
+          <div className="flex items-center justify-between border-b border-[#E8DEC8] pb-3 gap-2">
             <div>
               <h1 className="font-display text-lg font-bold">Paanagam Café · பானகம்</h1>
-              <p className="text-xs text-[#6B5142]">Verified Digital Bill QR Receipt</p>
+              <p className="text-xs text-[#6B5142]">
+                {lang === 'ta' ? 'சரிபார்க்கப்பட்ட டிஜிட்டல் பில் ரசீது' : 'Verified Digital Bill QR Receipt'}
+              </p>
             </div>
-            <QrCode className="w-6 h-6 text-[#26966C]" />
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setLang((l) => (l === 'en' ? 'ta' : 'en'))}
+                className="px-2.5 py-1 rounded-lg bg-[#D97706] text-white text-[11px] font-semibold cursor-pointer"
+              >
+                {lang === 'en' ? 'தமிழ்' : 'English'}
+              </button>
+              <QrCode className="w-6 h-6 text-[#26966C]" />
+            </div>
           </div>
           {error || !receipt ? (
             <p className="text-xs text-red-700">{error || 'Receipt not found.'}</p>
           ) : (
             <div className="space-y-3 text-xs">
               <div className="flex justify-between">
-                <span className="text-[#6B5142]">Bill Number</span>
+                <span className="text-[#6B5142]">{lang === 'ta' ? 'பில் எண்' : 'Bill Number'}</span>
                 <span className="font-mono font-semibold">{receipt.billNumber}</span>
               </div>
               <div className="flex justify-between">
-                <span className="text-[#6B5142]">Guest</span>
+                <span className="text-[#6B5142]">{lang === 'ta' ? 'வாடிக்கையாளர்' : 'Guest'}</span>
                 <span>{receipt.customerName} ({receipt.customerPhoneMasked})</span>
               </div>
               <div className="flex justify-between">
-                <span className="text-[#6B5142]">Payment</span>
+                <span className="text-[#6B5142]">{lang === 'ta' ? 'கட்டணம்' : 'Payment'}</span>
                 <span className="uppercase font-semibold text-[#26966C]">
                   {receipt.paymentMode} · {receipt.paymentStatus}
                 </span>
@@ -165,7 +183,7 @@ export function PublicWebsitePage({ receiptToken }: PublicWebsitePageProps) {
                 ))}
               </div>
               <div className="flex justify-between">
-                <span className="text-[#6B5142]">Subtotal</span>
+                <span className="text-[#6B5142]">{lang === 'ta' ? 'துணை மொத்தம்' : 'Subtotal'}</span>
                 <span className="font-mono">₹{receipt.subtotalInr}</span>
               </div>
               <div className="flex justify-between">
@@ -173,18 +191,41 @@ export function PublicWebsitePage({ receiptToken }: PublicWebsitePageProps) {
                 <span className="font-mono">₹{receipt.gstTotalInr}</span>
               </div>
               <div className="flex justify-between text-sm font-bold pt-1">
-                <span>Grand Total</span>
+                <span>{lang === 'ta' ? 'மொத்தத் தொகை' : 'Grand Total'}</span>
                 <span className="font-mono">₹{receipt.grandTotalInr}</span>
               </div>
             </div>
           )}
-          <a
-            href="/web"
-            className="block text-center w-full py-2.5 rounded-lg bg-[#26966C] text-white text-xs font-semibold"
-          >
-            Visit Paanagam Café Menu
-          </a>
+
+          <div className="space-y-2 pt-1">
+            <button
+              type="button"
+              onClick={() => setReceiptChatOpen(true)}
+              className="w-full py-2.5 px-3 rounded-lg bg-[#3B261C] hover:bg-[#2A1A13] text-[#FFF8E7] text-xs font-semibold inline-flex items-center justify-center gap-2 cursor-pointer"
+            >
+              <MessageCircle className="w-4 h-4 text-[#D6A437]" />
+              <span>
+                {lang === 'ta'
+                  ? 'இந்த பில் பற்றி கேட்க / கருத்து தெரிவிக்க (WhatsApp)'
+                  : 'Need help or have feedback on this bill? Chat on WhatsApp'}
+              </span>
+            </button>
+            <a
+              href="/web"
+              className="block text-center w-full py-2.5 rounded-lg bg-[#26966C] text-white text-xs font-semibold"
+            >
+              {lang === 'ta' ? 'பானகம் கஃபே மெனுவைப் பார்க்க' : 'Visit Paanagam Café Menu'}
+            </a>
+          </div>
         </div>
+        <WhatsAppChatWidget
+          lang={lang}
+          source="pos-receipt"
+          receiptNumber={receipt?.billNumber}
+          defaultName={defaultGuestName}
+          open={receiptChatOpen}
+          onOpenChange={setReceiptChatOpen}
+        />
       </div>
     );
   }
@@ -521,6 +562,7 @@ export function PublicWebsitePage({ receiptToken }: PublicWebsitePageProps) {
           </div>
         </footer>
       </main>
+      <WhatsAppChatWidget lang={lang} />
     </div>
   );
 }

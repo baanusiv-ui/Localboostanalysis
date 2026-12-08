@@ -13,6 +13,7 @@ import { GoogleGenAI } from '@google/genai';
 import { deleteDoc, getDoc, loadGeneratedMedia, nextNumericId, queryCollection, setDoc } from '../db/firestore-rest.ts';
 import { decryptCredential, encryptCredential } from '../lib/crypto.ts';
 import { getPromptDefinition, listPromptRegistry, type PromptModuleId } from './prompt-registry.ts';
+import { auditLoggingService } from './audit-logging-service.ts';
 
 export type AiProviderName = 'openrouter' | 'gemini' | 'openai' | 'airouter';
 export type AiFallbackProviderName = AiProviderName | 'none';
@@ -2602,6 +2603,35 @@ export async function logProviderAiRun(params: {
   });
 
   if (!params.idToken || params.idToken === 'test-token' || !params.ownerUid || params.restaurantId <= 0) return;
+
+  void auditLoggingService
+    .logAiGeneration({
+      restaurantId: params.restaurantId,
+      ownerUid: params.ownerUid,
+      actorUid: params.ownerUid,
+      agentName: params.agentName.slice(0, 120),
+      provider: params.provider.slice(0, 80),
+      model: params.model.slice(0, 120),
+      moduleId,
+      targetId: requestId,
+      targetLabel: `${params.agentName.slice(0, 80)} (${moduleId})`,
+      outcome: params.status === 'success' ? 'success' : 'failure',
+      outcomeReason: params.errorMessage
+        ? redactSensitiveText(params.errorMessage).slice(0, 400)
+        : null,
+      tokensUsed: Math.max(0, Math.round(params.tokensUsed || 0)),
+      durationMs: Math.max(0, Math.round(params.durationMs || 0)),
+      metadata: {
+        modality,
+        taskType: params.taskType || null,
+        promptVersion: (params.promptVersion || 'v1.0').slice(0, 60),
+        fallbackUsed: Boolean(params.fallbackUsed),
+        errorCode: params.errorCode ?? null,
+      },
+      idToken: params.idToken,
+    })
+    .catch(() => {});
+
   const baseRunDoc = {
     id,
     restaurantId: params.restaurantId,

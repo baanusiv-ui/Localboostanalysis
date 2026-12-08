@@ -9,8 +9,13 @@ export function CanonicalBankReconciliationModule({ outletId = 'valayapatty-main
   const [gatewayFeePaise, setGatewayFeePaise] = useState(0);
   const refresh = useCallback(async () => {
     setLoading(true);
-    try { const result = await apiRequest<any>(`/api/v1/pbos/pos/bank-reconciliation?outletId=${encodeURIComponent(outletId)}`);
-      setData({ bankAccounts: result.accounts, bankTransactions: result.transactions }); }
+    try {
+      const result = await apiRequest<any>(`/api/v1/pbos/pos/bank-reconciliation?outletId=${encodeURIComponent(outletId)}`);
+      setData({
+        bankAccounts: Array.isArray(result?.accounts) ? result.accounts : [],
+        bankTransactions: Array.isArray(result?.transactions) ? result.transactions : [],
+      });
+    }
     catch (err: any) { setError(err.message); } finally { setLoading(false); }
   }, [outletId]);
   useEffect(() => { void refresh(); }, [refresh]);

@@ -23,7 +23,28 @@ export function useCanonicalPos(outletId: string, role: WorkspaceRole) {
   const refresh = useCallback(async () => {
     const generation = ++loadGeneration.current;
     setLoading(true);
-    try { const next = await apiRequest<PosWorkspaceView>(`/api/v1/pbos/pos/workspace?outletId=${encodeURIComponent(outletId)}`); if (generation === loadGeneration.current) setSnapshot(next); }
+    try {
+      const next = await apiRequest<PosWorkspaceView>(`/api/v1/pbos/pos/workspace?outletId=${encodeURIComponent(outletId)}`);
+      if (generation === loadGeneration.current) {
+        if (!next || !Array.isArray(next.products)) {
+          setSnapshot(null);
+          setError('POS workspace payload was incomplete. Please retry.');
+        } else {
+          setSnapshot({
+            ...next,
+            products: next.products,
+            sales: Array.isArray(next.sales) ? next.sales : [],
+            heldBills: Array.isArray(next.heldBills) ? next.heldBills : [],
+            returnRefunds: Array.isArray(next.returnRefunds) ? next.returnRefunds : [],
+            recipes: Array.isArray(next.recipes) ? next.recipes : [],
+            ingredients: Array.isArray(next.ingredients) ? next.ingredients : [],
+            batches: Array.isArray(next.batches) ? next.batches : [],
+            pendingCounterBills: Array.isArray(next.pendingCounterBills) ? next.pendingCounterBills : [],
+          });
+          setError('');
+        }
+      }
+    }
     catch (err: any) { if (generation === loadGeneration.current) setError(err.message); }
     finally { if (generation === loadGeneration.current) setLoading(false); }
   }, [outletId, uid]);

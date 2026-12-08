@@ -11,6 +11,7 @@ import {
 } from './lib/firebase';
 import {
   apiRequest,
+  setActiveOrganisationHeader,
   setAuthToken,
   setTokenRefresher,
   type GmbConnectionStatusResponse,
@@ -402,8 +403,13 @@ function AuthenticatedApp() {
       return resolved;
     });
 
-    if (resolved.section === 'marketing' && resolved.subTab === 'meta') {
-      setStudioSubTab(subTab === 'campaigns' ? 'campaigns' : 'studio');
+    if (resolved.section === 'marketing' && resolved.subTab === 'meta_social') {
+      const requestedToken = `${section}:${subTab || ''}`.toLowerCase();
+      if (requestedToken.includes('campaign')) {
+        setStudioSubTab('campaigns');
+      } else if (requestedToken.includes('studio')) {
+        setStudioSubTab('studio');
+      }
     }
     setMobileMenuOpen(false);
   }, []);
@@ -419,8 +425,8 @@ function AuthenticatedApp() {
 
   // Authoritative compatibility bridge for module callbacks, dashboard shortcuts & Command Palette
   const handleLegacyOrPaletteNavigate = useCallback(
-    (target: string) => {
-      const resolved = resolveNavigationTarget(target);
+    (target: string, subTab?: string) => {
+      const resolved = resolveNavigationTarget(target, subTab);
       navigateTo(resolved.section, resolved.subTab);
     },
     [navigateTo]
@@ -470,6 +476,7 @@ function AuthenticatedApp() {
     try {
       const meData = await apiRequest<MeResponse>('/api/v1/auth/me');
       setMe(meData);
+      setActiveOrganisationHeader(meData.organisation?.id ?? null);
       const targetId =
         preferredRestaurantId ||
         activeRestaurantIdRef.current ||
@@ -519,6 +526,7 @@ function AuthenticatedApp() {
         if (signedInEmail !== DEFAULT_GMB_ACCOUNT_EMAIL.toLowerCase()) {
           loadedUidRef.current = null;
           setAuthToken(null);
+          setActiveOrganisationHeader(null);
           clearGoogleBusinessAccessToken();
           clearGoogleDriveAccessToken();
           setMe(null);
@@ -544,6 +552,7 @@ function AuthenticatedApp() {
       } else {
         loadedUidRef.current = null;
         setAuthToken(null);
+        setActiveOrganisationHeader(null);
         clearGoogleBusinessAccessToken();
         clearGoogleDriveAccessToken();
         setMe(null);
@@ -918,7 +927,7 @@ function AuthenticatedApp() {
         return (
           <FacilitiesAndUtilitiesModule
             activeSubTab={route.subTab}
-            onSubTabChange={(subTab) => setRoute({ section: 'facilities_utilities', subTab })}
+            onSubTabChange={(subTab) => navigateTo('facilities_utilities', subTab)}
           />
         );
       case 'customers_loyalty:crm':
@@ -1034,7 +1043,7 @@ function AuthenticatedApp() {
 
       // 12. SEO AND GEO (4 sub-tabs)
       case 'seo_geo:growth_overview':
-        return <GrowthOverview key={restaurantId} restaurantId={restaurantId} />;
+        return <GrowthOverview key={restaurantId} restaurantId={restaurantId} organisationId={me?.organisation?.id} />;
       case 'seo_geo:digital_growth':
         return (
           <DigitalGrowthDashboard

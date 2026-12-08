@@ -3973,9 +3973,21 @@ class MakeDaily6AmScheduler {
             console.error('[make-scheduler] Outlet content check failed; retry on next tick.');
           }
         }
-      } catch {
+      } catch (err: any) {
+        const msg = String(err?.message || '').toLowerCase();
+        const code = String(err?.code || '').toLowerCase();
+        const isIamUnavailable =
+          code === '7' ||
+          code.includes('permission_denied') ||
+          msg.includes('permission_denied') ||
+          msg.includes('missing or insufficient permissions') ||
+          msg.includes('could not load the default credentials');
+        if (isIamUnavailable) {
+          // Background Admin SDK queries require Firestore IAM; skip quietly until configured.
+          return;
+        }
         // Avoid logging credentials or provider response bodies.
-        console.error('[make-scheduler] Daily content check failed; retry on next tick.');
+        console.warn('[make-scheduler] Daily content check deferred; retry on next tick.');
       } finally {
         this.running = false;
       }

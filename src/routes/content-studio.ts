@@ -36,6 +36,11 @@ import {
   getAIRouterBaseUrl,
 } from '../services/airouter-provider.ts';
 import {
+  validateContentCompliance,
+  type ComplianceValidationReport,
+} from '../services/compliance-validator-agent.ts';
+import { auditLoggingService } from '../services/audit-logging-service.ts';
+import {
   assembleContentStudioWorkspace,
   runContentStudioReviewFeedbackAnalysis,
   runPainPointIntelligence,
@@ -1264,6 +1269,77 @@ contentStudioRouter.post(
 
       if (!existing) return res.status(404).json({ error: 'Campaign not found.' });
 
+      const workflowAction = String(req.body?.action || '');
+      const ownerOverrideApplied = Boolean(
+        req.body?.overrideComplianceBlock && req.memberRole === 'owner'
+      );
+      let complianceReport: ComplianceValidationReport | null = null;
+
+      if (workflowAction === 'submit_approval' || workflowAction === 'approve') {
+        const linkedAsset = existing.selectedImageAssetId
+          ? await getDoc<Record<string, any>>(
+              `restaurants/${restaurantId}/assets/${Number(existing.selectedImageAssetId)}`,
+              token
+            ).catch(() => null)
+          : null;
+
+        const combinedCaption = [
+          existing.headline,
+          existing.tamilCaption,
+          existing.englishCaption,
+          existing.offerDetails ? `Offer: ${existing.offerDetails}` : '',
+        ]
+          .filter(Boolean)
+          .join('\n\n');
+
+        complianceReport = validateContentCompliance({
+          title: existing.headline,
+          platform: req.body?.publishChannel || 'Facebook, Instagram, Google Business Profile',
+          caption: combinedCaption,
+          hashtags: Array.isArray(existing.hashtags) ? existing.hashtags : [],
+          cta: existing.cta,
+          hasMedia: Boolean(linkedAsset || existing.selectedImageAssetId),
+          mediaType: linkedAsset?.type === 'video' ? 'video' : linkedAsset ? 'image' : null,
+          mediaFormat: linkedAsset?.outputFormat || null,
+          mediaUrl: linkedAsset?.dataUrl || null,
+          aspectRatio: linkedAsset?.aspectRatio || null,
+        });
+
+        if (complianceReport.status === 'blocked' && !ownerOverrideApplied) {
+          void auditLoggingService
+            .logPlatformAuditEvent({
+              organisationId: req.organisationId ?? null,
+              restaurantId,
+              ownerUid: restaurant.ownerUid || uid,
+              actorUid: 'agent:ComplianceValidatorAgent',
+              actorType: 'agent',
+              actorEmail: req.user!.email || null,
+              category: 'content_approval',
+              action: `compliance.studio_intercepted.${workflowAction}`,
+              entityType: 'daily_campaign',
+              entityId: dailyCampaignId,
+              targetLabel: existing.headline || `Campaign #${dailyCampaignId}`,
+              outcome: 'blocked',
+              outcomeReason: complianceReport.summary,
+              metadata: {
+                blockersCount: complianceReport.blockersCount,
+                warningsCount: complianceReport.warningsCount,
+                blockerCodes: complianceReport.issues
+                  .filter((i) => i.severity === 'blocker')
+                  .map((i) => i.code),
+              },
+              idToken: token,
+            })
+            .catch(() => {});
+
+          return res.status(422).json({
+            error: complianceReport.summary,
+            code: 'COMPLIANCE_VALIDATION_FAILED',
+            complianceReport,
+          });
+        }
+      }
+
       const updated = await transitionStudioCampaignWorkflow({
         restaurantId,
         ownerUid: uid,
@@ -1279,7 +1355,10 @@ contentStudioRouter.post(
         integrations,
       });
 
-      res.json({ campaign: updated });
+      res.json({
+        campaign: updated,
+        ...(complianceReport ? { complianceReport } : {}),
+      });
     } catch (err: any) {
       return handleAiRouteError(res, err, 'Campaign workflow transition failed.');
     }

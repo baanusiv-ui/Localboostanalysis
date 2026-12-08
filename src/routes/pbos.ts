@@ -782,9 +782,9 @@ pbosProtectedRouter.get('/workflows', requirePbosPermission('automations:read'),
 });
 
 // 9. Firebase Consolidation & Migration Console (OWNER / ADMINISTRATOR ONLY)
-pbosProtectedRouter.get('/migration/status', requirePbosPermission('migration:manage'), async (_req, res) => {
+pbosProtectedRouter.get('/migration/status', requirePbosPermission('migration:manage'), async (req: AuthRequest, res: Response) => {
   try {
-    const status = await getMigrationConsoleStatus();
+    const status = await getMigrationConsoleStatus(resolvePbosPersistenceAdapter(req.idToken));
     res.json({ ok: true, ...status });
   } catch (err: any) {
     res.status(resolveRouteErrorStatus(err, 500)).json({ error: err?.message || 'Unable to load migration status.' });
@@ -800,13 +800,13 @@ pbosProtectedRouter.post('/migration/preflight', requirePbosPermission('migratio
   }
 });
 
-pbosProtectedRouter.post('/migration/backup', requirePbosPermission('migration:manage'), async (req, res) => {
+pbosProtectedRouter.post('/migration/backup', requirePbosPermission('migration:manage'), async (req: AuthRequest, res: Response) => {
   try {
     const sourceApp = String(req.body?.sourceApp || '') as MigrationSourceApp;
     if (!['pos', 'website', 'sop'].includes(sourceApp)) {
       return res.status(400).json({ error: 'sourceApp must be one of: pos, website, sop.' });
     }
-    const backup = await createSourceBackupSnapshot(sourceApp);
+    const backup = await createSourceBackupSnapshot(sourceApp, undefined, resolvePbosPersistenceAdapter(req.idToken));
     res.status(201).json({ ok: true, backup });
   } catch (err: any) {
     res.status(resolveRouteErrorStatus(err, 502)).json({
@@ -827,6 +827,7 @@ pbosProtectedRouter.post('/migration/run', requirePbosPermission('migration:mana
       mode,
       outletId: req.outletId || DEFAULT_PBOS_OUTLET_ID,
       resumeFromRunId: req.body?.resumeFromRunId ? String(req.body.resumeFromRunId) : undefined,
+      stateStore: resolvePbosPersistenceAdapter(req.idToken),
       administratorApproval: mode === 'live' && req.user?.uid ? {
         approvedByUid: req.user.uid,
         backupId: String(req.body?.approvedBackupId || ''),
@@ -839,10 +840,10 @@ pbosProtectedRouter.post('/migration/run', requirePbosPermission('migration:mana
   }
 });
 
-pbosProtectedRouter.post('/migration/reconcile', requirePbosPermission('migration:manage'), async (req, res) => {
+pbosProtectedRouter.post('/migration/reconcile', requirePbosPermission('migration:manage'), async (req: AuthRequest, res: Response) => {
   try {
     const runId = String(req.body?.runId || '');
-    const reconciliation = await reconcileMigrationRun(runId);
+    const reconciliation = await reconcileMigrationRun(runId, undefined, resolvePbosPersistenceAdapter(req.idToken));
     res.json({ ok: true, reconciliation });
   } catch (err: any) {
     res.status(resolveRouteErrorStatus(err, 400)).json({ error: err?.message || 'Reconciliation failed.' });
@@ -858,6 +859,7 @@ pbosProtectedRouter.post('/migration/cutover', requirePbosPermission('migration:
     const run = await approveMigrationCutover({
       runId,
       approvedByUid: req.user.uid,
+      stateStore: resolvePbosPersistenceAdapter(req.idToken),
     });
     res.json({ ok: true, run });
   } catch (err: any) {
@@ -865,10 +867,10 @@ pbosProtectedRouter.post('/migration/cutover', requirePbosPermission('migration:
   }
 });
 
-pbosProtectedRouter.post('/migration/rollback', requirePbosPermission('migration:manage'), async (req, res) => {
+pbosProtectedRouter.post('/migration/rollback', requirePbosPermission('migration:manage'), async (req: AuthRequest, res: Response) => {
   try {
     const runId = String(req.body?.runId || '');
-    const result = await rollbackMigrationRun(runId);
+    const result = await rollbackMigrationRun(runId, undefined, resolvePbosPersistenceAdapter(req.idToken));
     res.json({ ok: true, ...result });
   } catch (err: any) {
     res.status(resolveRouteErrorStatus(err, 400)).json({ error: err?.message || 'Rollback failed.' });
@@ -886,7 +888,7 @@ pbosProtectedRouter.get('/facilities/workspace', requirePbosPermission('settings
       return res.status(403).json({ error: 'Owner authorization required for Facilities & Utilities' });
     }
     const outletId = req.outletId!;
-    const data = await getFacilitiesWorkspace(req.organisationId!, outletId);
+    const data = await getFacilitiesWorkspace(req.organisationId!, outletId, req.idToken);
     res.json({ ok: true, ...data });
   } catch (err: any) {
     res.status(resolveRouteErrorStatus(err, 400)).json({ error: err?.message || 'Failed to load facilities workspace' });
@@ -904,7 +906,7 @@ pbosProtectedRouter.post('/facilities/equipment', requirePbosPermission('setting
       organisationId: req.organisationId!,
       outletId,
       updatedBy: req.user?.email || req.user?.uid || 'owner',
-    });
+    }, req.idToken);
     res.json({ ok: true, record });
   } catch (err: any) {
     res.status(resolveRouteErrorStatus(err, 400)).json({ error: err?.message || 'Failed to save equipment' });
@@ -922,7 +924,7 @@ pbosProtectedRouter.post('/facilities/eb-readings', requirePbosPermission('setti
       organisationId: req.organisationId!,
       outletId,
       updatedBy: req.user?.email || req.user?.uid || 'owner',
-    });
+    }, req.idToken);
     res.json({ ok: true, record });
   } catch (err: any) {
     res.status(resolveRouteErrorStatus(err, 400)).json({ error: err?.message || 'Failed to save EB reading' });
@@ -940,7 +942,7 @@ pbosProtectedRouter.post('/facilities/smart-plugs', requirePbosPermission('setti
       organisationId: req.organisationId!,
       outletId,
       updatedBy: req.user?.email || req.user?.uid || 'owner',
-    });
+    }, req.idToken);
     res.json({ ok: true, record });
   } catch (err: any) {
     res.status(resolveRouteErrorStatus(err, 400)).json({ error: err?.message || 'Failed to save smart plug' });
@@ -958,7 +960,7 @@ pbosProtectedRouter.post('/facilities/cctv', requirePbosPermission('settings:rea
       organisationId: req.organisationId!,
       outletId,
       updatedBy: req.user?.email || req.user?.uid || 'owner',
-    });
+    }, req.idToken);
     res.json({ ok: true, record });
   } catch (err: any) {
     res.status(resolveRouteErrorStatus(err, 400)).json({ error: err?.message || 'Failed to save CCTV camera' });
@@ -976,7 +978,7 @@ pbosProtectedRouter.post('/facilities/gas-water', requirePbosPermission('setting
       organisationId: req.organisationId!,
       outletId,
       updatedBy: req.user?.email || req.user?.uid || 'owner',
-    });
+    }, req.idToken);
     res.json({ ok: true, record });
   } catch (err: any) {
     res.status(resolveRouteErrorStatus(err, 400)).json({ error: err?.message || 'Failed to save utility record' });
@@ -994,7 +996,7 @@ pbosProtectedRouter.post('/facilities/compliance', requirePbosPermission('settin
       organisationId: req.organisationId!,
       outletId,
       updatedBy: req.user?.email || req.user?.uid || 'owner',
-    });
+    }, req.idToken);
     res.json({ ok: true, record });
   } catch (err: any) {
     res.status(resolveRouteErrorStatus(err, 400)).json({ error: err?.message || 'Failed to save compliance record' });
@@ -1103,7 +1105,7 @@ pbosProtectedRouter.get('/intelligence/customer-retention',requirePbosPermission
   res.setHeader('Cache-Control','no-store');
   if(req.memberRole!=='owner'||!req.organisationId||!req.outletId)return res.status(403).json({error:'Verified owner access required.'});
   try{
-    const data=await getReceiptRetentionIntelligence(resolvePbosPersistenceAdapter(),{orgId:req.organisationId,outletId:req.outletId},{from:req.query.from===undefined?undefined:String(req.query.from),to:req.query.to===undefined?undefined:String(req.query.to)});
+    const data=await getReceiptRetentionIntelligence(resolvePbosPersistenceAdapter(req.idToken),{orgId:req.organisationId,outletId:req.outletId},{from:req.query.from===undefined?undefined:String(req.query.from),to:req.query.to===undefined?undefined:String(req.query.to)});
     res.json({ok:true,...data});
   }catch(e){const status=e instanceof PbosPersistenceError?e.statusCode:503;res.status(status).json({error:status===422?'Invalid reporting period.':'Customer retention intelligence unavailable.'});}
 });

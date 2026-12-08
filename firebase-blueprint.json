@@ -2074,6 +2074,24 @@
     "/pbosSeoGeoReports/{docId}": { "schema": "EcosystemRecord", "description": "Local SEO/GEO/AEO audits and website improvement proposals" },
     "/pbosMarketingAuditLogs/{docId}": { "schema": "EcosystemRecord", "description": "Immutable Marketing OS security, RBAC, prompt-injection block, and mutation audit log" },
     "/pbosIntegrationStatus/{docId}": { "schema": "EcosystemRecord", "description": "Authoritative Marketing OS integration readiness and failure reason records" },
-    "/pbosAiUsage/{docId}": { "schema": "EcosystemRecord", "description": "Gemini API daily/monthly quota, caching, and rate-limit usage counters" }
+    "/pbosAiUsage/{docId}": { "schema": "EcosystemRecord", "description": "Gemini API daily/monthly quota, caching, and rate-limit usage counters" },
+    "/pbos_cashier_shifts/{docId}": { "schema": "EcosystemRecord", "description": "Canonical cashier shifts with opening float, ledger revisions, and reconciliation state" },
+    "/pbos_petty_cash_entries/{docId}": { "schema": "EcosystemRecord", "description": "Canonical petty cash ledger entries" },
+    "/pbos_bank_settlements/{docId}": { "schema": "EcosystemRecord", "description": "Canonical bank settlement batch records" },
+    "/pbosPettyExpenses/{docId}": { "schema": "EcosystemRecord", "description": "Cashier petty expense claims and approval audit records" },
+    "/pbosFixedAssets/{docId}": { "schema": "EcosystemRecord", "description": "Fixed assets register with QR codes and approved depreciation schedules" },
+    "/pbosCapitalActions/{docId}": { "schema": "EcosystemRecord", "description": "Capital repayments, depreciation postings, and asset retirement records" },
+    "/pbosCapitalTerms/{docId}": { "schema": "EcosystemRecord", "description": "Approved equity ownership and loan interest terms" },
+    "/pbosProcurementAlerts/{docId}": { "schema": "EcosystemRecord", "description": "Low-stock and safety-threshold procurement reorder alerts" },
+    "/pbosFacilitiesEquipment/{docId}": { "schema": "EcosystemRecord", "description": "Outlet kitchen and electrical equipment registry" },
+    "/pbosFacilitiesEbReadings/{docId}": { "schema": "EcosystemRecord", "description": "Electricity board meter readings and daily tariff allocation" },
+    "/pbosFacilitiesSmartPlugs/{docId}": { "schema": "EcosystemRecord", "description": "Smart plug energy monitoring devices" },
+    "/pbosFacilitiesCctv/{docId}": { "schema": "EcosystemRecord", "description": "CCTV gateway camera status and event bookmarks" },
+    "/pbosFacilitiesGasWater/{docId}": { "schema": "EcosystemRecord", "description": "LPG cylinder, water, purifier, and utility records" },
+    "/pbosFacilitiesCompliance/{docId}": { "schema": "EcosystemRecord", "description": "Outlet statutory compliance licences and renewal tracker" },
+    "/pbosWebsiteMonitorConfig/{docId}": { "schema": "EcosystemRecord", "description": "Website availability monitoring configuration" },
+    "/pbosVerifiedMonitorWebsites/{docId}": { "schema": "EcosystemRecord", "description": "Verified website registry for monitoring access control" },
+    "/pbosReceiptEngagement/{docId}": { "schema": "EcosystemRecord", "description": "Bill receipt QR scan and review link click engagement telemetry" },
+    "/pbosWebsiteMonitorRuns/{docId}": { "schema": "EcosystemRecord", "description": "Scheduled website availability and PageSpeed monitor run records" }
   }
 }

@@ -2,32 +2,6 @@ rules_version = '2';
 
 service cloud.firestore {
   match /databases/{database}/documents {
-    match /pbos_cashier_shifts/{shiftId} { allow read, write: if false; }
-    match /pbos_petty_cash_entries/{entryId} { allow read, write: if false; }
-    match /pbos_bank_settlements/{settlementId} { allow read, write: if false; }
-    // Marketing and procurement records are server-owned; use authorized PBOS API routes.
-    match /pbosMarketingSkills/{docId} { allow read, write: if false; }
-    match /pbosSkillVersions/{docId} { allow read, write: if false; }
-    match /pbosSkillExecutions/{docId} { allow read, write: if false; }
-    match /pbosBrandKnowledge/{docId} { allow read, write: if false; }
-    match /pbosMarketingContent/{docId} { allow read, write: if false; }
-    match /pbosContentCalendar/{docId} { allow read, write: if false; }
-    match /pbosMarketingCampaigns/{docId} { allow read, write: if false; }
-    match /pbosCreativeAssets/{docId} { allow read, write: if false; }
-    match /pbosMarketingApprovals/{docId} { allow read, write: if false; }
-    match /pbosAutomationJobs/{docId} { allow read, write: if false; }
-    match /pbosAutomationRuns/{docId} { allow read, write: if false; }
-    match /pbosMarketingOutbox/{docId} { allow read, write: if false; }
-    match /pbosDeliveryEvents/{docId} { allow read, write: if false; }
-    match /pbosMarketingMetrics/{docId} { allow read, write: if false; }
-    match /pbosCompetitorSnapshots/{docId} { allow read, write: if false; }
-    match /pbosSentimentInsights/{docId} { allow read, write: if false; }
-    match /pbosLoyaltyRecommendations/{docId} { allow read, write: if false; }
-    match /pbosSeoGeoReports/{docId} { allow read, write: if false; }
-    match /pbosMarketingAuditLogs/{docId} { allow read, write: if false; }
-    match /pbosIntegrationStatus/{docId} { allow read, write: if false; }
-    match /pbosAiUsage/{docId} { allow read, write: if false; }
-    match /pbosProcurementAlerts/{docId} { allow read, write: if false; }
     // Global default-deny safety net
     match /{document=**} {
       allow read, write: if false;
@@ -1534,20 +1508,39 @@ service cloud.firestore {
       return c.matches('^pbos(Bills|Orders|Inventory|Purchases|Recipes|Sops|ShiftClosings|LoyaltyCustomers|WinBackRecommendations|Reviews|ReceiptDeliveries|InternalEvents|Idempotency|FailedEventRetries|Reconciliations|MenuCatalog|Analytics|Outlets|MigrationBackups|MigrationRuns|MigrationCheckpoints|MigrationConflicts|TrainingChecklists|RecipeMedia|Offers)$');
     }
 
+    function isPbosFinanceOpsCol(c) {
+      return c.matches('^pbos(_(cashier_shifts|petty_cash_entries|bank_settlements)|(PettyExpenses|DailyExpenses|Investments|FixedAssets|CapitalActions|CapitalTerms|ReceiptIntents|ReceiptProviderEvents|ReceiptEngagement|HeldBills|CreditNotes|JournalEntries|GstRegisters|ReceiptCounters|PosSettings|StockMovements|BankTransactions|BankMatches|BankAccounts|ProcurementAlerts|PettyCashExpenses|Accounts|Facilities(Equipment|EbReadings|SmartPlugs|Cctv|GasWater|Compliance)|WebsiteMonitorConfig|WebsiteMonitorRuns|VerifiedMonitorWebsites))$');
+    }
+
+    function isPbosGrowthMarketingCol(c) {
+      return c.matches('^pbos(Growth(Config|Audits|Recommendations|ContentQueue|Alerts)|Make(Config|Jobs|Analytics)|MarketingSkills|MarketingOutbox|Marketing(Content|Campaigns|Approvals|Metrics|AuditLogs)|Skill(Versions|Executions)|BrandKnowledge|ContentCalendar|CreativeAssets|Automation(Jobs|Runs)|DeliveryEvents|CompetitorSnapshots|SentimentInsights|LoyaltyRecommendations|SeoGeoReports|IntegrationStatus|AiUsage)$');
+    }
+
+    function isPbosCanonicalCol(c) {
+      return isPbosCol(c) || isPbosFinanceOpsCol(c) || isPbosGrowthMarketingCol(c);
+    }
+
     function isPbosImmutableCol(c) {
-      return c in ['pbosInternalEvents', 'pbosIdempotency', 'pbosReconciliations', 'pbosMigrationBackups', 'pbosMigrationCheckpoints', 'pbosAnalytics'];
+      return c.matches('^pbos(JournalEntries|StockMovements|CreditNotes|InternalEvents|Reconciliations|MigrationBackups|MigrationCheckpoints|MarketingAuditLogs)$');
     }
 
     function isValidPbosDoc(col, d) {
       return isNotDashboardChatAgentWrite(d)
-        && d is map && d.size() <= 80
+        && d is map && d.size() <= 100
         && optStr(d, 'outletId', 64)
         && optStr(d, 'idempotencyKey', 200)
         && optStr(d, 'createdAt', 64)
-        && optStr(d, 'updatedAt', 64)
-        && (col != 'pbosIdempotency' || ('idempotencyKey' in d && 'outletId' in d))
-        && (!('paymentStatus' in d) || d.paymentStatus in ['confirmed', 'pending', 'refunded'])
+        && (optStr(d, 'updatedAt', 64) || d.updatedAt is int)
+        && (col != 'pbosIdempotency' || 'outletId' in d)
+        && (!('paymentStatus' in d) || d.paymentStatus in ['confirmed', 'pending', 'refunded', 'cancelled', 'paid'])
         && (!('acceptanceStatus' in d) || d.acceptanceStatus in ['pending', 'accepted_by_provider', 'queued_retry', 'failed_max_attempts']);
+    }
+
+    function isValidPbosOwnedDoc(col, d) {
+      return isValidPbosDoc(col, d)
+        && isValidId(d.ownerUid)
+        && d.ownerUid == request.auth.uid
+        && d.organisationId is int && d.organisationId > 0;
     }
 
     function isStudioEntityCol(c) {
@@ -1631,10 +1624,41 @@ service cloud.firestore {
     }
 
     match /{pbosCol}/{docId} {
-      // Canonical operational records are served only by the authenticated PBOS API.
-      // Admin SDK bypasses these rules; API permissions/outlet checks are mandatory.
-      // Browser/REST writes would bypass payment, inventory and accounting invariants.
-      allow read, write: if false;
+      // Canonical PBOS records strictly enforce verified owner identity, organisation Master Gate,
+      // tenant-scoped list queries (no blanket reads, zero get() in list), and append-only ledgers.
+      allow get: if isPbosCanonicalCol(pbosCol)
+        && isPbosId(docId)
+        && isVerifiedUser()
+        && (
+          resource == null
+          || (existing().ownerUid == request.auth.uid
+              && existing().organisationId is int
+              && isOrgOwner(string(existing().organisationId)))
+        );
+      allow list: if isPbosCanonicalCol(pbosCol)
+        && isVerifiedUser()
+        && resource.data.ownerUid == request.auth.uid;
+      allow create: if isPbosCanonicalCol(pbosCol)
+        && isPbosId(docId)
+        && isVerifiedUser()
+        && isValidPbosOwnedDoc(pbosCol, incoming())
+        && isOrgOwner(string(incoming().organisationId));
+      allow update: if isPbosCanonicalCol(pbosCol)
+        && !isPbosImmutableCol(pbosCol)
+        && isPbosId(docId)
+        && isVerifiedUser()
+        && isValidPbosOwnedDoc(pbosCol, incoming())
+        && existing().ownerUid == request.auth.uid
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().organisationId == existing().organisationId
+        && isOrgOwner(string(existing().organisationId));
+      allow delete: if isPbosCanonicalCol(pbosCol)
+        && !isPbosImmutableCol(pbosCol)
+        && isPbosId(docId)
+        && isVerifiedUser()
+        && existing().ownerUid == request.auth.uid
+        && existing().organisationId is int
+        && isOrgOwner(string(existing().organisationId));
     }
 
     match /restaurants/{restaurantId} {

@@ -1502,6 +1502,59 @@ export interface CampaignItem {
   status: string;
 }
 
+export type CompliancePlatform = 'facebook' | 'instagram' | 'google_business';
+export type ComplianceSeverity = 'blocker' | 'warning';
+export type ComplianceOverallStatus = 'passed' | 'warnings' | 'blocked';
+
+export interface ComplianceIssue {
+  id: string;
+  code: string;
+  platform: CompliancePlatform;
+  platformLabel: string;
+  severity: ComplianceSeverity;
+  field: 'caption' | 'hashtags' | 'media' | 'cta' | 'url' | 'policy';
+  title: string;
+  message: string;
+  recommendation: string;
+  apiConstraint: string;
+}
+
+export interface PlatformComplianceMetrics {
+  characterCount: number;
+  characterLimit: number;
+  hashtagCount: number;
+  hashtagLimit: number | null;
+  mentionCount: number;
+  hasMedia: boolean;
+  mediaFormat: string | null;
+  aspectRatio: string | null;
+}
+
+export interface PlatformComplianceResult {
+  platform: CompliancePlatform;
+  platformLabel: string;
+  status: ComplianceOverallStatus;
+  blockersCount: number;
+  warningsCount: number;
+  passedChecksCount: number;
+  metrics: PlatformComplianceMetrics;
+  issues: ComplianceIssue[];
+}
+
+export interface ComplianceValidationReport {
+  agentName: 'ComplianceValidatorAgent';
+  checkedAt: string;
+  status: ComplianceOverallStatus;
+  canEnterApprovalCentre: boolean;
+  evaluatedPlatforms: CompliancePlatform[];
+  blockersCount: number;
+  warningsCount: number;
+  passedChecksCount: number;
+  summary: string;
+  platformResults: PlatformComplianceResult[];
+  issues: ComplianceIssue[];
+}
+
 export interface ContentItem {
   id: number;
   restaurantId: number;
@@ -1540,6 +1593,7 @@ export interface ContentItem {
   publishResult: string | null;
   publishedAt: string | null;
   updatedAt: string;
+  complianceReport?: ComplianceValidationReport;
 }
 
 export interface AssetItem {
@@ -4054,8 +4108,26 @@ export async function apiRequest<T>(
     });
   };
 
+  const parseResponseBody = async (response: Response): Promise<{ data: any; nonJson: boolean }> => {
+    if (response.status === 204) return { data: {}, nonJson: false };
+    const contentType = (response.headers.get('content-type') || '').toLowerCase();
+    const text = await response.text().catch(() => '');
+    if (!text.trim()) {
+      return { data: {}, nonJson: contentType.includes('text/html') };
+    }
+    if (contentType.includes('text/html') || /^\s*<!doctype\s+html|^\s*<html/i.test(text)) {
+      return { data: {}, nonJson: true };
+    }
+    try {
+      return { data: JSON.parse(text), nonJson: false };
+    } catch {
+      return { data: {}, nonJson: true };
+    }
+  };
+
   let res = await executeFetch(inMemoryToken);
-  let data: any = await res.json().catch(() => ({}));
+  let parsed = await parseResponseBody(res);
+  let data: any = parsed.data;
 
   // Automatically force-refresh the Firebase ID token once on session 401 expiry
   const isUpstreamMetaError = data?.code === 'META_CLOUD_API_AUTH_ERROR';
@@ -4065,7 +4137,8 @@ export async function apiRequest<T>(
       if (forcedToken) {
         inMemoryToken = forcedToken;
         res = await executeFetch(forcedToken);
-        data = await res.json().catch(() => ({}));
+        parsed = await parseResponseBody(res);
+        data = parsed.data;
       }
     } catch {
       // Preserve original response error handling below
@@ -4083,6 +4156,14 @@ export async function apiRequest<T>(
         ? 'Your sign-in session expired. Please refresh the page or sign in again.'
         : rawMsg || `Request failed (${res.status})`;
     throw new ApiRequestError(message, res.status, errorCode, data);
+  }
+
+  if (parsed.nonJson) {
+    throw new ApiRequestError(
+      'The backend service returned a temporary non-JSON response. Please refresh or retry in a moment.',
+      503,
+      'NON_JSON_RESPONSE'
+    );
   }
   return data as T;
 }
