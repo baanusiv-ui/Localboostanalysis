@@ -22,3 +22,9 @@ Added a fail-closed scan of browser-published assets after production builds. It
 
 ## 2026-12-09 — regression gate correction
 Previous CI recorded 485/490 Node, 49/49 Vitest, 5/6 Firestore, 0/13 UI and 3/3 startup tests. The artifact scan was skipped after the regression failure despite a successful build. The workflow now explicitly runs on main and scans a successful build even if earlier tests fail. Limited test-path diagnostics omit assertion values. Failures remain blocking; do not claim clearance until corrected and verified.
+
+## LB-S0 evidence (2026-12-09)
+- At `fcbd596`, regression run 48222387473: 548/567 passed; Node 5 failures, Firestore 1, UI 13. Typecheck, production build and public asset credential scan passed. Dependency install reported 26 vulnerabilities (1 critical, 6 high, 19 moderate); production dependency exposure still requires classification.
+- Security run 48222385734: tracked-filename check passed; history and current source each reported 12 potential findings, concentrated in test fixtures and Firebase client configuration. Preserve scanning; classify fixture values and verify Firebase API restrictions privately; rotate any real exposed credentials. Do not rewrite history without a coordinated recovery plan.
+- Approval engine now rejects approval/rejection when actor UID is blank or role is absent/unauthorized, with regression coverage. Callers must derive identity and role from authenticated server context. API wiring and fresh CI are not certified by this change.
+- Release remains blocked until failed suites, secret findings and dependency risks are resolved and fresh CI passes.
