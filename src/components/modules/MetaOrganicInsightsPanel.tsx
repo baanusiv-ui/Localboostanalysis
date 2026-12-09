@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { apiRequest } from '../../lib/api';
+import { ResponsiveTableContainer } from '../ResponsiveTableContainer';
 
 type Point = { endTime: string; value: number };
 type Account = {
@@ -52,7 +53,9 @@ export function MetaOrganicInsightsPanel({restaurantId}: {restaurantId:number}) 
           <p className="text-xs text-gray-600">Profile verified: {account.verifiedAt?new Date(account.verifiedAt).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'}):'Not verified'}</p>
           {account.diagnostics.map((d,i)=><p key={i} className="text-xs text-amber-800">{labels[d.step]??d.step}: {d.error.reason.replaceAll('_',' ')}{d.error.code!==null?' (Meta '+d.error.code+(d.error.subcode!==null?'/'+d.error.subcode:'')+')':''}</p>)}
           {account.series.map(s=><details key={s.metric} className="border-t pt-2"><summary className="cursor-pointer font-medium text-sm">{labels[s.metric]??s.metric}: {s.points.length?s.metric==='page_follows'?'Daily snapshots':format(s.points.reduce((sum,p)=>sum+p.value,0)):'No data returned'}</summary>
-            <div className="max-h-64 overflow-auto"><table className="w-full text-sm"><thead><tr><th className="text-left">Period ending</th><th className="text-right">Value</th></tr></thead><tbody>{s.points.map((p,i)=><tr key={p.endTime+':'+i}><td>{p.endTime.slice(0,10)}</td><td className="text-right">{format(p.value)}</td></tr>)}</tbody></table></div>
+            <ResponsiveTableContainer scrollClassName="max-h-64 overflow-y-auto" ariaLabel={`${platform} ${labels[s.metric]??s.metric}`}>
+              <table className="w-full text-sm"><thead><tr><th scope="col" className="text-left">Period ending</th><th scope="col" className="text-right">Value</th></tr></thead><tbody>{s.points.map((p,i)=><tr key={p.endTime+':'+i}><td>{p.endTime.slice(0,10)}</td><td className="text-right">{format(p.value)}</td></tr>)}</tbody></table>
+            </ResponsiveTableContainer>
           </details>)}
         </article>;
       })}
