@@ -260,6 +260,11 @@ export interface GrowthContentQueueItem {
   publishedAt?: string | null;
   dailyBatchIstDate?: string | null;
   approvalStatus: 'pending_human_approval' | 'approved_ready' | 'rejected' | 'published';
+  /** WhatsApp draft approval (gbp-draft-approval.ts): short code the owner replies with, and delivery evidence. */
+  whatsappApprovalCode?: string | null;
+  whatsappDraftSentAt?: string | null;
+  whatsappDraftMessageId?: string | null;
+  lastPublishError?: string | null;
   requiresHumanApproval: true;
   approvedByUid: string | null;
   approvedAt: string | null;

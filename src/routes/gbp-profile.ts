@@ -1,8 +1,6 @@
 import { Router, type Response } from 'express';
 import { requireAuth, requireRole, verifyRestaurantTenant, type AuthRequest } from '../middleware/auth.ts';
-import { decryptCredential } from '../lib/crypto.ts';
-import { refreshGoogleAccessToken } from '../lib/google-oauth.ts';
-import { getDoc, queryCollection } from '../db/firestore-rest.ts';
+import { resolveGbpConnection } from '../services/gbp-connection.ts';
 import { auditLoggingService } from '../services/audit-logging-service.ts';
 import {
   DEFAULT_CAFE_HOURS,
@@ -21,7 +19,8 @@ function resolveWriteMode(): GbpProfileWriteMode {
   return process.env.GBP_PROFILE_WRITES_ENABLED === 'true' ? 'live' : 'simulated';
 }
 
-async function verifyOwner(req: AuthRequest, res: Response) {
+/** Shared by the GBP routes: verifies login, owner role and restaurant ownership server-side. */
+export async function verifyRestaurantOwner(req: AuthRequest, res: Response) {
   const restaurantId = Number(req.params.restaurantId);
   if (!Number.isFinite(restaurantId) || restaurantId <= 0) {
     res.status(400).json({ error: 'Invalid restaurantId.' });
@@ -60,48 +59,6 @@ function parseInput(body: unknown): GbpProfileUpdateInput {
   return input;
 }
 
-/** Finds the connected location and a fresh access token from the stored, encrypted Google credential. */
-async function resolveConnection(params: { restaurantId: number; ownerUid: string; idToken: string }) {
-  const [credRow, integrations] = await Promise.all([
-    getDoc<Record<string, any>>(
-      `restaurants/${params.restaurantId}/credentials/google_business`,
-      params.idToken
-    ).catch(() => null),
-    queryCollection<Record<string, any>>(
-      `restaurants/${params.restaurantId}`,
-      'integrations',
-      [
-        { field: 'ownerUid', op: 'EQUAL', value: params.ownerUid },
-        { field: 'provider', op: 'EQUAL', value: 'google_business' },
-      ],
-      params.idToken
-    ).catch(() => []),
-  ]);
-
-  const locations = Array.isArray(integrations[0]?.metadata?.locations) ? integrations[0].metadata.locations : [];
-  const selectedIndex = Number(integrations[0]?.metadata?.selectedLocationIndex ?? 0);
-  const locationName: string | null =
-    (locations[selectedIndex] || locations[0] || null)?.name ?? null;
-
-  const getAccessToken = async (): Promise<string> => {
-    if (!credRow?.encryptedPayload || !credRow?.iv || !credRow?.authTag) {
-      throw new GbpProfileWriteError('Google Business Profile is not connected. Connect it first.', 409);
-    }
-    const session = decryptCredential<{ accessToken?: string; refreshToken?: string }>(
-      credRow.encryptedPayload,
-      credRow.iv,
-      credRow.authTag
-    );
-    if (!session?.refreshToken) {
-      throw new GbpProfileWriteError('Google login has no refresh token. Reconnect Google Business Profile.', 409);
-    }
-    const refreshed = await refreshGoogleAccessToken(session.refreshToken);
-    return refreshed.accessToken;
-  };
-
-  return { locationName, getAccessToken };
-}
-
 /**
  * GET /api/v1/restaurants/:restaurantId/gbp-profile/suggestion
  * Returns the suggested pre-opening content. Nothing is sent to Google.
@@ -112,7 +69,7 @@ gbpProfileRouter.get(
   requireRole(['owner']),
   async (req: AuthRequest, res: Response) => {
     try {
-      const verified = await verifyOwner(req, res);
+      const verified = await verifyRestaurantOwner(req, res);
       if (!verified) return;
       res.json({
         description: SUGGESTED_PRE_OPENING_DESCRIPTION,
@@ -135,7 +92,7 @@ gbpProfileRouter.post(
   requireRole(['owner']),
   async (req: AuthRequest, res: Response) => {
     try {
-      const verified = await verifyOwner(req, res);
+      const verified = await verifyRestaurantOwner(req, res);
       if (!verified) return;
       const validation = validateGbpProfileUpdate(parseInput(req.body));
       res.status(validation.ok ? 200 : 422).json({ ...validation, writeMode: resolveWriteMode() });
@@ -155,7 +112,7 @@ gbpProfileRouter.post(
   requireRole(['owner']),
   async (req: AuthRequest, res: Response) => {
     try {
-      const verified = await verifyOwner(req, res);
+      const verified = await verifyRestaurantOwner(req, res);
       if (!verified) return;
 
       if ((req.body as Record<string, unknown> | undefined)?.confirm !== true) {
@@ -164,7 +121,7 @@ gbpProfileRouter.post(
       }
 
       const mode = resolveWriteMode();
-      const connection = await resolveConnection(verified);
+      const connection = await resolveGbpConnection(verified);
       const input = parseInput(req.body);
 
       try {

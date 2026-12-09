@@ -97,7 +97,8 @@ export function buildRegularHours(hours: GbpDailyHours): {
   };
 }
 
-function findEmbargoedTerms(text: string, terms: readonly string[]): string[] {
+/** Returns the embargoed terms found in `text` (case-insensitive substring match). */
+export function findEmbargoedTerms(text: string, terms: readonly string[] = DEFAULT_EMBARGOED_TERMS): string[] {
   const haystack = text.toLowerCase();
   return terms.filter((term) => haystack.includes(term.toLowerCase()));
 }

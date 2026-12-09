@@ -1,6 +1,7 @@
 import crypto from 'crypto';
 import { applyReceiptProviderEvidence } from './pbos-receipt-outbox.ts';
 import { resolvePbosPersistenceAdapter } from './pbos-firestore-store.ts';
+import { createOwnerCommandHandler } from './gbp-draft-approval-runtime.ts';
 import type { RequestHandler } from 'express';
 import { GoogleGenAI } from '@google/genai';
 import { getGeminiAnalystModelConfig } from './gemini-data-analyst.ts';
@@ -408,6 +409,8 @@ export async function processWhatsAppCloudWebhookEvent(params: {
   env?: Record<string, string | undefined>;
   generateReply?: WhatsAppGeminiReplyFn;
   fetchImpl?: typeof fetch;
+  /** Optional: lets the owner approve post drafts by WhatsApp. When it handles a message, Gemini is skipped. */
+  ownerCommandHandler?: ((message: { from: string; text: string }) => Promise<{ handled: boolean; replyText?: string }>) | null;
 }): Promise<WhatsAppCloudWebhookProcessResult> {
   const extracted = extractWhatsAppCloudWebhookEvent(params.payload, params.env);
 
@@ -456,6 +459,25 @@ export async function processWhatsAppCloudWebhookEvent(params: {
   }
 
   try {
+    if (params.ownerCommandHandler) {
+      const ownerOutcome = await params.ownerCommandHandler({ from: msg.from, text: msg.text }).catch((err) => {
+        console.error('[WhatsApp Cloud Webhook] Owner approval handler error:', (err as any)?.message || err);
+        return { handled: false } as { handled: boolean; replyText?: string };
+      });
+      if (ownerOutcome.handled && ownerOutcome.replyText) {
+        const ownerSend = await sendWhatsAppCloudTextReply({
+          to: msg.from,
+          body: ownerOutcome.replyText,
+          replyToMessageId: msg.messageId || undefined,
+          env: params.env,
+          fetchImpl: params.fetchImpl,
+        });
+        return ownerSend.sent
+          ? { kind: 'text_replied', acknowledged: true, replyText: ownerOutcome.replyText, sendResult: ownerSend }
+          : { kind: 'error', acknowledged: true, replyText: ownerOutcome.replyText, sendResult: ownerSend, reason: ownerSend.error };
+      }
+    }
+
     const replyGenerator = params.generateReply || ((args) =>
       generateGeminiWhatsAppReply({ ...args, env: params.env })
     );
@@ -739,7 +761,10 @@ export const handleWhatsAppCloudWebhookPost: RequestHandler = async (req, res) =
         return;
       }
 
-      const result = await processWhatsAppCloudWebhookEvent({ payload });
+      const result = await processWhatsAppCloudWebhookEvent({
+        payload,
+        ownerCommandHandler: createOwnerCommandHandler({ session }),
+      });
       if (result.kind === 'text_replied' && result.replyText && session) {
         await recordExternalCloudOutboundReply({
           restaurantId: session.restaurantId,

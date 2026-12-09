@@ -23,3 +23,13 @@ Source: `src/routes/gbp-profile.ts`, `src/services/gbp-profile-updater.ts`. Test
 - **Credentials:** the stored encrypted Google credential for the restaurant; the refresh token is exchanged for a fresh access token per apply. Uses `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`.
 - **Audit:** each apply (success or failure) is logged as `gbp_profile_update` through the audit logging service.
 - **Not covered yet:** profile categories, attributes and menu; a workspace-vault OAuth client override.
+
+## WhatsApp approval for Google post drafts (added 2026-12-09)
+Source: `src/services/gbp-draft-approval.ts` (logic), `src/services/gbp-draft-approval-runtime.ts` (Meta, queue and Google wiring), `src/routes/gbp-drafts.ts`, hook in `src/services/whatsapp-cloud-webhook.ts`. Tests: `tests/gbp-draft-approval.test.ts`.
+
+- `POST /api/v1/restaurants/:restaurantId/gbp-drafts/:itemId/send-to-whatsapp` — owner only. Sends one `pending_human_approval` Google Business Profile draft from `pbosGrowthContentQueue` to the owner's WhatsApp with a 4-character code. Errors: 404 unknown draft, 409 not configured or already sent or blocked, 502 WhatsApp send failed.
+- **Owner replies** (inbound webhook, before the Gemini reply): `YES [code]` publishes, `NO [code]` skips, `EDIT [code] new text` replaces the text and asks again. The code is optional when only one draft is waiting. Only the number in `GBP_DRAFT_APPROVAL_OWNER_WHATSAPP` is honoured; everything else follows the existing customer flow.
+- **Rules:** drafts expire 24 hours after sending; text must be 1–1500 characters; embargoed terms (pani puri) are refused until 2026-12-27 IST on send, edit and approval. Approval is recorded before publishing, so a retry cannot publish twice.
+- **Publishing:** needs the owner's recent LocalBoost login (the runtime session lasts about 55 minutes). Without it, or if Google rejects the post, the draft stays `approved_ready`, `lastPublishError` is set, and the owner is told to press Publish in the dashboard.
+- **Configuration:** `GBP_DRAFT_APPROVAL_OWNER_WHATSAPP` (feature off when unset), `GBP_DRAFT_TEMPLATE_NAME` and `GBP_DRAFT_TEMPLATE_LANGUAGE` (approved Meta template with body variables `{{1}}` code and `{{2}}` post text; required for the first message of a day outside the 24-hour window), `WHATSAPP_ACCESS_TOKEN`.
+- **Not covered yet:** automatic daily generation and sending, a dashboard button, and the dated pre-opening post plan.
