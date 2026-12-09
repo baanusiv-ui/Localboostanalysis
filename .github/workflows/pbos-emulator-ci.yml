@@ -36,6 +36,9 @@ jobs:
         id: build
         if: always()
         run: npm run build
+      - name: Scan browser assets for private credentials
+        if: steps.build.outcome == 'success'
+        run: node scripts/check-public-artifacts.mjs dist/assets
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -44,6 +47,19 @@ jobs:
             pbos-test.log
             docs/parity/full-regression/*.log
             docs/parity/full-regression/results.json
+      - name: Record regression counts without raw logs
+        if: always()
+        run: |
+          node --input-type=module - <<'JS'
+          import fs from 'node:fs';
+          const file = 'docs/parity/full-regression/results.json';
+          if (!fs.existsSync(file)) { console.log('No regression report generated'); process.exit(0); }
+          const r = JSON.parse(fs.readFileSync(file, 'utf8'));
+          for (const p of r.phases ?? []) {
+            const c = p.counts ?? {};
+            console.log(JSON.stringify({phase:p.name,exitCode:p.exitCode,tests:c.tests,pass:c.pass,fail:c.fail,skipped:c.skipped}));
+          }
+          JS
       - name: Record evidence
         if: always()
         run: |
