@@ -120,3 +120,18 @@ test('ApprovalEngine preserves approval if metadata/unrelated fields change', as
   assert.equal(editRes.approvalInvalidated, false);
   assert.equal(editRes.newStatus, 'Approved');
 });
+
+test('ApprovalEngine rejects restricted decisions without verified actor identity or authorized role', async () => {
+  const entity: ApprovalEntityRecord = { id: 105, status: 'Pending' };
+  for (const targetStatus of ['Approved', 'Rejected'] as const) {
+    for (const actorRole of [undefined, '', 'viewer', 'marketing_staff', 'operator']) {
+      await assert.rejects(approvalEngineModule.transition({
+        entity, targetStatus, actorUid: 'test-actor', actorRole,
+      }), /Unauthorized approval decision/);
+    }
+    await assert.rejects(approvalEngineModule.transition({
+      entity, targetStatus, actorUid: ' ', actorRole: 'owner',
+    }), /Unauthorized approval decision/);
+  }
+  assert.equal(entity.status, 'Pending');
+});
