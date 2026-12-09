@@ -1629,12 +1629,11 @@ service cloud.firestore {
       allow get: if isPbosCanonicalCol(pbosCol)
         && isPbosId(docId)
         && isVerifiedUser()
-        && (
-          resource == null
-          || (existing().ownerUid == request.auth.uid
-              && existing().organisationId is int
-              && isOrgOwner(string(existing().organisationId)))
-        );
+        // A missing document cannot establish tenant ownership; deny rather than bypass the owner gate.
+        && resource != null
+        && existing().ownerUid == request.auth.uid
+        && existing().organisationId is int
+        && isOrgOwner(string(existing().organisationId));
       allow list: if isPbosCanonicalCol(pbosCol)
         && isVerifiedUser()
         && resource.data.ownerUid == request.auth.uid;
