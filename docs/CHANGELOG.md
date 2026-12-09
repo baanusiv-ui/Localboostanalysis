@@ -4,3 +4,7 @@
 
 ## 2026-12-09 — Blueprint baseline
 Documentation-only addition based on inspected main and the supplied Vibe Coding Blueprint. Existing docs, application source, workflows, database rules, migrations and secrets preserved. No tests or live deployment verified by this documentation entry. Record future change summaries with commit, validation, and migration/rollback notes.
+
+## 2026-12-09 — GBP profile content writer
+Adds owner-only preview and apply endpoints that write the Google Business Profile description and opening hours (`src/services/gbp-profile-updater.ts`, `src/routes/gbp-profile.ts`, mounted in `server.ts`). Writes stay simulated unless `GBP_PROFILE_WRITES_ENABLED=true`. Validation blocks links, offers and the pani puri reveal until 2026-12-27 IST.
+Validation: 12 new unit tests pass (`tsx --test tests/gbp-profile-updater.test.ts`); `tsc --noEmit` reports 0 errors. Full `npm test` (Firebase emulators) not run in this environment. No deployment or database migration. Rollback: revert the commit; no data written.
