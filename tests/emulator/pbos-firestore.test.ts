@@ -30,6 +30,7 @@ after(async () => { await env?.cleanup(); await deleteApp(app); });
 test('rules reject anonymous, unverified, staff, email-only, and owner direct canonical access plus client role self-escalation', async () => {
   for (const context of [env.unauthenticatedContext(),
     env.authenticatedContext('unverified', { email: 'owner@example.test', email_verified: false, pbos_role: 'owner' }),
+    env.authenticatedContext('email-only', { email: 'owner@example.test', email_verified: true }),
     env.authenticatedContext('cashier', { email: 'cashier@example.test', email_verified: true, pbos_role: 'cashier' }),
     env.authenticatedContext('owner', { email: 'owner@example.test', email_verified: true, pbos_role: 'owner' })]) {
     const client = context.firestore();
