@@ -1,8 +1,8 @@
 {
-  "startedAt": "2026-12-09T12:09:55.312Z",
+  "startedAt": "2026-12-09T14:51:32.081Z",
   "node": "v26.14.0",
-  "testedSourceSha256": "175cabd510972d294d2cc8b556a09166f13883e94f1b163fa0e6385487005b44",
-  "isolatedWorkspace": "E:\\Localboostanalysis\\.pbos-test-runs\\run-7c26Bp",
+  "testedSourceSha256": "1ef7f380941a33659142369c823f5fdd9c613503c108f90dde7cea8c16b4a738",
+  "isolatedWorkspace": "E:\\Localboostanalysis\\.pbos-test-runs\\run-zd5aE9",
   "inventory": {
     "node": [
       "tests/activity-heatmap.test.ts",
@@ -81,6 +81,7 @@
       "tests/public-legal-pages.test.ts",
       "tests/qa-connection-registry.test.ts",
       "tests/readiness-runner.test.ts",
+      "tests/regression-profiles.test.ts",
       "tests/responsive-table-scroll.test.ts",
       "tests/review-responder.test.ts",
       "tests/review-response-templates.test.ts",
@@ -126,7 +127,8 @@
       "tests/pbos-corrective-gst.test.ts"
     ],
     "ui": [
-      "tests/ui/canonical-pos.test.tsx"
+      "tests/ui/canonical-pos.test.tsx",
+      "tests/ui/intelligence-growth.test.tsx"
     ],
     "emulator": [
       "tests/emulator/pbos-firestore.test.ts"
@@ -135,20 +137,22 @@
   "phases": [
     {
       "name": "node",
+      "historicalOnly": false,
       "exitCode": 0,
       "signal": null,
       "counts": {
-        "tests": 497,
-        "pass": 497,
+        "tests": 498,
+        "pass": 498,
         "fail": 0,
         "cancelled": 0,
         "skipped": 0
       },
-      "durationMs": 585402,
+      "durationMs": 220285,
       "log": "docs/parity/full-regression/node.log"
     },
     {
       "name": "vitest",
+      "historicalOnly": false,
       "exitCode": 0,
       "signal": null,
       "counts": {
@@ -157,11 +161,12 @@
         "skipped": 0,
         "tests": 49
       },
-      "durationMs": 19662,
+      "durationMs": 17126,
       "log": "docs/parity/full-regression/vitest.log"
     },
     {
       "name": "firestore",
+      "historicalOnly": false,
       "exitCode": 1,
       "signal": null,
       "counts": {
@@ -171,11 +176,26 @@
         "cancelled": 0,
         "skipped": 0
       },
-      "durationMs": 25103,
+      "durationMs": 27924,
       "log": "docs/parity/full-regression/firestore.log"
     },
     {
       "name": "ui",
+      "historicalOnly": false,
+      "exitCode": 0,
+      "signal": null,
+      "counts": {
+        "pass": 6,
+        "fail": 0,
+        "skipped": 0,
+        "tests": 6
+      },
+      "durationMs": 6985,
+      "log": "docs/parity/full-regression/ui.log"
+    },
+    {
+      "name": "ui-historical",
+      "historicalOnly": true,
       "exitCode": 1,
       "signal": null,
       "counts": {
@@ -184,11 +204,12 @@
         "skipped": 0,
         "tests": 13
       },
-      "durationMs": 229686,
-      "log": "docs/parity/full-regression/ui.log"
+      "durationMs": 203854,
+      "log": "docs/parity/full-regression/ui-historical.log"
     },
     {
       "name": "build",
+      "historicalOnly": false,
       "exitCode": 0,
       "signal": null,
       "counts": {
@@ -197,11 +218,12 @@
         "skipped": 0,
         "tests": 0
       },
-      "durationMs": 239290,
+      "durationMs": 212262,
       "log": "docs/parity/full-regression/build.log"
     },
     {
       "name": "startup",
+      "historicalOnly": false,
       "exitCode": 0,
       "signal": null,
       "counts": {
@@ -210,11 +232,11 @@
         "fail": 0,
         "skipped": 0
       },
-      "durationMs": 12001,
+      "durationMs": 14157,
       "log": "docs/parity/full-regression/startup.log"
     }
   ],
   "productionReady": false,
-  "completedAt": "2026-12-09T12:28:40.537Z",
+  "completedAt": "2026-12-09T15:03:33.429Z",
   "allPassed": false
 }

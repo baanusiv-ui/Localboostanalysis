@@ -43,3 +43,21 @@
 - **Gitleaks (v8.24.2 via `winget`, `--redact=100`)**:
   - **Git history (`--log-opts="--all"`, 232 commits)**: 7 findings (all test fixtures, public Firebase Web API config, or already-removed `src/pos-modules/intelligenceConnection.ts`).
   - **Current tracked source (`git archive HEAD`)**: 8 findings (all `.env.example` placeholders, public `firebase-applet-config.json`, or test fixtures). Zero genuine production credential exposures.
+
+## Phase 5 — Security, Regression & Launch Certification (2026-12-09)
+- **Baseline**: Verified `c0c5cb25aa1a35578f782eb378880d875e2bce72` and all 6 migration commits (`747adc7`, `3170eff`, `7778cf8`, `7853327`, `f825f67`, `c62e480`).
+- **Phase 5A (Dependency Security)**:
+  - `npm audit --omit=dev`: **0 vulnerabilities**.
+  - `npm audit` (full): **16 dev vulnerabilities** (`15 moderate, 1 high` — `tar@7.5.24` via `firebase-tools@15.37.0`, dev-only CLI/emulator dependency).
+- **Phase 5B (Gitleaks)**:
+  - `.gitleaks.toml` (v8.24.2) maintains exact-rule, exact-path, exact-line allowlists for reviewed synthetic fixtures; Firebase API key restrictions remain unverified and unexcluded.
+- **Phase 5C (Separated Acceptance Profiles)**:
+  - Added [tests/ui/intelligence-growth.test.tsx](file:///E:/Localboostanalysis/tests/ui/intelligence-growth.test.tsx) (3/3 passed) as mandatory retained-scope UI acceptance.
+  - Added [tests/regression-profiles.test.ts](file:///E:/Localboostanalysis/tests/regression-profiles.test.ts) (1/1 passed) and updated [scripts/run-full-regression.mjs](file:///E:/Localboostanalysis/scripts/run-full-regression.mjs) so `ui` (retained) is blocking and `ui-historical` (`canonical-pos.test.tsx`) is reported separately (`historicalOnly: true`).
+- **Validation**:
+  - `npm run lint` (`tsc --noEmit`): **Passed**
+  - `npm run build` (`vite build`): **Passed**
+  - `ui` (retained): **3/3 passed**
+  - `vitest`: **49/49 passed**
+  - `startup`: **3/3 passed**
+  - `ui-historical` (legacy POS): **0/13 passed** (non-blocking)
