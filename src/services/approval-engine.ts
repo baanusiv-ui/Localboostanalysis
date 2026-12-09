@@ -119,11 +119,11 @@ export class ApprovalEngineModule {
       throw new Error(`Invalid approval state transition from '${currentStatus}' to '${targetStatus}'.`);
     }
 
-    // Role enforcement for approval / rejection (owner or manager required for Approved/Rejected)
-    if ((targetStatus === 'Approved' || targetStatus === 'Rejected') && params.actorRole) {
-      const role = String(params.actorRole).toLowerCase();
-      if (role !== 'owner' && role !== 'manager' && role !== 'administrator') {
-        throw new Error(`User role '${params.actorRole}' is unauthorized to transition content to '${targetStatus}'. Owner or manager role required.`);
+    // Restricted decisions require an explicit authorized role; callers must derive it from verified server identity.
+    if (targetStatus === 'Approved' || targetStatus === 'Rejected') {
+      const role = String(params.actorRole ?? '').trim().toLowerCase();
+      if (!params.actorUid?.trim() || !['owner', 'manager', 'administrator'].includes(role)) {
+        throw new Error('Unauthorized approval decision: verified owner, manager or administrator identity required.');
       }
     }
 
