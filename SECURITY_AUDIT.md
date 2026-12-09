@@ -25,3 +25,8 @@
   - **Git history (`git --log-opts="--all"`, 232 commits, 19.24 MB)**: `exit 23`, 7 findings — `src/pos-modules/intelligenceConnection.ts` (removed in `52468a1`), `firebase-applet-config.json` (public Firebase Web API config), and test fixtures (`tests/ecosystem-federation.test.ts`, `tests/openrouter-integration.test.ts`, `tests/integration.test.ts`).
   - **Current tracked source (`git archive HEAD`, 14.63 MB)**: `exit 23`, 8 findings — `.env.example` (lines 128, 134), `firebase-applet-config.json` (line 4), and test fixtures (`tests/ecosystem-federation.test.ts`, `tests/openrouter-integration.test.ts`, `tests/integration.test.ts`).
   - **Classification**: No genuine production credentials exposed; no secrets printed; Git history not rewritten.
+
+## Phase 6 — Security Workflow & Cloud CI Closure (2026-12-09)
+- Added `pbos-phase4-handover` to `.github/workflows/security-secrets.yml` push triggers (`contents: read`, no production deployment).
+- Maintained `0` production vulnerabilities (`npm audit --omit=dev`).
+- Remaining `16` dev-only advisories (`15 moderate, 1 high` — `tar@7.5.24` via `firebase-tools@15.37.0`) remain isolated to dev/emulator tooling.

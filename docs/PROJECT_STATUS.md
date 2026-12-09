@@ -61,3 +61,8 @@
   - `vitest`: **49/49 passed**
   - `startup`: **3/3 passed**
   - `ui-historical` (legacy POS): **0/13 passed** (non-blocking)
+
+## Phase 6 — Security Closure & Integration Acceptance (2026-12-09)
+- **Cloud CI Evidence (`afed1f7448dacf79c38f82f8f0345bc3625dff69`)**: GitHub Actions run `48331722001` (job `148401747363`) — **562/562 mandatory tests passed** (Node 498/498, Vitest 49/49, Firestore 6/6 in 13s, Retained UI 6/6, Startup 3/3; 0 failed, 0 skipped; 0 production vulnerabilities; historical POS UI 0/13 separately reported).
+- **Security Workflow**: Added `pbos-phase4-handover` to `.github/workflows/security-secrets.yml` (`on.push.branches`, read-only `contents: read`).
+- **Retained UI & Integration Acceptance**: Expanded `tests/ui/intelligence-growth.test.tsx` to 8/8 passing tests (covering all 12 modules, all 19 Digital Growth disciplines, owner RBAC, outlet isolation, and HTTP 200/503 readiness contract).

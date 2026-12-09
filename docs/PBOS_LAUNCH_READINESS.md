@@ -30,3 +30,16 @@ All 12 approved Intelligence & Growth modules are active in navigation (`src/con
 - **Startup smoke**: **3/3 passed** (14s)
 - **Firestore emulator (`npm run test:emulator`)**: **6/6 passed** standalone (`127.0.0.1:8085`); timed out inside combined `run-full-regression.mjs` (28s)
 - **Historical POS UI (`tests/ui/canonical-pos.test.tsx`)**: **0/13 passed** (reported separately; non-blocking)
+
+## 3. Independently Verified Cloud CI Evidence (Baseline `afed1f7448dacf79c38f82f8f0345bc3625dff69`)
+- **GitHub Actions Run**: `48331722001` (Regression Job `148401747363`)
+- **Mandatory Intelligence & Growth Acceptance**: **562/562 passed** (0 failed, 0 skipped)
+  - Node: **498/498**
+  - Vitest: **49/49**
+  - Firestore emulator: **6/6** (13s)
+  - Retained UI: **6/6**
+  - Startup: **3/3**
+  - TypeScript, production build, and browser credential scan: **Passed**
+  - Production vulnerabilities: **0**
+- **Historical POS UI**: **0/13** (separately reported; non-blocking)
+- *Historical note*: Earlier Windows combined-runner `firestore` timeout (28s) is preserved as historical local-environment evidence; cloud Linux CI completed Firestore in 13s.

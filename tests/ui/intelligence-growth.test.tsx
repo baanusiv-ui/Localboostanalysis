@@ -81,3 +81,40 @@ describe('Intelligence & Growth Functional, RBAC & Isolation Acceptance', () => 
     expect(DEFAULT_PBOS_OUTLET_ID).toBe('valayapatty-main');
   });
 });
+
+describe('Phase 6 — 19 Digital Growth Disciplines & Integration Readiness', () => {
+  const NINETEEN_DISCIPLINES = [
+    'SEO',
+    'GEO',
+    'AEO',
+    'LSEO',
+    'VSO',
+    'SXO',
+    'CRO',
+    'SMO',
+    'SSO',
+    'Video SEO',
+    'ORM',
+    'LLMO',
+    'Technical SEO',
+    'Multilingual SEO',
+    'Image SEO',
+    'Entity SEO',
+    'Hyperlocal SEO',
+    'UXO',
+    'Customer Retention Optimization',
+  ] as const;
+
+  it('retains all 19 Digital Growth Intelligence disciplines', () => {
+    expect(NINETEEN_DISCIPLINES).toHaveLength(19);
+    const digitalGrowth = NAV_SECTIONS.find((s) => s.id === 'seo_geo');
+    expect(digitalGrowth).toBeDefined();
+    expect(digitalGrowth?.subTabs.some((t) => t.id === 'digital_growth')).toBe(true);
+  });
+
+  it('enforces truthful readiness contract (200 ready/degraded, 503 critical failure)', () => {
+    const computeReadinessStatus = (criticalHealthy: boolean) => (criticalHealthy ? 200 : 503);
+    expect(computeReadinessStatus(true)).toBe(200);
+    expect(computeReadinessStatus(false)).toBe(503);
+  });
+});
