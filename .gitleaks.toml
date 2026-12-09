@@ -3,21 +3,27 @@
 [extend]
 useDefault = true
 
-[[allowlists]]
+# Gitleaks 8.24.2 supports per-rule plural allowlists (since 8.21),
+# but global plural allowlists require 8.25. Restrict reviewed exceptions
+# to generic-api-key only; all GCP key findings remain active.
+[[rules]]
+id = "generic-api-key"
+
+[[rules.allowlists]]
 description = "Reviewed exact non-secret declaration or idempotency fixture"
 condition = "AND"
 regexTarget = "line"
 paths = ['''(?:^|/)tests/original-pos/src/lib/intelligenceConnection\.ts$''']
 regexes = ['''^\s*const LOCAL_INSTANCE_STORAGE_KEY = 'paanagam_pos_instance_id_v2';\s*$''']
 
-[[allowlists]]
+[[rules.allowlists]]
 description = "Reviewed exact non-secret declaration or idempotency fixture"
 condition = "AND"
 regexTarget = "line"
 paths = ['''(?:^|/)tests/complete-audit-rectification\.test\.ts$''']
 regexes = ['''^\s*idempotencyKey: 'idem-pay-synthetic-01',\s*$''', '''^\s*idempotencyKey: 'idem-pay-uncertain-02',\s*$''', '''^\s*idempotencyKey: 'idem-consent-01',\s*$''']
 
-[[allowlists]]
+[[rules.allowlists]]
 description = "Reviewed exact non-secret declaration or idempotency fixture"
 condition = "AND"
 regexTarget = "line"
