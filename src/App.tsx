@@ -56,6 +56,11 @@ const MakeAutomationModule = lazy(() =>
     default: m.MakeAutomationModule,
   }))
 );
+const NewMenuLabModule = lazy(() =>
+  import('./components/modules/NewMenuLabModule').then((m) => ({
+    default: m.NewMenuLabModule,
+  }))
+);
 const MarketingOsModule = lazy(() =>
   import('./components/modules/MarketingOsModule').then((m) => ({
     default: m.MarketingOsModule,
@@ -804,6 +809,7 @@ function AuthenticatedApp() {
 
     switch (activeRouteId) {
       // 1. EXECUTIVE DASHBOARD (4 sub-tabs)
+      case 'ai_advisor:advisor_brief':
       case 'executive_dashboard:business_summary':
         return (
           <MasterDashboardModule
@@ -812,6 +818,17 @@ function AuthenticatedApp() {
             onNavigateTarget={(sec, sub) => navigateTo(sec, sub)}
           />
         );
+      case 'business_intelligence:new_menu_lab':
+        return (
+          <NewMenuLabModule
+            workspace={workspace}
+            userRole={legacyRole}
+            onRefresh={refreshWorkspace}
+          />
+        );
+      case 'sales_intelligence:sales_analytics':
+      case 'reports_alerts:scheduled_reports':
+      case 'business_intelligence:data_intelligence':
       case 'executive_dashboard:data_intelligence':
         return (
           <div className="space-y-6">
@@ -824,11 +841,20 @@ function AuthenticatedApp() {
             <MasterReportsModule restaurantId={restaurantId} periodTab="daily" />
           </div>
         );
+      case 'reports_alerts:priority_alerts':
       case 'executive_dashboard:priority_alerts':
         return (
           <MasterDashboardModule
             restaurantId={restaurantId}
             subTab="alerts"
+            onNavigateTarget={(sec, sub) => navigateTo(sec, sub)}
+          />
+        );
+      case 'competitor_intelligence:competitor_radar':
+        return (
+          <MasterDashboardModule
+            restaurantId={restaurantId}
+            subTab="overview"
             onNavigateTarget={(sec, sub) => navigateTo(sec, sub)}
           />
         );

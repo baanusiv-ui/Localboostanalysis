@@ -1,20 +1,24 @@
 {
-  "startedAt": "2026-11-29T14:40:13.739Z",
-  "node": "v26.13.1",
-  "testedSourceSha256": "86ed5db5835dff8a0899a03401b0ed77eb7edddb1ba26fba913e88e9ba637cb8",
-  "isolatedWorkspace": "E:\\AI_Projects\\Localboostanalysis\\.pbos-test-runs\\run-IHq7HM",
+  "startedAt": "2026-12-09T12:09:55.312Z",
+  "node": "v26.14.0",
+  "testedSourceSha256": "175cabd510972d294d2cc8b556a09166f13883e94f1b163fa0e6385487005b44",
+  "isolatedWorkspace": "E:\\Localboostanalysis\\.pbos-test-runs\\run-7c26Bp",
   "inventory": {
     "node": [
       "tests/activity-heatmap.test.ts",
       "tests/ai-error-handling.test.ts",
+      "tests/airouter-integration.test.ts",
+      "tests/approval-engine.test.ts",
       "tests/architecture-rectification-acceptance.test.ts",
       "tests/competitor-insights-agent.test.ts",
       "tests/complete-audit-rectification.test.ts",
+      "tests/compliance-validator-agent.test.ts",
       "tests/content-studio-intelligence.test.ts",
       "tests/credential-vault-production.test.ts",
       "tests/customer-sentiment-upgrade.test.ts",
       "tests/daily-sales-trend.test.ts",
       "tests/demand-forecast.test.ts",
+      "tests/digital-growth-intelligence.test.ts",
       "tests/ecosystem-federation.test.ts",
       "tests/falooda-pos.test.ts",
       "tests/financial-unit-economics.test.ts",
@@ -26,30 +30,52 @@
       "tests/google-oauth-reset.test.ts",
       "tests/google-seo-audit-widget.test.ts",
       "tests/governance-owner-rbac.test.ts",
+      "tests/growth-disciplines.test.ts",
+      "tests/growth-profile-evidence.test.ts",
+      "tests/growth-scorecard-and-audit.test.ts",
       "tests/growth-suite.test.ts",
       "tests/hub-telemetry-exchange.test.ts",
       "tests/hybrid-content-studio-poyo.test.ts",
       "tests/integration.test.ts",
+      "tests/make-automation.test.ts",
+      "tests/marketing-os.test.ts",
       "tests/master-upgrade.test.ts",
       "tests/meta-connections.test.ts",
+      "tests/meta-organic-insights.test.ts",
       "tests/navigation-route-coverage.test.ts",
       "tests/openrouter-free-model.test.ts",
       "tests/openrouter-integration.test.ts",
+      "tests/pagespeed-evidence.test.ts",
       "tests/pbos-asset-schedule.test.ts",
       "tests/pbos-billing-recovery.test.ts",
       "tests/pbos-capital-terms.test.ts",
       "tests/pbos-capital.test.ts",
       "tests/pbos-commercial-parity.test.ts",
       "tests/pbos-consolidation.test.ts",
+      "tests/pbos-corrective-accounting.test.ts",
+      "tests/pbos-corrective-credit-authorization.test.ts",
+      "tests/pbos-corrective-credit-confirmation.test.ts",
+      "tests/pbos-corrective-credit-ledger.test.ts",
+      "tests/pbos-corrective-credit-pricing.test.ts",
+      "tests/pbos-corrective-fifo.test.ts",
+      "tests/pbos-corrective-investment.test.ts",
+      "tests/pbos-corrective-receivable.test.ts",
+      "tests/pbos-counter-cash.test.ts",
       "tests/pbos-exact-money.test.ts",
+      "tests/pbos-facilities.test.ts",
+      "tests/pbos-finance-consolidation.test.ts",
       "tests/pbos-finance-integration.test.ts",
       "tests/pbos-ledger.test.ts",
+      "tests/pbos-make-scheduler-resilience.test.ts",
+      "tests/pbos-member-identity-security.test.ts",
       "tests/pbos-migration-discovery.test.ts",
       "tests/pbos-offline-queue.test.ts",
       "tests/pbos-production-rectification.test.ts",
+      "tests/pbos-receipt-engagement.test.ts",
       "tests/pbos-receipt-outbox.test.ts",
       "tests/pbos-refund-drawer.test.ts",
       "tests/pbos-shift-accounting.test.ts",
+      "tests/performance-patch-prompt.test.ts",
       "tests/pomelli-brand-studio.test.ts",
       "tests/production-readiness.test.ts",
       "tests/public-legal-pages.test.ts",
@@ -64,8 +90,22 @@
       "tests/seo-checklist.test.ts",
       "tests/social-post-intelligence.test.ts",
       "tests/standalone-sync.test.ts",
+      "tests/technical-audit-evidence.test.ts",
+      "tests/technical-growth-audit.test.ts",
+      "tests/thermal-printer.test.ts",
       "tests/unified-feedback.test.ts",
       "tests/valayapatty-public-landing.test.ts",
+      "tests/wacrm-lead.test.ts",
+      "tests/website-monitoring-access.test.ts",
+      "tests/website-monitoring-config.test.ts",
+      "tests/website-monitoring-provider.test.ts",
+      "tests/website-monitoring-registry.test.ts",
+      "tests/website-monitoring-runtime.test.ts",
+      "tests/website-monitoring-schedule.test.ts",
+      "tests/website-monitoring-scheduler.test.ts",
+      "tests/website-monitoring-security-integration.test.ts",
+      "tests/website-monitoring-store.test.ts",
+      "tests/website-monitoring-worker.test.ts",
       "tests/whatsapp-auto-reply-keywords.test.ts",
       "tests/whatsapp-cloud-webhook.test.ts",
       "tests/whatsapp-inbox-charts.test.ts",
@@ -81,7 +121,9 @@
       "tests/original-pos/src/__tests__/businessOs.test.ts",
       "tests/original-pos/src/__tests__/intelligenceConnection.test.ts",
       "tests/original-pos/src/__tests__/loyaltyEngine.test.ts",
-      "tests/original-pos/src/__tests__/sopSync.test.ts"
+      "tests/original-pos/src/__tests__/sopSync.test.ts",
+      "tests/pbos-corrective-depreciation.test.ts",
+      "tests/pbos-corrective-gst.test.ts"
     ],
     "ui": [
       "tests/ui/canonical-pos.test.tsx"
@@ -96,13 +138,13 @@
       "exitCode": 0,
       "signal": null,
       "counts": {
-        "tests": 357,
-        "pass": 357,
+        "tests": 497,
+        "pass": 497,
         "fail": 0,
         "cancelled": 0,
         "skipped": 0
       },
-      "durationMs": 192668,
+      "durationMs": 585402,
       "log": "docs/parity/full-regression/node.log"
     },
     {
@@ -110,39 +152,39 @@
       "exitCode": 0,
       "signal": null,
       "counts": {
-        "pass": 45,
+        "pass": 49,
         "fail": 0,
         "skipped": 0,
-        "tests": 45
+        "tests": 49
       },
-      "durationMs": 4850,
+      "durationMs": 19662,
       "log": "docs/parity/full-regression/vitest.log"
     },
     {
       "name": "firestore",
-      "exitCode": 0,
+      "exitCode": 1,
       "signal": null,
       "counts": {
-        "tests": 5,
-        "pass": 5,
-        "fail": 0,
+        "tests": 6,
+        "pass": 0,
+        "fail": 6,
         "cancelled": 0,
         "skipped": 0
       },
-      "durationMs": 24214,
+      "durationMs": 25103,
       "log": "docs/parity/full-regression/firestore.log"
     },
     {
       "name": "ui",
-      "exitCode": 0,
+      "exitCode": 1,
       "signal": null,
       "counts": {
-        "pass": 12,
-        "fail": 0,
+        "pass": 0,
+        "fail": 13,
         "skipped": 0,
-        "tests": 12
+        "tests": 13
       },
-      "durationMs": 38895,
+      "durationMs": 229686,
       "log": "docs/parity/full-regression/ui.log"
     },
     {
@@ -150,14 +192,13 @@
       "exitCode": 0,
       "signal": null,
       "counts": {
-        "tests": 0,
         "pass": 0,
         "fail": 0,
-        "skipped": 0
+        "skipped": 0,
+        "tests": 0
       },
-      "durationMs": 205623,
-      "log": "docs/parity/full-regression/build.log",
-      "frozenSourcePackagingRetry": true
+      "durationMs": 239290,
+      "log": "docs/parity/full-regression/build.log"
     },
     {
       "name": "startup",
@@ -169,47 +210,11 @@
         "fail": 0,
         "skipped": 0
       },
-      "durationMs": 15972,
-      "log": "docs/parity/full-regression/startup.log",
-      "frozenSourcePackagingRetry": true
+      "durationMs": 12001,
+      "log": "docs/parity/full-regression/startup.log"
     }
   ],
   "productionReady": false,
-  "completedAt": "2026-11-29T14:55:16.937Z",
-  "allPassed": true,
-  "packagingRetryHistory": [
-    {
-      "recordedAt": "2026-11-29T14:51:35.252Z",
-      "reason": "Frozen functional suites passed; build exceeded initial 240-second budget. Retry packaging without replacing the tested source.",
-      "phases": [
-        {
-          "name": "build",
-          "exitCode": 1,
-          "error": "Test phase exceeded its bounded execution deadline.",
-          "counts": {
-            "pass": 0,
-            "fail": 0,
-            "skipped": 0,
-            "tests": 0
-          },
-          "durationMs": 240268,
-          "log": "docs/parity/full-regression/build.log"
-        },
-        {
-          "name": "startup",
-          "exitCode": 1,
-          "signal": null,
-          "counts": {
-            "tests": 3,
-            "pass": 1,
-            "fail": 2,
-            "skipped": 0
-          },
-          "durationMs": 36355,
-          "log": "docs/parity/full-regression/startup.log"
-        }
-      ]
-    }
-  ],
-  "status": "complete"
+  "completedAt": "2026-12-09T12:28:40.537Z",
+  "allPassed": false
 }

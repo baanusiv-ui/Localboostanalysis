@@ -88,6 +88,11 @@ export type PbosPermission =
 
 export type PbosNavSectionId =
   | 'executive_dashboard'
+  | 'business_intelligence'
+  | 'sales_intelligence'
+  | 'competitor_intelligence'
+  | 'ai_advisor'
+  | 'reports_alerts'
   | 'billing'
   | 'orders'
   | 'inventory_purchases'
@@ -250,6 +255,11 @@ export const PBOS_ROLE_PERMISSIONS: Record<PbosRole, ReadonlySet<PbosPermission>
 
 export const PBOS_SECTION_REQUIRED_PERMISSION: Record<PbosNavSectionId, PbosPermission> = {
   executive_dashboard: 'executive_dashboard:read',
+  business_intelligence: 'executive_dashboard:read',
+  sales_intelligence: 'executive_dashboard:read',
+  competitor_intelligence: 'seo_geo:read',
+  ai_advisor: 'executive_dashboard:read',
+  reports_alerts: 'executive_dashboard:read',
   billing: 'billing:read',
   orders: 'orders:read',
   inventory_purchases: 'inventory:read',
