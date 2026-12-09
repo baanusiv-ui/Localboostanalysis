@@ -1,0 +1,18 @@
+# Paanagam Business Intelligence / Localboostanalysis — SECURITY AUDIT
+
+> Documentation baseline, 2026-12-09. Inspected main at `fe9c42c38b8cc3f05d6457bed5ba9e25d9397ab6`. Descriptions are repository observations and target rules, not production certification. Unverified implementation details remain open.
+
+## Mandatory coverage (all initially NOT VERIFIED for this baseline)
+| Check | Evidence required |
+|---|---|
+| Exposed DB credentials, .env, hardcoded keys | Secret scan of working tree, build output and Git history; rotate confirmed exposed secrets |
+| Weak auth, unprotected admin and debug routes | Negative unauthenticated and role tests |
+| Client-only authorization, cross-user access, open database or storage | Server/tenant negative tests and deployed rules/policy review |
+| Logs, errors and frontend bundles | Redaction and artifact scan; no stack traces or private tokens |
+| SQL/NoSQL injection and missing validation | Parameterization and invalid payload regression |
+| Webhooks, uploads, SSRF, replay and rate limits | Negative security and concurrency tests |
+| Dependencies and supply chain | Dependency audit and CI review |
+
+Track each finding with severity, file/route, reproduction in authorized test environment, fix, regression, evidence SHA, status and owner. Never label all vulnerabilities sealed without evidence.
+
+`security_spec.md` describes an older single-owner email gate; current Firestore rules include owner claims and organization/restaurant ownership functions. Existing POS/finance routes and services conflict with target boundary; document and test dependencies before any future retirement. Current production parity unverified.
