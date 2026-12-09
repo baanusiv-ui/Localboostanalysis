@@ -29,3 +29,34 @@ condition = "AND"
 regexTarget = "line"
 paths = ['''(?:^|/)tests/ecosystem-federation\.test\.ts$''']
 regexes = ['''^\s*idempotencyKey: 'idem_pos_receipt_9001',\s*$''']
+
+[[rules.allowlists]]
+description = "Reviewed exact synthetic test fixture (current and historical line verified)"
+condition = "AND"
+regexTarget = "line"
+paths = ['''(?:^|/)tests/ecosystem-federation\.test\.ts$''']
+regexes = ['''^\s*const TEST_SECRET = 'isolated-test-federation-signing-secret-2026';\s*$''']
+
+[[rules.allowlists]]
+description = "Reviewed exact synthetic test fixture (current and historical line verified)"
+condition = "AND"
+regexTarget = "line"
+paths = ['''(?:^|/)tests/openrouter-integration\.test\.ts$''']
+regexes = ['''^\s*process\.env\.OPENROUTER_API_KEY = 'sk-or-v1-invalid-key-0000';\s*$''', '''^\s*apiKey: 'sk-or-v1-prodinitialkey1234567890',\s*$''', '''^\s*const rawSecret = 'sk-or-v1-99887766554433221100aabbccddeeff';\s*$''']
+
+[[rules.allowlists]]
+description = "Reviewed exact synthetic test fixture (current and historical line verified)"
+condition = "AND"
+regexTarget = "line"
+paths = ['''(?:^|/)tests/rtcf-engine\.test\.ts$''']
+regexes = ['''^\s*process\.env\.OPENROUTER_API_KEY = 'sk-or-v1-rtcftestkey0123456789abcdef123456';\s*$''']
+
+[[rules]]
+id = "gcp-api-key"
+
+[[rules.allowlists]]
+description = "Reviewed exact synthetic test fixture (current and historical line verified)"
+condition = "AND"
+regexTarget = "line"
+paths = ['''(?:^|/)tests/qa-connection-registry\.test\.ts$''']
+regexes = ['''^\s*'Authorization: Bearer eyJhbGciOiJSUzI1NiJ9\.secret\.sig failed with AIzaSyDUMMYKEY1234567890123456789012345 and EAABsbCS1iHgBA1234567890abcdef1234567890';\s*$''']

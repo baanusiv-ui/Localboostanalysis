@@ -23,8 +23,29 @@ jobs:
           distribution: temurin
           java-version: '21'
       - run: npm ci
+      - name: Audit production dependencies without exposing advisory payloads
+        id: dependency_audit
+        run: |
+          set +e
+          npm audit --omit=dev --audit-level=high --json > "$RUNNER_TEMP/pbos-production-audit.json"
+          audit_status=$?
+          set -e
+          node --input-type=module - <<'JS'
+          import fs from 'node:fs';
+          const r = JSON.parse(fs.readFileSync(process.env.RUNNER_TEMP + '/pbos-production-audit.json', 'utf8'));
+          const counts = r.metadata?.vulnerabilities;
+          if (!counts || r.error) throw new Error('Production dependency audit unavailable');
+          console.log(JSON.stringify({productionDependencyVulnerabilities:counts}));
+          for (const [name, issue] of Object.entries(r.vulnerabilities ?? {})) {
+            if (['critical','high'].includes(issue.severity) && /^(?:@[a-zA-Z0-9_.-]+\/)?[a-zA-Z0-9_.-]+$/.test(name)) {
+              console.log(JSON.stringify({package:name,severity:issue.severity,direct:issue.isDirect,fixAvailable:Boolean(issue.fixAvailable)}));
+            }
+          }
+          JS
+          exit "$audit_status"
       - name: Emulator regression
         id: regression
+        if: ${{ !cancelled() && steps.dependency_audit.outcome != 'skipped' }}
         run: |
           set -o pipefail
           npm test 2>&1 | tee pbos-test.log
