@@ -19,3 +19,6 @@ Track each finding with severity, file/route, reproduction in authorized test en
 
 ## 2026-12-09 — public artifact security gate
 Added a fail-closed scan of browser-published assets after production builds. It checks high-confidence private credential formats and Supabase service-role JWT claims, without logging credential values. Public Firebase configuration and Supabase anon/publishable keys are not rejected by this gate. This supplements, not replaces, source/history scanning and runtime access verification. CI execution and results must be verified on the new commit.
+
+## 2026-12-09 — regression gate correction
+Previous CI recorded 485/490 Node, 49/49 Vitest, 5/6 Firestore, 0/13 UI and 3/3 startup tests. The artifact scan was skipped after the regression failure despite a successful build. The workflow now explicitly runs on main and scans a successful build even if earlier tests fail. Limited test-path diagnostics omit assertion values. Failures remain blocking; do not claim clearance until corrected and verified.

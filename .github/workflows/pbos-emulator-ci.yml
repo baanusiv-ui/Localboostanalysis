@@ -2,7 +2,7 @@ name: PBOS Emulator CI
 on:
   workflow_dispatch:
   push:
-    branches: [pbos-full-module-parity, pbos-main-reconciliation, pbos-certified-059e3e8]
+    branches: [main, pbos-full-module-parity, pbos-main-reconciliation, pbos-certified-059e3e8]
   pull_request:
     branches: [pbos-full-module-parity, main]
     types: [opened, synchronize, reopened]
@@ -37,12 +37,13 @@ jobs:
         if: always()
         run: npm run build
       - name: Scan browser assets for private credentials
-        if: steps.build.outcome == 'success'
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: node scripts/check-public-artifacts.mjs dist/assets
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: pbos-regression-evidence
+          retention-days: 7
           path: |
             pbos-test.log
             docs/parity/full-regression/*.log
@@ -58,6 +59,16 @@ jobs:
           for (const p of r.phases ?? []) {
             const c = p.counts ?? {};
             console.log(JSON.stringify({phase:p.name,exitCode:p.exitCode,tests:c.tests,pass:c.pass,fail:c.fail,skipped:c.skipped}));
+            if (p.exitCode !== 0 && typeof p.log === 'string' &&
+                /^docs\/parity\/full-regression\/(?:node|firestore|ui)\.log$/.test(p.log) && fs.existsSync(p.log)) {
+              const raw = fs.readFileSync(p.log, 'utf8').replace(/\x1b\[[0-9;]*m/g, '');
+              // Report only test source paths and line numbers, not assertion values or exception text.
+              const locations = new Set();
+              for (const match of raw.matchAll(/\btests\/[A-Za-z0-9_./-]+\.(?:test|spec)\.[cm]?[jt]sx?(?::\d+(?::\d+)?)?/g)) {
+                locations.add(match[0]);
+              }
+              console.log(JSON.stringify({phase:p.name,diagnosticTestLocations:[...locations].slice(0,100)}));
+            }
           }
           JS
       - name: Record evidence
