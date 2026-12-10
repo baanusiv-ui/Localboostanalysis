@@ -28,7 +28,7 @@ export const ROUTE_REGISTRY: Record<string, RouteRegistryEntry> = {
     section: 'business_intelligence',
     subTab: 'data_intelligence',
     label: 'Data Intelligence',
-    mappedComponents: ['DataIntelligenceView', 'MasterReportsModule'],
+    mappedComponents: ['DataIntelligenceView'],
   },
   'business_intelligence:new_menu_lab': {
     routeId: 'business_intelligence:new_menu_lab',
@@ -49,7 +49,7 @@ export const ROUTE_REGISTRY: Record<string, RouteRegistryEntry> = {
     section: 'competitor_intelligence',
     subTab: 'competitor_radar',
     label: 'Competitor Radar',
-    mappedComponents: ['CompetitorRadarView'],
+    mappedComponents: ['CompetitorWatchView'],
   },
   'ai_advisor:advisor_brief': {
     routeId: 'ai_advisor:advisor_brief',
@@ -77,7 +77,7 @@ export const ROUTE_REGISTRY: Record<string, RouteRegistryEntry> = {
     section: 'executive_dashboard',
     subTab: 'data_intelligence',
     label: 'Data Intelligence & Reports',
-    mappedComponents: ['DataIntelligenceView', 'MasterReportsModule'],
+    mappedComponents: ['DataIntelligenceView'],
   },
   'executive_dashboard:priority_alerts': {
     routeId: 'executive_dashboard:priority_alerts',
@@ -184,7 +184,7 @@ export const ROUTE_REGISTRY: Record<string, RouteRegistryEntry> = {
     section: 'seo_geo',
     subTab: 'seo',
     label: 'Local SEO & Competitors',
-    mappedComponents: ['LocalSeoKeywordsView', 'SearchAndAiVisibilityView', 'CompetitorWatchView'],
+    mappedComponents: ['LocalSeoKeywordsView', 'SearchAndAiVisibilityView'],
   },
   'seo_geo:geo': {
     routeId: 'seo_geo:geo',
