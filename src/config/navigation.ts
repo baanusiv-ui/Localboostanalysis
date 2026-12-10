@@ -16,7 +16,7 @@ import {
 import type { PbosNavSectionId, PbosRole } from '../lib/pbos-rbac';
 
 /**
- * Paanagam Business OS (PBOS) — Unified 14-Section Navigation Hierarchy
+ * Paanagam Business OS (PBOS) — Intelligence & Growth — 12-Section Navigation Hierarchy
  *
  * Brand Palette:
  *   - Background: Warm Ivory (#FFF8E7)
@@ -87,13 +87,13 @@ export const NAV_SECTIONS: NavSectionConfig[] = [
         id: 'business_summary',
         label: 'Business Summary',
         shortLabel: 'Summary',
-        description: 'Live revenue, GST, orders, and Gemini executive brief',
+        description: 'Revenue analytics, channel performance, and Gemini executive brief',
       },
       {
         id: 'priority_alerts',
         label: 'Priority Alerts',
         shortLabel: 'Alerts',
-        description: 'Inventory, expiry, review escalation, and health alerts',
+        description: 'Review escalation, integration health, and business alerts',
       },
       {
         id: 'data_intelligence',
@@ -158,7 +158,7 @@ export const NAV_SECTIONS: NavSectionConfig[] = [
     group: 'growth',
     label: 'Website Management',
     shortLabel: 'Website',
-    subtitle: 'Live Bilingual Storefront & Menu',
+    subtitle: 'Live Multilingual Storefront & Menu',
     accentHex: PAANAGAM_BRAND_COLORS.website,
     icon: Globe,
     defaultSubTab: 'storefront_manager',
@@ -168,7 +168,7 @@ export const NAV_SECTIONS: NavSectionConfig[] = [
         id: 'storefront_manager',
         label: 'Storefront & Live Menu',
         shortLabel: 'Storefront',
-        description: 'Manage Tamil/English public website (/web), live availability, and offers',
+        description: 'Manage public storefront content, live availability, and offers',
       },
       {
         id: 'public_preview',
@@ -420,9 +420,9 @@ export const NAV_SECTIONS: NavSectionConfig[] = [
       },
       {
         id: 'users_and_permissions',
-        label: 'Users & 7-Role Permissions',
+        label: 'Users & Role Permissions',
         shortLabel: 'Team & Roles',
-        description: 'Manage Owner, Administrator, Manager, Cashier, Kitchen, Marketing & Customer roles',
+        description: 'Manage existing workspace roles and permissions',
       },
       {
         id: 'ai_preferences',
