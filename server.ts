@@ -9430,7 +9430,7 @@ app.post(
       }
 
       const nowIso = new Date().toISOString();
-      const [existingWaRows, existingWaCred, existingMetaCred] = await Promise.all([
+      const [existingWaRows, existingWaCred] = await Promise.all([
         queryCollection<Record<string, any>>(
           `restaurants/${restaurantId}`,
           'integrations',
@@ -9441,7 +9441,6 @@ app.post(
           token
         ),
         getDoc<Record<string, any>>(`restaurants/${restaurantId}/credentials/whatsapp`, token),
-        getDoc<Record<string, any>>(`restaurants/${restaurantId}/credentials/meta`, token),
       ]);
 
       const existingWa = existingWaRows[0];
@@ -9472,7 +9471,7 @@ app.post(
             iv: encrypted.iv,
             authTag: encrypted.authTag,
             tokenScope: 'whatsapp_business_messaging,whatsapp_business_management',
-            expiresAt: new Date(Date.now() + 365 * 86400 * 1000).toISOString(),
+            expiresAt: null,
             updatedAt: nowIso,
           },
           token
@@ -9488,21 +9487,11 @@ app.post(
         } catch {
           effectiveToken = null;
         }
-      } else if (existingMetaCred) {
-        try {
-          const dec = decryptCredential<{ accessToken?: string }>(
-            existingMetaCred.encryptedPayload,
-            existingMetaCred.iv,
-            existingMetaCred.authTag
-          );
-          effectiveToken = dec.accessToken || null;
-        } catch {
-          effectiveToken = null;
-        }
       } else if ((process.env.WHATSAPP_ACCESS_TOKEN || '').trim()) {
         effectiveToken = process.env.WHATSAPP_ACCESS_TOKEN!.trim();
       }
 
+      let graphVerified = false;
       let verifiedBusinessName = String(prevMeta.verifiedBusinessName || restaurant.name || '');
       let qualityRating = String(prevMeta.qualityRating || 'UNKNOWN');
       let resolvedDisplayPhone = displayPhoneNumber || String(prevMeta.displayPhoneNumber || '');
@@ -9513,7 +9502,8 @@ app.post(
             `https://graph.facebook.com/v21.0/${encodeURIComponent(phoneNumberId)}?fields=id,display_phone_number,verified_name,quality_rating&access_token=${encodeURIComponent(effectiveToken)}`
           );
           const probeJson: any = await probeRes.json().catch(() => ({}));
-          if (probeRes.ok && probeJson?.id) {
+          if (probeRes.ok && String(probeJson?.id || '') === phoneNumberId) {
+            graphVerified = true;
             if (probeJson.display_phone_number && !displayPhoneNumber) {
               resolvedDisplayPhone = String(probeJson.display_phone_number);
             }
@@ -9546,6 +9536,7 @@ app.post(
         webhookVerifyToken,
         defaultTestRecipient: defaultTestRecipient || prevMeta.defaultTestRecipient || null,
         hasVaultToken: hasToken,
+        graphVerifiedAt: graphVerified ? nowIso : null,
         storageMode: hasToken ? 'server_encrypted_aes256_gcm' : 'configured_ids_pending_token',
         configuredAt: nowIso,
       };
@@ -9632,7 +9623,7 @@ app.get('/api/v1/restaurants/:restaurantId/whatsapp/diagnostics', requireAuth, a
     const restaurant = await verifyRestaurantTenant(restaurantId, req.organisationId!, token);
     if (!restaurant) return res.status(404).json({ error: 'Restaurant not found.' });
 
-    const [waRows, waCred, metaCred] = await Promise.all([
+    const [waRows, waCred] = await Promise.all([
       queryCollection<Record<string, any>>(
         `restaurants/${restaurantId}`,
         'integrations',
@@ -9643,7 +9634,6 @@ app.get('/api/v1/restaurants/:restaurantId/whatsapp/diagnostics', requireAuth, a
         token
       ),
       getDoc<Record<string, any>>(`restaurants/${restaurantId}/credentials/whatsapp`, token),
-      getDoc<Record<string, any>>(`restaurants/${restaurantId}/credentials/meta`, token),
     ]);
 
     const waInt = waRows[0];
@@ -9671,7 +9661,7 @@ app.get('/api/v1/restaurants/:restaurantId/whatsapp/diagnostics', requireAuth, a
       phoneNumberId,
     });
 
-    const activeCred = waCred || metaCred;
+    const activeCred = waCred;
     let decryptedToken: string | null = null;
     let vaultIntegrity: 'verified' | 'missing' | 'corrupted' = 'missing';
     if (activeCred) {
@@ -9892,7 +9882,7 @@ app.post(
       }
       const recipientPhoneRaw = phoneValidation.digits;
 
-      const [waRows, waCred, metaCred] = await Promise.all([
+      const [waRows, waCred] = await Promise.all([
         queryCollection<Record<string, any>>(
           `restaurants/${restaurantId}`,
           'integrations',
@@ -9903,7 +9893,6 @@ app.post(
           token
         ),
         getDoc<Record<string, any>>(`restaurants/${restaurantId}/credentials/whatsapp`, token),
-        getDoc<Record<string, any>>(`restaurants/${restaurantId}/credentials/meta`, token),
       ]);
 
       const waInt = waRows[0];
@@ -9916,7 +9905,7 @@ app.post(
       }
 
       let accessToken: string | null = null;
-      for (const cred of [waCred, metaCred]) {
+      for (const cred of [waCred]) {
         if (!cred || accessToken) continue;
         try {
           const dec = decryptCredential<{ accessToken?: string }>(
@@ -10204,7 +10193,7 @@ async function resolveWhatsappCredentialsAndSettings(params: {
   accessToken: string | null;
   settings: WhatsappAutoReplySettings;
 }> {
-  const [waRows, waCred, metaCred] = await Promise.all([
+  const [waRows, waCred] = await Promise.all([
     queryCollection<Record<string, any>>(
       `restaurants/${params.restaurantId}`,
       'integrations',
@@ -10215,14 +10204,13 @@ async function resolveWhatsappCredentialsAndSettings(params: {
       params.token
     ).catch(() => []),
     getDoc<Record<string, any>>(`restaurants/${params.restaurantId}/credentials/whatsapp`, params.token).catch(() => null),
-    getDoc<Record<string, any>>(`restaurants/${params.restaurantId}/credentials/meta`, params.token).catch(() => null),
   ]);
 
   const waInt = waRows[0] || null;
   const phoneNumberId = resolveEffectiveWhatsappPhoneNumberId(waInt?.metadata?.phoneNumberId);
 
   let accessToken: string | null = null;
-  for (const cred of [waCred, metaCred]) {
+  for (const cred of [waCred]) {
     if (!cred || accessToken) continue;
     try {
       const dec = decryptCredential<{ accessToken?: string }>(
