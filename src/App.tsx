@@ -1038,7 +1038,7 @@ function AuthenticatedApp() {
               providerGroup="google"
               onOpenLegacyProviderSetup={(provider) => {
                 if (provider === 'meta') navigateTo('marketing', 'meta_connections');
-                else if (provider === 'whatsapp') navigateTo('whatsapp_communications', 'whatsapp_setup');
+                else if (provider === 'whatsapp') navigateTo('executive_dashboard', 'connection_health');
                 else navigateTo('seo_geo', 'google_services');
               }}
             />
