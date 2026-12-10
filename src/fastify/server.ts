@@ -13,8 +13,17 @@ async function startFastifyServer(): Promise<void> {
   if (production && !sqlConfigured) {
     throw new Error('Fastify fallback requires persistent PostgreSQL storage in production');
   }
-  const store = sqlConfigured
-    ? new PostgresLocalBoostStore(createPool())
+  const pool = sqlConfigured ? createPool() : undefined;
+  if (pool) {
+    try {
+      await pool.query({ text: 'SELECT 1', query_timeout: 5000 });
+    } catch {
+      await pool.end();
+      throw new Error('Fastify fallback PostgreSQL startup probe failed');
+    }
+  }
+  const store = pool
+    ? new PostgresLocalBoostStore(pool)
     : new InMemoryLocalBoostStore();
 
   const app = await buildFastifyApp({
@@ -30,6 +39,7 @@ async function startFastifyServer(): Promise<void> {
 
   const shutdown = async () => {
     await app.close();
+    if (pool) await pool.end();
     process.exit(0);
   };
   process.on('SIGTERM', () => {
