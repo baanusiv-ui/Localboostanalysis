@@ -586,8 +586,8 @@ async function runWhatsAppTests() {
           ],
         }),
       });
-      assert.strictEqual(hookPostRes.status, 200);
-      assert.strictEqual(await hookPostRes.text(), 'EVENT_RECEIVED');
+      assert.strictEqual(hookPostRes.status, 503);
+      assert.deepEqual(await hookPostRes.json(), { error: 'PBOS phone binding unavailable.' });
     }
 
     const protectedRoutes = [
@@ -615,7 +615,7 @@ async function runWhatsAppTests() {
       assert.strictEqual(res.status, 401, `Expected 401 on unauthenticated ${r.method} ${r.path}, got ${res.status}`);
     }
 
-    return `Verified GET webhook 200/403 challenge, POST EVENT_RECEIVED, and 401 auth locks across all ${protectedRoutes.length} protected WhatsApp endpoints`;
+    return `Verified GET webhook 200/403 challenge, unbound-phone POST refusal, and 401 auth locks across all ${protectedRoutes.length} protected WhatsApp endpoints`;
   });
 
   const failed = results.filter((r) => !r.passed);
