@@ -38,16 +38,15 @@ async function runWhatsAppTests() {
     }
   };
 
-  // 1. Webhook challenge verification (default, custom runtime, and invalid token)
+  // 1. Webhook challenge verification (retired default, custom runtime, and invalid token)
   await record('Webhook Challenge Verification (GET /api/v1/webhooks/whatsapp)', () => {
-    const valid = verifyWebhookChallenge({
+    const retiredDefault = verifyWebhookChallenge({
       mode: 'subscribe',
       verifyToken: 'localboost_wa_verify',
       challenge: 'challenge_xyz_99',
     });
-    assert.strictEqual(valid.ok, true);
-    assert.strictEqual(valid.status, 200);
-    assert.strictEqual(valid.body, 'challenge_xyz_99');
+    assert.strictEqual(retiredDefault.ok, false);
+    assert.strictEqual(retiredDefault.status, 403);
 
     const invalid = verifyWebhookChallenge({
       mode: 'subscribe',
@@ -503,7 +502,7 @@ async function runWhatsAppTests() {
   // 7. Live Server HTTP Probes (Webhook Challenge, Webhook POST, and Protected Auth Gates)
   await record('Live Server HTTP WhatsApp Webhook & Auth Enforcement Probes', async () => {
     const baseUrl = 'http://localhost:3000';
-    const expectedVerify = (process.env.WHATSAPP_WEBHOOK_VERIFY_TOKEN || 'localboost_wa_verify').trim();
+    const expectedVerify = (process.env.WHATSAPP_VERIFY_TOKEN || process.env.WHATSAPP_WEBHOOK_VERIFY_TOKEN || '').trim();
 
     for (const webhookPath of ['/whatsapp/webhook', '/api/v1/webhooks/whatsapp']) {
       const challengeRes = await fetch(
@@ -511,11 +510,11 @@ async function runWhatsAppTests() {
       );
       assert.strictEqual(
         challengeRes.status,
-        200,
-        `Expected 200 for webhook challenge on ${webhookPath}, got ${challengeRes.status}`
+        expectedVerify ? 200 : 403,
+        `Unexpected webhook challenge status on ${webhookPath}`
       );
       const challengeBody = await challengeRes.text();
-      assert.strictEqual(challengeBody, 'live_probe_777');
+      if (expectedVerify) assert.strictEqual(challengeBody, 'live_probe_777');
 
       const badChallengeRes = await fetch(
         `${baseUrl}${webhookPath}?hub.mode=subscribe&hub.verify_token=bad_token_zzz&hub.challenge=live_probe_777`
