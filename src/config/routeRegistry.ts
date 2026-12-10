@@ -239,6 +239,13 @@ export const ROUTE_REGISTRY: Record<string, RouteRegistryEntry> = {
   },
 
   // 14. Settings (7)
+  'settings:whatsapp_setup': {
+    routeId: 'settings:whatsapp_setup',
+    section: 'settings',
+    subTab: 'whatsapp_setup',
+    label: 'PBOS WhatsApp Connection',
+    mappedComponents: ['ConnectionsHubView'],
+  },
   'settings:business_profile': {
     routeId: 'settings:business_profile',
     section: 'settings',
@@ -332,7 +339,7 @@ const LEGACY_ROUTE_REDIRECTS: Record<string, ResolvedNavTarget> = {
   // Previous 9-section Communication -> WhatsApp and Communications
   'communication:whatsapp_inbox': { section: 'executive_dashboard', subTab: 'business_summary' },
   'communication:receipts': { section: 'executive_dashboard', subTab: 'business_summary' },
-  'communication:whatsapp_setup': { section: 'executive_dashboard', subTab: 'business_summary' },
+  'communication:whatsapp_setup': { section: 'settings', subTab: 'whatsapp_setup' },
   communication: { section: 'executive_dashboard', subTab: 'business_summary' },
 
   // Previous 9-section Local Visibility -> SEO and GEO
@@ -365,7 +372,7 @@ const LEGACY_ROUTE_REDIRECTS: Record<string, ResolvedNavTarget> = {
   'connectivity:ecosystem': { section: 'automations', subTab: 'active_workflows' },
   'connectivity:google_services': { section: 'seo_geo', subTab: 'google_services' },
   'connectivity:meta_services': { section: 'marketing', subTab: 'meta_connections' },
-  'connectivity:whatsapp_services': { section: 'executive_dashboard', subTab: 'business_summary' },
+  'connectivity:whatsapp_services': { section: 'settings', subTab: 'whatsapp_setup' },
   'connectivity:device_sync': { section: 'executive_dashboard', subTab: 'connection_health' },
   'connectivity:system_diagnostics': { section: 'automations', subTab: 'system_diagnostics' },
   connectivity: { section: 'automations', subTab: 'active_workflows' },
@@ -417,6 +424,7 @@ const LEGACY_ROUTE_REDIRECTS: Record<string, ResolvedNavTarget> = {
   meta_accounts: { section: 'marketing', subTab: 'meta_connections' },
   google_business: { section: 'seo_geo', subTab: 'gbp' },
   reviews_intelligence: { section: 'seo_geo', subTab: 'gbp' },
+  'whatsapp_communications:whatsapp_setup': { section: 'settings', subTab: 'whatsapp_setup' },
   whatsapp_inbox: { section: 'executive_dashboard', subTab: 'business_summary' },
   crm: { section: 'customers_loyalty', subTab: 'crm' },
   local_seo: { section: 'seo_geo', subTab: 'seo' },
