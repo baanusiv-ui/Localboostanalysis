@@ -11,3 +11,5 @@ Deny by default. Authenticate and authorize server-side, enforce tenant/branch/o
 `security_spec.md` describes an older single-owner email gate; current Firestore rules include owner claims and organization/restaurant ownership functions. Existing POS/finance routes and services conflict with target boundary; document and test dependencies before any future retirement. Current production parity unverified.
 
 See [SECURITY_AUDIT.md](SECURITY_AUDIT.md) for required adversarial checks. No security certification is implied.
+
+Firestore REST read caches and in-flight requests are scoped to the resource and a hash of the exact bearer token. Writes invalidate affected entries across bearer scopes. The adapter keeps bounded snapshots in memory and no longer uses the shared temporary-file cache. A quota fallback requires a snapshot from the same bearer scope within 30 seconds of its cache expiry.
