@@ -6,11 +6,12 @@
  */
 
 import { Router, type Response } from 'express';
-import { requireAuth, type AuthRequest } from '../middleware/auth.ts';
+import { requireAuth, verifyRestaurantTenant, type AuthRequest } from '../middleware/auth.ts';
 import { aiRateLimiter, handleAiRouteError } from '../middleware/ai-error.ts';
 import { PbosPersistenceError, resolvePbosPersistenceAdapter } from '../services/pbos-firestore-store.ts';
 import { requirePbosPermission } from './pbos.ts';
 import {
+  acknowledgeGrowthAlert,
   buildDigitalGrowthWorkspace,
   decideGrowthContentQueueItem,
   generateGrowthAiContent,
@@ -21,6 +22,7 @@ import {
   updateRecommendationStatus,
   type GrowthContentQueueItem,
   type GrowthDateRangePreset,
+  type GrowthDateFilter,
   type GrowthRecommendationRecord,
 } from '../services/digital-growth-engine.ts';
 
@@ -36,26 +38,38 @@ function resolveErrorStatus(err: unknown, fallback = 400): number {
   return fallback;
 }
 
+async function growthRestaurant(req: AuthRequest, value: unknown): Promise<number> {
+  const id = Number(value ?? 1);
+  if (!req.organisationId || !Number.isSafeInteger(id) || id <= 0 ||
+      !await verifyRestaurantTenant(id, req.organisationId, req.idToken)) {
+    throw Object.assign(new Error('Restaurant not found.'), { status: 404, statusCode: 404 });
+  }
+  return id;
+}
+
+function growthDateFilter(input: Record<string, unknown>): GrowthDateFilter {
+  const range = String(input.range || '').toLowerCase();
+  return {
+    range: ['daily', 'weekly', 'monthly', 'custom'].includes(range) ? range as GrowthDateRangePreset : 'weekly',
+    startDate: typeof input.startDate === 'string' ? input.startDate : undefined,
+    endDate: typeof input.endDate === 'string' ? input.endDate : undefined,
+  };
+}
+
 digitalGrowthRouter.get(
   '/growth/workspace',
   requirePbosPermission('seo_geo:read'),
   async (req: AuthRequest, res: Response) => {
     try {
-      const rangeRaw = String(req.query.range || 'weekly').toLowerCase();
-      const range: GrowthDateRangePreset = ['daily', 'weekly', 'monthly', 'custom'].includes(rangeRaw)
-        ? (rangeRaw as GrowthDateRangePreset)
-        : 'weekly';
+      const dateFilter = growthDateFilter(req.query);
 
-      const restaurantId = Number(req.query.restaurantId || 1);
+      const restaurantId = await growthRestaurant(req, req.query.restaurantId);
       const workspace = await buildDigitalGrowthWorkspace({
         outletId: req.outletId!,
-        restaurantId: Number.isInteger(restaurantId) && restaurantId > 0 ? restaurantId : 1,
+        organisationId: req.organisationId,
+        restaurantId,
         ownerUid: req.user?.uid,
-        dateFilter: {
-          range,
-          startDate: req.query.startDate ? String(req.query.startDate) : undefined,
-          endDate: req.query.endDate ? String(req.query.endDate) : undefined,
-        },
+        dateFilter,
         adapter: resolvePbosPersistenceAdapter(req.idToken),
         idToken: req.idToken,
       });
@@ -74,22 +88,17 @@ digitalGrowthRouter.get(
   requirePbosPermission('seo_geo:read'),
   async (req: AuthRequest, res: Response) => {
     try {
-      const rangeRaw = String(req.query.range || 'weekly').toLowerCase();
-      const range: GrowthDateRangePreset = ['daily', 'weekly', 'monthly', 'custom'].includes(rangeRaw)
-        ? (rangeRaw as GrowthDateRangePreset)
-        : 'weekly';
+      const dateFilter = growthDateFilter(req.query);
+      const { range } = dateFilter;
       const format = String(req.query.format || 'csv').toLowerCase();
-      const restaurantId = Number(req.query.restaurantId || 1);
+      const restaurantId = await growthRestaurant(req, req.query.restaurantId);
 
       const workspace = await buildDigitalGrowthWorkspace({
         outletId: req.outletId!,
-        restaurantId: Number.isInteger(restaurantId) && restaurantId > 0 ? restaurantId : 1,
+        organisationId: req.organisationId,
+        restaurantId,
         ownerUid: req.user?.uid,
-        dateFilter: {
-          range,
-          startDate: req.query.startDate ? String(req.query.startDate) : undefined,
-          endDate: req.query.endDate ? String(req.query.endDate) : undefined,
-        },
+        dateFilter,
         adapter: resolvePbosPersistenceAdapter(req.idToken),
         idToken: req.idToken,
       });
@@ -214,11 +223,11 @@ digitalGrowthRouter.post(
       if (!topic) {
         return res.status(400).json({ error: 'Topic is required to generate content.' });
       }
-      const restaurantId = Number(req.body?.restaurantId || 1);
+      const restaurantId = await growthRestaurant(req, req.body?.restaurantId);
 
       const item = await generateGrowthAiContent({
         outletId: req.outletId!,
-        restaurantId: Number.isInteger(restaurantId) && restaurantId > 0 ? restaurantId : 1,
+        restaurantId,
         ownerUid: req.user?.uid,
         kind,
         channel,
@@ -262,6 +271,30 @@ digitalGrowthRouter.post(
       });
     }
   }
+);
+
+digitalGrowthRouter.patch(
+  '/growth/alerts/:alertId',
+  requirePbosPermission('seo_geo:manage'),
+  async (req: AuthRequest, res: Response) => {
+    try {
+      const restaurantId = await growthRestaurant(req, req.body?.restaurantId);
+      const alert = await acknowledgeGrowthAlert({
+        outletId: req.outletId!,
+        organisationId: req.organisationId!,
+        restaurantId,
+        ownerUid: req.user!.uid,
+        dateFilter: growthDateFilter(req.body ?? {}),
+        actorUid: req.user!.uid,
+        alertId: String(req.params.alertId),
+        idToken: req.idToken,
+      });
+      if (!alert) return res.status(404).json({ error: 'Growth alert not found.' });
+      res.json({ alert });
+    } catch (err) {
+      res.status(resolveErrorStatus(err, 503)).json({ error: 'Unable to acknowledge growth alert.' });
+    }
+  },
 );
 
 digitalGrowthRouter.patch(

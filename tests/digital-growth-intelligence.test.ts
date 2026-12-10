@@ -14,6 +14,7 @@ import {
   submitPublicWebsiteOrder,
 } from '../src/services/pbos-internal-workflows.ts';
 import {
+  acknowledgeGrowthAlert,
   buildDigitalGrowthWorkspace,
   classifyFeedbackMultilingual,
   decideGrowthContentQueueItem,
@@ -101,6 +102,9 @@ test('1. All 19 optimization disciplines present and ASO explicitly deferred', a
     assert.equal(discipline.targetSubTab, tab, `${code} action destination`);
     assert.ok(discipline.primaryAction.trim(), `${code} lacks a recommendation`);
     assert.ok(discipline.observedMetricLabel.trim(), `${code} lacks a data availability label`);
+    assert.ok(discipline.evidence, `${code} lacks source attribution`);
+    assert.ok(discipline.evidence.source.trim(), `${code} has an empty source label`);
+    assert.equal(discipline.evidence.observedAt, null, `${code} has no dated source in this empty workspace`);
   }
   assert.equal(actualCodes.includes('ASO'), false, 'ASO must not be in active 19 disciplines');
   assert.equal(ws.overview.deferredModules[0]?.code, 'ASO');
@@ -159,6 +163,29 @@ test('2. Date filters (daily, weekly, monthly, custom) resolve accurate windows'
   assert.equal(custom.range, 'custom');
   assert.equal(custom.days, 10);
   assert.ok(custom.startIso.startsWith('2026-11-01'));
+});
+
+test('Growth alert acknowledgements survive reload and are scoped to the outlet', async () => {
+  const adapter = createInMemoryPbosAdapter();
+  const outletId = 'valayapatty-main';
+  const fixture = { outletId, organisationId: 12, restaurantId: 1, adapter };
+  const first = await buildDigitalGrowthWorkspace(fixture);
+  const searchAlert = first.alerts.find((alert) => alert.discipline === 'SEO');
+  assert.ok(searchAlert);
+  assert.equal(searchAlert.acknowledged, false);
+  const acknowledgement = { ...fixture, alertId: searchAlert.id, actorUid: 'test-owner' };
+  assert.equal(await acknowledgeGrowthAlert({ ...acknowledgement, outletId: 'different-outlet' }), null);
+  const [updated, retry] = await Promise.all([
+    acknowledgeGrowthAlert(acknowledgement),
+    acknowledgeGrowthAlert({ ...acknowledgement, actorUid: 'other-test-owner' }),
+  ]);
+  assert.deepEqual(updated, retry);
+  assert.ok(['test-owner', 'other-test-owner'].includes(updated?.acknowledgedByUid ?? ''));
+  assert.equal(updated?.acknowledged, true);
+  assert.deepEqual((await buildDigitalGrowthWorkspace(fixture)).alerts.find((alert) => alert.id === searchAlert.id), updated);
+  const otherOrganisation = await buildDigitalGrowthWorkspace({ ...fixture, organisationId: 13 });
+  assert.equal(otherOrganisation.alerts.find((alert) => alert.id === searchAlert.id)?.acknowledged, false);
+  assert.deepEqual(await acknowledgeGrowthAlert(acknowledgement), updated);
 });
 
 test('3. Zero-fabrication invariants: disconnected Search Console/Bing return null, unconfirmed requests never counted as revenue, RFM & opt-in enforced', async () => {
@@ -422,6 +449,7 @@ test('6. SSRF guard blocks internal IPs and live HTTP technical audit inspects r
       adapter,
     });
     const csv = generateGrowthCsvReport(ws);
+    assert.equal(ws.overview.disciplines.find((item) => item.code === 'IMAGE_SEO')?.evidence?.observedAt, report.auditedAt);
     assert.ok(csv.includes('DISCIPLINE,SEO,'));
     assert.ok(csv.includes('DISCIPLINE,CUSTOMER_RETENTION,'));
   } finally {

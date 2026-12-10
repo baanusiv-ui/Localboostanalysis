@@ -120,6 +120,15 @@ export interface GrowthDisciplineSummary {
   targetSubTab: GrowthSubTabId;
 }
 
+function latestEvidenceDate(values: Array<string | null | undefined>): string | null {
+  let latest = -Infinity;
+  for (const value of values) {
+    const timestamp = Date.parse(value ?? '');
+    if (timestamp > latest) latest = timestamp;
+  }
+  return Number.isFinite(latest) ? new Date(latest).toISOString() : null;
+}
+
 export interface GrowthRecommendationRecord {
   id: string;
   outletId: string;
@@ -278,7 +287,17 @@ export interface GrowthAlertRecord {
   detail: string;
   targetSubTab: GrowthSubTabId;
   acknowledged: boolean;
+  acknowledgedAt?: string;
+  acknowledgedByUid?: string;
+  organisationId?: number;
   createdAt: string;
+}
+
+function sameGrowthAlert(current: GrowthAlertRecord, stored: GrowthAlertRecord): boolean {
+  if (current.id !== stored.id || current.outletId !== stored.outletId) return false;
+  const searchNotice = current.id === `alert_${current.outletId}_gsc_disconnected`;
+  return current.title === stored.title && current.detail === stored.detail &&
+    current.severity === stored.severity && (searchNotice || current.createdAt === stored.createdAt);
 }
 
 export interface GrowthVoiceQaEntry {
@@ -1671,6 +1690,7 @@ function buildRetentionIntelligence(params: {
  */
 export async function buildDigitalGrowthWorkspace(params: {
   outletId?: string;
+  organisationId?: number;
   restaurantId?: number;
   ownerUid?: string;
   dateFilter?: Partial<GrowthDateFilter>;
@@ -1875,7 +1895,7 @@ export async function buildDigitalGrowthWorkspace(params: {
           observedMetricLabel: gbpConnected
             ? `GBP synced (${gbpState?.cached_place_name || 'Paanagam Café'})`
             : 'GBP OAuth pending live sync · NAP verified across Valayapatty corridor',
-          estimatedReadinessPct: gbpConnected ? 92 : 76,
+          estimatedReadinessPct: null,
           summary:
             'Targets Valayapatty (637020), Namakkal & Salem–Trichy Road highway corridor without fake location doorway pages.',
           primaryAction: gbpConnected ? 'Audit local competitor gaps' : 'Complete GBP OAuth sync in Settings',
@@ -1888,7 +1908,7 @@ export async function buildDigitalGrowthWorkspace(params: {
           observedMetricLabel: `${DEFAULT_VOICE_SEARCH_QUERIES.length} Tamil/EN/Tanglish Q&As · ${
             DEFAULT_VOICE_SEARCH_QUERIES.filter((q) => q.faqSchemaCovered).length
           } covered in FAQ schema`,
-          estimatedReadinessPct: 86,
+          estimatedReadinessPct: null,
           summary: 'Concise <=35-word speakable answers prepared for Tamil, English, and Tanglish voice queries.',
           primaryAction: 'Add Tanglish highway stop voice snippet to website FAQ',
         };
@@ -1896,9 +1916,9 @@ export async function buildDigitalGrowthWorkspace(params: {
         return {
           ...meta,
           status: p.geoCoordinates.verified ? 'healthy' : 'warning',
-          dataSourceKind: 'observed',
+          dataSourceKind: 'estimated_readiness',
           observedMetricLabel: `${publicSnapshot.profile.displayTitle} · Schema entities: CafeOrCoffeeShop, Menu, FAQPage`,
-          estimatedReadinessPct: p.geoCoordinates.verified ? 95 : 84,
+          estimatedReadinessPct: null,
           summary: 'Consistent brand entity linking across public website, GBP, Meta, and WhatsApp (+91 7871797171).',
           primaryAction: p.geoCoordinates.verified ? 'Maintain schema parity' : 'Confirm owner-verified GeoCoordinates',
         };
@@ -1923,12 +1943,12 @@ export async function buildDigitalGrowthWorkspace(params: {
             ? latestAudit.summary.tamilCharactersDetected >= 20
               ? 'healthy'
               : 'warning'
-            : 'healthy',
-          dataSourceKind: latestAudit ? 'observed' : 'estimated_readiness',
+            : 'insufficient_data',
+          dataSourceKind: latestAudit ? 'observed' : 'insufficient_data',
           observedMetricLabel: latestAudit
             ? `Live HTML: ${latestAudit.summary.tamilCharactersDetected} Tamil chars · ${latestAudit.summary.englishWordsDetected} EN words`
-            : 'Bilingual Tamil (பானகம்) + English catalog ready',
-          estimatedReadinessPct: 90,
+            : 'No live Tamil or English page evidence from the technical audit',
+          estimatedReadinessPct: null,
           summary: 'Covers Tamil script, English, and Tanglish search behavior across Valayapatty & Namakkal.',
           primaryAction: 'Verify hreflang & Tamil menu descriptions on public site',
         };
@@ -1944,11 +1964,7 @@ export async function buildDigitalGrowthWorkspace(params: {
           observedMetricLabel: latestAudit
             ? `${latestAudit.summary.totalImages} images (${latestAudit.summary.imagesMissingAlt} missing alt)`
             : 'Awaiting live Technical Audit scan',
-          estimatedReadinessPct: latestAudit
-            ? latestAudit.summary.imagesMissingAlt === 0
-              ? 95
-              : 68
-            : null,
+          estimatedReadinessPct: null,
           summary: 'Tracks alt tags, dimensions (CLS prevention), and authentic dish photography.',
           primaryAction: 'Inspect image alt hygiene in Technical Audit',
         };
@@ -2028,6 +2044,27 @@ export async function buildDigitalGrowthWorkspace(params: {
         };
     }
   });
+
+  const evidenceByTab: Partial<Record<GrowthSubTabId, { source: string; observedAt: string | null }>> = {
+    search_intelligence: { source: 'Search Console and Bing Webmaster', observedAt: null },
+    ai_visibility: { source: 'Public website profile and FAQ catalog', observedAt: null },
+    local_intelligence: { source: 'Google Business Profile sync', observedAt: gbpState?.last_successful_sync_at ?? null },
+    voice_search: { source: 'Prepared voice FAQ catalog', observedAt: null },
+    technical_audit: { source: 'Live website technical audit', observedAt: latestAudit?.auditedAt ?? null },
+    conversion_intelligence: {
+      source: 'PBOS confirmed bills and order requests',
+      observedAt: latestEvidenceDate([...confirmedBills, ...currentOrders].map((item) => item.createdAt)),
+    },
+    social_content: {
+      source: 'Social post records and Make automation logs',
+      observedAt: null,
+    },
+    reputation_sentiment: {
+      source: 'PBOS review analysis records',
+      observedAt: latestEvidenceDate(classifiedReviews.map((review) => review.analyzedAt)),
+    },
+    customer_retention: { source: 'PBOS loyalty and retention records', observedAt: null },
+  };
 
   // Dynamic recommendations synced deterministically + preserving persisted statuses
   const storedRecsById = new Map(recDocs.map((d) => [d.data.id, d.data]));
@@ -2160,7 +2197,7 @@ export async function buildDigitalGrowthWorkspace(params: {
       detail: 'Open Reputation & Sentiment to inspect root-cause category and approve response.',
       targetSubTab: 'reputation_sentiment',
       acknowledged: false,
-      createdAt: nowIso,
+      createdAt: latestEvidenceDate(classifiedReviews.filter((review) => review.categories.includes('urgent')).map((review) => review.analyzedAt)) ?? nowIso,
     });
   }
   if (latestAudit && latestAudit.overallStatus === 'critical') {
@@ -2199,12 +2236,19 @@ export async function buildDigitalGrowthWorkspace(params: {
       detail: 'Conversion funnel shows pending payment bills that are excluded from confirmed revenue.',
       targetSubTab: 'conversion_intelligence',
       acknowledged: false,
-      createdAt: nowIso,
+      createdAt: latestEvidenceDate(pendingBills.map((bill) => bill.createdAt)) ?? nowIso,
     });
   }
   for (const storedAlert of alertDocs.map((d) => d.data)) {
-    if (!computedAlerts.some((a) => a.id === storedAlert.id)) {
+    if (storedAlert.outletId !== outletId ||
+        (storedAlert.organisationId !== undefined && storedAlert.organisationId !== params.organisationId)) continue;
+    const index = computedAlerts.findIndex((alert) => alert.id === storedAlert.id);
+    if (index < 0 && !storedAlert.acknowledged) {
       computedAlerts.push(storedAlert);
+    } else if (index >= 0 && storedAlert.acknowledged) {
+      if (sameGrowthAlert(computedAlerts[index], storedAlert)) {
+        computedAlerts[index] = storedAlert;
+      }
     }
   }
 
@@ -2258,7 +2302,10 @@ export async function buildDigitalGrowthWorkspace(params: {
         ).length,
       },
       timeSeries,
-      disciplines,
+      disciplines: disciplines.map((discipline) => ({
+        ...discipline,
+        evidence: evidenceByTab[discipline.targetSubTab] ?? null,
+      })),
       deferredModules: [
         {
           code: 'ASO',
@@ -2503,6 +2550,33 @@ export async function buildDigitalGrowthWorkspace(params: {
     alerts: computedAlerts,
     config,
   };
+}
+
+export async function acknowledgeGrowthAlert(params: Parameters<typeof buildDigitalGrowthWorkspace>[0] & {
+  outletId: string;
+  organisationId: number;
+  alertId: string;
+  actorUid: string;
+}): Promise<GrowthAlertRecord | null> {
+  const adapter = params.adapter ?? resolvePbosPersistenceAdapter(params.idToken);
+  const workspace = await buildDigitalGrowthWorkspace({ ...params, adapter });
+  const alert = workspace.alerts.find((item) => item.id === params.alertId && item.outletId === params.outletId);
+  if (!alert || alert.acknowledged) return alert ?? null;
+  const acknowledgementId = `org_${params.organisationId}_${alert.id}`;
+  return adapter.runTransaction(async (tx) => {
+    const previous = await tx.get<GrowthAlertRecord>(C.growthAlerts, acknowledgementId);
+    if (previous && (previous.outletId !== params.outletId || previous.organisationId !== params.organisationId)) return null;
+    if (previous?.acknowledged && sameGrowthAlert(alert, previous)) return previous;
+    const updated = {
+      ...alert,
+      organisationId: params.organisationId,
+      acknowledged: true,
+      acknowledgedAt: new Date().toISOString(),
+      acknowledgedByUid: params.actorUid,
+    };
+    tx.set(C.growthAlerts, acknowledgementId, updated);
+    return updated;
+  });
 }
 
 export function generateGrowthCsvReport(workspace: Awaited<ReturnType<typeof buildDigitalGrowthWorkspace>>): string {

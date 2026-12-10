@@ -52,6 +52,7 @@ interface DataIntelligenceViewProps {
   userRole: 'owner' | 'manager' | 'operator';
   onRefresh: () => Promise<void>;
   onNavigate?: (moduleId: string) => void;
+  reportScheduleView?: boolean;
 }
 
 const ALL_SOURCES: Array<{ key: DataIntelSourceKey; label: string }> = [
@@ -126,6 +127,7 @@ export function DataIntelligenceView({
   userRole,
   onRefresh,
   onNavigate,
+  reportScheduleView = false,
 }: DataIntelligenceViewProps) {
   const restaurantId = workspace.restaurant.id;
   const canManage = userRole === 'owner' || userRole === 'manager';
@@ -142,7 +144,7 @@ export function DataIntelligenceView({
     'competitors',
   ]);
   const [activeModule, setActiveModule] = useState<DataIntelModuleType>('comprehensive');
-  const [activeTab, setActiveTab] = useState<'dashboard' | 'analyst' | 'schedules'>('dashboard');
+  const [activeTab, setActiveTab] = useState<'dashboard' | 'analyst' | 'schedules'>(reportScheduleView ? 'schedules' : 'dashboard');
 
   const [overview, setOverview] = useState<DataIntelligenceOverviewResponse | null>(null);
   const [selectedReport, setSelectedReport] = useState<GeminiAnalysisEnvelope | null>(null);
@@ -600,14 +602,14 @@ export function DataIntelligenceView({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <button
+          {!reportScheduleView && <button
             type="button"
             onClick={() => setShowGa4Panel((v) => !v)}
             className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 rounded-md cursor-pointer"
           >
             <Link2 className="w-3.5 h-3.5" />
             <span>{det?.ga4.connected ? 'GA4 Connected' : 'Connect GA4'}</span>
-          </button>
+          </button>}
           <button
             type="button"
             onClick={() => void loadOverview()}
@@ -726,7 +728,13 @@ export function DataIntelligenceView({
                 <button
                   key={tab.id}
                   type="button"
-                  onClick={() => setActiveTab(tab.id)}
+                  onClick={() => {
+                    if (tab.id === 'schedules' && !reportScheduleView && onNavigate) {
+                      onNavigate('reports_alerts:scheduled_reports');
+                    } else {
+                      setActiveTab(tab.id);
+                    }
+                  }}
                   className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md cursor-pointer transition-colors ${
                     active
                       ? 'bg-slate-900 text-white'
@@ -1910,10 +1918,10 @@ export function DataIntelligenceView({
           <div className="bg-white border border-slate-200 rounded-lg p-5 space-y-4">
             <div>
               <h2 className="text-sm font-semibold text-slate-900">
-                Automated Scheduled Analysis (Deduplicated)
+                Periodic Analysis / காலமுறை பகுப்பாய்வு
               </h2>
               <p className="text-xs text-slate-500 mt-0.5">
-                Each cadence is strictly deduplicated per reporting period key so Gemini never runs duplicate reports or wastes API quota.
+                Run a report or check the saved result for the current reporting period.
               </p>
             </div>
 
@@ -1955,7 +1963,7 @@ export function DataIntelligenceView({
                       onClick={() => void handleRunSchedule(item.cadence)}
                       className="px-3 py-1.5 text-xs font-medium text-slate-800 bg-slate-100 hover:bg-slate-200 rounded-md cursor-pointer shrink-0 disabled:opacity-50"
                     >
-                      {runningSchedule === item.cadence ? 'Running...' : 'Run / Check'}
+                      {runningSchedule === item.cadence ? 'Running… / இயங்குகிறது…' : 'Run / Check · இயக்கு / சரிபார்'}
                     </button>
                   </div>
                 );

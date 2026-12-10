@@ -86,6 +86,7 @@ interface GrowthDisciplineSummary {
   summary: string;
   primaryAction: string;
   targetSubTab: GrowthSubTabId;
+  evidence?: { source: string; observedAt: string | null } | null;
 }
 
 interface GrowthRecommendationRecord {
@@ -489,6 +490,7 @@ interface DigitalGrowthWorkspaceResponse {
     detail: string;
     targetSubTab: GrowthSubTabId;
     createdAt: string;
+    acknowledged: boolean;
   }>;
   config: GrowthConfigRecord;
 }
@@ -617,6 +619,7 @@ export function DigitalGrowthDashboard({
   const [recDisciplineFilter, setRecDisciplineFilter] = useState<string>('ALL');
 
   const [dispatchingMakeId, setDispatchingMakeId] = useState<string | null>(null);
+  const [acknowledgingAlert, setAcknowledgingAlert] = useState<string | null>(null);
 
   // Copy feedback
   const [copiedId, setCopiedId] = useState<string | null>(null);
@@ -770,6 +773,32 @@ export function DigitalGrowthDashboard({
     }
   };
 
+  const handleAcknowledgeAlert = async (alertId: string) => {
+    if (!canManage || acknowledgingAlert) return;
+    setAcknowledgingAlert(alertId);
+    setBannerMsg(null);
+    try {
+      const { alert } = await apiRequest<{ alert: DigitalGrowthWorkspaceResponse['alerts'][number] }>(
+        `/api/v1/pbos/growth/alerts/${encodeURIComponent(alertId)}`,
+        {
+          method: 'PATCH',
+          body: JSON.stringify({
+            restaurantId, outletId: growthData?.outletId, range: dateRange,
+            ...(dateRange === 'custom' && { startDate: customStart, endDate: customEnd }),
+          }),
+        },
+      );
+      setGrowthData((current) => current && {
+        ...current,
+        alerts: current.alerts.map((item) => item.id === alertId ? alert : item),
+      });
+    } catch {
+      setBannerMsg({ kind: 'error', text: 'Unable to acknowledge the alert. / எச்சரிக்கையை உறுதிசெய்ய முடியவில்லை.' });
+    } finally {
+      setAcknowledgingAlert(null);
+    }
+  };
+
   const handleDownloadExport = async (format: 'csv' | 'json') => {
     try {
       const token = await auth.currentUser?.getIdToken().catch(() => null);
@@ -783,7 +812,10 @@ export function DigitalGrowthDashboard({
         qs.set('endDate', customEnd);
       }
       const res = await fetch(`/api/v1/pbos/growth/export?${qs.toString()}`, {
-        headers: token ? { Authorization: `Bearer ${token}` } : {},
+        headers: {
+          'X-Organisation-Id': String(workspace.restaurant.organisationId),
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
       });
       if (!res.ok) throw new Error(`Export failed (HTTP ${res.status})`);
       const blob = await res.blob();
@@ -1130,7 +1162,16 @@ export function DigitalGrowthDashboard({
                         <td className="py-2.5 pr-3 capitalize text-[11px] text-[#6B5142] dark:text-[#D4C2AD]">
                           {disc.dataSourceKind.replace('_', ' ')}
                         </td>
-                        <td className="py-2.5 pr-3 max-w-xs">{disc.observedMetricLabel}</td>
+                        <td className="py-2.5 pr-3 max-w-xs">
+                          {disc.observedMetricLabel}
+                          {disc.evidence && (
+                            <div className="mt-1 text-[11px] text-[#6B5142] dark:text-[#D4C2AD]">
+                              {disc.evidence.source} · {disc.evidence.observedAt
+                                ? <time dateTime={disc.evidence.observedAt}>{new Date(disc.evidence.observedAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })} IST</time>
+                                : 'Evidence timestamp unavailable'}
+                            </div>
+                          )}
+                        </td>
                         <td className="py-2.5 pr-3 tabular-nums">
                           {disc.estimatedReadinessPct !== null ? `${disc.estimatedReadinessPct}%` : '—'}
                         </td>
@@ -2427,6 +2468,14 @@ export function DigitalGrowthDashboard({
                             [{al.severity.toUpperCase()}] {al.discipline} — {al.title}
                           </div>
                           <div className="text-[#6B5142] dark:text-[#D4C2AD] mt-0.5">{al.detail}</div>
+                          {al.acknowledged ? (
+                            <p className="mt-1">Acknowledged / உறுதிசெய்யப்பட்டது</p>
+                          ) : canManage && (
+                            <button type="button" className="mt-1 underline" disabled={acknowledgingAlert !== null}
+                              onClick={() => void handleAcknowledgeAlert(al.id)}>
+                              {acknowledgingAlert === al.id ? 'Saving… / சேமிக்கப்படுகிறது…' : 'Acknowledge / உறுதிசெய்'}
+                            </button>
+                          )}
                         </div>
                         <button
                           type="button"

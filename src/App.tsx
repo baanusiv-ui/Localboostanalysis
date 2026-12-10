@@ -839,6 +839,11 @@ function AuthenticatedApp() {
           />
         );
       case 'reports_alerts:scheduled_reports':
+        return (
+          <DataIntelligenceView key="scheduled-reports" workspace={workspace} userRole={legacyRole}
+            onRefresh={refreshWorkspace} onNavigate={handleLegacyOrPaletteNavigate} reportScheduleView />
+        );
+      case 'reports_alerts:report_exports':
         return <MasterReportsModule restaurantId={restaurantId} periodTab="daily" />;
       case 'executive_dashboard:data_intelligence':
         return (
@@ -987,6 +992,7 @@ function AuthenticatedApp() {
       case 'seo_geo:digital_growth':
         return (
           <DigitalGrowthDashboard
+            key={`${me?.user.uid}:${me?.organisation.id}:${restaurantId}`}
             restaurantId={restaurantId}
             workspace={workspace}
             userRole={legacyRole}

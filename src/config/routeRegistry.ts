@@ -70,6 +70,13 @@ export const ROUTE_REGISTRY: Record<string, RouteRegistryEntry> = {
     section: 'reports_alerts',
     subTab: 'scheduled_reports',
     label: 'Scheduled Reports',
+    mappedComponents: ['DataIntelligenceView'],
+  },
+  'reports_alerts:report_exports': {
+    routeId: 'reports_alerts:report_exports',
+    section: 'reports_alerts',
+    subTab: 'report_exports',
+    label: 'Report Exports',
     mappedComponents: ['MasterReportsModule'],
   },
   'executive_dashboard:data_intelligence': {
