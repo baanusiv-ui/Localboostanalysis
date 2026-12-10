@@ -373,3 +373,19 @@ test('WhatsApp diagnostic route never substitutes approved templates or successf
   assert.ok(diagnostics.includes("httpStatus: tplRes?.status ?? null"));
   assert.ok(diagnostics.includes("status: 'skipped'"));
 });
+
+
+test('Scheduled Google renewal persists canonical credentials without a browser token and refuses stale writes', () => {
+  const server = fs.readFileSync(path.join(ROOT, 'server.ts'), 'utf8');
+  const start = server.indexOf('gbpSyncManager.setTokenRefresher(async (ctx) => {');
+  const end = server.indexOf('gbpSyncManager.setOnStateChanged', start);
+  assert.ok(start >= 0 && end > start);
+  const refresh = server.slice(start, end);
+  assert.ok(refresh.includes('getMasterFirestore()'));
+  assert.ok(refresh.includes('row.ownerUid !== ownerUid'));
+  assert.ok(refresh.includes('existing.refreshToken !== ctx.refreshToken'));
+  assert.ok(refresh.includes('db.runTransaction'));
+  assert.ok(refresh.includes('current.updateTime?.isEqual(backgroundCredential.updateTime)'));
+  assert.ok(refresh.includes('encryptCredential('));
+  assert.ok(!refresh.includes('.catch(() => {})'));
+});
