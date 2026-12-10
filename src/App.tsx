@@ -968,7 +968,7 @@ function AuthenticatedApp() {
             />
           </div>
         );
-      case 'marketing:meta_connections':
+      case 'settings:meta_connections':
         return (
           <MetaConnectionsView
             workspace={workspace}
@@ -1023,7 +1023,7 @@ function AuthenticatedApp() {
         );
       case 'seo_geo:geo':
         return <SearchAndAiVisibilityView restaurantId={restaurantId} subTab="geo_analysis" />;
-      case 'seo_geo:google_services':
+      case 'settings:google_services':
         return (
           <div className="space-y-6">
             <SmartGmbConnectionPanel
@@ -1037,9 +1037,9 @@ function AuthenticatedApp() {
               restaurantId={restaurantId}
               providerGroup="google"
               onOpenLegacyProviderSetup={(provider) => {
-                if (provider === 'meta') navigateTo('marketing', 'meta_connections');
+                if (provider === 'meta') navigateTo('settings', 'meta_connections');
                 else if (provider === 'whatsapp') navigateTo('settings', 'whatsapp_setup');
-                else navigateTo('seo_geo', 'google_services');
+                else navigateTo('settings', 'google_services');
               }}
             />
           </div>
