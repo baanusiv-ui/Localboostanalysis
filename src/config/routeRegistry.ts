@@ -342,7 +342,7 @@ const LEGACY_ROUTE_REDIRECTS: Record<string, ResolvedNavTarget> = {
   'local_visibility:google_services': { section: 'seo_geo', subTab: 'google_services' },
   'local_visibility:google_business_profile': { section: 'seo_geo', subTab: 'gbp' },
   'local_visibility:reviews': { section: 'seo_geo', subTab: 'gbp' },
-  'local_visibility:competitors': { section: 'seo_geo', subTab: 'seo' },
+  'local_visibility:competitors': { section: 'competitor_intelligence', subTab: 'competitor_radar' },
   local_visibility: { section: 'seo_geo', subTab: 'gbp' },
 
   // Previous 5-tab Marketing / Analysis / Connectivity
@@ -374,7 +374,7 @@ const LEGACY_ROUTE_REDIRECTS: Record<string, ResolvedNavTarget> = {
   'local_growth:gbp': { section: 'seo_geo', subTab: 'gbp' },
   'local_growth:seo': { section: 'seo_geo', subTab: 'seo' },
   'local_growth:geo': { section: 'seo_geo', subTab: 'geo' },
-  'local_growth:competitors': { section: 'seo_geo', subTab: 'seo' },
+  'local_growth:competitors': { section: 'competitor_intelligence', subTab: 'competitor_radar' },
   'local_growth:recommendations': { section: 'executive_dashboard', subTab: 'data_intelligence' },
   local_growth: { section: 'seo_geo', subTab: 'gbp' },
   search_ai: { section: 'seo_geo', subTab: 'geo' },
@@ -420,7 +420,7 @@ const LEGACY_ROUTE_REDIRECTS: Record<string, ResolvedNavTarget> = {
   whatsapp_inbox: { section: 'executive_dashboard', subTab: 'business_summary' },
   crm: { section: 'customers_loyalty', subTab: 'crm' },
   local_seo: { section: 'seo_geo', subTab: 'seo' },
-  competitors: { section: 'seo_geo', subTab: 'seo' },
+  competitors: { section: 'competitor_intelligence', subTab: 'competitor_radar' },
   connections_hub: { section: 'executive_dashboard', subTab: 'connection_health' },
   governance: { section: 'settings', subTab: 'users_and_permissions' },
   digital_growth: { section: 'seo_geo', subTab: 'digital_growth' },
