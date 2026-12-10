@@ -2744,7 +2744,7 @@ gbpSyncManager.setTokenRefresher(async (ctx) => {
   if (!Number.isSafeInteger(restaurantId) || restaurantId <= 0 || !ownerUid) {
     throw new Error('Invalid Google credential scope.');
   }
-  let clientOverride = await loadWorkspaceGoogleOAuthClientConfig(restaurantId, ctx.idToken);
+  let clientOverride = ctx.idToken ? await loadWorkspaceGoogleOAuthClientConfig(restaurantId, ctx.idToken) : null;
   const db = getMasterFirestore();
   const credentialRef = db.doc(`restaurants/${restaurantId}/credentials/google_business`);
   let backgroundCredential: Awaited<ReturnType<typeof credentialRef.get>> | undefined;
@@ -2797,7 +2797,7 @@ gbpSyncManager.setTokenRefresher(async (ctx) => {
   } else {
     await db.runTransaction(async (tx) => {
       const current = await tx.get(credentialRef);
-      if (!current.exists || !current.updateTime?.isEqual(backgroundCredential!.updateTime!)) {
+      if (!current.exists || !backgroundCredential?.updateTime || !current.updateTime?.isEqual(backgroundCredential.updateTime)) {
         throw new Error('Google credential changed during refresh; refusing stale overwrite.');
       }
       tx.set(credentialRef, payload, { merge: true });
