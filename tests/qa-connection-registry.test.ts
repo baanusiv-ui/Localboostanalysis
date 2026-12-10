@@ -217,6 +217,10 @@ test('5. Secret sanitizer redacts Bearer tokens, Gemini keys, Meta tokens, and n
   assert.ok(!cleaned.includes('AIzaSyDUMMYKEY'));
   assert.ok(!cleaned.includes('EAABsbCS1iHgBA'));
 
+  const webhookChallenge = ['synthetic', 'verify', 'challenge'].join('-');
+  const webhookError = sanitizeConnectionError('Webhook rejected?hub.verify_token=' + webhookChallenge + '&hub.mode=subscribe');
+  assert.ok(webhookError && !webhookError.includes(webhookChallenge));
+  assert.ok(webhookError?.includes('hub.mode=subscribe'));
   const cleanErr = sanitizeConnectionError(new Error(raw));
   assert.ok(cleanErr && !cleanErr.includes('AIzaSyDUMMYKEY'));
 
