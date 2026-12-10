@@ -818,6 +818,13 @@ function AuthenticatedApp() {
     switch (activeRouteId) {
       // 1. EXECUTIVE DASHBOARD (4 sub-tabs)
       case 'ai_advisor:advisor_brief':
+        return (
+          <MasterDashboardModule
+            restaurantId={restaurantId}
+            subTab="daily_briefing"
+            onNavigateTarget={(sec, sub) => navigateTo(sec, sub)}
+          />
+        );
       case 'executive_dashboard:business_summary':
         return (
           <MasterDashboardModule
@@ -835,7 +842,16 @@ function AuthenticatedApp() {
           />
         );
       case 'sales_intelligence:sales_analytics':
+        return (
+          <DataIntelligenceView
+            workspace={workspace}
+            userRole={legacyRole}
+            onRefresh={refreshWorkspace}
+            onNavigate={handleLegacyOrPaletteNavigate}
+          />
+        );
       case 'reports_alerts:scheduled_reports':
+        return <MasterReportsModule restaurantId={restaurantId} periodTab="daily" />;
       case 'business_intelligence:data_intelligence':
       case 'executive_dashboard:data_intelligence':
         return (
