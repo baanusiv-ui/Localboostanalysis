@@ -46,7 +46,6 @@ import {
   MOBILE_PRIMARY_SECTIONS,
   NAV_GROUPS,
   NAV_SECTIONS,
-  resolveDefaultWorkspaceForRole,
   type MainSectionId,
 } from './config/navigation';
 import { resolveNavigationTarget, type PrimarySectionId } from './config/routeRegistry';
@@ -172,11 +171,6 @@ const GovernanceAndAuditView = lazy(() =>
     default: m.GovernanceAndAuditView,
   }))
 );
-const WhatsAppInboxView = lazy(() =>
-  import('./components/modules/WhatsAppInboxModule').then((m) => ({
-    default: m.WhatsAppInboxView,
-  }))
-);
 const SocialIntelligenceView = lazy(() =>
   import('./components/modules/SocialIntelligenceModule').then((m) => ({
     default: m.SocialIntelligenceView,
@@ -205,11 +199,6 @@ const SearchAndAiVisibilityView = lazy(() =>
 const PublicValayapattyCafePage = lazy(() =>
   import('./components/PublicValayapattyCafePage').then((m) => ({
     default: m.PublicValayapattyCafePage,
-  }))
-);
-const FinancialPerformanceUnitEconomics = lazy(() =>
-  import('./components/modules/FinancialPerformanceUnitEconomics').then((m) => ({
-    default: m.FinancialPerformanceUnitEconomics,
   }))
 );
 const MasterFirebaseConfigModule = lazy(() =>
@@ -644,14 +633,10 @@ function AuthenticatedApp() {
     return <AuthGate errorMessage={authError} />;
   }
 
-  const workspaceMode = resolveDefaultWorkspaceForRole(role);
-  const visibleSections =
-    workspaceMode === 'intelligence'
-      ? INTELLIGENCE_SIDEBAR_ITEMS.map((item) => {
-          const base = NAV_SECTIONS.find((s) => s.id === item.id);
-          return base ? { ...base, label: item.label, shortLabel: item.label } : null;
-        }).filter((s): s is (typeof NAV_SECTIONS)[number] => Boolean(s))
-      : NAV_SECTIONS.filter((sec) => canAccessPbosSection(role, sec.id));
+  const visibleSections = INTELLIGENCE_SIDEBAR_ITEMS.map((item) => {
+    const base = NAV_SECTIONS.find((sec) => sec.id === item.id);
+    return base && canOpenSection(base.id) ? { ...base, label: item.label } : null;
+  }).filter((sec): sec is (typeof NAV_SECTIONS)[number] => Boolean(sec));
   const activeSectionDef =
     visibleSections.find((s) => s.id === route.section) ||
     NAV_SECTIONS.find((s) => s.id === route.section) ||
@@ -892,23 +877,6 @@ function AuthenticatedApp() {
           />
         );
 
-      // 2. ORDERS (1 sub-tab)
-      case 'orders:live_queue':
-        return <PbosOperationsHubModule mode="orders_queue" userRole={role} />;
-
-      // 3. FINANCE (2 sub-tabs — strictly blocked on backend & UI for cashiers/customers)
-      case 'finance:gst_reconciliation':
-        return <PbosOperationsHubModule mode="finance_gst" userRole={role} />;
-      case 'finance:financial_economics':
-        return (
-          <FinancialPerformanceUnitEconomics
-            workspace={workspace}
-            userRole={legacyRole}
-            onRefresh={refreshWorkspace}
-            onNavigate={handleLegacyOrPaletteNavigate}
-          />
-        );
-
       // 4. WEBSITE MANAGEMENT (2 sub-tabs)
       case 'website_management:storefront_manager':
         return <PbosOperationsHubModule mode="website_manager" userRole={role} />;
@@ -995,36 +963,6 @@ function AuthenticatedApp() {
             userRole={legacyRole}
             onRefresh={refreshWorkspace}
             onNavigate={handleLegacyOrPaletteNavigate}
-          />
-        );
-
-      // 11. WHATSAPP AND COMMUNICATIONS (3 sub-tabs)
-      case 'whatsapp_communications:whatsapp_inbox':
-        return (
-          <WhatsAppInboxView
-            workspace={workspace}
-            userRole={legacyRole}
-            onNavigate={handleLegacyOrPaletteNavigate}
-          />
-        );
-      case 'whatsapp_communications:receipts':
-        return (
-          <EcosystemConnectionsModule
-            restaurantId={restaurantId}
-            mode="receipts"
-            onNavigate={(sec, sub) => navigateTo(sec, sub)}
-          />
-        );
-      case 'whatsapp_communications:whatsapp_setup':
-        return (
-          <ConnectionsHubView
-            workspace={workspace}
-            userRole={legacyRole}
-            onRefresh={refreshWorkspace}
-            onNavigate={handleLegacyOrPaletteNavigate}
-            gmbConnectionStatus={gmbConnectionStatus}
-            onGmbConnectionStatusChange={setGmbConnectionStatus}
-            providerScope="whatsapp"
           />
         );
 
