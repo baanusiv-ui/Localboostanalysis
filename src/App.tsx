@@ -847,7 +847,6 @@ function AuthenticatedApp() {
               onRefresh={refreshWorkspace}
               onNavigate={handleLegacyOrPaletteNavigate}
             />
-            <MasterReportsModule restaurantId={restaurantId} periodTab="daily" />
           </div>
         );
       case 'reports_alerts:priority_alerts':
@@ -861,10 +860,11 @@ function AuthenticatedApp() {
         );
       case 'competitor_intelligence:competitor_radar':
         return (
-          <MasterDashboardModule
-            restaurantId={restaurantId}
-            subTab="overview"
-            onNavigateTarget={(sec, sub) => navigateTo(sec, sub)}
+          <CompetitorWatchView
+            workspace={workspace}
+            userRole={legacyRole}
+            onRefresh={refreshWorkspace}
+            onNavigate={handleLegacyOrPaletteNavigate}
           />
         );
       case 'executive_dashboard:connection_health':
@@ -1007,12 +1007,6 @@ function AuthenticatedApp() {
           <div className="space-y-6">
             <LocalSeoKeywordsView workspace={workspace} onRefresh={refreshWorkspace} />
             <SearchAndAiVisibilityView restaurantId={restaurantId} subTab="local_seo" />
-            <CompetitorWatchView
-              workspace={workspace}
-              userRole={legacyRole}
-              onRefresh={refreshWorkspace}
-              onNavigate={handleLegacyOrPaletteNavigate}
-            />
           </div>
         );
       case 'seo_geo:geo':
