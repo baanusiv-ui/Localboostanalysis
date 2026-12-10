@@ -288,12 +288,11 @@ export function resolveExpectedWebhookTokens(envToken?: string): string[] {
     envToken ??
     process.env.WHATSAPP_VERIFY_TOKEN ??
     process.env.WHATSAPP_WEBHOOK_VERIFY_TOKEN ??
-    'localboost_wa_verify'
+    ''
   ).trim();
   if (primary) tokens.add(primary);
   const legacyEnv = (process.env.WHATSAPP_WEBHOOK_VERIFY_TOKEN || '').trim();
   if (legacyEnv) tokens.add(legacyEnv);
-  tokens.add('localboost_wa_verify');
   for (const configured of runtimeVerifyTokens.values()) {
     if (configured) tokens.add(configured);
   }
