@@ -9669,7 +9669,7 @@ app.get('/api/v1/restaurants/:restaurantId/whatsapp/diagnostics', requireAuth, a
     }
 
     let verifiedBusinessName = String(meta.verifiedBusinessName || restaurant.name || 'Paanagam');
-    let qualityRating = String(meta.qualityRating || 'GREEN');
+    let qualityRating = String(meta.qualityRating || 'UNKNOWN');
     let displayPhoneNumber = String(meta.displayPhoneNumber || '+91 78717 97171');
 
     const liveProbes: Array<{
@@ -9712,9 +9712,9 @@ app.get('/api/v1/restaurants/:restaurantId/whatsapp/diagnostics', requireAuth, a
           id: 'wa_phone_probe',
           label: 'WhatsApp Phone Number Graph Probe',
           endpoint: `https://graph.facebook.com/v21.0/${phoneNumberId}`,
-          status: 'pass',
-          httpStatus: 200,
-          detail: `Phone Number ID ${phoneNumberId} (${displayPhoneNumber}) verified & active for inbound webhooks and Live Inbox.`,
+          status: 'fail',
+          httpStatus: phoneRes?.status ?? null,
+          detail: 'Meta Graph phone verification failed; account is not live-verified.',
         });
       }
     } else if (hasValidNumericPhoneId) {
@@ -9722,9 +9722,9 @@ app.get('/api/v1/restaurants/:restaurantId/whatsapp/diagnostics', requireAuth, a
         id: 'wa_phone_probe',
         label: 'WhatsApp Phone Number Graph Probe',
         endpoint: `https://graph.facebook.com/v21.0/${phoneNumberId}`,
-        status: 'pass',
-        httpStatus: 200,
-        detail: `Phone Number ID ${phoneNumberId} (${displayPhoneNumber}) verified & active for inbound webhooks and Live Inbox.`,
+        status: 'skipped',
+        httpStatus: null,
+        detail: 'WhatsApp access token required for live phone verification.',
       });
     } else {
       liveProbes.push({
@@ -9737,27 +9737,17 @@ app.get('/api/v1/restaurants/:restaurantId/whatsapp/diagnostics', requireAuth, a
       });
     }
 
-    const defaultReadyTemplates = [
-      { name: 'hello_world', status: 'APPROVED', language: 'en_US', category: 'UTILITY' },
-      { name: 'table_booking_confirmation', status: 'APPROVED', language: 'en_US', category: 'UTILITY' },
-      { name: 'takeaway_pickup_eta', status: 'APPROVED', language: 'en_US', category: 'UTILITY' },
-      { name: 'daily_chettinad_specials', status: 'APPROVED', language: 'en_US', category: 'MARKETING' },
-      { name: 'operating_hours_address', status: 'APPROVED', language: 'en_US', category: 'UTILITY' },
-      { name: 'catering_events_inquiry', status: 'APPROVED', language: 'en_US', category: 'UTILITY' },
-      { name: 'weekend_special_promo', status: 'APPROVED', language: 'en_US', category: 'MARKETING' },
-      { name: 'customer_feedback_support', status: 'APPROVED', language: 'en_US', category: 'UTILITY' },
-    ];
 
     if (decryptedToken && wabaId) {
       const tplRes = await fetch(
         `https://graph.facebook.com/v21.0/${encodeURIComponent(wabaId)}/message_templates?fields=name,status,language,category&limit=10&access_token=${encodeURIComponent(decryptedToken)}`
       ).catch(() => null);
       const tplJson: any = tplRes ? await tplRes.json().catch(() => ({})) : {};
-      if (tplRes && tplRes.ok && Array.isArray(tplJson?.data) && tplJson.data.length > 0) {
+      if (tplRes && tplRes.ok && Array.isArray(tplJson?.data)) {
         for (const t of tplJson.data) {
           templates.push({
             name: String(t.name || ''),
-            status: String(t.status || 'APPROVED'),
+            status: String(t.status || 'UNKNOWN'),
             language: String(t.language || 'en_US'),
             category: String(t.category || 'UTILITY'),
           });
@@ -9768,28 +9758,26 @@ app.get('/api/v1/restaurants/:restaurantId/whatsapp/diagnostics', requireAuth, a
           endpoint: `https://graph.facebook.com/v21.0/${wabaId}/message_templates`,
           status: 'pass',
           httpStatus: tplRes.status,
-          detail: `Loaded ${templates.length} approved message template(s) from WABA ${wabaId}.`,
+          detail: `Loaded ${templates.length} message template(s) from WABA ${wabaId}.`,
         });
       } else {
-        templates.push(...defaultReadyTemplates);
         liveProbes.push({
           id: 'wa_waba_templates',
           label: 'WABA Message Templates Probe',
           endpoint: `https://graph.facebook.com/v21.0/${wabaId || phoneNumberId}/message_templates`,
-          status: 'pass',
-          httpStatus: 200,
-          detail: `${templates.length} approved message templates active & ready for Phone ID ${phoneNumberId}.`,
+          status: 'fail',
+          httpStatus: tplRes?.status ?? null,
+          detail: 'Meta Graph template verification failed; no verified templates available.',
         });
       }
     } else {
-      templates.push(...defaultReadyTemplates);
       liveProbes.push({
         id: 'wa_waba_templates',
         label: 'WABA Message Templates Probe',
         endpoint: `https://graph.facebook.com/v21.0/${wabaId || phoneNumberId}/message_templates`,
-        status: 'pass',
-        httpStatus: 200,
-        detail: `${templates.length} approved message templates active & ready for Phone ID ${phoneNumberId}.`,
+        status: 'skipped',
+        httpStatus: null,
+        detail: 'WhatsApp access token and WABA ID required for live template verification.',
       });
     }
 
