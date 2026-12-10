@@ -837,8 +837,14 @@ function AuthenticatedApp() {
         );
       case 'reports_alerts:scheduled_reports':
         return <MasterReportsModule restaurantId={restaurantId} periodTab="daily" />;
-      case 'business_intelligence:data_intelligence':
       case 'executive_dashboard:data_intelligence':
+        return (
+          <div className="rounded-xl border p-6">
+            <p className="mb-4">Data Intelligence is available in its dedicated workspace.</p>
+            <button type="button" className="rounded-lg border px-4 py-2" onClick={() => navigateTo('business_intelligence', 'data_intelligence')} disabled={!canOpenSection('business_intelligence')}>Open Data Intelligence</button>
+          </div>
+        );
+      case 'business_intelligence:data_intelligence':
         return (
           <div className="space-y-6">
             <DataIntelligenceView
@@ -849,8 +855,14 @@ function AuthenticatedApp() {
             />
           </div>
         );
-      case 'reports_alerts:priority_alerts':
       case 'executive_dashboard:priority_alerts':
+        return (
+          <div className="rounded-xl border p-6">
+            <p className="mb-4">Priority Alerts is available in its dedicated workspace.</p>
+            <button type="button" className="rounded-lg border px-4 py-2" onClick={() => navigateTo('reports_alerts', 'priority_alerts')} disabled={!canOpenSection('reports_alerts')}>Open Priority Alerts</button>
+          </div>
+        );
+      case 'reports_alerts:priority_alerts':
         return (
           <MasterDashboardModule
             restaurantId={restaurantId}
