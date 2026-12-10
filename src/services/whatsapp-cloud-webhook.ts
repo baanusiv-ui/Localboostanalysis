@@ -681,6 +681,18 @@ export const handleWhatsAppCloudWebhookGet: RequestHandler = (req, res) => {
   return res.status(result.status).type('text/plain').send(result.body);
 };
 
+// Filter each change before parsing messages, applying delivery evidence or replying.
+export function selectPbosCloudChanges(payload: any, configuredPhoneId: string) {
+  if (!SAFE_PHONE_ID_RE.test(configuredPhoneId) || !Array.isArray(payload?.entry)) return [];
+  return payload.entry.flatMap((entry: any) => {
+    if (!Array.isArray(entry?.changes)) return [];
+    const changes = entry.changes.filter((change: any) =>
+      change?.value?.metadata?.phone_number_id === configuredPhoneId
+    );
+    return changes.length ? [{ ...entry, changes }] : [];
+  });
+}
+
 export const handleWhatsAppCloudWebhookPost: RequestHandler = async (req, res) => {
   const rawBody: Buffer | undefined = (req as any).rawBody;
   const sigResult = verifyMetaWebhookSignature({
@@ -694,7 +706,13 @@ export const handleWhatsAppCloudWebhookPost: RequestHandler = async (req, res) =
     });
   }
 
-  const payload = req.body && typeof req.body === 'object' ? req.body : {};
+  const configuredPhoneId = String(process.env.WHATSAPP_PHONE_NUMBER_ID || '').trim();
+  if (!SAFE_PHONE_ID_RE.test(configuredPhoneId)) {
+    return res.status(503).json({ error: 'PBOS WhatsApp phone identity is unavailable.' });
+  }
+  const entry = selectPbosCloudChanges(req.body, configuredPhoneId);
+  if (!entry.length) return res.status(200).send('EVENT_RECEIVED');
+  const payload = { ...req.body, entry };
   const extracted = extractWhatsAppCloudWebhookEvent(payload);
   const parsed = parseMetaWebhookPayload(payload);
   try {
