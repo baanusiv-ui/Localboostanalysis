@@ -43,3 +43,16 @@ All 12 approved Intelligence & Growth modules are active in navigation (`src/con
   - Production vulnerabilities: **0**
 - **Historical POS UI**: **0/13** (separately reported; non-blocking)
 - *Historical note*: Earlier Windows combined-runner `firestore` timeout (28s) is preserved as historical local-environment evidence; cloud Linux CI completed Firestore in 13s.
+
+## 4. Final gap closure, 10 December 2026
+
+Development started from `8df5bd726f6d63ed2676ed19a41c2249478d7893`, with `main` at `52468a16feac35578f782eb378880d875e2bce72`. The starting commit passed 509 Node, 49 Vitest, 6 Firestore, 7 retained UI, and 3 startup checks. Its typecheck, build, production audit and browser credential scan also passed. The 13 historical POS UI failures were outside the retained gate. [Exact-SHA baseline CI](https://github.com/baanusiv-ui/Localboostanalysis/actions/runs/48543844647)
+
+- Growth Hub now provides read-only connection information and routes to Google, Meta, PBOS WhatsApp and Make setup. The three existing growth property addresses are edited in Settings & Connections through the outlet-scoped Growth API. Saving addresses does not authorize an account.
+- Search Console and Bing return null metrics without provider evidence, including for outlets with legacy authorization flags. A regression exercises all 19 discipline destinations and their recommendations and availability labels. That coverage does not establish live metric attribution or freshness.
+- Simultaneous Google token exchanges for the same OAuth grant share the provider request within an API process. Different grants remain isolated. Refresh errors carry bounded classifications without Google response text. The background GBP service retains its transaction check against stale credential writes.
+- The two historical and one current-source secret-scan records identify one Firebase Web API key. **Blocked on owner evidence** for its Google Cloud API restrictions and for deployed Firebase Admin permissions to look up users for session revocation. The findings remain active. [Baseline Security CI](https://github.com/baanusiv-ui/Localboostanalysis/actions/runs/48543844605)
+- Live Facebook, Instagram, GBP, GA4, Search Console, AIRouter and Make EU2 acceptance requires the authorized environment. PBOS webhook tests are synthetic. No customer-facing automation was executed.
+- Open engineering acceptance includes a complete retained-module walkthrough, Tamil and English parity across existing surfaces, report scheduling and alert persistence in Reports & Alerts, and source and freshness checks with real provider records. The existing data analysis schedule ledger is separate from the report export view.
+
+Merge and production approval remain open. Use the development tip's push-triggered Emulator and Security workflows for exact-SHA evidence.

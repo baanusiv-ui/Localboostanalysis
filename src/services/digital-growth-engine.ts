@@ -722,6 +722,9 @@ export function validateAuditTargetUrl(rawUrl: string): {
   if (!['https:', 'http:'].includes(parsed.protocol)) {
     return { valid: false, normalizedUrl: null, reason: 'Only http:// and https:// URLs are permitted.' };
   }
+  if (parsed.username || parsed.password) {
+    return { valid: false, normalizedUrl: null, reason: 'Website URLs cannot contain credentials.' };
+  }
 
   const host = parsed.hostname.toLowerCase();
   const allowLocalForTest = process.env.PBOS_ALLOW_LOCALHOST_AUDIT_FOR_TESTS === '1';
@@ -827,14 +830,14 @@ export async function getOrCreateGrowthConfig(params: {
 }): Promise<GrowthConfigRecord> {
   const outletId = String(params.outletId || DEFAULT_PBOS_OUTLET_ID).trim().toLowerCase();
   const adapter = params.adapter || resolvePbosPersistenceAdapter(params.idToken);
-  const existing = await adapter.getDoc<GrowthConfigRecord>(C.growthConfig, outletId).catch(() => null);
+  const existing = await adapter.getDoc<GrowthConfigRecord>(C.growthConfig, outletId);
   if (existing) {
     const clean: GrowthConfigRecord = {
       id: existing.id || outletId,
       outletId: existing.outletId || outletId,
       publicWebsiteUrl: existing.publicWebsiteUrl || VALAYAPATTY_CANONICAL_URL,
-      searchConsoleSiteUrl: existing.searchConsoleSiteUrl || VALAYAPATTY_CANONICAL_URL,
-      bingSiteUrl: existing.bingSiteUrl || VALAYAPATTY_CANONICAL_URL,
+      searchConsoleSiteUrl: existing.searchConsoleSiteUrl ?? VALAYAPATTY_CANONICAL_URL,
+      bingSiteUrl: existing.bingSiteUrl ?? VALAYAPATTY_CANONICAL_URL,
       bingWebmasterConnected: Boolean(existing.bingWebmasterConnected),
       googleSearchConsoleConnected: Boolean(existing.googleSearchConsoleConnected),
       autoAuditFrequency: existing.autoAuditFrequency || 'weekly',
@@ -860,6 +863,7 @@ export async function updateGrowthConfig(params: {
 
   let nextUrl = current.publicWebsiteUrl;
   if (params.patch.publicWebsiteUrl !== undefined) {
+    if (typeof params.patch.publicWebsiteUrl !== 'string') throw new Error('Invalid public website URL.');
     const check = validateAuditTargetUrl(params.patch.publicWebsiteUrl);
     if (!check.valid || !check.normalizedUrl) {
       throw new Error(check.reason || 'Invalid public website URL.');
@@ -867,17 +871,20 @@ export async function updateGrowthConfig(params: {
     nextUrl = check.normalizedUrl;
   }
 
+  const readProperty = (value: unknown, previous: string, allowDomain: boolean) => {
+    if (value === undefined) return previous;
+    if (typeof value !== 'string' || value.length > 300) throw new Error('Invalid search property address.');
+    const address = value.trim();
+    if (!address || (allowDomain && /^sc-domain:(?:[a-z0-9-]+\.)+[a-z0-9-]+$/i.test(address))) return address;
+    const check = validateAuditTargetUrl(address);
+    if (!check.valid) throw new Error('Invalid search property address.');
+    return address;
+  };
   const next: GrowthConfigRecord = {
     ...current,
     publicWebsiteUrl: nextUrl,
-    searchConsoleSiteUrl:
-      params.patch.searchConsoleSiteUrl !== undefined
-        ? String(params.patch.searchConsoleSiteUrl).trim().slice(0, 300)
-        : current.searchConsoleSiteUrl,
-    bingSiteUrl:
-      params.patch.bingSiteUrl !== undefined
-        ? String(params.patch.bingSiteUrl).trim().slice(0, 300)
-        : current.bingSiteUrl,
+    searchConsoleSiteUrl: readProperty(params.patch.searchConsoleSiteUrl, current.searchConsoleSiteUrl, true),
+    bingSiteUrl: readProperty(params.patch.bingSiteUrl, current.bingSiteUrl, false),
     bingWebmasterConnected:
       params.patch.bingWebmasterConnected !== undefined
         ? Boolean(params.patch.bingWebmasterConnected)
@@ -1838,18 +1845,12 @@ export async function buildDigitalGrowthWorkspace(params: {
       case 'SEO':
         return {
           ...meta,
-          status: config.googleSearchConsoleConnected ? 'healthy' : 'disconnected',
-          dataSourceKind: config.googleSearchConsoleConnected ? 'observed' : 'disconnected',
-          observedMetricLabel: config.googleSearchConsoleConnected
-            ? 'Search Console connected'
-            : 'GSC & Bing disconnected (0 fabricated clicks/impressions)',
-          estimatedReadinessPct: latestAudit?.estimatedTechnicalReadinessPct ?? 88,
-          summary: config.googleSearchConsoleConnected
-            ? 'Live impressions, clicks, CTR, and position active.'
-            : 'Keyword blueprint (Tamil & English) ready; connect Search Console & Bing Webmaster for live impressions.',
-          primaryAction: config.googleSearchConsoleConnected
-            ? 'Review query CTR opportunities'
-            : 'Connect Google Search Console & Bing Webmaster',
+          status: 'insufficient_data',
+          dataSourceKind: 'insufficient_data',
+          observedMetricLabel: 'No verified search metrics available',
+          estimatedReadinessPct: latestAudit?.estimatedTechnicalReadinessPct ?? null,
+          summary: 'The Tamil and English keyword blueprint is available. Query performance requires verified provider data.',
+          primaryAction: 'Review search properties in Settings & Connections',
         };
       case 'GEO':
       case 'AEO':
@@ -2269,21 +2270,19 @@ export async function buildDigitalGrowthWorkspace(params: {
     },
     searchIntelligence: {
       googleSearchConsole: {
-        connected: config.googleSearchConsoleConnected,
+        connected: false,
         siteUrl: config.searchConsoleSiteUrl,
-        status: config.googleSearchConsoleConnected ? ('healthy' as const) : ('disconnected' as const),
+        status: config.googleSearchConsoleConnected ? ('insufficient_data' as const) : ('disconnected' as const),
         impressions: null as number | null,
         clicks: null as number | null,
         ctrPct: null as number | null,
         avgPosition: null as number | null,
-        note: config.googleSearchConsoleConnected
-          ? 'Authorize live Google Search Console OAuth scope to populate query metrics.'
-          : 'Disconnected: Connect Google Search Console to view real impressions, clicks, CTR, and position.',
+        note: 'No verified Search Console metrics available.',
       },
       bingWebmaster: {
-        connected: config.bingWebmasterConnected,
+        connected: false,
         siteUrl: config.bingSiteUrl,
-        status: config.bingWebmasterConnected ? ('healthy' as const) : ('disconnected' as const),
+        status: config.bingWebmasterConnected ? ('insufficient_data' as const) : ('disconnected' as const),
         impressions: null as number | null,
         clicks: null as number | null,
       },

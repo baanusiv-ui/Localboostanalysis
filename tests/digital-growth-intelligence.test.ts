@@ -18,6 +18,7 @@ import {
   classifyFeedbackMultilingual,
   decideGrowthContentQueueItem,
   generateGrowthCsvReport,
+  getOrCreateGrowthConfig,
   resolveDateWindow,
   runLiveTechnicalWebsiteAudit,
   updateGrowthConfig,
@@ -72,36 +73,72 @@ test('1. All 19 optimization disciplines present and ASO explicitly deferred', a
   assert.equal(ws.overview.disciplinesCount, 19);
   assert.equal(ws.overview.disciplines.length, 19);
 
-  const expectedCodes = [
-    'SEO',
-    'GEO',
-    'AEO',
-    'LLMO',
-    'LSEO',
-    'HYPERLOCAL_SEO',
-    'VSO',
-    'ENTITY_SEO',
-    'TECHNICAL_SEO',
-    'MULTILINGUAL_SEO',
-    'IMAGE_SEO',
-    'SXO',
-    'UXO',
-    'CRO',
-    'SMO',
-    'SSO',
-    'VIDEO_SEO',
-    'ORM',
-    'CUSTOMER_RETENTION',
-  ];
+  const expectedTabs = {
+    SEO: 'search_intelligence',
+    GEO: 'ai_visibility',
+    AEO: 'ai_visibility',
+    LLMO: 'ai_visibility',
+    LSEO: 'local_intelligence',
+    HYPERLOCAL_SEO: 'local_intelligence',
+    VSO: 'voice_search',
+    ENTITY_SEO: 'ai_visibility',
+    TECHNICAL_SEO: 'technical_audit',
+    MULTILINGUAL_SEO: 'technical_audit',
+    IMAGE_SEO: 'technical_audit',
+    SXO: 'conversion_intelligence',
+    UXO: 'conversion_intelligence',
+    CRO: 'conversion_intelligence',
+    SMO: 'social_content',
+    SSO: 'social_content',
+    VIDEO_SEO: 'social_content',
+    ORM: 'reputation_sentiment',
+    CUSTOMER_RETENTION: 'customer_retention',
+  };
   const actualCodes: string[] = ws.overview.disciplines.map((d) => d.code);
-  for (const code of expectedCodes) {
-    assert.ok(actualCodes.includes(code), `Missing discipline ${code}`);
+  for (const [code, tab] of Object.entries(expectedTabs)) {
+    const discipline = ws.overview.disciplines.find((item) => item.code === code);
+    assert.ok(discipline, `Missing discipline ${code}`);
+    assert.equal(discipline.targetSubTab, tab, `${code} action destination`);
+    assert.ok(discipline.primaryAction.trim(), `${code} lacks a recommendation`);
+    assert.ok(discipline.observedMetricLabel.trim(), `${code} lacks a data availability label`);
   }
   assert.equal(actualCodes.includes('ASO'), false, 'ASO must not be in active 19 disciplines');
   assert.equal(ws.overview.deferredModules[0]?.code, 'ASO');
   assert.equal(ws.overview.deferredModules[0]?.status, 'deferred');
 
   setPbosPersistenceAdapterForTests(null);
+});
+
+test('Growth property edits validate, persist per outlet and never authorize search metrics', async () => {
+  const adapter = createInMemoryPbosAdapter();
+  const outletId = 'valayapatty-main';
+  await updateGrowthConfig({
+    outletId,
+    actorUid: 'test-owner',
+    adapter,
+    patch: {
+      publicWebsiteUrl: 'https://example.org/audit',
+      searchConsoleSiteUrl: 'sc-domain:example.org',
+      bingSiteUrl: '',
+      googleSearchConsoleConnected: true,
+      bingWebmasterConnected: true,
+    },
+  });
+  const config = await getOrCreateGrowthConfig({ outletId, adapter });
+  assert.equal(config.searchConsoleSiteUrl, 'sc-domain:example.org');
+  assert.equal(config.bingSiteUrl, '');
+  assert.notEqual((await getOrCreateGrowthConfig({ outletId: 'other-outlet', adapter })).searchConsoleSiteUrl, config.searchConsoleSiteUrl);
+  await assert.rejects(updateGrowthConfig({
+    outletId, actorUid: 'test-owner', adapter,
+    patch: { searchConsoleSiteUrl: 'javascript:alert(1)' },
+  }), /Invalid search property address/);
+  assert.deepEqual(await getOrCreateGrowthConfig({ outletId, adapter }), config);
+
+  const workspace = await buildDigitalGrowthWorkspace({ outletId, restaurantId: 1, adapter });
+  assert.equal(workspace.searchIntelligence.googleSearchConsole.connected, false);
+  assert.equal(workspace.searchIntelligence.googleSearchConsole.impressions, null);
+  assert.equal(workspace.searchIntelligence.bingWebmaster.connected, false);
+  assert.equal(workspace.overview.disciplines.find(({ code }) => code === 'SEO')?.dataSourceKind, 'insufficient_data');
 });
 
 test('2. Date filters (daily, weekly, monthly, custom) resolve accurate windows', () => {

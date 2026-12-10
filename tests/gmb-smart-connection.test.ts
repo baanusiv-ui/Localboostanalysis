@@ -3,6 +3,7 @@ import test from 'node:test';
 import {
   evaluateGmbConnectionStatus,
   getPublicGoogleOAuthConfigStatus,
+  refreshGoogleAccessToken,
 } from '../src/lib/google-oauth.ts';
 import { decryptCredential, encryptCredential } from '../src/lib/crypto.ts';
 
@@ -17,6 +18,35 @@ function makeJsonResponse(status: number, body: Record<string, unknown>): Respon
     headers: { 'Content-Type': 'application/json' },
   });
 }
+
+test('simultaneous refreshes share work only for the same grant and can retry after revocation', async () => {
+  const grants: string[] = [];
+  let fail = false;
+  const fetchImpl: typeof fetch = async (_input, init) => {
+    const grant = new URLSearchParams(String(init?.body)).get('refresh_token')!;
+    grants.push(grant);
+    return fail
+      ? makeJsonResponse(400, { error: 'invalid_grant', error_description: 'private provider details' })
+      : makeJsonResponse(200, { access_token: `access-for-${grant}`, refresh_token: `rotated-${grant}` });
+  };
+  const options = { fetchImpl, clientOverride: TEST_CLIENT };
+  const [first, duplicate, other] = await Promise.all([
+    refreshGoogleAccessToken('grant-a', options),
+    refreshGoogleAccessToken('grant-a', options),
+    refreshGoogleAccessToken('grant-b', options),
+  ]);
+  assert.deepEqual(grants, ['grant-a', 'grant-b']);
+  assert.deepEqual(first, duplicate);
+  assert.notEqual(first.accessToken, other.accessToken);
+  assert.equal(first.refreshToken, 'rotated-grant-a');
+  fail = true;
+  await assert.rejects(refreshGoogleAccessToken('grant-a', options), {
+    message: 'invalid_grant: Google OAuth token refresh failed.',
+  });
+  fail = false;
+  await refreshGoogleAccessToken('grant-a', options);
+  assert.deepEqual(grants, ['grant-a', 'grant-b', 'grant-a', 'grant-a']);
+});
 
 test('1 & 2. Valid GMB connection returns CONNECTED and remains detected on subsequent page refresh', async () => {
   const fetchMock: typeof fetch = async (input) => {

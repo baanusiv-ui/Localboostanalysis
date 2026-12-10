@@ -15,6 +15,7 @@ import {
   decideGrowthContentQueueItem,
   generateGrowthAiContent,
   generateGrowthCsvReport,
+  getOrCreateGrowthConfig,
   runLiveTechnicalWebsiteAudit,
   updateGrowthConfig,
   updateRecommendationStatus,
@@ -137,6 +138,19 @@ digitalGrowthRouter.post(
       res.status(resolveErrorStatus(err, 400)).json({
         error: err?.message || 'Live technical website audit failed.',
       });
+    }
+  }
+);
+
+digitalGrowthRouter.get(
+  '/growth/config',
+  requirePbosPermission('seo_geo:read'),
+  async (req: AuthRequest, res: Response) => {
+    try {
+      const config = await getOrCreateGrowthConfig({ outletId: req.outletId!, idToken: req.idToken });
+      res.json({ config });
+    } catch (err) {
+      res.status(resolveErrorStatus(err, 503)).json({ error: 'Growth settings are unavailable.' });
     }
   }
 );

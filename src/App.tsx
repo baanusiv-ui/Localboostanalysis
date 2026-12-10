@@ -216,6 +216,9 @@ const SmartGmbConnectionPanel = lazy(() =>
     default: m.SmartGmbConnectionPanel,
   }))
 );
+const GrowthPropertySettings = lazy(() =>
+  import('./components/growth/GrowthPropertySettings').then((m) => ({ default: m.GrowthPropertySettings })),
+);
 const PbosOperationsHubModule = lazy(() =>
   import('./components/modules/PbosOperationsHubModule').then((m) => ({
     default: m.PbosOperationsHubModule,
@@ -1026,6 +1029,7 @@ function AuthenticatedApp() {
       case 'settings:google_services':
         return (
           <div className="space-y-6">
+            <GrowthPropertySettings key={`${me?.user.uid}:${me?.organisation.id}:${restaurantId}`} canManage={canManage} />
             <SmartGmbConnectionPanel
               restaurantId={restaurantId}
               canManage={canManage}
