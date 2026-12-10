@@ -42,7 +42,7 @@ import {
   authRateLimiter,
   webhookRateLimiter,
 } from './src/middleware/rate-limit.ts';
-import { adminAuth } from './src/lib/firebase-admin.ts';
+import { adminAuth, getMasterFirestore } from './src/lib/firebase-admin.ts';
 import {
   generateCampaignCaptionAndPrompt,
   generateGrowthRecommendations,
@@ -2739,42 +2739,69 @@ gbpSyncManager.setClientConfigResolver(async (restaurantId, idToken) =>
 );
 
 gbpSyncManager.setTokenRefresher(async (ctx) => {
-  const clientOverride = await loadWorkspaceGoogleOAuthClientConfig(
-    ctx.record.restaurant_id,
-    ctx.idToken
-  );
+  const restaurantId = ctx.record.restaurant_id;
+  const ownerUid = ctx.record.owner_uid;
+  if (!Number.isSafeInteger(restaurantId) || restaurantId <= 0 || !ownerUid) {
+    throw new Error('Invalid Google credential scope.');
+  }
+  let clientOverride = await loadWorkspaceGoogleOAuthClientConfig(restaurantId, ctx.idToken);
+  const db = getMasterFirestore();
+  const credentialRef = db.doc(`restaurants/${restaurantId}/credentials/google_business`);
+  let backgroundCredential: Awaited<ReturnType<typeof credentialRef.get>> | undefined;
+  if (!ctx.idToken) {
+    // Scheduler runs under the backend service identity, never a cached browser session.
+    backgroundCredential = await credentialRef.get();
+    const row = backgroundCredential.data();
+    if (!row || row.restaurantId !== restaurantId || row.ownerUid !== ownerUid || row.provider !== 'google_business') {
+      throw new Error('Google credential scope unavailable; reauthorization required.');
+    }
+    const existing = decryptCredential<{ refreshToken?: string }>(row.encryptedPayload, row.iv, row.authTag);
+    if (existing.refreshToken !== ctx.refreshToken) {
+      throw new Error('Google credential changed; reload canonical credentials before refresh.');
+    }
+    const clientRow = (await db.doc(`restaurants/${restaurantId}/credentials/google_oauth_client_config`).get()).data();
+    if (clientRow) {
+      if (clientRow.restaurantId !== restaurantId || clientRow.ownerUid !== ownerUid || clientRow.provider !== 'google_oauth_client_config') {
+        throw new Error('Google OAuth client scope mismatch.');
+      }
+      const client = decryptCredential<{ clientId?: string; clientSecret?: string }>(clientRow.encryptedPayload, clientRow.iv, clientRow.authTag);
+      clientOverride = { clientId: sanitizeEnvCredential(client.clientId), clientSecret: sanitizeEnvCredential(client.clientSecret) };
+    }
+  }
   const cfg = getGoogleOAuthBackendConfig(null, clientOverride);
-  if (!cfg.configured) {
-    throw new Error('GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET are not configured on the backend.');
+  if (!cfg.configured || (ctx.oauthClientId && ctx.oauthClientId !== cfg.clientId)) {
+    throw new Error('Google OAuth backend client missing or changed; reauthorization required.');
   }
   const refreshed = await refreshGoogleAccessToken(ctx.refreshToken, { clientOverride });
   const effectiveRefreshToken = refreshed.refreshToken || ctx.refreshToken;
   const expiresAt = new Date(Date.now() + refreshed.expiresIn * 1000);
   const scope = refreshed.scope || ctx.scope || 'https://www.googleapis.com/auth/business.manage';
-
+  const encrypted = encryptCredential({
+    accessToken: refreshed.accessToken,
+    refreshToken: effectiveRefreshToken,
+    email: ctx.googleEmail,
+    scope,
+    oauthClientId: cfg.clientId,
+  });
+  const payload = {
+    restaurantId,
+    ownerUid,
+    provider: 'google_business',
+    ...encrypted,
+    tokenScope: scope,
+    expiresAt: expiresAt.toISOString(),
+    updatedAt: new Date().toISOString(),
+  };
   if (ctx.idToken) {
-    const encrypted = encryptCredential({
-      accessToken: refreshed.accessToken,
-      ...(effectiveRefreshToken ? { refreshToken: effectiveRefreshToken } : {}),
-      email: ctx.googleEmail,
-      scope,
-      oauthClientId: cfg.clientId,
+    await setDoc(`restaurants/${restaurantId}/credentials/google_business`, payload, ctx.idToken);
+  } else {
+    await db.runTransaction(async (tx) => {
+      const current = await tx.get(credentialRef);
+      if (!current.exists || !current.updateTime?.isEqual(backgroundCredential!.updateTime!)) {
+        throw new Error('Google credential changed during refresh; refusing stale overwrite.');
+      }
+      tx.set(credentialRef, payload, { merge: true });
     });
-    await setDoc(
-      `restaurants/${ctx.record.restaurant_id}/credentials/google_business`,
-      {
-        restaurantId: ctx.record.restaurant_id,
-        ownerUid: ctx.record.owner_uid,
-        provider: 'google_business',
-        encryptedPayload: encrypted.encryptedPayload,
-        iv: encrypted.iv,
-        authTag: encrypted.authTag,
-        tokenScope: scope,
-        expiresAt: expiresAt.toISOString(),
-        updatedAt: new Date().toISOString(),
-      },
-      ctx.idToken
-    ).catch(() => {});
   }
   clearGmbConnectionStatusCache(ctx.record.restaurant_id);
 
