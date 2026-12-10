@@ -1,5 +1,6 @@
 import 'dotenv/config';
 import assert from 'assert';
+import { selectPbosCloudChanges } from '../src/services/whatsapp-cloud-webhook.ts';
 import fs from 'fs';
 import { runFirestoreRulesAuditTests } from '../firestore.rules.test.ts';
 import {
@@ -39,6 +40,17 @@ async function runWhatsAppTests() {
       results.push({ name, passed: false, detail: err?.message || String(err) });
     }
   };
+
+  await record('PBOS Cloud filters foreign and unidentified delivery changes', () => {
+    const pbos = '123456789012345';
+    const pos = '223456789012345';
+    const change = (phone: string) => ({ value: { metadata: { phone_number_id: phone }, statuses: [{ id: 'synthetic-delivery' }] } });
+    const allowed = change(pbos);
+    const payload = { entry: [{ changes: [change(pos), allowed, change('')] }, { changes: [change(pos)] }] };
+    assert.deepEqual(selectPbosCloudChanges(payload, pbos), [{ changes: [allowed] }]);
+    assert.deepEqual(selectPbosCloudChanges(payload, ''), []);
+    return 'Mixed delivery batches retain only explicitly configured PBOS phone changes';
+  });
 
   // 1. Webhook challenge verification (retired default, custom runtime, and invalid token)
   await record('Webhook Challenge Verification (GET /api/v1/webhooks/whatsapp)', () => {
