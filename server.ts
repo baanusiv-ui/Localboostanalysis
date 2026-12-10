@@ -10073,66 +10073,37 @@ const handleWhatsappWebhookInbound: express.RequestHandler = async (req, res) =>
       rawBody: rawBody ?? Buffer.from(JSON.stringify(req.body || {}), 'utf8'),
       signatureHeader: req.headers['x-hub-signature-256'],
     });
-    const parsedPreview = parseMetaWebhookPayload(req.body || {});
-    const primaryPhoneId = parsedPreview.phoneNumberIds[0] || DEFAULT_WHATSAPP_PHONE_NUMBER_ID;
-    const ownerSession = resolveRuntimeWhatsappOwnerSession({
-      explicitRestaurantId: hasValidExplicitRest ? explicitRestId : null,
-      phoneNumberId: primaryPhoneId,
-    });
-    const targetRestaurantId =
-      (hasValidExplicitRest ? explicitRestId : null) || ownerSession?.restaurantId || 1;
-
     if (!sigResult.valid) {
-      recordWebhookSignatureTelemetry(targetRestaurantId, false, sigResult.reason);
       return res.status(401).json({
         error: 'Invalid WhatsApp webhook signature.',
         detail: sigResult.reason,
       });
     }
-    if (sigResult.enforced) {
-      recordWebhookSignatureTelemetry(targetRestaurantId, true);
+    // Resolve every signed change before writing. Meta can batch multiple phones.
+    const groups = [];
+    for (const entry of Array.isArray(req.body?.entry) ? req.body.entry : []) {
+      for (const change of Array.isArray(entry?.changes) ? entry.changes : []) {
+        const value = change?.value;
+        if (!value?.messages?.length && !value?.statuses?.length) continue;
+        const phoneNumberId = String(value.metadata?.phone_number_id || '').trim();
+        if (!phoneNumberId) return res.status(400).json({ error: 'Missing webhook phone identity.' });
+        const session = resolveRuntimeWhatsappOwnerSession({ phoneNumberId });
+        if (!session) return res.status(503).json({ error: 'PBOS phone binding unavailable.' });
+        if (hasValidExplicitRest && explicitRestId !== session.restaurantId) {
+          return res.status(403).json({ error: 'Webhook restaurant binding mismatch.' });
+        }
+        groups.push({ session, payload: { object: req.body.object, entry: [{ ...entry, changes: [change] }] } });
+      }
     }
 
-    // Optional authenticated caller (e.g. internal self-test or owner trigger)
-    const authHeader = req.headers.authorization;
-    const payloadCopy = req.body ? JSON.parse(JSON.stringify(req.body)) : {};
-
-    // Return HTTP 200 immediately as required by Meta Cloud API and process asynchronously
-    res.status(200).send('EVENT_RECEIVED');
-
-    setImmediate(async () => {
-      try {
-        let resolvedRestaurantId = targetRestaurantId;
-        let resolvedOwnerUid = ownerSession?.uid;
-        let resolvedToken = ownerSession?.token;
-        let resolvedRestaurantName = ownerSession?.restaurantName || 'Paanagam';
-        let resolvedOrgId = ownerSession?.organisationId;
+    for (const { session, payload: payloadCopy } of groups) {
+        const resolvedRestaurantId = session.restaurantId;
+        const resolvedOwnerUid = session.uid;
+        const resolvedToken = session.token;
+        let resolvedRestaurantName = session.restaurantName;
+        let resolvedOrgId = session.organisationId;
         let menuItems: Array<{ name: string; price?: string; category?: string }> = [];
-
-        if (authHeader && authHeader.startsWith('Bearer ')) {
-          try {
-            const bearerToken = authHeader.split('Bearer ')[1];
-            const decoded = await adminAuth.verifyIdToken(bearerToken);
-            resolvedOwnerUid = decoded.uid;
-            resolvedToken = bearerToken;
-            if (!hasValidExplicitRest) {
-              const ownedRestaurants = await queryCollection<Record<string, any>>(
-                null,
-                'restaurants',
-                [{ field: 'ownerUid', op: 'EQUAL', value: decoded.uid }],
-                bearerToken
-              ).catch(() => []);
-              if (ownedRestaurants[0]?.id) {
-                resolvedRestaurantId = Number(ownedRestaurants[0].id);
-                resolvedRestaurantName = String(ownedRestaurants[0].name || resolvedRestaurantName);
-                resolvedOrgId = Number(ownedRestaurants[0].organisationId || 0) || resolvedOrgId;
-              }
-            }
-          } catch {
-            // Fall back cleanly to cached owner session or persistent webhook store
-          }
-        }
-
+        if (sigResult.enforced) recordWebhookSignatureTelemetry(resolvedRestaurantId, true);
         if (resolvedOwnerUid && resolvedToken && resolvedRestaurantId > 0) {
           const [restDoc, rawMenu] = await Promise.all([
             getDoc<Record<string, any>>(`restaurants/${resolvedRestaurantId}`, resolvedToken).catch(() => null),
@@ -10176,15 +10147,10 @@ const handleWhatsappWebhookInbound: express.RequestHandler = async (req, res) =>
                 }
               : undefined,
         });
-      } catch (asyncErr) {
-        console.error('WhatsApp async webhook worker error:', asyncErr);
-      }
-    });
-  } catch (err) {
-    console.error('WhatsApp webhook processing error:', err);
-    if (!res.headersSent) {
-      return res.status(200).send('EVENT_RECEIVED');
     }
+    return res.status(200).send('EVENT_RECEIVED');
+  } catch {
+    return res.status(503).json({ error: 'PBOS webhook processing unavailable.' });
   }
 };
 
