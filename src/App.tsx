@@ -1038,7 +1038,7 @@ function AuthenticatedApp() {
               providerGroup="google"
               onOpenLegacyProviderSetup={(provider) => {
                 if (provider === 'meta') navigateTo('marketing', 'meta_connections');
-                else if (provider === 'whatsapp') navigateTo('executive_dashboard', 'connection_health');
+                else if (provider === 'whatsapp') navigateTo('settings', 'whatsapp_setup');
                 else navigateTo('seo_geo', 'google_services');
               }}
             />
@@ -1070,6 +1070,18 @@ function AuthenticatedApp() {
         );
 
       // 14. SETTINGS (7 sub-tabs)
+      case 'settings:whatsapp_setup':
+        return (
+          <ConnectionsHubView
+            workspace={workspace}
+            userRole={legacyRole}
+            onRefresh={refreshWorkspace}
+            onNavigate={handleLegacyOrPaletteNavigate}
+            gmbConnectionStatus={gmbConnectionStatus}
+            onGmbConnectionStatusChange={setGmbConnectionStatus}
+            providerScope="whatsapp"
+          />
+        );
       case 'settings:business_profile':
         return (
           <RestaurantProfileView
