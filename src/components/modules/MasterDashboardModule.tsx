@@ -25,10 +25,11 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
-import { apiRequest } from '../../lib/api';
+import { apiRequest, type PosSalesSummary, type WorkspaceData } from '../../lib/api';
 import { getGoogleDriveAccessToken } from '../../lib/firebase';
 import { PlaceCard, type PlaceCardData } from '../PlaceCard';
 import { ApplicationHealthSummary } from '../ApplicationHealthSummary';
+import { DemandForecastChart } from '../DemandForecastChart';
 import {
   ConnectionStatusBadge,
   type CanonicalConnectionState,
@@ -91,6 +92,7 @@ interface MasterDashboardPayload {
   sentimentBreakdown: Array<{ name: string; value: number; fill: string }>;
   channelComparison: Array<{ channel: string; status: string; activity: number }>;
   dailyTrendSeries: Array<{ date: string; reviews: number; campaigns: number; whatsapp: number }>;
+  posSalesSummaries?: PosSalesSummary[];
   services: Array<{
     provider: string;
     label: string;
@@ -132,6 +134,7 @@ interface DailyBriefingData {
 
 interface MasterDashboardModuleProps {
   restaurantId: number;
+  workspace?: WorkspaceData;
   subTab: DashboardSubTab;
   onNavigateTarget: (section: string, subTab?: string) => void;
 }
@@ -152,6 +155,7 @@ function formatInrOrUnavailable(value: number | null | undefined): string {
 
 export function MasterDashboardModule({
   restaurantId,
+  workspace,
   subTab,
   onNavigateTarget,
 }: MasterDashboardModuleProps) {
@@ -463,6 +467,14 @@ export function MasterDashboardModule({
             </div>
           </section>
 
+          {/* 7-Day Predictive Demand Forecast (Recharts ComposedChart) */}
+          <DemandForecastChart
+            workspace={workspace}
+            salesSummaries={data.posSalesSummaries}
+            onNavigateTarget={onNavigateTarget}
+            sectionHeading="7-Day Predictive Demand Forecast"
+          />
+
           {/* 2. Google Business Profile Performance */}
           <section className="space-y-4">
             <PlaceCard
@@ -671,7 +683,7 @@ export function MasterDashboardModule({
                   ? data.aiRecommendations
                   : [
                       'Open Daily Briefing for Tamil & English executive recommendations grounded in live telemetry.',
-                      'Use Recipes & SOP > New Menu Lab to test AI recipe concepts with SOP BOM costing before publishing.',
+                      'Open Digital Growth > Growth Hub to review live SEO, GEO, and local visibility recommendations.',
                     ]
                 ).map((rec, idx) => (
                   <li key={idx} className="flex items-start gap-2 rounded-lg bg-[#FFF8E7]/60 dark:bg-[#2C1E17] p-2.5">

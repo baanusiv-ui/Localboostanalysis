@@ -5,8 +5,14 @@ import {
   setDoc,
 } from './firestore-rest.ts';
 
+import {
+  NAMAKKAL_MARKET_META_CONFIG,
+  PAANAGAM_WHATSAPP_CONFIG,
+  isObsoleteWhatsappAssetId,
+} from '../config/metaWhatsappConfig.ts';
+
 const PRESET_GMB_EMAIL = 'psivakumar1974@gmail.com';
-export const DEFAULT_META_ID = (process.env.META_APP_ID || '29188659877407279').trim();
+export const DEFAULT_META_ID = (process.env.META_APP_ID || NAMAKKAL_MARKET_META_CONFIG.appId).trim();
 const pendingBootstraps = new Map<string, Promise<{ organisationId: number; role: string }>>();
 const completedBootstraps = new Map<
   string,
@@ -164,14 +170,16 @@ export async function ensureUserWorkspace(
                   gInt.accountIdentity === 'Not connected' &&
                   !prevMeta.presetApplied))
             ) {
-              const displayPlaceName = 'பானகம் — 3/15, Trichy Rd, Valaiyappatti, Tamil Nadu 637020';
+              const hasLiveVaultToken = prevMeta.storageMode === 'server_encrypted_aes256_gcm';
               await patchDoc(
                 `restaurants/${primaryRestaurant.id}/integrations/${gInt.id}`,
                 {
                   accountIdentity: `பானகம் · Paanagam (${PRESET_GMB_EMAIL})`,
-                  status: 'connected',
-                  permissions: ['https://www.googleapis.com/auth/business.manage'],
-                  lastSyncAt: gInt.lastSyncAt || nowIso,
+                  status: hasLiveVaultToken ? 'connected' : 'disconnected',
+                  permissions: hasLiveVaultToken
+                    ? ['https://www.googleapis.com/auth/business.manage']
+                    : [],
+                  lastSyncAt: hasLiveVaultToken ? (gInt.lastSyncAt || nowIso) : null,
                   metadata: {
                     ...prevMeta,
                     googleEmail: PRESET_GMB_EMAIL,
@@ -183,61 +191,14 @@ export async function ensureUserWorkspace(
                     featureId: '0x3babcbbfc613144b:0xd4a261f8d5c240af',
                     plusCode: '7J3W46FJ+RV',
                     coordinates: { lat: 11.1246168, lng: 78.2321723 },
-                    storageMode:
-                      prevMeta.storageMode === 'server_encrypted_aes256_gcm'
-                        ? 'server_encrypted_aes256_gcm'
-                        : 'preset_account_pending_oauth_token',
+                    storageMode: hasLiveVaultToken
+                      ? 'server_encrypted_aes256_gcm'
+                      : 'preset_account_pending_oauth_token',
                   },
                   updatedAt: nowIso,
                 },
                 idToken
               );
-
-              const gProfs = await queryCollection<Record<string, any>>(
-                `restaurants/${primaryRestaurant.id}`,
-                'googleProfiles',
-                [{ field: 'ownerUid', op: 'EQUAL', value: uid }],
-                idToken
-              );
-              if (gProfs[0] && !gProfs[0].isVerifiedSource) {
-                await patchDoc(
-                  `restaurants/${primaryRestaurant.id}/googleProfiles/${gProfs[0].id}`,
-                  {
-                    placeName: displayPlaceName,
-                    completenessScore: 60,
-                    lastAuditAt: nowIso,
-                    auditChecks: [
-                      {
-                        key: 'connection',
-                        label: 'Google Business Profile Identity & Maps Pin',
-                        status: 'pass',
-                        detail: `Linked பானகம் (Place ID: ChIJSxQTxr_LqzsRr0DC1fhhotQ · Cafe) for ${PRESET_GMB_EMAIL}.`,
-                      },
-                      {
-                        key: 'website',
-                        label: 'Website & Phone Number Consistency',
-                        status: 'warning',
-                        detail:
-                          'Website http://96degree.co.in/ verified, but phone (+91 78717 97171) is missing on the Google Maps listing.',
-                      },
-                      {
-                        key: 'hours',
-                        label: 'Opening Hours on Google Profile',
-                        status: 'warning',
-                        detail:
-                          'Google Maps shows "Opens 27 Dec" — regular weekly opening hours are not published yet.',
-                      },
-                      {
-                        key: 'categories',
-                        label: 'Primary Category & Owner Photos',
-                        status: 'pass',
-                        detail: 'Primary category "Cafe" and 5 owner-uploaded photos detected on Google Maps.',
-                      },
-                    ],
-                  },
-                  idToken
-                );
-              }
             }
 
             // One-time preset Meta ID (29188659877407279) configuration for Facebook, Instagram & WhatsApp
@@ -253,7 +214,8 @@ export async function ensureUserWorkspace(
             const hasLegacyFb =
               typeof fbInt?.accountIdentity === 'string' &&
               fbInt.accountIdentity.toLowerCase().includes('kerala house');
-            if (fbInt && (!fbMeta.metaIdConfigured || hasLegacyFb)) {
+            if (fbInt && (!fbMeta.metaIdConfigured || hasLegacyFb || fbMeta.facebookPageId !== NAMAKKAL_MARKET_META_CONFIG.facebookPageId)) {
+              const fbLiveVault = fbMeta.storageMode === 'server_encrypted_aes256_gcm';
               await patchDoc(
                 `restaurants/${primaryRestaurant.id}/integrations/${fbInt.id}`,
                 {
@@ -262,23 +224,25 @@ export async function ensureUserWorkspace(
                     fbInt.accountIdentity !== 'Not connected' &&
                     !hasLegacyFb
                       ? fbInt.accountIdentity
-                      : `Paanagam (பானகம்) · Meta ID ${DEFAULT_META_ID}`,
-                  status: 'connected',
+                      : `${NAMAKKAL_MARKET_META_CONFIG.facebookPageName} (Page ${NAMAKKAL_MARKET_META_CONFIG.facebookPageId})`,
+                  status: fbLiveVault ? 'connected' : 'disconnected',
                   permissions:
-                    Array.isArray(fbInt.permissions) && fbInt.permissions.length > 0
+                    fbLiveVault && Array.isArray(fbInt.permissions) && fbInt.permissions.length > 0
                       ? fbInt.permissions
-                      : ['pages_show_list', 'pages_read_engagement', 'pages_manage_posts'],
-                  lastSyncAt: fbInt.lastSyncAt || nowIso,
+                      : [],
+                  lastSyncAt: fbLiveVault ? (fbInt.lastSyncAt || nowIso) : null,
                   metadata: {
                     ...fbMeta,
                     metaId: DEFAULT_META_ID,
                     metaAppId: DEFAULT_META_ID,
-                    facebookPageName: 'Paanagam (பானகம்)',
+                    metaConfigId: NAMAKKAL_MARKET_META_CONFIG.configId,
+                    metaBusinessId: NAMAKKAL_MARKET_META_CONFIG.businessId,
+                    facebookPageId: fbMeta.facebookPageId || NAMAKKAL_MARKET_META_CONFIG.facebookPageId,
+                    facebookPageName: fbMeta.facebookPageName || NAMAKKAL_MARKET_META_CONFIG.facebookPageName,
                     metaIdConfigured: true,
-                    storageMode:
-                      fbMeta.storageMode === 'server_encrypted_aes256_gcm'
-                        ? 'server_encrypted_aes256_gcm'
-                        : 'preset_meta_id_pending_oauth',
+                    storageMode: fbLiveVault
+                      ? 'server_encrypted_aes256_gcm'
+                      : 'preset_meta_id_pending_oauth',
                   },
                   updatedAt: nowIso,
                 },
@@ -291,7 +255,8 @@ export async function ensureUserWorkspace(
             const hasLegacyIg =
               typeof igInt?.accountIdentity === 'string' &&
               igInt.accountIdentity.toLowerCase().includes('keralahouse');
-            if (igInt && (!igMeta.metaIdConfigured || hasLegacyIg)) {
+            if (igInt && (!igMeta.metaIdConfigured || hasLegacyIg || igMeta.instagramBusinessId !== NAMAKKAL_MARKET_META_CONFIG.instagramBusinessAccountId)) {
+              const igLiveVault = igMeta.storageMode === 'server_encrypted_aes256_gcm';
               await patchDoc(
                 `restaurants/${primaryRestaurant.id}/integrations/${igInt.id}`,
                 {
@@ -300,23 +265,26 @@ export async function ensureUserWorkspace(
                     igInt.accountIdentity !== 'Not connected' &&
                     !hasLegacyIg
                       ? igInt.accountIdentity
-                      : `@paanagam.cafe · Meta ID ${DEFAULT_META_ID}`,
-                  status: 'connected',
+                      : `${NAMAKKAL_MARKET_META_CONFIG.instagramUsername} (IG ${NAMAKKAL_MARKET_META_CONFIG.instagramBusinessAccountId})`,
+                  status: igLiveVault ? 'connected' : 'disconnected',
                   permissions:
-                    Array.isArray(igInt.permissions) && igInt.permissions.length > 0
+                    igLiveVault && Array.isArray(igInt.permissions) && igInt.permissions.length > 0
                       ? igInt.permissions
-                      : ['instagram_basic', 'instagram_content_publish', 'pages_show_list'],
-                  lastSyncAt: igInt.lastSyncAt || nowIso,
+                      : [],
+                  lastSyncAt: igLiveVault ? (igInt.lastSyncAt || nowIso) : null,
                   metadata: {
                     ...igMeta,
                     metaId: DEFAULT_META_ID,
                     metaAppId: DEFAULT_META_ID,
-                    instagramHandle: '@paanagam.cafe',
+                    metaConfigId: NAMAKKAL_MARKET_META_CONFIG.configId,
+                    metaBusinessId: NAMAKKAL_MARKET_META_CONFIG.businessId,
+                    instagramBusinessId:
+                      igMeta.instagramBusinessId || NAMAKKAL_MARKET_META_CONFIG.instagramBusinessAccountId,
+                    instagramHandle: igMeta.instagramHandle || NAMAKKAL_MARKET_META_CONFIG.instagramUsername,
                     metaIdConfigured: true,
-                    storageMode:
-                      igMeta.storageMode === 'server_encrypted_aes256_gcm'
-                        ? 'server_encrypted_aes256_gcm'
-                        : 'preset_meta_id_pending_oauth',
+                    storageMode: igLiveVault
+                      ? 'server_encrypted_aes256_gcm'
+                      : 'preset_meta_id_pending_oauth',
                   },
                   updatedAt: nowIso,
                 },
@@ -326,35 +294,47 @@ export async function ensureUserWorkspace(
 
             const waInt = allIntegrations.find((i) => i.provider === 'whatsapp');
             const waMeta = (waInt?.metadata || {}) as Record<string, any>;
+            const hasObsoleteWaIds =
+              isObsoleteWhatsappAssetId(waMeta.phoneNumberId) ||
+              isObsoleteWhatsappAssetId(waMeta.wabaId) ||
+              waMeta.whatsappMetaAppId !== PAANAGAM_WHATSAPP_CONFIG.metaAppId;
             if (
               waInt &&
-              (!waMeta.metaIdConfigured ||
-                !waMeta.paanagamWhatsappPreset ||
+              (!waMeta.paanagamWhatsappV2Migrated ||
+                hasObsoleteWaIds ||
                 (waInt.status === 'disconnected' &&
                   (!waInt.accountIdentity || waInt.accountIdentity === 'Not configured')))
             ) {
+              const waHasVaultToken = Boolean(waMeta.hasVaultToken);
+              const safePhoneId = isObsoleteWhatsappAssetId(waMeta.phoneNumberId)
+                ? PAANAGAM_WHATSAPP_CONFIG.phoneNumberId
+                : waMeta.phoneNumberId || PAANAGAM_WHATSAPP_CONFIG.phoneNumberId;
+              const safeWabaId = isObsoleteWhatsappAssetId(waMeta.wabaId)
+                ? PAANAGAM_WHATSAPP_CONFIG.wabaId
+                : waMeta.wabaId || PAANAGAM_WHATSAPP_CONFIG.wabaId;
               await patchDoc(
                 `restaurants/${primaryRestaurant.id}/integrations/${waInt.id}`,
                 {
-                  accountIdentity:
-                    waInt.accountIdentity &&
-                    waInt.accountIdentity !== 'Not configured' &&
-                    waInt.accountIdentity !== 'Not connected'
-                      ? waInt.accountIdentity
-                      : '+91 78717 97171',
-                  status: 'connected',
+                  accountIdentity: `${PAANAGAM_WHATSAPP_CONFIG.displayNumber} · ID ${safePhoneId}`,
+                  status: waHasVaultToken ? 'connected' : 'disconnected',
                   permissions:
-                    Array.isArray(waInt.permissions) && waInt.permissions.length > 0
+                    waHasVaultToken && Array.isArray(waInt.permissions) && waInt.permissions.length > 0
                       ? waInt.permissions
-                      : ['whatsapp_business_messaging'],
-                  lastSyncAt: waInt.lastSyncAt || nowIso,
+                      : [],
+                  lastSyncAt: waHasVaultToken ? (waInt.lastSyncAt || nowIso) : null,
                   metadata: {
                     ...waMeta,
-                    sourceWebsite: 'http://96degree.co.in/',
-                    metaId: DEFAULT_META_ID,
-                    metaAppId: DEFAULT_META_ID,
-                    metaIdConfigured: true,
+                    sourceWebsite: 'https://96degree.co.in/',
+                    whatsappMetaAppId: PAANAGAM_WHATSAPP_CONFIG.metaAppId,
+                    businessPortfolioId: PAANAGAM_WHATSAPP_CONFIG.businessPortfolioId,
+                    wabaId: safeWabaId,
+                    phoneNumberId: safePhoneId,
+                    displayPhoneNumber: PAANAGAM_WHATSAPP_CONFIG.displayNumber,
+                    graphApiVersion: PAANAGAM_WHATSAPP_CONFIG.defaultGraphApiVersion,
+                    metaId: undefined,
+                    metaAppId: undefined,
                     paanagamWhatsappPreset: true,
+                    paanagamWhatsappV2Migrated: true,
                   },
                   updatedAt: nowIso,
                 },
@@ -472,11 +452,9 @@ export async function ensureUserWorkspace(
         accountIdentity: isPresetGmbOwner
           ? `பானகம் · Paanagam (${PRESET_GMB_EMAIL})`
           : 'Not connected',
-        status: isPresetGmbOwner ? 'connected' : 'disconnected',
-        permissions: isPresetGmbOwner
-          ? ['https://www.googleapis.com/auth/business.manage']
-          : [],
-        lastSyncAt: isPresetGmbOwner ? now : null,
+        status: 'disconnected',
+        permissions: [],
+        lastSyncAt: null,
         tokenExpiresAt: null,
         metadata: isPresetGmbOwner
           ? {
@@ -499,20 +477,22 @@ export async function ensureUserWorkspace(
         restaurantId,
         ownerUid: uid,
         provider: 'instagram',
-        accountIdentity: '@paanagam.cafe',
+        accountIdentity: `${NAMAKKAL_MARKET_META_CONFIG.instagramUsername} (IG ${NAMAKKAL_MARKET_META_CONFIG.instagramBusinessAccountId})`,
         status: 'disconnected',
         permissions: [],
         lastSyncAt: null,
         tokenExpiresAt: null,
         metadata: {
           metaAppId: DEFAULT_META_ID,
-          instagramBusinessId: null,
-          instagramUsername: '@paanagam.cafe',
-          instagramHandle: '@paanagam.cafe',
+          metaConfigId: NAMAKKAL_MARKET_META_CONFIG.configId,
+          metaBusinessId: NAMAKKAL_MARKET_META_CONFIG.businessId,
+          instagramBusinessId: NAMAKKAL_MARKET_META_CONFIG.instagramBusinessAccountId,
+          instagramUsername: NAMAKKAL_MARKET_META_CONFIG.instagramUsername,
+          instagramHandle: NAMAKKAL_MARKET_META_CONFIG.instagramUsername,
           metaIdConfigured: true,
           tokenValidityStatus: 'UNCONFIGURED',
           storageMode: 'server_encrypted_aes256_gcm',
-          note: 'Authorize via Meta OAuth to retrieve verified Instagram Business Account ID from linked Facebook Page.',
+          note: 'Authorize via Meta Business Login to verify Namakkal Market Instagram Business insights and publishing.',
         },
         updatedAt: now,
       },
@@ -521,19 +501,21 @@ export async function ensureUserWorkspace(
         restaurantId,
         ownerUid: uid,
         provider: 'facebook',
-        accountIdentity: 'Paanagam (பானகம்)',
+        accountIdentity: `${NAMAKKAL_MARKET_META_CONFIG.facebookPageName} (Page ${NAMAKKAL_MARKET_META_CONFIG.facebookPageId})`,
         status: 'disconnected',
         permissions: [],
         lastSyncAt: null,
         tokenExpiresAt: null,
         metadata: {
           metaAppId: DEFAULT_META_ID,
-          facebookPageId: null,
-          facebookPageName: 'Paanagam (பானகம்)',
+          metaConfigId: NAMAKKAL_MARKET_META_CONFIG.configId,
+          metaBusinessId: NAMAKKAL_MARKET_META_CONFIG.businessId,
+          facebookPageId: NAMAKKAL_MARKET_META_CONFIG.facebookPageId,
+          facebookPageName: NAMAKKAL_MARKET_META_CONFIG.facebookPageName,
           metaIdConfigured: true,
           tokenValidityStatus: 'UNCONFIGURED',
           storageMode: 'server_encrypted_aes256_gcm',
-          note: 'Authorize via Meta OAuth (/me/accounts) to retrieve the real Facebook Page ID (distinct from Meta App ID).',
+          note: 'Authorize via Meta Business Login (/me/accounts) to activate Namakkal Market Page insights, publishing, and Ad Account discovery.',
         },
         updatedAt: now,
       },
@@ -542,17 +524,20 @@ export async function ensureUserWorkspace(
         restaurantId,
         ownerUid: uid,
         provider: 'whatsapp',
-        accountIdentity: '+91 78717 97171',
+        accountIdentity: `${PAANAGAM_WHATSAPP_CONFIG.displayNumber} · ID ${PAANAGAM_WHATSAPP_CONFIG.phoneNumberId}`,
         status: 'disconnected',
         permissions: [],
         lastSyncAt: null,
         tokenExpiresAt: null,
         metadata: {
           sourceWebsite: 'https://96degree.co.in/',
-          metaAppId: DEFAULT_META_ID,
-          wabaId: null,
-          phoneNumberId: null,
-          metaIdConfigured: true,
+          whatsappMetaAppId: PAANAGAM_WHATSAPP_CONFIG.metaAppId,
+          businessPortfolioId: PAANAGAM_WHATSAPP_CONFIG.businessPortfolioId,
+          wabaId: PAANAGAM_WHATSAPP_CONFIG.wabaId,
+          phoneNumberId: PAANAGAM_WHATSAPP_CONFIG.phoneNumberId,
+          displayPhoneNumber: PAANAGAM_WHATSAPP_CONFIG.displayNumber,
+          graphApiVersion: PAANAGAM_WHATSAPP_CONFIG.defaultGraphApiVersion,
+          paanagamWhatsappV2Migrated: true,
         },
         updatedAt: now,
       },
@@ -567,39 +552,31 @@ export async function ensureUserWorkspace(
       placeName: isPresetGmbOwner
         ? 'பானகம் — 3/15, Trichy Rd, Valaiyappatti, Tamil Nadu 637020'
         : '',
-      completenessScore: isPresetGmbOwner ? 60 : null,
+      completenessScore: null,
       auditChecks: [
         {
           key: 'connection',
           label: 'Google Business Profile Identity & Maps Pin',
-          status: isPresetGmbOwner ? 'pass' : 'unavailable',
-          detail: isPresetGmbOwner
-            ? `Linked பானகம் (Place ID: ChIJSxQTxr_LqzsRr0DC1fhhotQ · Cafe) for ${PRESET_GMB_EMAIL}.`
-            : 'Connect your Google Business Profile to retrieve live verified location metrics.',
+          status: 'unavailable',
+          detail: 'Connect your Google Business Profile via OAuth to retrieve live verified location metrics.',
         },
         {
           key: 'website',
           label: 'Website & Phone Number Consistency',
-          status: isPresetGmbOwner ? 'warning' : 'unavailable',
-          detail: isPresetGmbOwner
-            ? 'Website http://96degree.co.in/ verified, but phone (+91 78717 97171) is missing on the Google Maps listing.'
-            : 'Unavailable without Google Business Profile link.',
+          status: 'unavailable',
+          detail: 'Unavailable without verified Google Business Profile OAuth sync.',
         },
         {
           key: 'hours',
           label: 'Opening Hours on Google Profile',
-          status: isPresetGmbOwner ? 'warning' : 'unavailable',
-          detail: isPresetGmbOwner
-            ? 'Google Maps shows "Opens 27 Dec" — regular weekly opening hours are not published yet.'
-            : 'Live profile sync required before hours consistency can be audited.',
+          status: 'unavailable',
+          detail: 'Live profile sync required before opening hours consistency can be audited.',
         },
         {
           key: 'categories',
           label: 'Primary Category & Owner Photos',
-          status: isPresetGmbOwner ? 'pass' : 'unavailable',
-          detail: isPresetGmbOwner
-            ? 'Primary category "Cafe" and 5 owner-uploaded photos detected on Google Maps.'
-            : 'Unavailable without live Google Business Profile connection.',
+          status: 'unavailable',
+          detail: 'Unavailable without live Google Business Profile connection.',
         },
       ],
       performanceMetrics: {
@@ -608,7 +585,7 @@ export async function ensureUserWorkspace(
         callClicks: null,
         websiteClicks: null,
       },
-      lastAuditAt: isPresetGmbOwner ? now : null,
+      lastAuditAt: null,
     };
 
     await Promise.all([

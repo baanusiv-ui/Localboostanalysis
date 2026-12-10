@@ -32,8 +32,10 @@ import {
 } from 'lucide-react';
 import {
   META_APP_ID,
+  WHATSAPP_META_APP_ID,
   WHATSAPP_WABA_ID,
   WHATSAPP_PHONE_NUMBER_ID,
+  WHATSAPP_GRAPH_API_VERSION,
   APP_ORIGIN,
   WHATSAPP_DEV_CONSOLE_URL,
   GROWTH_SUITE_RECEIPTS_KEY,
@@ -157,7 +159,7 @@ export const MetaGmbGrowthSuiteModule: React.FC<MetaGmbGrowthSuiteModuleProps> =
   const [quoteTheme, setQuoteTheme] = useState<'espresso' | 'terracotta' | 'emerald'>('espresso');
   const [useCanvasForFbUpload, setUseCanvasForFbUpload] = useState(false);
 
-  // WhatsApp Receipt Sender State (Locked WABA 659350459843324 & Phone ID 779454168588200)
+  // WhatsApp Receipt Sender State (Paanagam Messaging App 2778182889262054, WABA 1153607770460877 & Phone ID 1538899789298059)
   const [inlineWaToken, setInlineWaToken] = useState<string>(() => creds.whatsappAccessToken || '');
   const [customerPhone, setCustomerPhone] = useState('9876543210');
   const [customerName, setCustomerName] = useState('Arun Kumar');
@@ -616,7 +618,7 @@ export const MetaGmbGrowthSuiteModule: React.FC<MetaGmbGrowthSuiteModuleProps> =
   });
   const liveWaMeUrl = buildWhatsAppWaMeLink(customerPhone, liveReceiptText);
 
-  // Send WhatsApp Receipt via Cloud API (POST https://graph.facebook.com/v21.0/779454168588200/messages)
+  // Send WhatsApp Receipt via Cloud API (POST https://graph.facebook.com/v27.0/1538899789298059/messages)
   const handleSendWhatsAppCloudReceipt = async () => {
     setReceiptAlert(null);
 
@@ -673,7 +675,7 @@ export const MetaGmbGrowthSuiteModule: React.FC<MetaGmbGrowthSuiteModuleProps> =
 
       setReceiptAlert({
         type: 'success',
-        text: `Receipt sent directly via POST https://graph.facebook.com/v21.0/${WHATSAPP_PHONE_NUMBER_ID}/messages to ${res.formattedDisplay}! (Message ID: ${res.messageId})`,
+        text: `Receipt sent directly via POST https://graph.facebook.com/${WHATSAPP_GRAPH_API_VERSION}/${WHATSAPP_PHONE_NUMBER_ID}/messages to ${res.formattedDisplay}! (Message ID: ${res.messageId})`,
       });
     } catch (err: any) {
       setReceiptAlert({
@@ -1418,7 +1420,7 @@ export const MetaGmbGrowthSuiteModule: React.FC<MetaGmbGrowthSuiteModuleProps> =
         </div>
       )}
 
-      {/* TAB 3: PRE-CONFIGURED WHATSAPP RECEIPT SENDER (LOCKED WABA 659350459843324 & PHONE ID 779454168588200) */}
+      {/* TAB 3: PAANAGAM MESSAGING WHATSAPP SENDER (WABA 1153607770460877 & PHONE ID 1538899789298059) */}
       {activeTab === 'whatsapp' && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
           {/* Left 7 cols: Receipt Builder & Cloud API Sender */}
@@ -1439,7 +1441,7 @@ export const MetaGmbGrowthSuiteModule: React.FC<MetaGmbGrowthSuiteModuleProps> =
                 <p className="text-xs text-stone-500 mt-0.5">
                   Sends instant itemised receipts directly via{' '}
                   <code className="font-mono">
-                    POST https://graph.facebook.com/v21.0/{WHATSAPP_PHONE_NUMBER_ID}/messages
+                    POST https://graph.facebook.com/{WHATSAPP_GRAPH_API_VERSION}/{WHATSAPP_PHONE_NUMBER_ID}/messages
                   </code>{' '}
                   with automatic <code className="font-mono">+91</code> Indian mobile formatting
                 </p>
@@ -1461,8 +1463,7 @@ export const MetaGmbGrowthSuiteModule: React.FC<MetaGmbGrowthSuiteModuleProps> =
               <div className="p-4 rounded-2xl bg-amber-50/80 border border-amber-200 space-y-2.5">
                 <div className="flex items-center justify-between gap-2 flex-wrap">
                   <label className="text-xs font-bold text-amber-950">
-                    One-Time WhatsApp Access Token Setup (Locked to WABA {WHATSAPP_WABA_ID} &amp;
-                    Phone ID {WHATSAPP_PHONE_NUMBER_ID})
+                    WhatsApp Access Token Setup (WABA {WHATSAPP_WABA_ID} &amp; Phone ID {WHATSAPP_PHONE_NUMBER_ID})
                   </label>
                   <a
                     href={WHATSAPP_DEV_CONSOLE_URL}
@@ -1470,7 +1471,7 @@ export const MetaGmbGrowthSuiteModule: React.FC<MetaGmbGrowthSuiteModuleProps> =
                     rel="noopener noreferrer"
                     className="text-[11px] font-bold text-emerald-800 underline"
                   >
-                    Get Token from App {META_APP_ID} Console
+                    Get Token from App {WHATSAPP_META_APP_ID} Console
                   </a>
                 </div>
                 <div className="flex gap-2">

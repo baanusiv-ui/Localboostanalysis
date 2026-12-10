@@ -17,8 +17,6 @@ import {
   rejectReviewResponderReply,
   resetReviewResponderTemplateConfig,
   saveReviewResponderTemplateConfig,
-  type IncomingExternalReview,
-  type ReviewResponderSource,
 } from '../services/review-responder-service.ts';
 import { auditLoggingService } from '../services/audit-logging-service.ts';
 
@@ -75,7 +73,6 @@ async function verifyStrictOwnerAccess(
 /**
  * GET /api/v1/restaurants/:restaurantId/review-responder/state
  * Loads all isolated Review Responder reviews, replies, polling schedule, and server credential readiness.
- * Auto-seeds sample test reviews on first open while in test mode.
  */
 reviewResponderRouter.get(
   '/restaurants/:restaurantId/review-responder/state',
@@ -104,8 +101,8 @@ reviewResponderRouter.get(
 
 /**
  * POST /api/v1/restaurants/:restaurantId/review-responder/check-now
- * Runs an immediate server-side check against Google Business Profile and Meta (Facebook)
- * (or test mode sample feed) with strict duplicate-reply protection.
+ * Runs an immediate server-side check against live Google Business Profile and Meta (Facebook) APIs
+ * with strict duplicate-reply protection.
  */
 reviewResponderRouter.post(
   '/restaurants/:restaurantId/review-responder/check-now',
@@ -152,80 +149,17 @@ reviewResponderRouter.post(
 
 /**
  * POST /api/v1/restaurants/:restaurantId/review-responder/simulate-review
- * Allows the owner in test mode to simulate a new incoming Google Business Profile or Facebook review
- * with any star rating (1–5) to verify auto-reply, WhatsApp alerts, and Facebook manual paste behavior.
+ * Disabled in production — only live Google Business Profile and Meta Facebook reviews are ingested.
  */
 reviewResponderRouter.post(
   '/restaurants/:restaurantId/review-responder/simulate-review',
   requireAuth,
   requireRole(['owner']),
-  async (req: AuthRequest, res: Response) => {
-    try {
-      const verified = await verifyStrictOwnerAccess(req, res);
-      if (!verified) return;
-
-      const credStatus = getReviewResponderCredentialStatus();
-      if (credStatus.mode !== 'test') {
-        return res.status(400).json({
-          error: 'Simulated test reviews are only available while Review Responder is in test mode.',
-        });
-      }
-
-      const rawSource = String(req.body?.source || 'google_business').trim();
-      const source: ReviewResponderSource =
-        rawSource === 'facebook' ? 'facebook' : 'google_business';
-      const rating = Number(req.body?.rating);
-      if (!Number.isInteger(rating) || rating < 1 || rating > 5) {
-        return res.status(400).json({ error: 'Rating must be an integer between 1 and 5.' });
-      }
-
-      const authorName = String(req.body?.authorName || '').trim().slice(0, 120);
-      const comment = String(req.body?.comment || '').trim().slice(0, 2000);
-      if (!authorName || !comment) {
-        return res.status(400).json({ error: 'Reviewer name and review comment are required.' });
-      }
-
-      const externalReviewId =
-        String(req.body?.externalReviewId || '').trim().slice(0, 120) ||
-        `${source === 'facebook' ? 'fb' : 'gbp'}_sim_${Date.now()}`;
-
-      const incoming: IncomingExternalReview = {
-        source,
-        externalReviewId,
-        authorName,
-        rating,
-        comment,
-        reviewDate: new Date().toISOString(),
-      };
-
-      const result = await processIncomingReviewsForRestaurant({
-        restaurantId: verified.restaurantId,
-        restaurantName: verified.restaurantName,
-        ownerUid: verified.ownerUid,
-        idToken: verified.idToken,
-        trigger: 'simulate_review',
-        incomingReviews: [incoming],
-        modeOverride: 'test',
-      });
-
-      const state = await getReviewResponderState({
-        restaurantId: verified.restaurantId,
-        restaurantName: verified.restaurantName,
-        ownerUid: verified.ownerUid,
-        idToken: verified.idToken,
-        autoSeedInTestMode: false,
-      });
-
-      res.status(201).json({
-        created: result.createdItems[0] || null,
-        skippedDuplicate: result.skippedDuplicatesCount > 0,
-        state,
-      });
-    } catch (error: any) {
-      res.status(error?.status || 500).json({
-        error: error?.message || 'Failed to simulate incoming review.',
-      });
-    }
+  async (_req: AuthRequest, res: Response) => {
+    return res.status(403).json({
+      error:
+        'Simulated test reviews are disabled in production. Configure Google Business Profile or Meta Facebook credentials to sync live customer reviews.',
+    });
   }
 );
 

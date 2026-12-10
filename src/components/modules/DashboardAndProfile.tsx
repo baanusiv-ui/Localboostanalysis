@@ -1996,7 +1996,7 @@ export function ConnectionsHubView({
       await onRefresh();
       setStatusMsg({
         type: 'ok',
-        text: 'Cleared vaulted WhatsApp Cloud API token. Live Inbox & Auto-Replies will run in Sandbox mode until a fresh System User token is saved.',
+        text: 'Cleared vaulted WhatsApp Cloud API token. Outbound messages and automated replies are paused until a fresh System User token is saved.',
       });
     } catch (err: any) {
       setStatusMsg({
@@ -2248,7 +2248,7 @@ export function ConnectionsHubView({
                 )}
               </span>
               <h2 className="text-base font-semibold text-slate-900">
-                WhatsApp Business Cloud API (Meta Graph v21.0)
+                Paanagam Messaging — WhatsApp Cloud API (Meta Graph v27.0)
               </h2>
             </div>
             <p className="text-xs text-slate-600 break-words">
@@ -2378,7 +2378,7 @@ export function ConnectionsHubView({
                     disabled={savingWa}
                     className="px-3 py-2 text-xs font-medium text-amber-800 bg-amber-50 border border-amber-200 hover:bg-amber-100 rounded-md cursor-pointer whitespace-nowrap"
                   >
-                    Clear Token (Use Sandbox)
+                    Clear Token
                   </button>
                 )}
                 {canManage && (
@@ -2400,12 +2400,21 @@ export function ConnectionsHubView({
         {(!waConnected || expandedChannels['whatsapp']) && (
           <div className="pt-4 border-t border-slate-200 space-y-2.5 text-xs">
             <p className="font-semibold text-slate-900">
-              Meta App Dashboard &gt; WhatsApp &gt; Webhook Callback URL &amp; Verify Token
+              WhatsApp Webhook Forwarding &amp; Verify Token (App 2778182889262054)
             </p>
             <div className="divide-y divide-slate-100">
               <div className="py-2 first:pt-0 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
                 <div className="min-w-0">
-                  <p className="font-medium text-slate-800">Active Deployment Webhook Callback URL</p>
+                  <p className="font-medium text-slate-800">Preserved Meta Callback (Paanagam Website)</p>
+                  <p className="font-mono text-[11px] text-slate-600 break-all">https://96degree.co.in/api/webhooks/whatsapp</p>
+                </div>
+                <span className="text-[11px] font-medium text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded whitespace-nowrap self-start sm:self-center">
+                  Preserved Active
+                </span>
+              </div>
+              <div className="py-2 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+                <div className="min-w-0">
+                  <p className="font-medium text-slate-800">Localboost Webhook Forwarding Target</p>
                   <p className="font-mono text-[11px] text-slate-600 break-all">{currentOriginWebhookUrl}</p>
                 </div>
                 <button
@@ -2458,7 +2467,7 @@ export function ConnectionsHubView({
                   type="text"
                   value={waTestForm.recipientPhone}
                   onChange={(e) => setWaTestForm({ ...waTestForm, recipientPhone: e.target.value })}
-                  placeholder="917871797171"
+                  placeholder="919488713616"
                   className="w-full px-3 py-1.5 text-xs font-mono border border-slate-300 rounded-md"
                 />
               </div>

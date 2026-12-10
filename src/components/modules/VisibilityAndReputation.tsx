@@ -15,7 +15,9 @@ import {
   type DailyViewsTrendPoint,
   type GbpSyncStatusSnapshot,
   type GmbConnectionStatusResponse,
+  type GoogleApiQuotaTelemetry,
   type GoogleDiagnosticsReport,
+  type GoogleProfileHoursPeriod,
   type WorkspaceData,
 } from '../../lib/api';
 import { ConnectionStatusBadge } from '../ConnectionStatusBadge';
@@ -27,7 +29,9 @@ import {
   parseGoogleOAuthError,
 } from '../../lib/firebase';
 import {
+  Activity,
   AlertTriangle,
+  Camera,
   CheckCircle2,
   Clock,
   Download,
@@ -35,10 +39,12 @@ import {
   Globe,
   Lock,
   Plus,
+  RefreshCw,
   Search,
   ShieldCheck,
   Sparkles,
   Star,
+  Utensils,
   XCircle,
 } from 'lucide-react';
 import { ResponsiveTableContainer } from '../ResponsiveTableContainer';
@@ -150,9 +156,20 @@ export function GoogleBusinessView({
 
   // Diagnostics & quick reconnect state
   const [oauthBusy, setOauthBusy] = useState(false);
+  const [testingConn, setTestingConn] = useState(false);
+  const [selectingLoc, setSelectingLoc] = useState(false);
   const [diagnostics, setDiagnostics] = useState<GoogleDiagnosticsReport | null>(null);
+  const [quotaTelemetry, setQuotaTelemetry] = useState<GoogleApiQuotaTelemetry | null>(
+    gmbConnectionStatus?.quotaTelemetry ?? null
+  );
   const [loadingDiag, setLoadingDiag] = useState(false);
+  const [loadingQuota, setLoadingQuota] = useState(false);
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+  const [hoursApproved, setHoursApproved] = useState(false);
+  const [savingHours, setSavingHours] = useState(false);
+  const [editableHours, setEditableHours] = useState<GoogleProfileHoursPeriod[]>(
+    () => gProfile?.profileDetails?.regularHours || []
+  );
 
   const [chartMode, setChartMode] = useState<'views' | 'actions'>('views');
   const [selectedLocIdx, setSelectedLocIdx] = useState<number>(
@@ -166,11 +183,23 @@ export function GoogleBusinessView({
   useEffect(() => {
     if (gmbConnectionStatus) {
       setLocalGmbStatus(gmbConnectionStatus);
+      if (gmbConnectionStatus.quotaTelemetry) {
+        setQuotaTelemetry(gmbConnectionStatus.quotaTelemetry);
+      }
     }
   }, [gmbConnectionStatus]);
 
+  useEffect(() => {
+    if (Array.isArray(gProfile?.profileDetails?.regularHours)) {
+      setEditableHours(gProfile.profileDetails.regularHours);
+    }
+  }, [gProfile?.profileDetails?.regularHours]);
+
   const handleStatusUpdate = (nextStatus: GmbConnectionStatusResponse) => {
     setLocalGmbStatus(nextStatus);
+    if (nextStatus.quotaTelemetry) {
+      setQuotaTelemetry(nextStatus.quotaTelemetry);
+    }
     onGmbConnectionStatusChange?.(nextStatus);
   };
 
@@ -332,6 +361,120 @@ export function GoogleBusinessView({
     URL.revokeObjectURL(url);
   };
 
+  const handleTestConnection = async () => {
+    setTestingConn(true);
+    setFeedback(null);
+    try {
+      const originParam =
+        typeof window !== 'undefined' && window.location?.origin
+          ? `&origin=${encodeURIComponent(window.location.origin)}`
+          : '';
+      const res = await apiRequest<GmbConnectionStatusResponse>(
+        `/api/v1/restaurants/${workspace.restaurant.id}/google/connection-status?force=true${originParam}`
+      );
+      handleStatusUpdate(res);
+      setFeedback({
+        type: res.connected ? 'ok' : 'err',
+        text: res.connected
+          ? `Verified: ${res.locationTitle || res.accountEmail || res.accountName || 'Google Business Profile'}${res.autoRefreshed ? ' (token auto-refreshed)' : ''}.`
+          : res.error || res.message,
+      });
+    } catch (err: any) {
+      setFeedback({ type: 'err', text: err?.message || 'Google Business connection test failed.' });
+    } finally {
+      setTestingConn(false);
+    }
+  };
+
+  const handleRefreshQuotaTelemetry = async () => {
+    setLoadingQuota(true);
+    try {
+      const res = await apiRequest<{
+        quotaTelemetry: GoogleApiQuotaTelemetry;
+        syncState: GbpSyncStatusSnapshot;
+        oauthConfig?: GmbConnectionStatusResponse['oauthConfig'];
+      }>(
+        `/api/v1/restaurants/${workspace.restaurant.id}/google/quota-status${
+          typeof window !== 'undefined' && window.location?.origin
+            ? `?origin=${encodeURIComponent(window.location.origin)}`
+            : ''
+        }`
+      );
+      setQuotaTelemetry(res.quotaTelemetry);
+      if (res.syncState) setSyncState(res.syncState);
+      if (res.oauthConfig && activeGmbStatus) {
+        handleStatusUpdate({ ...activeGmbStatus, oauthConfig: res.oauthConfig });
+      }
+      setFeedback({
+        type: 'ok',
+        text: `Cached sync telemetry refreshed. Next automatic sync: ${res.syncState?.next_sync_ist || nextSyncIstLabel}.`,
+      });
+    } catch (err: any) {
+      setFeedback({ type: 'err', text: err?.message || 'Failed to read API quota status.' });
+    } finally {
+      setLoadingQuota(false);
+    }
+  };
+
+  const handleSelectLocation = async (nextIdx: number) => {
+    setSelectedLocIdx(nextIdx);
+    setSelectingLoc(true);
+    setFeedback(null);
+    try {
+      const chosen = discoveredLocations.find((l) => l.index === nextIdx) || discoveredLocations[nextIdx];
+      const res = await apiRequest<{
+        selected: boolean;
+        locationTitle: string;
+        locationName: string;
+        syncState: GbpSyncStatusSnapshot;
+      }>(`/api/v1/restaurants/${workspace.restaurant.id}/google/select-location`, {
+        method: 'POST',
+        body: JSON.stringify({
+          locationIndex: nextIdx,
+          locationName: chosen?.name,
+        }),
+      });
+      if (res.syncState) setSyncState(res.syncState);
+      setFeedback({
+        type: 'ok',
+        text: `Active storefront switched to ${res.locationTitle} (${res.locationName}).`,
+      });
+      await onRefresh();
+    } catch (err: any) {
+      setFeedback({ type: 'err', text: err?.message || 'Failed to persist storefront selection.' });
+    } finally {
+      setSelectingLoc(false);
+    }
+  };
+
+  const handleSaveApprovedHours = async () => {
+    if (!canManage || !hoursApproved || editableHours.length === 0) return;
+    setSavingHours(true);
+    setFeedback(null);
+    try {
+      const res = await apiRequest<{ updated: boolean; locationName: string }>(
+        `/api/v1/restaurants/${workspace.restaurant.id}/google/profile/update`,
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            ownerApproved: true,
+            regularHours: editableHours,
+          }),
+        }
+      );
+      setHoursApproved(false);
+      setFeedback({
+        type: 'ok',
+        text: `Published owner-approved regular hours to Google Business Profile (${res.locationName}).`,
+      });
+      await onRefresh();
+    } catch (err: any) {
+      setFeedback({ type: 'err', text: err?.message || 'Failed to update Google Business Profile hours.' });
+    } finally {
+      setSavingHours(false);
+    }
+  };
+
   const handleConnectBackendOAuth = async () => {
     setOauthBusy(true);
     setFeedback(null);
@@ -368,6 +511,8 @@ export function GoogleBusinessView({
         if (popup.closed) {
           window.clearInterval(pollTimer);
           setOauthBusy(false);
+          void handleTestConnection();
+          void onRefresh();
         }
       }, 600);
     } catch (err: any) {
@@ -385,6 +530,9 @@ export function GoogleBusinessView({
         `/api/v1/restaurants/${workspace.restaurant.id}/google/diagnostics`
       );
       setDiagnostics(report);
+      if (report.quotaTelemetry) {
+        setQuotaTelemetry(report.quotaTelemetry);
+      }
     } catch (err: any) {
       setFeedback({ type: 'err', text: err?.message || 'Diagnostics check failed.' });
     } finally {
@@ -434,6 +582,32 @@ export function GoogleBusinessView({
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2 shrink-0">
+          {canManage && (
+            <button
+              type="button"
+              disabled={oauthBusy}
+              onClick={handleConnectBackendOAuth}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-white bg-blue-700 hover:bg-blue-800 disabled:opacity-60 rounded-md cursor-pointer whitespace-nowrap"
+            >
+              <Globe className="w-3.5 h-3.5" />
+              <span>
+                {oauthBusy
+                  ? 'Connecting...'
+                  : isGmbVerifiedConnected
+                    ? 'Reconnect'
+                    : 'Connect'}
+              </span>
+            </button>
+          )}
+          <button
+            type="button"
+            disabled={testingConn}
+            onClick={handleTestConnection}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-slate-800 bg-white border border-slate-300 hover:bg-slate-50 disabled:opacity-60 rounded-md cursor-pointer whitespace-nowrap"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${testingConn ? 'animate-spin' : ''}`} />
+            <span>{testingConn ? 'Testing...' : 'Test Connection'}</span>
+          </button>
           <button
             type="button"
             onClick={handleDownloadCsvReport}
@@ -444,13 +618,13 @@ export function GoogleBusinessView({
           </button>
           <button
             type="button"
-            disabled
-            aria-disabled="true"
-            title={`Managed exclusively by the 1-hour server scheduler (no manual override). Next automatic sync: ${nextSyncIstLabel}`}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-slate-400 bg-slate-100 border border-slate-200 rounded-md cursor-not-allowed whitespace-nowrap"
+            disabled={loadingQuota}
+            onClick={handleRefreshQuotaTelemetry}
+            title={`1-hour server scheduler policy active. Next automatic sync: ${nextSyncIstLabel}`}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-slate-700 bg-slate-50 border border-slate-300 hover:bg-slate-100 disabled:opacity-60 rounded-md cursor-pointer whitespace-nowrap"
           >
             <Lock className="w-3.5 h-3.5" />
-            <span>Manual Sync (Hourly Only)</span>
+            <span>{loadingQuota ? 'Checking...' : 'Sync Status (Hourly)'}</span>
           </button>
         </div>
       </div>
@@ -767,11 +941,12 @@ export function GoogleBusinessView({
               <select
                 aria-label="Select Google Business storefront location"
                 value={selectedLocIdx}
+                disabled={selectingLoc}
                 onChange={(e) => {
                   const nextIdx = Number(e.target.value);
-                  setSelectedLocIdx(nextIdx);
+                  void handleSelectLocation(nextIdx);
                 }}
-                className="px-2.5 py-1.5 text-xs border border-slate-300 rounded-md bg-white text-slate-800"
+                className="px-2.5 py-1.5 text-xs border border-slate-300 rounded-md bg-white text-slate-800 disabled:opacity-60"
               >
                 {discoveredLocations.map((loc) => (
                   <option key={loc.name} value={loc.index}>
@@ -1144,6 +1319,294 @@ export function GoogleBusinessView({
           />
         </div>
       </div>
+
+      {/* Synced Business Profile Details: Hours, Menus & Photos */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
+        {/* Regular & Special Business Hours */}
+        <section className="bg-white border border-slate-200 rounded-lg p-5 space-y-4">
+          <div className="flex items-start justify-between gap-3">
+            <div>
+              <h2 className="text-sm font-semibold text-slate-900">
+                Business Hours &amp; Storefront Metadata
+              </h2>
+              <p className="text-xs text-slate-500 mt-0.5">
+                {gProfile?.profileDetails?.locationName
+                  ? `${gProfile.profileDetails.accountName || ''} · ${gProfile.profileDetails.locationName}`
+                  : 'Synced via Google Business Information API'}
+              </p>
+            </div>
+            <Clock className="w-4 h-4 text-slate-400 shrink-0 mt-0.5" />
+          </div>
+
+          {gProfile?.profileDetails ? (
+            <div className="space-y-3 text-xs">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 p-3 rounded-md bg-slate-50 border border-slate-200">
+                <div>
+                  <span className="text-[11px] text-slate-500 block">Primary Category</span>
+                  <span className="font-medium text-slate-900">
+                    {gProfile.profileDetails.primaryCategory || 'Not set'}
+                  </span>
+                </div>
+                <div>
+                  <span className="text-[11px] text-slate-500 block">Open Status</span>
+                  <span className="font-medium text-slate-900">
+                    {gProfile.profileDetails.openInfoStatus || 'OPEN'}
+                  </span>
+                </div>
+                {gProfile.profileDetails.address && (
+                  <div className="sm:col-span-2">
+                    <span className="text-[11px] text-slate-500 block">Address</span>
+                    <span className="text-slate-800">{gProfile.profileDetails.address}</span>
+                  </div>
+                )}
+              </div>
+
+              {editableHours.length > 0 ? (
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="font-semibold text-slate-800">
+                      Regular Hours ({editableHours.length} period(s))
+                    </span>
+                    <span className="text-[11px] text-slate-500">IST / Local</span>
+                  </div>
+                  <div className="divide-y divide-slate-100 border border-slate-200 rounded-md px-3">
+                    {editableHours.map((period, idx) => (
+                      <div
+                        key={`${period.openDay}-${idx}`}
+                        className="py-2 flex items-center justify-between gap-2 font-mono tabular-nums"
+                      >
+                        <span className="text-slate-700 font-sans font-medium">
+                          {period.openDay}
+                        </span>
+                        {canManage ? (
+                          <div className="flex items-center gap-1.5">
+                            <input
+                              type="text"
+                              value={period.openTime}
+                              aria-label={`${period.openDay} open time`}
+                              onChange={(e) => {
+                                const next = [...editableHours];
+                                next[idx] = { ...period, openTime: e.target.value };
+                                setEditableHours(next);
+                              }}
+                              className="w-16 px-1.5 py-0.5 text-xs border border-slate-200 rounded bg-white text-slate-900"
+                            />
+                            <span className="text-slate-400">–</span>
+                            <input
+                              type="text"
+                              value={period.closeTime}
+                              aria-label={`${period.openDay} close time`}
+                              onChange={(e) => {
+                                const next = [...editableHours];
+                                next[idx] = { ...period, closeTime: e.target.value };
+                                setEditableHours(next);
+                              }}
+                              className="w-16 px-1.5 py-0.5 text-xs border border-slate-200 rounded bg-white text-slate-900"
+                            />
+                          </div>
+                        ) : (
+                          <span className="text-slate-700">
+                            {period.openTime} – {period.closeTime}
+                          </span>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+
+                  {canManage && (
+                    <div className="pt-2 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                      <label className="inline-flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={hoursApproved}
+                          onChange={(e) => setHoursApproved(e.target.checked)}
+                          className="rounded border-slate-300"
+                        />
+                        <span>Owner approved to update live GBP hours</span>
+                      </label>
+                      <button
+                        type="button"
+                        disabled={!hoursApproved || savingHours}
+                        onClick={handleSaveApprovedHours}
+                        className="px-3 py-1.5 text-xs font-medium text-white bg-slate-900 hover:bg-slate-800 disabled:opacity-50 rounded-md cursor-pointer whitespace-nowrap"
+                      >
+                        {savingHours ? 'Publishing...' : 'Publish Approved Hours'}
+                      </button>
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <p className="text-slate-500">
+                  No regular opening periods returned yet. Check Google Business Profile hours.
+                </p>
+              )}
+
+              {gProfile.profileDetails.specialHours.length > 0 && (
+                <div className="pt-2 border-t border-slate-100 space-y-1">
+                  <span className="font-semibold text-slate-800">
+                    Special Hours ({gProfile.profileDetails.specialHours.length})
+                  </span>
+                  <div className="space-y-1 text-[11px] font-mono text-slate-600">
+                    {gProfile.profileDetails.specialHours.slice(0, 5).map((sp, i) => (
+                      <div key={`${sp.startDate}-${i}`}>
+                        {sp.startDate}:{' '}
+                        {sp.closed ? 'Closed' : `${sp.openTime || ''} – ${sp.closeTime || ''}`}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          ) : (
+            <p className="text-xs text-slate-500">
+              Connect and sync Google Business Profile to load live opening hours, category, and storefront attributes.
+            </p>
+          )}
+        </section>
+
+        {/* Synced Google Business Menus & Photos */}
+        <section className="bg-white border border-slate-200 rounded-lg p-5 space-y-4">
+          <div className="flex items-start justify-between gap-3">
+            <div>
+              <h2 className="text-sm font-semibold text-slate-900">
+                Google Business Menus &amp; Photos
+              </h2>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Synced media gallery and Google Food Menus from your verified location
+              </p>
+            </div>
+            <div className="flex items-center gap-2 text-slate-400 shrink-0">
+              <Utensils className="w-4 h-4" />
+              <Camera className="w-4 h-4" />
+            </div>
+          </div>
+
+          <div className="space-y-4 text-xs">
+            <div>
+              <p className="font-semibold text-slate-800 mb-2">
+                Food Menus ({gProfile?.profileDetails?.menus?.length || 0} section(s))
+              </p>
+              {gProfile?.profileDetails?.menus && gProfile.profileDetails.menus.length > 0 ? (
+                <div className="space-y-2 max-h-48 overflow-y-auto pr-1">
+                  {gProfile.profileDetails.menus.map((sec, idx) => (
+                    <div
+                      key={`${sec.sectionName}-${idx}`}
+                      className="p-2.5 rounded-md border border-slate-200 bg-slate-50"
+                    >
+                      <p className="font-medium text-slate-900">
+                        {sec.sectionName} ({sec.items.length} items)
+                      </p>
+                      <div className="mt-1 space-y-0.5 text-[11px] text-slate-600">
+                        {sec.items.slice(0, 6).map((item, j) => (
+                          <div key={`${item.name}-${j}`} className="flex justify-between gap-2">
+                            <span className="truncate">{item.name}</span>
+                            {item.price && (
+                              <span className="font-mono tabular-nums shrink-0">{item.price}</span>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <p className="text-slate-500">
+                  No Google Food Menu sections synced yet. Ensure food menus are populated in Google Business Profile.
+                </p>
+              )}
+            </div>
+
+            <div className="pt-3 border-t border-slate-100">
+              <p className="font-semibold text-slate-800 mb-2">
+                Photos &amp; Media ({gProfile?.profileDetails?.photos?.length || 0})
+              </p>
+              {gProfile?.profileDetails?.photos && gProfile.profileDetails.photos.length > 0 ? (
+                <div className="grid grid-cols-3 sm:grid-cols-4 gap-2">
+                  {gProfile.profileDetails.photos.slice(0, 8).map((photo, idx) => (
+                    <a
+                      key={photo.name || idx}
+                      href={photo.googleUrl || photo.thumbnailUrl || '#'}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="group relative aspect-square rounded-md overflow-hidden border border-slate-200 bg-slate-100 block"
+                    >
+                      {photo.thumbnailUrl || photo.googleUrl ? (
+                        <img
+                          src={photo.thumbnailUrl || photo.googleUrl || ''}
+                          alt={photo.description || photo.category || 'GBP media'}
+                          className="w-full h-full object-cover group-hover:scale-105 transition-transform"
+                          loading="lazy"
+                        />
+                      ) : (
+                        <div className="w-full h-full flex items-center justify-center text-[10px] text-slate-500">
+                          {photo.category}
+                        </div>
+                      )}
+                      <span className="absolute bottom-1 left-1 px-1 py-0.5 text-[9px] font-mono bg-slate-900/75 text-white rounded">
+                        {photo.category}
+                      </span>
+                    </a>
+                  ))}
+                </div>
+              ) : (
+                <p className="text-slate-500">
+                  No Google Business media items returned yet.
+                </p>
+              )}
+            </div>
+          </div>
+        </section>
+      </div>
+
+      {/* API Quota Monitoring & Caching Telemetry */}
+      <section className="bg-white border border-slate-200 rounded-lg p-5 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <Activity className="w-4 h-4 text-blue-700" />
+            <h2 className="text-sm font-semibold text-slate-900">
+              API Quota Monitoring &amp; Caching Telemetry
+            </h2>
+          </div>
+          <button
+            type="button"
+            disabled={loadingQuota}
+            onClick={handleRefreshQuotaTelemetry}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 border border-slate-200 hover:bg-slate-50 rounded-md cursor-pointer"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${loadingQuota ? 'animate-spin' : ''}`} />
+            <span>{loadingQuota ? 'Refreshing...' : 'Refresh Quota Telemetry'}</span>
+          </button>
+        </div>
+
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+          <div className="p-3 rounded-md bg-slate-50 border border-slate-200">
+            <span className="text-[11px] text-slate-500 block">Outbound API Calls</span>
+            <span className="font-mono tabular-nums text-base font-semibold text-slate-900">
+              {quotaTelemetry ? quotaTelemetry.totalOutboundRequests : 0}
+            </span>
+          </div>
+          <div className="p-3 rounded-md bg-slate-50 border border-slate-200">
+            <span className="text-[11px] text-slate-500 block">Min Request Spacing</span>
+            <span className="font-mono tabular-nums text-base font-semibold text-slate-900">
+              {quotaTelemetry ? `${quotaTelemetry.minSpacingMs} ms` : '1200 ms'}
+            </span>
+          </div>
+          <div className="p-3 rounded-md bg-slate-50 border border-slate-200">
+            <span className="text-[11px] text-slate-500 block">Active Cooldowns</span>
+            <span className="font-mono tabular-nums text-base font-semibold text-slate-900">
+              {quotaTelemetry ? quotaTelemetry.activeCooldowns.length : 0}
+            </span>
+          </div>
+          <div className="p-3 rounded-md bg-slate-50 border border-slate-200">
+            <span className="text-[11px] text-slate-500 block">OAuth Callback Endpoint</span>
+            <span className="font-mono text-[11px] text-slate-800 break-all">
+              {activeGmbStatus?.oauthConfig?.stableProductionRedirectUri ||
+                activeGmbStatus?.oauthConfig?.redirectUri ||
+                '/api/auth/google/callback'}
+            </span>
+          </div>
+        </div>
+      </section>
 
       {/* Live Diagnostics Report */}
       {diagnostics && (

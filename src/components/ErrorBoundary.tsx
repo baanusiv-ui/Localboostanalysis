@@ -1,5 +1,9 @@
 import { Component, type ErrorInfo, type ReactNode } from 'react';
 import { AlertTriangle, RefreshCw } from 'lucide-react';
+import {
+  attemptStaleBundleAutoRecovery,
+  clearCachesAndReload,
+} from '../lib/bundleRecovery';
 
 interface Props {
   children: ReactNode;
@@ -8,15 +12,17 @@ interface Props {
 interface State {
   hasError: boolean;
   message: string;
+  reloading: boolean;
 }
 
 export class ErrorBoundary extends Component<Props, State> {
   state: State = {
     hasError: false,
     message: '',
+    reloading: false,
   };
 
-  static getDerivedStateFromError(error: Error): State {
+  static getDerivedStateFromError(error: Error): Partial<State> {
     let readable = error?.message || 'An unexpected application error occurred.';
     try {
       const parsed = JSON.parse(readable);
@@ -31,7 +37,13 @@ export class ErrorBoundary extends Component<Props, State> {
 
   componentDidCatch(error: Error, info: ErrorInfo) {
     console.error('Application ErrorBoundary caught error:', error, info);
+    attemptStaleBundleAutoRecovery(error);
   }
+
+  private handleHardReload = () => {
+    this.setState({ reloading: true });
+    void clearCachesAndReload();
+  };
 
   render() {
     if (this.state.hasError) {
@@ -49,11 +61,16 @@ export class ErrorBoundary extends Component<Props, State> {
             </p>
             <button
               type="button"
-              onClick={() => window.location.reload()}
-              className="px-4 py-2.5 min-h-[44px] text-xs font-medium bg-[#3B261C] hover:bg-[#2A1A13] dark:bg-[#D6A437] dark:text-[#17100C] text-[#FFF8E7] rounded-lg inline-flex items-center gap-2 cursor-pointer"
+              disabled={this.state.reloading}
+              onClick={this.handleHardReload}
+              className="px-4 py-2.5 min-h-[44px] text-xs font-medium bg-[#3B261C] hover:bg-[#2A1A13] disabled:opacity-60 dark:bg-[#D6A437] dark:text-[#17100C] text-[#FFF8E7] rounded-lg inline-flex items-center gap-2 cursor-pointer"
             >
-              <RefreshCw className="w-3.5 h-3.5" />
-              <span>Reload Paanagam Intelligence</span>
+              <RefreshCw className={`w-3.5 h-3.5 ${this.state.reloading ? 'animate-spin' : ''}`} />
+              <span>
+                {this.state.reloading
+                  ? 'Clearing cache & reloading...'
+                  : 'Reload Paanagam Intelligence'}
+              </span>
             </button>
           </div>
         </div>
@@ -74,19 +91,8 @@ interface ModuleErrorBoundaryState {
   hasError: boolean;
   message: string;
   lastResetKey: string;
+  reloading: boolean;
 }
-
-function isStaleChunkOrReactMismatchError(error: Error | null | undefined): boolean {
-  const msg = String(error?.message || '');
-  return (
-    /Cannot read properties of null \(reading 'use(?:State|Effect|Ref|Context|Memo|Callback|Reducer)'\)/i.test(msg) ||
-    /Invalid hook call/i.test(msg) ||
-    /Failed to fetch dynamically imported module/i.test(msg) ||
-    /Importing a module script failed/i.test(msg)
-  );
-}
-
-const STALE_BUNDLE_RELOAD_KEY = 'pbos_stale_bundle_reload_ts';
 
 export class ModuleErrorBoundary extends Component<
   ModuleErrorBoundaryProps,
@@ -96,6 +102,7 @@ export class ModuleErrorBoundary extends Component<
     hasError: false,
     message: '',
     lastResetKey: '',
+    reloading: false,
   };
 
   static getDerivedStateFromProps(
@@ -107,6 +114,7 @@ export class ModuleErrorBoundary extends Component<
         hasError: false,
         message: '',
         lastResetKey: props.resetKey,
+        reloading: false,
       };
     }
     return null;
@@ -127,19 +135,13 @@ export class ModuleErrorBoundary extends Component<
 
   componentDidCatch(error: Error, info: ErrorInfo) {
     console.error(`ModuleErrorBoundary [${this.props.moduleLabel}] caught error:`, error, info);
-    if (typeof window !== 'undefined' && isStaleChunkOrReactMismatchError(error)) {
-      try {
-        const lastReload = Number(window.sessionStorage.getItem(STALE_BUNDLE_RELOAD_KEY) || '0');
-        const now = Date.now();
-        if (!Number.isFinite(lastReload) || now - lastReload > 15_000) {
-          window.sessionStorage.setItem(STALE_BUNDLE_RELOAD_KEY, String(now));
-          window.location.reload();
-        }
-      } catch {
-        // ignore storage errors in restricted iframes
-      }
-    }
+    attemptStaleBundleAutoRecovery(error);
   }
+
+  private handleHardReload = () => {
+    this.setState({ reloading: true });
+    void clearCachesAndReload();
+  };
 
   render() {
     if (this.state.hasError) {
@@ -165,11 +167,12 @@ export class ModuleErrorBoundary extends Component<
             </button>
             <button
               type="button"
-              onClick={() => window.location.reload()}
-              className="px-4 py-2 min-h-[40px] text-xs font-medium border border-[#E8DEC8] dark:border-[#3E2B21] text-[#3B261C] dark:text-[#FFF8E7] hover:bg-[#FFFBF2] dark:hover:bg-[#2B1D16] rounded-lg inline-flex items-center gap-2 cursor-pointer"
+              disabled={this.state.reloading}
+              onClick={this.handleHardReload}
+              className="px-4 py-2 min-h-[40px] text-xs font-medium border border-[#E8DEC8] dark:border-[#3E2B21] text-[#3B261C] dark:text-[#FFF8E7] hover:bg-[#FFFBF2] dark:hover:bg-[#2B1D16] disabled:opacity-60 rounded-lg inline-flex items-center gap-2 cursor-pointer"
             >
-              <RefreshCw className="w-3.5 h-3.5" />
-              <span>Reload Page</span>
+              <RefreshCw className={`w-3.5 h-3.5 ${this.state.reloading ? 'animate-spin' : ''}`} />
+              <span>{this.state.reloading ? 'Clearing Cache...' : 'Clear Cache & Reload'}</span>
             </button>
           </div>
         </div>

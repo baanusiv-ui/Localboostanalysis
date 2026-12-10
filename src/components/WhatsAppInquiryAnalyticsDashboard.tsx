@@ -11,7 +11,7 @@ import {
 } from 'recharts';
 import { BarChart3, MessageSquareText, RefreshCw } from 'lucide-react';
 import { apiRequest, type WhatsappAutoReplyAnalytics } from '../lib/api';
-import { buildWhatsappAutoReplyAnalytics } from '../lib/whatsapp';
+import { buildWhatsappAutoReplyAnalytics } from '../lib/whatsapp-analytics';
 import { ResponsiveTableContainer } from './ResponsiveTableContainer';
 
 interface WhatsAppInquiryAnalyticsDashboardProps {

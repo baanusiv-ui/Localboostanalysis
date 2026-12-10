@@ -262,7 +262,6 @@ export function ReviewResponderView({ workspace, userRole }: ReviewResponderView
   const [statusFilter, setStatusFilter] = useState<'all' | ReviewResponderReplyStatus>('all');
   const [sourceFilter, setSourceFilter] = useState<'all' | ReviewResponderSource>('all');
   const [showScheduleDetails, setShowScheduleDetails] = useState(false);
-  const [showSimulateForm, setShowSimulateForm] = useState(false);
 
   const [busyReplyId, setBusyReplyId] = useState<number | null>(null);
   const [editingReplyId, setEditingReplyId] = useState<number | null>(null);
@@ -278,7 +277,7 @@ export function ReviewResponderView({ workspace, userRole }: ReviewResponderView
   const [neuEnglish, setNeuEnglish] = useState('');
   const [templateWhatsappLink, setTemplateWhatsappLink] = useState('https://wa.me/917871797171');
   const [useTemplatesForAutoReply, setUseTemplatesForAutoReply] = useState(true);
-  const [previewReviewerName, setPreviewReviewerName] = useState('Karthik Subramanian');
+  const [previewReviewerName, setPreviewReviewerName] = useState('Guest');
   const [savingTemplates, setSavingTemplates] = useState(false);
   const [resettingTemplates, setResettingTemplates] = useState(false);
   const [activeTemplateField, setActiveTemplateField] = useState<TemplateFieldKey>('posEnglish');
@@ -294,15 +293,6 @@ export function ReviewResponderView({ workspace, userRole }: ReviewResponderView
     neuTamil: null,
     neuEnglish: null,
   });
-
-  // Test-mode review simulator state
-  const [simSource, setSimSource] = useState<ReviewResponderSource>('google_business');
-  const [simRating, setSimRating] = useState<number>(2);
-  const [simAuthor, setSimAuthor] = useState('Vigneshwaran M');
-  const [simComment, setSimComment] = useState(
-    'Ordered Rose Milk and Falooda for takeaway, but the parcel took 25 minutes and was warm.'
-  );
-  const [simSubmitting, setSimSubmitting] = useState(false);
 
   const hydrateTemplateForm = useCallback((cfg: ReviewResponderTemplateConfig | undefined) => {
     if (!cfg) return;
@@ -500,44 +490,6 @@ export function ReviewResponderView({ workspace, userRole }: ReviewResponderView
     }
   };
 
-  const handleSimulateReview = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!simAuthor.trim() || !simComment.trim()) return;
-    setSimSubmitting(true);
-    setError(null);
-    try {
-      const res = await apiRequest<{
-        created: ReviewResponderItemView | null;
-        skippedDuplicate: boolean;
-        state: ReviewResponderStateResponse;
-      }>(`/api/v1/restaurants/${restaurantId}/review-responder/simulate-review`, {
-        method: 'POST',
-        body: JSON.stringify({
-          source: simSource,
-          rating: simRating,
-          authorName: simAuthor.trim(),
-          comment: simComment.trim(),
-        }),
-      });
-      setState(res.state);
-      setShowSimulateForm(false);
-      if (res.created) {
-        const st = res.created.review.replyStatus;
-        if (st === 'posted') {
-          showNotice('Test review auto-replied in Tamil & English.');
-        } else if (st === 'pending_approval') {
-          showNotice('Negative review saved as Pending Approval with WhatsApp alert preview.');
-        } else if (st === 'manual_copy_needed') {
-          showNotice('Facebook draft created for manual copy & paste.');
-        }
-      }
-    } catch (err: any) {
-      setError(err?.message || 'Unable to simulate test review.');
-    } finally {
-      setSimSubmitting(false);
-    }
-  };
-
   const startEdit = (reply: ReviewResponderReplyRecord) => {
     setEditingReplyId(reply.id);
     setEditTamil(reply.replyTextTamil);
@@ -672,7 +624,7 @@ export function ReviewResponderView({ workspace, userRole }: ReviewResponderView
           </h1>
           <p className="text-xs text-slate-600 mt-1 flex flex-wrap items-center gap-x-2 gap-y-1">
             <span className="font-semibold text-slate-900">
-              {state?.mode === 'live' ? 'Live Mode' : 'Test Mode (Sample Reviews)'}
+              {state?.mode === 'live' ? 'Live Connected' : 'Credentials Required'}
             </span>
             <span>·</span>
             <span>Checks Google Business &amp; Meta Facebook every {state?.pollIntervalMinutes ?? 15} min server-side</span>
@@ -690,19 +642,6 @@ export function ReviewResponderView({ workspace, userRole }: ReviewResponderView
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          {state?.mode === 'test' && (
-            <button
-              type="button"
-              onClick={() => {
-                setActiveTab('reviews');
-                setShowSimulateForm((v) => !v);
-              }}
-              className="px-3 py-2 text-xs font-medium bg-white text-slate-800 border border-slate-300 rounded-md hover:bg-slate-50 inline-flex items-center gap-1.5 cursor-pointer"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              Test New Review
-            </button>
-          )}
           <button
             type="button"
             onClick={handleCheckNow}
@@ -1262,99 +1201,6 @@ export function ReviewResponderView({ workspace, userRole }: ReviewResponderView
 
       {activeTab === 'reviews' && (
         <>
-
-      {/* Test Review Simulator Drawer */}
-      {showSimulateForm && state?.mode === 'test' && (
-        <form
-          onSubmit={handleSimulateReview}
-          className="bg-white border border-slate-200 rounded-lg p-4 space-y-3"
-        >
-          <div className="flex items-center justify-between">
-            <div>
-              <h2 className="text-sm font-semibold text-slate-900">
-                Simulate Incoming Review (Test Mode)
-              </h2>
-              <p className="text-xs text-slate-500">
-                Test 3–5★ auto-replies, 1–2★ negative draft + WhatsApp alert, or Facebook manual paste.
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={() => setShowSimulateForm(false)}
-              className="p-1 text-slate-400 hover:text-slate-700 cursor-pointer"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1">Source</label>
-              <select
-                value={simSource}
-                onChange={(e) => setSimSource(e.target.value as ReviewResponderSource)}
-                className="w-full px-2.5 py-2 text-xs bg-white border border-slate-300 rounded-md"
-              >
-                <option value="google_business">Google Business Profile</option>
-                <option value="facebook">Meta (Facebook)</option>
-              </select>
-            </div>
-            <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1">Star Rating</label>
-              <select
-                value={simRating}
-                onChange={(e) => setSimRating(Number(e.target.value))}
-                className="w-full px-2.5 py-2 text-xs bg-white border border-slate-300 rounded-md"
-              >
-                <option value={5}>5 Stars (Positive — Auto-reply)</option>
-                <option value={4}>4 Stars (Positive — Auto-reply)</option>
-                <option value={3}>3 Stars (Neutral — Auto-reply)</option>
-                <option value={2}>2 Stars (Negative — Draft + WhatsApp Alert)</option>
-                <option value={1}>1 Star (Negative — Draft + WhatsApp Alert)</option>
-              </select>
-            </div>
-            <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1">Reviewer Name</label>
-              <input
-                type="text"
-                value={simAuthor}
-                onChange={(e) => setSimAuthor(e.target.value)}
-                required
-                className="w-full px-2.5 py-2 text-xs bg-white border border-slate-300 rounded-md"
-              />
-            </div>
-          </div>
-
-          <div>
-            <label className="block text-xs font-medium text-slate-700 mb-1">Review Comment</label>
-            <textarea
-              rows={2}
-              value={simComment}
-              onChange={(e) => setSimComment(e.target.value)}
-              required
-              className="w-full px-2.5 py-2 text-xs bg-white border border-slate-300 rounded-md"
-            />
-          </div>
-
-          <div className="flex items-center justify-end gap-2">
-            <button
-              type="button"
-              onClick={() => setShowSimulateForm(false)}
-              className="px-3 py-1.5 text-xs font-medium text-slate-600 hover:text-slate-900 cursor-pointer"
-            >
-              Cancel
-            </button>
-            <button
-              type="submit"
-              disabled={simSubmitting}
-              className="px-3.5 py-1.5 text-xs font-medium bg-slate-900 text-white rounded-md hover:bg-slate-800 disabled:opacity-50 cursor-pointer"
-            >
-              {simSubmitting ? 'Processing...' : 'Run Through Responder Rules'}
-            </button>
-          </div>
-        </form>
-      )}
-
       {/* KPI Summary Strip */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
         <div className="bg-white border border-slate-200 rounded-lg p-4">
@@ -1466,15 +1312,15 @@ export function ReviewResponderView({ workspace, userRole }: ReviewResponderView
                     <span className="font-medium text-slate-900">
                       {state.credentialsStatus.googleBusinessConfigured
                         ? 'Configured'
-                        : 'Placeholder (Test Mode)'}
+                        : 'Not Configured'}
                     </span>
                   </div>
                   <div>
                     Meta (Facebook):{' '}
                     <span className="font-medium text-slate-900">
                       {state.credentialsStatus.metaFacebookConfigured
-                        ? 'Read Only (Manual Paste)'
-                        : 'Placeholder (Manual Paste)'}
+                        ? 'Connected (Manual Paste)'
+                        : 'Not Configured'}
                     </span>
                   </div>
                   <div>
@@ -1482,7 +1328,7 @@ export function ReviewResponderView({ workspace, userRole }: ReviewResponderView
                     <span className="font-medium text-slate-900">
                       {state.credentialsStatus.whatsappAlertsConfigured
                         ? 'Configured'
-                        : 'Placeholder (Preview Mode)'}
+                        : 'Not Configured'}
                     </span>
                   </div>
                   <div>
@@ -1620,12 +1466,6 @@ export function ReviewResponderView({ workspace, userRole }: ReviewResponderView
                       </span>
                       <span>·</span>
                       <span className="font-mono tabular-nums">{formatDateTime(review.reviewDate)}</span>
-                      {review.mode === 'test' && (
-                        <>
-                          <span>·</span>
-                          <span>Sample / Test</span>
-                        </>
-                      )}
                     </div>
                   </div>
 
@@ -1649,7 +1489,7 @@ export function ReviewResponderView({ workspace, userRole }: ReviewResponderView
                           WhatsApp Alert to {state?.ownerWhatsappNumber || '917871797171'} ·{' '}
                           {review.whatsappAlertStatus === 'sent_live'
                             ? 'Sent Live'
-                            : 'Simulated in Test Mode'}
+                            : 'Not Sent (WhatsApp API Not Configured)'}
                         </span>
                       </div>
                       <button

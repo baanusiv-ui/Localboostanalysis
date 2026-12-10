@@ -62,8 +62,8 @@ export function WhatsAppChatWidget({
     if (!/^\+[1-9]\d{7,14}$/.test(cleanPhone)) {
       setError(
         isTamil
-          ? 'நாட்டுக் குறியீட்டுடன் சரியான வாட்ஸ்அப் எண்ணை உள்ளிடவும் (எ.கா. +919843677065).'
-          : 'Please enter a valid WhatsApp number with country code (e.g. +919843677065).'
+          ? 'நாட்டுக் குறியீட்டுடன் சரியான வாட்ஸ்அப் எண்ணை உள்ளிடவும் (எ.கா. +919488713616).'
+          : 'Please enter a valid WhatsApp number with country code (e.g. +919488713616).'
       );
       return;
     }
@@ -193,7 +193,7 @@ export function WhatsAppChatWidget({
                 required
                 value={phone}
                 onChange={(e) => setPhone(e.target.value)}
-                placeholder="+919843677065"
+                placeholder="+919488713616"
                 className="w-full rounded-xl border border-[#D8CBB3] bg-white px-3 py-2 text-sm text-[#221712] focus:border-[#3B261C] focus:outline-none"
               />
               <p className="text-[11px] text-[#7A6252]">

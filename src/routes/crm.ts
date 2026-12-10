@@ -2814,8 +2814,12 @@ crmRouter.post(
 
         if (campaign.channel === 'whatsapp' && waPhoneNumberId && waAccessToken && c.normalizedPhone) {
           const recipient = c.normalizedPhone.replace(/\D/g, '');
+          const waApiVersion =
+            /^v\d+\.\d+$/.test((process.env.WHATSAPP_GRAPH_API_VERSION || process.env.WHATSAPP_API_VERSION || '').trim())
+              ? (process.env.WHATSAPP_GRAPH_API_VERSION || process.env.WHATSAPP_API_VERSION || '').trim()
+              : 'v27.0';
           const sendRes = await fetch(
-            `https://graph.facebook.com/v21.0/${encodeURIComponent(waPhoneNumberId)}/messages`,
+            `https://graph.facebook.com/${waApiVersion}/${encodeURIComponent(waPhoneNumberId)}/messages`,
             {
               method: 'POST',
               headers: {

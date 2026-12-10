@@ -34,13 +34,13 @@ async function startTestServer(router: express.Router) {
 }
 
 test('normalizeE164Phone & validateLeadPayload reject invalid phones and empty messages', () => {
-  assert.equal(normalizeE164Phone('9843677065'), null);
+  assert.equal(normalizeE164Phone('9488713616'), null);
   assert.equal(normalizeE164Phone('+0123456789'), null);
-  assert.equal(normalizeE164Phone('+91 98436-77065'), '+919843677065');
+  assert.equal(normalizeE164Phone('+91 94887-13616'), '+919488713616');
 
   const badPhone = validateLeadPayload({
     name: 'Karthik',
-    phone: '9843677065',
+    phone: '9488713616',
     message: 'Hello',
   });
   assert.equal(badPhone.ok, false);
@@ -48,7 +48,7 @@ test('normalizeE164Phone & validateLeadPayload reject invalid phones and empty m
 
   const emptyMsg = validateLeadPayload({
     name: 'Karthik',
-    phone: '+919843677065',
+    phone: '+919488713616',
     message: '   ',
   });
   assert.equal(emptyMsg.ok, false);
@@ -196,7 +196,7 @@ test('POST /api/wacrm/lead calls mocked whcrm /contacts (tagged website-lead) an
       },
       body: JSON.stringify({
         name: 'Divya',
-        phone: '+91 98436 77065',
+        phone: '+91 94887 13616',
         message: 'Do you accept bulk filter coffee orders?',
         page: 'https://96degree.co.in/web',
       }),
@@ -214,11 +214,11 @@ test('POST /api/wacrm/lead calls mocked whcrm /contacts (tagged website-lead) an
     assert.equal(calls[0].url, 'https://crm.example.com/api/v1/contacts');
     assert.equal(calls[0].auth, 'Bearer secret-crm-token');
     assert.deepEqual(calls[0].body.tags, ['website-lead']);
-    assert.equal(calls[0].body.phone, '+919843677065');
+    assert.equal(calls[0].body.phone, '+919488713616');
 
     assert.equal(calls[1].url, 'https://crm.example.com/api/v1/messages');
     assert.equal(calls[1].auth, 'Bearer secret-crm-token');
-    assert.equal(calls[1].body.to, '+919843677065');
+    assert.equal(calls[1].body.to, '+919488713616');
     assert.equal(calls[1].body.type, 'text');
     assert.match(calls[1].body.text, /bulk filter coffee orders/i);
   } finally {
@@ -248,7 +248,7 @@ test('POST /api/wacrm/lead uses WHATSAPP_LEAD_TEMPLATE when set and gracefully f
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         name: 'Meena',
-        phone: '+919843677065',
+        phone: '+919488713616',
         message: 'Is Valayapatty cafe open today?',
       }),
     });
@@ -287,7 +287,7 @@ test('POST /api/wacrm/lead uses WHATSAPP_LEAD_TEMPLATE when set and gracefully f
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         name: 'Suresh',
-        phone: '+919843677065',
+        phone: '+919488713616',
         message: 'Need table for 6 tonight',
       }),
     });
@@ -321,7 +321,7 @@ test('POST /api/wacrm/lead tags POS receipt inquiries with pos-receipt and inclu
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         name: 'Lakshmi',
-        phone: '+919843677065',
+        phone: '+919488713616',
         message: 'Loved the filter coffee! Can I order a flask tomorrow?',
         source: 'pos-receipt',
         receiptNumber: 'PBOS-2026-0042',

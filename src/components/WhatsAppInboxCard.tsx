@@ -149,7 +149,6 @@ export function WhatsAppInboxCard({
   const [statusNotice, setStatusNotice] = useState<{
     type: 'ok' | 'err';
     text: string;
-    canRetrySandbox?: { phone: string; text: string };
   } | null>(null);
 
   // Message Templates state
@@ -238,7 +237,7 @@ export function WhatsAppInboxCard({
           onAutoReplyTriggeredRef.current?.();
         }
         if (manual) {
-          setStatusNotice((prev) => (prev?.type === 'err' && !prev.canRetrySandbox ? null : prev));
+          setStatusNotice((prev) => (prev?.type === 'err' ? null : prev));
         }
       } catch (err: any) {
         if (!isMountedRef.current) return;
@@ -369,7 +368,7 @@ export function WhatsAppInboxCard({
       )
     : [];
 
-  const dispatchReply = async (phone: string, text: string, forceSandbox = false) => {
+  const dispatchReply = async (phone: string, text: string) => {
     setSending(true);
     setStatusNotice(null);
     try {
@@ -385,32 +384,18 @@ export function WhatsAppInboxCard({
           messageText: text,
           mode: 'text',
           confirmOwnerSend: true,
-          forceSandbox,
         }),
       });
       setReplyText('');
       await fetchMessages(true);
-      if (sendRes?.deliveryMode === 'inbox_sandbox') {
-        setStatusNotice({
-          type: 'ok',
-          text:
-            sendRes.warning ||
-            `Saved reply to +${phone} in Live Inbox sandbox (configure Meta Cloud API credentials below for live external delivery).`,
-        });
-      } else {
-        setStatusNotice({
-          type: 'ok',
-          text: `WhatsApp message dispatched via Meta Cloud API to +${phone}${sendRes?.message?.wamid ? ` (${sendRes.message.wamid})` : ''}.`,
-        });
-      }
+      setStatusNotice({
+        type: 'ok',
+        text: `WhatsApp message dispatched via Meta Cloud API to +${phone}${sendRes?.message?.wamid ? ` (${sendRes.message.wamid})` : ''}.`,
+      });
     } catch (err: any) {
-      const isMetaAuth =
-        err?.code === 'META_CLOUD_API_AUTH_ERROR' ||
-        /meta whatsapp cloud api/i.test(String(err?.message || ''));
       setStatusNotice({
         type: 'err',
         text: err?.message || 'Failed to send WhatsApp message.',
-        ...(isMetaAuth ? { canRetrySandbox: { phone, text } } : {}),
       });
     } finally {
       setSending(false);
@@ -422,7 +407,7 @@ export function WhatsAppInboxCard({
     const text = replyText.trim();
     const phone = activePhone || (conversationList[0] && conversationList[0].customerPhone);
     if (!text || !phone || !canManage) return;
-    await dispatchReply(phone, text, false);
+    await dispatchReply(phone, text);
   };
 
   const handleAddTemplate = (e: React.FormEvent) => {
@@ -542,22 +527,6 @@ export function WhatsAppInboxCard({
         >
           <span className="flex-1 min-w-[200px]">{statusNotice.text}</span>
           <div className="flex items-center gap-2 shrink-0">
-            {statusNotice.canRetrySandbox && (
-              <button
-                type="button"
-                disabled={sending}
-                onClick={() =>
-                  void dispatchReply(
-                    statusNotice.canRetrySandbox!.phone,
-                    statusNotice.canRetrySandbox!.text,
-                    true
-                  )
-                }
-                className="px-2.5 py-1 text-[11px] font-medium bg-white border border-red-300 text-red-900 rounded hover:bg-red-100 cursor-pointer"
-              >
-                Save in Live Sandbox
-              </button>
-            )}
             <button
               type="button"
               onClick={() => setStatusNotice(null)}
@@ -764,7 +733,7 @@ export function WhatsAppInboxCard({
                           {isOut && (
                             <span className="opacity-90">
                               {m.status === 'sandbox_queued' || m.deliveryMode === 'inbox_sandbox'
-                                ? 'Sandbox'
+                                ? 'Not Sent'
                                 : 'Meta Sent'}
                             </span>
                           )}

@@ -1,6 +1,145 @@
 {
   "reports": [
     {
+      "id": "rep_1796830500844_86bfb932",
+      "restaurantId": 999777,
+      "module": "executive",
+      "createdAt": "2026-12-09T15:35:00.844Z",
+      "scheduleCadence": "daily",
+      "periodKey": "2027-12-09",
+      "dataFingerprint": "f8e91814d5e61c833591b8ee",
+      "result": {
+        "analysis_date": "2026-12-09T15:35:00.843Z",
+        "period": "2026-10-24 to 2026-10-30 (7d)",
+        "data_sources": [
+          "Customer Reviews"
+        ],
+        "data_quality": {
+          "status": "limited",
+          "missing_data": [
+            "GA4"
+          ],
+          "freshness": "1/1 active"
+        },
+        "executive_summary": "1 verified 5-star review in the last 7 days.",
+        "key_findings": [
+          "Average rating is 5.0 across 1 review."
+        ],
+        "growth_opportunities": [
+          "Request more guest reviews via QR card."
+        ],
+        "risks": [
+          "Small sample size (n=1)."
+        ],
+        "recommendations": [
+          {
+            "id": "rec_safety_test_1",
+            "priority": "medium",
+            "category": "Reviews",
+            "finding": "Low review sample size",
+            "evidence": "Only 1 review recorded between 2026-10-24 and 2026-10-30",
+            "recommended_action": "Prepare QR review card draft for owner approval",
+            "expected_impact": "Increase verified monthly review volume",
+            "confidence": "medium"
+          }
+        ],
+        "forecast": {
+          "available": false,
+          "assumptions": [],
+          "prediction": "Insufficient history"
+        }
+      },
+      "execution": {
+        "requestId": "gda_2e566620504a",
+        "model": "gemini-4-hydrogen",
+        "fallbackUsed": false,
+        "fallbackReason": null,
+        "attemptCount": 1,
+        "cached": false,
+        "durationMs": 0,
+        "promptTokens": 200,
+        "completionTokens": 120,
+        "totalTokens": 320,
+        "estimatedCostUsd": 0.000204,
+        "module": "executive",
+        "scheduleCadence": "daily",
+        "periodKey": "2027-12-09"
+      }
+    },
+    {
+      "id": "rep_1796830500840_5ec7d2a5",
+      "restaurantId": 999001,
+      "module": "executive",
+      "createdAt": "2026-12-09T15:35:00.840Z",
+      "scheduleCadence": null,
+      "periodKey": null,
+      "dataFingerprint": "65678fa98e1ed951efe92ef3",
+      "result": {
+        "analysis_date": "2026-12-09T15:34:59.634Z",
+        "period": "2026-12-03 to 2026-12-09 (7d)",
+        "data_sources": [],
+        "data_quality": {
+          "status": "limited",
+          "missing_data": [
+            "Google Analytics 4 (not connected)",
+            "Google Business Profile (not connected)",
+            "Meta (Facebook & Instagram) (not connected)",
+            "Customer Reviews (not connected)",
+            "Paanagam Intelligence Internal & POS (not connected)",
+            "Verified Competitors (not connected)",
+            "Google Search Console (keyword rankings/impressions require separate integration)",
+            "Verified POS sales & menu velocity summaries"
+          ],
+          "freshness": "No external analytics sources connected yet; connect GA4, GBP, Meta, or sync Reviews/POS."
+        },
+        "executive_summary": "No external analytics channels are connected yet; zero metrics were fabricated.",
+        "key_findings": [
+          "0 of 6 data sources are currently connected."
+        ],
+        "growth_opportunities": [
+          "Connect GA4 and Google Business Profile to unlock verified metrics."
+        ],
+        "risks": [
+          "Visibility blind spot without connected channels."
+        ],
+        "recommendations": [
+          {
+            "id": "rec_ab4157e416",
+            "priority": "high",
+            "category": "Data Connections",
+            "finding": "All 6 analytics sources are disconnected",
+            "evidence": "connectedSourcesCount=0 out of 6 requested sources",
+            "recommended_action": "Connect GA4 Property ID and authorize Google Business Profile & Meta OAuth",
+            "expected_impact": "Enable verified cross-channel intelligence",
+            "confidence": "high"
+          }
+        ],
+        "forecast": {
+          "available": false,
+          "assumptions": [
+            "At least 14 days of verified historical metrics required"
+          ],
+          "prediction": "Unavailable due to missing connected data."
+        }
+      },
+      "execution": {
+        "requestId": "gda_f3965e5461fb",
+        "model": "gemini-3.1-flash-lite",
+        "fallbackUsed": true,
+        "fallbackReason": "HTTP 429 RESOURCE_EXHAUSTED",
+        "attemptCount": 4,
+        "cached": false,
+        "durationMs": 1205,
+        "promptTokens": 320,
+        "completionTokens": 180,
+        "totalTokens": 500,
+        "estimatedCostUsd": 0.000104,
+        "module": "executive",
+        "scheduleCadence": null,
+        "periodKey": null
+      }
+    },
+    {
       "id": "rep_1796375538832_1b548626",
       "restaurantId": 999001,
       "module": "executive",
@@ -389,7 +528,7 @@
     "rec_safety_test_1": {
       "recId": "rec_safety_test_1",
       "restaurantId": 999777,
-      "reportId": "rep_1796374976199_752559e2",
+      "reportId": "rep_1796830500844_86bfb932",
       "category": "Reviews",
       "finding": "Low review sample size",
       "recommendedAction": "Prepare QR review card draft for owner approval",
@@ -398,10 +537,10 @@
       "approvalId": 5001,
       "draftContentItemId": 6001,
       "autonomousExecutionBlocked": true,
-      "createdAt": "2026-12-04T09:02:56.199Z",
-      "updatedAt": "2026-12-04T09:02:56.201Z",
+      "createdAt": "2026-12-09T15:35:00.844Z",
+      "updatedAt": "2026-12-09T15:35:00.847Z",
       "baselineSnapshot": {
-        "capturedAt": "2026-12-04T09:02:56.198Z",
+        "capturedAt": "2026-12-09T15:35:00.843Z",
         "overallGrowthScore": 100,
         "websiteTrafficUsers": null,
         "gbpTotalInteractions": null,
@@ -410,13 +549,13 @@
         "customerSentimentPositivePct": 100
       },
       "latestOutcome": {
-        "measuredAt": "2026-12-04T09:02:56.198Z",
+        "measuredAt": "2026-12-09T15:35:00.843Z",
         "overallGrowthScoreDelta": 0,
         "websiteTrafficDelta": null,
         "gbpInteractionsDelta": null,
         "metaReachDelta": null,
         "ratingDelta": 0,
-        "summary": "Measured delta vs baseline (2026-12-04): Growth Score +0 · Avg Rating +0"
+        "summary": "Measured delta vs baseline (2026-12-09): Growth Score +0 · Avg Rating +0"
       }
     },
     "rec_bf586a6465": {
@@ -493,6 +632,31 @@
         "customerSentimentPositivePct": null
       },
       "latestOutcome": null
+    },
+    "rec_ab4157e416": {
+      "recId": "rec_ab4157e416",
+      "restaurantId": 999001,
+      "reportId": "rep_1796830500840_5ec7d2a5",
+      "category": "Data Connections",
+      "finding": "All 6 analytics sources are disconnected",
+      "recommendedAction": "Connect GA4 Property ID and authorize Google Business Profile & Meta OAuth",
+      "evidence": "connectedSourcesCount=0 out of 6 requested sources",
+      "status": "open",
+      "approvalId": null,
+      "draftContentItemId": null,
+      "autonomousExecutionBlocked": true,
+      "createdAt": "2026-12-09T15:35:00.840Z",
+      "updatedAt": "2026-12-09T15:35:00.840Z",
+      "baselineSnapshot": {
+        "capturedAt": "2026-12-09T15:34:59.634Z",
+        "overallGrowthScore": null,
+        "websiteTrafficUsers": null,
+        "gbpTotalInteractions": null,
+        "metaTotalReach": null,
+        "customerAverageRating": null,
+        "customerSentimentPositivePct": null
+      },
+      "latestOutcome": null
     }
   },
   "schedules": {
@@ -503,6 +667,16 @@
       "periodKey": "2027-12-04",
       "reportId": "rep_1796374976199_752559e2",
       "ranAt": "2026-12-04T09:02:56.199Z",
+      "status": "completed",
+      "errorMessage": null
+    },
+    "999777:daily:2027-12-09": {
+      "key": "999777:daily:2027-12-09",
+      "restaurantId": 999777,
+      "cadence": "daily",
+      "periodKey": "2027-12-09",
+      "reportId": "rep_1796830500844_86bfb932",
+      "ranAt": "2026-12-09T15:35:00.845Z",
       "status": "completed",
       "errorMessage": null
     }

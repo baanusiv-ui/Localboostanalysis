@@ -15,6 +15,8 @@ import {
   DEFAULT_WHATSAPP_API_VERSION,
   DEFAULT_WHATSAPP_PHONE_NUMBER_ID,
   normalizePhoneDigits,
+  resolveEffectiveWhatsappPhoneNumberId,
+  resolveWhatsappGraphApiVersion,
   verifyMetaWebhookSignature,
 } from '../lib/whatsapp.ts';
 
@@ -475,8 +477,8 @@ async function defaultWhatsAppCloudTransport(params: {
   error?: string;
 }> {
   const accessToken = String(process.env.WHATSAPP_ACCESS_TOKEN || '').trim();
-  const phoneNumberId = String(process.env.WHATSAPP_PHONE_NUMBER_ID || DEFAULT_WHATSAPP_PHONE_NUMBER_ID).trim();
-  const apiVersion = String(process.env.WHATSAPP_API_VERSION || DEFAULT_WHATSAPP_API_VERSION).trim();
+  const phoneNumberId = resolveEffectiveWhatsappPhoneNumberId(undefined, process.env.WHATSAPP_PHONE_NUMBER_ID);
+  const apiVersion = resolveWhatsappGraphApiVersion(process.env);
 
   if (!accessToken) {
     return {

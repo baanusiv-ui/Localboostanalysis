@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { deriveMetaChannelHealth } from '../src/components/modules/MetaConnectionsModule.tsx';
 import {
+  fetchAuthorizedMetaPages,
   fetchMetaAccountMetrics,
   normalizeMetaMetricsWindowDays,
 } from '../src/services/meta-account-metrics.ts';
@@ -412,3 +413,139 @@ test('syncGoogleBusinessPostsAndReviews formats and short-circuits mybusiness.go
   // Never duplicates the error string with " | "
   assert.equal((result.errorMessage || '').includes(' | '), false);
 });
+
+test('fetchMetaAccountMetrics handles (#100) invalid insights metric without falsely reporting missing OAuth scopes and falls back to page_media_view', async () => {
+  const jsonResponse = (body: unknown, status = 200) =>
+    new Response(JSON.stringify(body), {
+      status,
+      headers: { 'Content-Type': 'application/json' },
+    });
+
+  const mockFetch: typeof fetch = async (input) => {
+    const url = String(input);
+    if (url.includes('/1461618607026081?fields=')) {
+      return jsonResponse({ id: '1461618607026081', name: 'Paanagam', followers_count: 185 });
+    }
+    if (url.includes('/1461618607026081/insights?metric=page_impressions_unique,page_post_engagements')) {
+      return jsonResponse(
+        {
+          error: {
+            code: 100,
+            message: '(#100) The value must be a valid insights metric',
+          },
+        },
+        400
+      );
+    }
+    if (url.includes('/1461618607026081/insights?metric=page_media_view')) {
+      const isCurrent = url.includes('since=1794787200');
+      return jsonResponse({
+        data: [
+          {
+            name: 'page_media_view',
+            values: [{ end_time: '2026-11-22T08:00:00+0000', value: isCurrent ? 310 : 200 }],
+          },
+        ],
+      });
+    }
+    if (url.includes('/1461618607026081/insights?metric=page_post_engagements')) {
+      const isCurrent = url.includes('since=1794787200');
+      return jsonResponse({
+        data: [
+          {
+            name: 'page_post_engagements',
+            values: [{ end_time: '2026-11-22T08:00:00+0000', value: isCurrent ? 42 : 30 }],
+          },
+        ],
+      });
+    }
+    if (url.includes('/17841447844527005?fields=')) {
+      return jsonResponse({ id: '17841447844527005', username: 'paanagam.cafe', followers_count: 30 });
+    }
+    if (url.includes('/17841447844527005/insights?metric=reach')) {
+      return jsonResponse({
+        data: [{ name: 'reach', values: [{ end_time: '2026-11-22T08:00:00+0000', value: 72 }] }],
+      });
+    }
+    if (url.includes('/17841447844527005/insights?metric=total_interactions')) {
+      return jsonResponse({
+        data: [
+          {
+            name: 'total_interactions',
+            values: [{ end_time: '2026-11-22T08:00:00+0000', value: 15 }],
+          },
+        ],
+      });
+    }
+    return jsonResponse({ data: [] });
+  };
+
+  const report = await fetchMetaAccountMetrics({
+    userAccessToken: 'EAAB_VALID_TOKEN',
+    facebookPageId: '1461618607026081',
+    instagramBusinessId: '17841447844527005',
+    windowDays: 7,
+    now: new Date('2026-11-22T12:00:00Z'),
+    fetchImpl: mockFetch,
+  });
+
+  assert.equal(report.status, 'connected');
+  assert.deepEqual(report.missingPermissions, []);
+  assert.equal(report.facebook.connected, true);
+  assert.equal(report.facebook.followers, 185);
+  assert.equal(report.facebook.reach, 310);
+  assert.equal(report.facebook.engagement, 42);
+  assert.equal(report.instagram.connected, true);
+  assert.equal(report.instagram.followers, 30);
+});
+
+test('fetchAuthorizedMetaPages resolves Page via /me when /me/accounts returns (#100) nonexisting field (accounts) for a Page Access Token', async () => {
+  const mockFetch: typeof fetch = async (input) => {
+    const url = String(input);
+    if (url.includes('/me/accounts')) {
+      return new Response(
+        JSON.stringify({
+          error: {
+            code: 100,
+            message: '(#100) Tried accessing nonexisting field (accounts)',
+          },
+        }),
+        { status: 400, headers: { 'Content-Type': 'application/json' } }
+      );
+    }
+    if (url.includes('/me?fields=')) {
+      return new Response(
+        JSON.stringify({
+          id: '1461618607026081',
+          name: 'Paanagam',
+          category: 'Cafe',
+          instagram_business_account: {
+            id: '17841447844527005',
+            username: 'paanagam.cafe',
+            name: 'Paanagam Cafe',
+          },
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      );
+    }
+    return new Response(JSON.stringify({}), { status: 404 });
+  };
+
+  const result = await fetchAuthorizedMetaPages({
+    accessToken: 'EAAB_PAGE_SCOPED_TOKEN',
+    includePageAccessToken: true,
+    fetchImpl: mockFetch,
+  });
+
+  assert.equal(result.ok, true);
+  assert.equal(result.httpStatus, 200);
+  assert.equal(result.tokenType, 'page_access_token');
+  assert.equal(result.pages.length, 1);
+  assert.equal(result.pages[0].id, '1461618607026081');
+  assert.equal(result.pages[0].name, 'Paanagam');
+  assert.equal(result.pages[0].accessToken, 'EAAB_PAGE_SCOPED_TOKEN');
+  assert.equal(result.pages[0].instagramBusinessAccount?.id, '17841447844527005');
+  assert.equal(result.pages[0].instagramBusinessAccount?.username, 'paanagam.cafe');
+  assert.match(result.notice || '', /Page Access Token/i);
+});
+

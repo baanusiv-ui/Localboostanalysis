@@ -19,6 +19,7 @@ import {
   parseMetaWebhookPayload,
   redactWhatsappSecretString,
   redactWhatsappSecrets,
+  resolveWhatsappGraphApiVersion,
   type ParsedMetaWebhookPayload,
   type ParsedWebhookInboundMessage,
   type ParsedWebhookStatusUpdate,
@@ -1601,16 +1602,29 @@ export async function dispatchWhatsappOutboundMessage(
     listSections: params.listSections,
   });
 
-  let wamid = `wamid.sandbox_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
-  let deliveryMode: WhatsappDeliveryMode = 'inbox_sandbox';
-  let status: WhatsappMessageStatus = 'sandbox_queued';
+  let wamid = '';
+  let deliveryMode: WhatsappDeliveryMode = 'meta_cloud_api';
+  let status: WhatsappMessageStatus = 'sent';
   let statusError: string | null = null;
   let warning: string | undefined;
 
-  if (effectivePhoneId && params.accessToken && !params.forceSandbox) {
+  const allowUnitTestSandbox =
+    params.forceSandbox === true && process.env.NODE_ENV === 'test';
+
+  if (allowUnitTestSandbox) {
+    wamid = `wamid.sandbox_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+    deliveryMode = 'inbox_sandbox';
+    status = 'sandbox_queued';
+  } else if (!effectivePhoneId || !params.accessToken) {
+    const err: any = new Error(
+      'WhatsApp Cloud API credentials are not configured. Save your System User Access Token and Phone Number ID in Connectivity Settings to send live WhatsApp messages.'
+    );
+    err.statusCode = 422;
+    err.code = 'WHATSAPP_CREDENTIALS_REQUIRED';
+    throw err;
+  } else {
     const fetcher = params.fetchImpl || fetch;
-    const rawApiVersion = String(process.env.WHATSAPP_API_VERSION || DEFAULT_WHATSAPP_API_VERSION).trim();
-    const apiVersion = /^v\d+\.\d+$/.test(rawApiVersion) ? rawApiVersion : DEFAULT_WHATSAPP_API_VERSION;
+    const apiVersion = resolveWhatsappGraphApiVersion(process.env);
     const url = `https://graph.facebook.com/${apiVersion}/${encodeURIComponent(effectivePhoneId)}/messages`;
     const maxAttempts = params.requireReceiptSafety ? 1 : 3;
     let lastHttpStatus: number | null = null;
@@ -1671,7 +1685,7 @@ export async function dispatchWhatsappOutboundMessage(
 
       const err: any = new Error(
         isAuthErr
-          ? `Meta WhatsApp Cloud API authentication failed (${redactedErr}). Renew your System User Access Token in Channel Connections, or save in Live Inbox Sandbox.`
+          ? `Meta WhatsApp Cloud API authentication failed (${redactedErr}). Renew your System User Access Token in Channel Connections.`
           : `Meta WhatsApp Cloud API rejected outbound message (${redactedErr}).`
       );
       err.statusCode = isAuthErr ? 502 : lastHttpStatus && lastHttpStatus >= 400 ? lastHttpStatus : 502;
@@ -1679,10 +1693,6 @@ export async function dispatchWhatsappOutboundMessage(
       err.providerStatus = lastHttpStatus;
       throw err;
     }
-  } else {
-    warning = params.forceSandbox
-      ? 'Saved reply to Live Inbox Sandbox only (Meta Cloud API bypassed).'
-      : 'Meta Cloud API Access Token is not vaulted yet. Reply recorded in Live Inbox Sandbox only (not transmitted over external WhatsApp).';
   }
 
   const mediaMetadata: WhatsappMediaMetadata | null =
@@ -1888,8 +1898,9 @@ export async function fetchWhatsappMediaBinary(params: {
   fileSize?: number;
 }> {
   const fetcher = params.fetchImpl || fetch;
+  const apiVersion = resolveWhatsappGraphApiVersion(process.env);
   const metaRes = await fetcher(
-    `https://graph.facebook.com/v21.0/${encodeURIComponent(params.mediaId)}`,
+    `https://graph.facebook.com/${apiVersion}/${encodeURIComponent(params.mediaId)}`,
     {
       headers: {
         Authorization: `Bearer ${params.accessToken}`,

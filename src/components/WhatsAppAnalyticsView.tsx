@@ -30,7 +30,7 @@ import {
   type WhatsappMessageRecord,
   type WhatsappMessageStatus,
   type WhatsappMessageType,
-} from '../lib/whatsapp';
+} from '../lib/whatsapp-analytics';
 import { ResponsiveTableContainer } from './ResponsiveTableContainer';
 
 export interface WhatsAppAnalyticsInboxMessage {
@@ -83,8 +83,7 @@ function formatShortDateTime(iso: string | null | undefined): string {
 function formatDeliveryMode(mode: string): string {
   if (mode === 'meta_cloud_api') return 'Meta Cloud Live';
   if (mode === 'meta_webhook') return 'Meta Webhook';
-  if (mode === 'simulated_inbound') return 'Simulated';
-  return 'Inbox Sandbox';
+  return 'Not Delivered';
 }
 
 function DailyVolumeTooltip({

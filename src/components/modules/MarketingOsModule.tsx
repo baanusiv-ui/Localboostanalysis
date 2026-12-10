@@ -263,7 +263,7 @@ export function MarketingOsModule({
   // AI Skills tab state
   const [intentQuery, setIntentQuery] = useState('');
   const [selectedSkillId, setSelectedSkillId] = useState<string>('social-media-post-writer');
-  const [skillInputsJson, setSkillInputsJson] = useState('{"topic":"Morning brass filter coffee at Valayapatty","language":"bilingual"}');
+  const [skillInputsJson, setSkillInputsJson] = useState('{}');
   const [skillOutput, setSkillOutput] = useState<Record<string, any> | null>(null);
   const [editingPromptText, setEditingPromptText] = useState('');
 
@@ -276,10 +276,10 @@ export function MarketingOsModule({
   const [draftEnCaption, setDraftEnCaption] = useState('');
   const [draftHook, setDraftHook] = useState('');
 
-  // WhatsApp Order Intelligence simulator state
-  const [waCustomerName, setWaCustomerName] = useState('Karthik');
-  const [waCustomerPhone, setWaCustomerPhone] = useState('9842012345');
-  const [waMessageText, setWaMessageText] = useState('Vanakkam, 2 Traditional Filter Coffee takeaway at 6:30 PM');
+  // WhatsApp Order Intelligence intake state
+  const [waCustomerName, setWaCustomerName] = useState('');
+  const [waCustomerPhone, setWaCustomerPhone] = useState('');
+  const [waMessageText, setWaMessageText] = useState('');
   const [waOrderResult, setWaOrderResult] = useState<Record<string, any> | null>(null);
 
   // Brand Settings state
@@ -535,6 +535,10 @@ export function MarketingOsModule({
   }
 
   async function handleWhatsappOrderExtract() {
+    if (!waMessageText.trim()) {
+      setErrorMsg('Enter a customer WhatsApp message to extract and validate against the live POS menu.');
+      return;
+    }
     setBusyAction('wa_extract');
     setErrorMsg(null);
     try {
@@ -1153,13 +1157,14 @@ export function MarketingOsModule({
               rows={2}
               value={waMessageText}
               onChange={(e) => setWaMessageText(e.target.value)}
+              placeholder="Paste incoming customer WhatsApp order message (EN / TA / Tanglish)..."
               className="w-full rounded-lg border border-[#3E2723]/20 p-2.5 text-sm"
             />
             <button
               type="button"
               onClick={() => void handleWhatsappOrderExtract()}
-              disabled={busyAction === 'wa_extract'}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-[#3E2723] px-4 py-2 text-xs font-semibold text-[#FFF8E7] hover:bg-[#3E2723]/90"
+              disabled={busyAction === 'wa_extract' || !waMessageText.trim()}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-[#3E2723] px-4 py-2 text-xs font-semibold text-[#FFF8E7] hover:bg-[#3E2723]/90 disabled:opacity-50"
             >
               <Send className="h-3.5 w-3.5" />
               Extract &amp; Validate Against Live POS Menu

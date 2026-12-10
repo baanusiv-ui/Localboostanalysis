@@ -19,8 +19,12 @@ import {
 } from 'lucide-react';
 import {
   META_APP_ID,
+  META_CONFIG_ID,
+  WHATSAPP_META_APP_ID,
   WHATSAPP_WABA_ID,
   WHATSAPP_PHONE_NUMBER_ID,
+  WHATSAPP_DISPLAY_PHONE_NUMBER,
+  WHATSAPP_GRAPH_API_VERSION,
   APP_ORIGIN,
   WHATSAPP_DEV_CONSOLE_URL,
   GrowthSuiteCredentials,
@@ -135,7 +139,7 @@ export const OneClickChannelConnections: React.FC<OneClickChannelConnectionsProp
     }
   };
 
-  // WhatsApp Token State (Locked WABA 659350459843324 & Phone ID 779454168588200)
+  // WhatsApp Token State (Paanagam Messaging App 2778182889262054, WABA 1153607770460877 & Phone ID 1538899789298059)
   const [waTokenInput, setWaTokenInput] = useState<string>(() => creds.whatsappAccessToken || '');
   const [showWaTokenEditor, setShowWaTokenEditor] = useState<boolean>(
     () => !creds.whatsappConnected
@@ -232,7 +236,7 @@ export const OneClickChannelConnections: React.FC<OneClickChannelConnectionsProp
     });
   };
 
-  // Pre-Configured WhatsApp Token Setup (Locked WABA 659350459843324 & Phone ID 779454168588200)
+  // Pre-Configured WhatsApp Token Setup (Paanagam Messaging App 2778182889262054, WABA 1153607770460877 & Phone ID 1538899789298059)
   const handleSaveAndVerifyWhatsAppToken = async () => {
     const cleanToken = waTokenInput.trim();
     if (!cleanToken) {
@@ -251,8 +255,8 @@ export const OneClickChannelConnections: React.FC<OneClickChannelConnectionsProp
       const next = bindWhatsAppToCredentials(creds, {
         accessToken: cleanToken,
         phoneNumberId: WHATSAPP_PHONE_NUMBER_ID,
-        displayPhoneNumber: resolved.displayPhoneNumber || '+91 78717 97171',
-        verifiedName: resolved.verifiedName || 'Paanagam — The Karupatti Coffee',
+        displayPhoneNumber: resolved.displayPhoneNumber || WHATSAPP_DISPLAY_PHONE_NUMBER,
+        verifiedName: resolved.verifiedName || 'Paanagam Messaging',
       });
       updateCreds(next);
       setShowWaTokenEditor(false);
@@ -262,12 +266,12 @@ export const OneClickChannelConnections: React.FC<OneClickChannelConnectionsProp
       if (resolved.ok) {
         setWaMessage({
           type: 'success',
-          text: `Verified WhatsApp WABA ${WHATSAPP_WABA_ID} & Locked Phone ID ${WHATSAPP_PHONE_NUMBER_ID} (${resolved.displayPhoneNumber}) [${resolved.verifiedName}]!`,
+          text: `Verified WhatsApp WABA ${WHATSAPP_WABA_ID} & Phone ID ${WHATSAPP_PHONE_NUMBER_ID} (${resolved.displayPhoneNumber}) [${resolved.verifiedName}]!`,
         });
       } else {
         setWaMessage({
           type: 'info',
-          text: `Saved WhatsApp Access Token for Locked WABA ${WHATSAPP_WABA_ID} & Phone ID ${WHATSAPP_PHONE_NUMBER_ID}. Ready to send receipts via POST /v21.0/${WHATSAPP_PHONE_NUMBER_ID}/messages.`,
+          text: `Saved WhatsApp Access Token for WABA ${WHATSAPP_WABA_ID} & Phone ID ${WHATSAPP_PHONE_NUMBER_ID}. Ready to send via POST /${WHATSAPP_GRAPH_API_VERSION}/${WHATSAPP_PHONE_NUMBER_ID}/messages.`,
         });
       }
     } catch {
@@ -279,7 +283,7 @@ export const OneClickChannelConnections: React.FC<OneClickChannelConnectionsProp
       setShowWaTokenEditor(false);
       setWaMessage({
         type: 'info',
-        text: `Saved WhatsApp Access Token for Locked WABA ${WHATSAPP_WABA_ID} & Phone ID ${WHATSAPP_PHONE_NUMBER_ID}.`,
+        text: `Saved WhatsApp Access Token for WABA ${WHATSAPP_WABA_ID} & Phone ID ${WHATSAPP_PHONE_NUMBER_ID}.`,
       });
     } finally {
       setWaLoading(false);
@@ -314,10 +318,10 @@ export const OneClickChannelConnections: React.FC<OneClickChannelConnectionsProp
                 <div>
                   <div className="flex items-center gap-2 flex-wrap">
                     <h3 className="text-lg font-bold text-stone-900">
-                      Meta Connection (Facebook & Instagram)
+                      Namakkal Market — Meta (FB &amp; IG)
                     </h3>
                     <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-stone-100 text-stone-600 text-[10px] font-mono font-bold">
-                      <Lock className="w-2.5 h-2.5" /> META_APP_ID: {META_APP_ID}
+                      <Lock className="w-2.5 h-2.5" /> App: {META_APP_ID} · Config: {META_CONFIG_ID}
                     </span>
                   </div>
                   <p className="text-xs text-stone-500">
@@ -533,7 +537,7 @@ export const OneClickChannelConnections: React.FC<OneClickChannelConnectionsProp
           </div>
         </div>
 
-        {/* CARD 2: PRE-CONFIGURED WHATSAPP RECEIPT SENDER (WABA 659350459843324 & PHONE ID 779454168588200) */}
+        {/* CARD 2: PAANAGAM MESSAGING WHATSAPP (APP 2778182889262054, WABA 1153607770460877 & PHONE ID 1538899789298059) */}
         <div className="bg-white rounded-3xl border border-stone-200 p-6 shadow-sm flex flex-col justify-between">
           <div>
             <div className="flex items-start justify-between gap-3 mb-5">
@@ -544,17 +548,17 @@ export const OneClickChannelConnections: React.FC<OneClickChannelConnectionsProp
                 <div>
                   <div className="flex items-center gap-2 flex-wrap">
                     <h3 className="text-lg font-bold text-stone-900">
-                      WhatsApp Cloud API Receipt Sender
+                      Paanagam Messaging — WhatsApp
                     </h3>
                     <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-50 border border-emerald-200 text-emerald-800 text-[10px] font-mono font-bold">
-                      <Lock className="w-2.5 h-2.5" /> Phone ID: {WHATSAPP_PHONE_NUMBER_ID}
+                      <Lock className="w-2.5 h-2.5" /> App: {WHATSAPP_META_APP_ID}
                     </span>
                     <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-stone-100 border border-stone-200 text-stone-700 text-[10px] font-mono font-bold">
                       <Lock className="w-2.5 h-2.5" /> WABA: {WHATSAPP_WABA_ID}
                     </span>
                   </div>
                   <p className="text-xs text-stone-500">
-                    Locked to WABA {WHATSAPP_WABA_ID} &amp; Phone Number ID {WHATSAPP_PHONE_NUMBER_ID}
+                    Phone ID {WHATSAPP_PHONE_NUMBER_ID} · {WHATSAPP_DISPLAY_PHONE_NUMBER} · Graph {WHATSAPP_GRAPH_API_VERSION}
                   </p>
                 </div>
               </div>
@@ -608,15 +612,15 @@ export const OneClickChannelConnections: React.FC<OneClickChannelConnectionsProp
                     </div>
                     <div className="text-sm font-bold text-stone-900 flex items-center gap-1.5 mt-0.5">
                       <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-                      <span>{creds.whatsappVerifiedName || 'Paanagam — The Karupatti Coffee'}</span>
+                      <span>{creds.whatsappVerifiedName || 'Paanagam Messaging'}</span>
                     </div>
                   </div>
                   <div className="text-right">
                     <div className="text-[11px] font-bold uppercase tracking-wider text-emerald-700">
-                      Locked Endpoint
+                      Graph API Endpoint
                     </div>
                     <div className="text-xs font-mono font-bold text-stone-900 mt-0.5">
-                      POST /v21.0/{WHATSAPP_PHONE_NUMBER_ID}/messages
+                      POST /{WHATSAPP_GRAPH_API_VERSION}/{WHATSAPP_PHONE_NUMBER_ID}/messages
                     </div>
                   </div>
                 </div>
@@ -627,7 +631,7 @@ export const OneClickChannelConnections: React.FC<OneClickChannelConnectionsProp
             {(showWaTokenEditor || !creds.whatsappConnected) && (
               <div className="mb-4">
                 <label className="block text-xs font-bold text-stone-700 mb-1.5">
-                  WhatsApp Access Token (One-Time Setup)
+                  WhatsApp System User Token (Paanagam Messaging App {WHATSAPP_META_APP_ID})
                 </label>
                 <div className="relative">
                   <KeyRound className="w-4 h-4 text-stone-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
@@ -640,9 +644,9 @@ export const OneClickChannelConnections: React.FC<OneClickChannelConnectionsProp
                   />
                 </div>
                 <p className="text-[11px] text-stone-500 mt-1.5">
-                  Sends receipts directly via{' '}
+                  Uses{' '}
                   <code className="px-1 py-0.5 rounded bg-stone-100 text-stone-700 font-mono text-[10px]">
-                    POST https://graph.facebook.com/v21.0/{WHATSAPP_PHONE_NUMBER_ID}/messages
+                    POST https://graph.facebook.com/{WHATSAPP_GRAPH_API_VERSION}/{WHATSAPP_PHONE_NUMBER_ID}/messages
                   </code>
                 </p>
               </div>

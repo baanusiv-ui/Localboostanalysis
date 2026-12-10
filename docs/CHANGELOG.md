@@ -2,5 +2,22 @@
 
 > Documentation baseline, 2026-12-09. Inspected main at `fe9c42c38b8cc3f05d6457bed5ba9e25d9397ab6`. Descriptions are repository observations and target rules, not production certification. Unverified implementation details remain open.
 
+## 2026-12-09 — Google Business Profile Production Integration
+- Configured `GOOGLE_CLIENT_ID` / `VITE_GOOGLE_CLIENT_ID` (`316335710412-5gok8aj36uca0g106smka2g7kiu9f9m9.apps.googleusercontent.com`) and enforced stable production Cloud Run callback resolution (`/api/auth/google/callback`, rejecting revision-specific `*---*.run.app` and dev/preview hosts in production when `PRODUCTION_APP_URL` / `CUSTOM_DOMAIN_URL` / stable `APP_URL` is set).
+- Extended GBP sync (`server.ts`, `src/lib/api.ts`) to capture `regularHours`, `specialHours`, photos (`v4/media`), and menus (`v4/foodMenus`) with API quota & cache telemetry (`GET /google/quota-status`, `GbpSyncManager.getQuotaAndCacheTelemetry()`).
+- Added persisted multi-location selection (`POST /google/select-location`), owner-approved hours publishing (`POST /google/profile/update` requiring `ownerApproved === true`), and unified Connect / Reconnect / Test Connection / Switch Location controls across `SmartGmbConnectionPanel`, `MasterConnectedServicesModule`, and `VisibilityAndReputation`.
+- Preserved Namakkal Market Meta (`29188659877407279`) and Paanagam Messaging WhatsApp (`2778182889262054`) configurations unmodified.
+
+## 2026-12-09 — Dual Meta & WhatsApp Production Configuration
+- Added centralized dual-app isolation module `src/config/metaWhatsappConfig.ts` separating Namakkal Market Meta (`29188659877407279`, Business Login Config `1445505124333564`, Business `5650861795028175`, FB `1317192611485832`, IG `17841407419997469`) from Paanagam Messaging WhatsApp (`2778182889262054`, Portfolio `1220162205109484`, WABA `1153607770460877`, Phone `1538899789298059`, `+91 94887 13616`, Graph `v27.0`).
+- Blocked obsolete Meta/WhatsApp IDs (`1141437475556104`, `1712639070205380`, `102421852745880`, `2120765425218505`, `659350459843324`, `779454168588200`, `1353107624562971`) across backend resolvers, webhook guards, seed migration, frontend cards, and tests.
+- Enforced strict cross-app secret isolation (`resolveWhatsappAppSecret` never reads `META_APP_SECRET`), added Graph API `v27.0` compatibility probe, Ad Account auto-discovery, dual-app `/api/meta/data-deletion` `signed_request` verification, and Website -> Localboost `/api/webhooks/whatsapp` forwarding support preserving `https://96degree.co.in/api/webhooks/whatsapp`.
+- Separated frontend dashboards into distinct Namakkal Market — Meta (`MetaConnectionsModule`) and Paanagam Messaging — WhatsApp (`WhatsAppStatusCard`, `OneClickChannelConnections`) panels.
+
+## 2026-12-09 — Production cache recovery & Executive Dashboard 7-day demand forecast
+- Hardened `vite.config.ts` Workbox settings (`skipWaiting`, `clientsClaim`, `cleanupOutdatedCaches`, expanded `navigateFallbackDenylist` for `/assets/`, `/auth/`, `/webhook`) and `server.ts` production static headers (`no-store` on HTML/SW/manifest, `404` on missing `/assets/*` chunks).
+- Added shared `src/lib/bundleRecovery.ts` stale-chunk & Service Worker cache recovery wired into `src/main.tsx` and `src/components/ErrorBoundary.tsx`.
+- Added verified `posSalesSummaries` aggregation (from `posSalesSummaries`, completed PBOS orders, and live POS telemetry) to `/api/v1/restaurants/:restaurantId/master/dashboard` and mounted the Recharts `DemandForecastChart` on the Executive Dashboard (`MasterDashboardModule`).
+
 ## 2026-12-09 — Blueprint baseline
 Documentation-only addition based on inspected main and the supplied Vibe Coding Blueprint. Existing docs, application source, workflows, database rules, migrations and secrets preserved. No tests or live deployment verified by this documentation entry. Record future change summaries with commit, validation, and migration/rollback notes.

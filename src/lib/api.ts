@@ -62,6 +62,22 @@ export interface GoogleDiagnosticProbe {
   remediation?: string | null;
 }
 
+export interface GoogleApiQuotaTelemetry {
+  totalOutboundRequests: number;
+  minSpacingMs: number;
+  rateLimitCooldownMs: number;
+  maxRetries: number;
+  inFlightCount: number;
+  cachedProfilesCount: number;
+  schedulerRunning: boolean;
+  activeCooldowns: Array<{
+    service: string;
+    cooldownUntil: string;
+    remainingSeconds: number;
+  }>;
+  lastRequestAtByService: Record<string, string>;
+}
+
 export interface GoogleDiagnosticsReport {
   checkedAt: string;
   connectionState: 'connected_oauth' | 'manual_audit_only' | 'expired' | 'error' | 'disconnected';
@@ -88,6 +104,7 @@ export interface GoogleDiagnosticsReport {
   };
   liveProbes: GoogleDiagnosticProbe[];
   apiErrors: GoogleApiErrorEntry[];
+  quotaTelemetry?: GoogleApiQuotaTelemetry | null;
 }
 
 export type GmbConnectionState =
@@ -129,10 +146,13 @@ export interface GmbConnectionStatusResponse {
     backendApiUrl: string;
     oauthCallbackPath: string;
     redirectUri: string;
+    isProductionStableOrigin?: boolean;
+    stableProductionRedirectUri?: string | null;
     authorizedJavaScriptOrigins: string[];
     authorizedRedirectUris: string[];
     scopes: string[];
   };
+  quotaTelemetry?: GoogleApiQuotaTelemetry | null;
 }
 
 export interface FetchedGoogleMapsPlace {
@@ -280,14 +300,40 @@ export interface WhatsAppDiagnosticsReport {
   displayPhoneNumber: string;
   phoneNumberId: string;
   wabaId: string;
+  whatsappMetaAppId?: string;
+  businessPortfolioId?: string;
+  systemUserId?: string;
+  graphApiVersion?: string;
+  graphVersionCompatibility?: {
+    compatible: boolean;
+    version: string;
+    status: number;
+    detail: string;
+  };
   verifiedBusinessName: string;
   qualityRating: string;
   webhookVerifyToken: string;
   devWebhookUrl: string;
   sharedWebhookUrl: string;
+  preservedWebsiteWebhookUrl?: string;
+  posWebhookUrl?: string;
   legacyDevWebhookUrl?: string;
   legacySharedWebhookUrl?: string;
   metaAppSecretConfigured?: boolean;
+  crossAppSecretIsolationValid?: boolean;
+  campaignReadiness?: {
+    ready: boolean;
+    approvedTemplateCount: number;
+    qualityRating: string;
+    tokenValid: boolean;
+    webhookReady: boolean;
+    issues?: string[];
+  };
+  legalUrls?: {
+    privacyPolicy: string;
+    dataDeletionInstructions: string;
+    dataDeletionCallback: string;
+  };
   health?: WhatsAppHealthTelemetry;
   vault: {
     present: boolean;
@@ -313,14 +359,23 @@ export interface WhatsAppDiagnosticsReport {
 
 export interface WhatsAppHealthPanelResponse {
   connectionStatus: string;
+  whatsappMetaAppId?: string;
+  businessPortfolioId?: string;
+  wabaId?: string;
   phoneNumberId: string;
   displayPhoneNumber: string;
+  graphApiVersion?: string;
   hasAccessTokenVaulted: boolean;
   metaAppSecretConfigured: boolean;
+  crossAppSecretIsolationValid?: boolean;
   autoReplyEnabled: boolean;
+  approvedTemplatesCount?: number;
+  campaignReady?: boolean;
   webhookUrls: {
     primaryShared: string;
     primaryDev: string;
+    preservedWebsite?: string;
+    posForwardTarget?: string;
     legacyShared: string;
     legacyDev: string;
   };
@@ -342,14 +397,29 @@ export interface WhatsAppHealthPanelResponse {
 export interface MetaDiagnosticsReport {
   checkedAt: string;
   configuredMetaId: string;
+  metaConfigId?: string;
+  metaBusinessId?: string;
+  metaSystemUserId?: string;
   hasAppSecret: boolean;
   redirectUri: string;
   facebookStatus: string;
   facebookIdentity: string;
   instagramStatus: string;
   instagramIdentity: string;
-  whatsappStatus?: string;
-  whatsappIdentity?: string;
+  adAccountId?: string | null;
+  adAccounts?: Array<{
+    id: string;
+    accountId: string;
+    name?: string;
+    currency?: string;
+    accountStatus?: number;
+  }>;
+  grantedScopes?: string[];
+  legalUrls?: {
+    privacyPolicy: string;
+    dataDeletionInstructions: string;
+    dataDeletionCallback: string;
+  };
   vault: {
     present: boolean;
     integrity: 'verified' | 'missing' | 'corrupted';
@@ -374,6 +444,61 @@ export interface DailyViewsTrendPoint {
   directionRequests?: number;
   callClicks?: number;
   websiteClicks?: number;
+}
+
+export interface GoogleProfileHoursPeriod {
+  openDay: string;
+  openTime: string;
+  closeDay: string;
+  closeTime: string;
+}
+
+export interface GoogleProfileSpecialHourPeriod {
+  startDate: string;
+  endDate: string;
+  closed: boolean;
+  openTime: string | null;
+  closeTime: string | null;
+}
+
+export interface GoogleProfilePhoto {
+  name: string;
+  mediaFormat: string;
+  category: string;
+  googleUrl: string | null;
+  thumbnailUrl: string | null;
+  description: string | null;
+  createTime: string | null;
+}
+
+export interface GoogleProfileMenuSection {
+  sectionName: string;
+  description: string | null;
+  items: Array<{
+    name: string;
+    description: string | null;
+    price: string | null;
+    calories: string | null;
+  }>;
+}
+
+export interface GoogleProfileDetails {
+  accountName: string | null;
+  locationName: string | null;
+  title: string | null;
+  description: string | null;
+  primaryCategory: string | null;
+  additionalCategories: string[];
+  address: string | null;
+  primaryPhone: string | null;
+  websiteUri: string | null;
+  openInfoStatus: string | null;
+  regularHours: GoogleProfileHoursPeriod[];
+  specialHours: GoogleProfileSpecialHourPeriod[];
+  photos: GoogleProfilePhoto[];
+  menus: GoogleProfileMenuSection[];
+  syncedAt: string | null;
+  apiNote?: string | null;
 }
 
 export interface GoogleProfile {
@@ -403,6 +528,7 @@ export interface GoogleProfile {
     websiteClicks?: number | null;
     dailyViewsTrend?: DailyViewsTrendPoint[];
   };
+  profileDetails?: GoogleProfileDetails | null;
   lastAuditAt: string | null;
 }
 
@@ -4166,6 +4292,61 @@ export async function apiRequest<T>(
     );
   }
   return data as T;
+}
+
+export async function apiDownloadFile(
+  path: string,
+  fallbackFilename: string
+): Promise<{ filename: string; sha256: string | null }> {
+  if (tokenRefresherFn) {
+    try {
+      const fresh = await tokenRefresherFn(false);
+      if (fresh) {
+        inMemoryToken = fresh;
+      }
+    } catch {
+      // Fall back to existing inMemoryToken
+    }
+  }
+
+  if (!inMemoryToken) {
+    throw new ApiRequestError('Authentication session required. Please sign in again.', 401, 'AUTH_REQUIRED');
+  }
+
+  const headers: Record<string, string> = {
+    Authorization: `Bearer ${inMemoryToken}`,
+  };
+  if (activeOrganisationIdHeader !== null) {
+    headers['X-Organisation-Id'] = String(activeOrganisationIdHeader);
+  }
+
+  const res = await fetch(path, { method: 'GET', headers });
+  if (!res.ok) {
+    const errBody = await res.json().catch(() => ({}));
+    throw new ApiRequestError(
+      (errBody as any)?.error || `Export failed with HTTP ${res.status}`,
+      res.status,
+      (errBody as any)?.code
+    );
+  }
+
+  const disposition = res.headers.get('content-disposition') || '';
+  const match = disposition.match(/filename="([^"]+)"/i);
+  const filename = (match?.[1] || fallbackFilename).replace(/[^a-zA-Z0-9._-]/g, '_');
+  const sha256 = res.headers.get('x-audit-sha256');
+  const blob = await res.blob();
+  const url = URL.createObjectURL(blob);
+  try {
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = filename;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+  return { filename, sha256 };
 }
 
 // ============================================================================

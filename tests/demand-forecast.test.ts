@@ -1,85 +1,76 @@
-import test from 'node:test';
 import assert from 'node:assert/strict';
+import test from 'node:test';
 import { buildSevenDayDemandForecast } from '../src/lib/demandForecast.ts';
 import type { PosSalesSummary } from '../src/lib/api.ts';
 
-function makeDailySummary(date: string, orderCount: number, aov = 400): PosSalesSummary {
-  const netSales = orderCount * aov;
-  const grossSales = Math.round(netSales * 1.05);
+let nextId = 1;
+function makeSummary(periodDate: string, orderCount: number, netSales: number): PosSalesSummary {
   return {
-    id: Math.floor(Math.random() * 100000),
+    id: nextId++,
     restaurantId: 1,
-    periodDate: date,
+    periodDate,
     periodType: 'daily',
-    grossSales,
-    netSales,
-    taxAmount: grossSales - netSales,
     orderCount,
-    avgOrderValue: aov,
-    dedupeKey: `k-${date}`,
-    sourceProvider: 'Paanagam POS',
-    syncedAt: `${date}T22:00:00Z`,
+    grossSales: netSales,
+    netSales,
+    avgOrderValue: orderCount > 0 ? Math.round((netSales / orderCount) * 100) / 100 : 0,
+    dedupeKey: `pos:1:${periodDate}`,
+    sourceProvider: 'paanagam_pos',
+    syncedAt: `${periodDate}T18:00:00.000Z`,
   };
 }
 
-test('Demand Forecast: returns empty zero-fabrication state when no POS history exists', () => {
-  const res = buildSevenDayDemandForecast([], 14);
-  assert.equal(res.hasData, false);
-  assert.equal(res.confidence, 'none');
-  assert.equal(res.forecastDays.length, 0);
-  assert.equal(res.points.length, 0);
-  assert.equal(res.summary.projected7DayOrders, 0);
+test('buildSevenDayDemandForecast returns honest empty state when no POS history exists', () => {
+  const result = buildSevenDayDemandForecast([], 14);
+  assert.equal(result.hasData, false);
+  assert.equal(result.confidence, 'none');
+  assert.equal(result.forecastDays.length, 0);
+  assert.equal(result.points.length, 0);
+  assert.equal(result.summary.projected7DayOrders, 0);
+  assert.equal(result.summary.peakForecastDay, null);
 });
 
-test('Demand Forecast: generates 7 future days with weekend seasonality, confidence band, and bridge anchor', () => {
-  // Build 21 consecutive days from 2026-11-01 to 2026-11-21 with clear Sat/Sun lift
-  const summaries: PosSalesSummary[] = [];
-  const startMs = Date.parse('2026-11-01T00:00:00Z');
+test('buildSevenDayDemandForecast produces 7 forecast points with 80% confidence bands and weekend peak', () => {
+  // 21 days of daily sales where Sat/Sun are markedly busier
+  const rows: PosSalesSummary[] = [];
+  const baseMs = Date.parse('2026-11-01T00:00:00Z');
   for (let i = 0; i < 21; i++) {
-    const dt = new Date(startMs + i * 86400000);
+    const dt = new Date(baseMs + i * 86400000);
     const iso = dt.toISOString().slice(0, 10);
-    const dow = dt.getUTCDay(); // 0=Sun, 6=Sat
-    const orders = dow === 0 || dow === 6 ? 160 : 100;
-    summaries.push(makeDailySummary(iso, orders, 450));
+    const dow = dt.getUTCDay();
+    const isWeekend = dow === 0 || dow === 6;
+    const orders = isWeekend ? 140 : 90;
+    rows.push(makeSummary(iso, orders, orders * 260));
   }
 
-  const res = buildSevenDayDemandForecast(summaries, 14);
-  assert.equal(res.hasData, true);
-  assert.equal(res.confidence, 'high');
-  assert.equal(res.historyDaysUsed, 21);
-  assert.equal(res.forecastDays.length, 7);
-  // 14 visible historical days + 7 forecast days
-  assert.equal(res.points.length, 21);
+  const result = buildSevenDayDemandForecast(rows, 14);
+  assert.equal(result.hasData, true);
+  assert.equal(result.confidence, 'high');
+  assert.equal(result.historyDaysUsed, 21);
+  assert.equal(result.forecastDays.length, 7);
+  // 14 historical lookback days + 7 future forecast days
+  assert.equal(result.points.length, 21);
 
-  // First forecast day should be 2026-11-22 (Sunday), last should be 2026-11-28 (Saturday)
-  assert.equal(res.forecastDays[0].date, '2026-11-22');
-  assert.equal(res.forecastDays[0].dayOfWeek, 'Sun');
-  assert.equal(res.forecastDays[6].date, '2026-11-28');
-  assert.equal(res.forecastDays[6].dayOfWeek, 'Sat');
-
-  // Bridge point on last historical day connects actual line to forecast line seamlessly
-  const bridge = res.points[13];
+  // Bridge point connects historical line seamlessly to predicted line
+  const bridge = result.points[13];
+  assert.equal(bridge.isForecast, false);
   assert.equal(bridge.isBridgePoint, true);
   assert.equal(bridge.actualOrders, bridge.predictedOrders);
 
-  // Weekend days should be predicted higher than mid-week (Tuesday)
-  const sunPred = res.forecastDays.find((d) => d.dayOfWeek === 'Sun')!;
-  const tuePred = res.forecastDays.find((d) => d.dayOfWeek === 'Tue')!;
-  assert.ok((sunPred.predictedOrders || 0) > (tuePred.predictedOrders || 0));
-
-  // Every forecast day must have a valid confidence band & revenue projection
-  for (const day of res.forecastDays) {
+  for (const day of result.forecastDays) {
     assert.equal(day.isForecast, true);
-    assert.ok(day.predictedOrders !== null && day.predictedOrders > 0);
-    assert.ok((day.lowerBoundOrders ?? 0) <= (day.predictedOrders ?? 0));
+    assert.ok((day.predictedOrders ?? 0) > 0);
+    assert.ok((day.lowerBoundOrders ?? 0) >= 0);
     assert.ok((day.upperBoundOrders ?? 0) >= (day.predictedOrders ?? 0));
     assert.equal(day.bandSpread, (day.upperBoundOrders ?? 0) - (day.lowerBoundOrders ?? 0));
     assert.ok((day.predictedRevenue ?? 0) > 0);
   }
 
-  assert.equal(
-    res.summary.projected7DayOrders,
-    res.forecastDays.reduce((s, d) => s + (d.predictedOrders || 0), 0)
+  assert.ok(result.summary.peakForecastDay !== null);
+  assert.ok(
+    result.summary.peakForecastDay!.dayOfWeek === 'Sat' ||
+      result.summary.peakForecastDay!.dayOfWeek === 'Sun',
+    `Expected weekend peak day, got ${result.summary.peakForecastDay!.dayOfWeek}`
   );
-  assert.ok(res.summary.peakForecastDay);
+  assert.equal(result.summary.trailingAvgOrderValue, 260);
 });

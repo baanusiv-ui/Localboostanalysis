@@ -3,7 +3,9 @@
   "private": true,
   "version": "0.0.0",
   "type": "module",
-  "engines": { "node": "24.x" },
+  "engines": {
+    "node": "24.x"
+  },
   "scripts": {
     "dev": "tsx server.ts",
     "start": "node --import tsx server.ts",
@@ -18,9 +20,17 @@
     "test:ui": "firebase emulators:exec --config firebase.emulator.json --project demo-pbos-parity --only firestore \"vitest run --config vitest.ui.config.ts\"",
     "test:original-pos": "vitest run --config vitest.original.config.ts",
     "test:emulator": "firebase emulators:exec --config firebase.emulator.json --project demo-pbos-parity --only firestore \"tsx --test tests/emulator/pbos-firestore.test.ts\"",
+    "test:iam": "tsx --test tests/prisma-schema-validation.test.ts tests/fastify-core-api.test.ts",
+    "db:migrate:verify": "node scripts/prisma-migrate.mjs --verify",
+    "db:migrate:status": "node scripts/prisma-migrate.mjs --status",
+    "db:migrate:apply": "node scripts/prisma-migrate.mjs --apply",
     "test": "firebase emulators:exec --config firebase.emulator.json --project demo-pbos-parity --only auth,firestore \"node scripts/run-full-regression.mjs\""
   },
   "dependencies": {
+    "@fastify/cors": "^11.4.3",
+    "@fastify/helmet": "^13.2.1",
+    "@fastify/jwt": "^10.2.9",
+    "@fastify/rate-limit": "^11.3.0",
     "@google/genai": "^3.4.0",
     "@tailwindcss/vite": "^4.3.3",
     "@types/d3": "^7.4.3",
@@ -32,16 +42,17 @@
     "drizzle-kit": "^0.31.11",
     "drizzle-orm": "^0.45.4",
     "express": "^4.21.2",
+    "fastify": "^5.12.8",
     "firebase": "^13.4.0",
     "firebase-admin": "^14.5.1",
     "jspdf": "^4.2.1",
     "lucide-react": "^0.546.0",
     "pg": "^8.23.1",
     "qrcode": "^1.5.4",
-    "tsx": "^4.21.0",
     "react": "^19.0.1",
     "react-dom": "^19.0.1",
     "recharts": "^3.10.1",
+    "tsx": "^4.21.0",
     "vite": "^8.3.0"
   },
   "devDependencies": {
@@ -62,5 +73,15 @@
     "typescript": "^7.0.2",
     "vite-plugin-pwa": "^2.0.0",
     "vitest": "^5.1.2"
+  },
+  "overrides": {
+    "cross-spawn": "7.1.1",
+    "@firebase/firestore": {
+      "@grpc/grpc-js": "1.13.6"
+    },
+    "websocket-driver": "0.8.3",
+    "@esbuild-kit/core-utils": {
+      "esbuild": "0.25.12"
+    }
   }
 }

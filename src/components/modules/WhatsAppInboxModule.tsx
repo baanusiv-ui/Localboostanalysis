@@ -313,7 +313,6 @@ export function WhatsAppInboxView({
   const [notice, setNotice] = useState<{
     type: 'ok' | 'err';
     text: string;
-    canRetrySandbox?: boolean;
   } | null>(null);
 
   const availableTemplates = useMemo(() => {
@@ -636,7 +635,6 @@ export function WhatsAppInboxView({
   const handleDispatchMessage = async (opts: {
     mode: ComposerMode;
     text?: string;
-    forceSandbox?: boolean;
     approvedSuggestionMessageId?: number;
   }) => {
     if (!activeConversation || !canManage) return;
@@ -649,7 +647,6 @@ export function WhatsAppInboxView({
         mode: opts.mode,
         confirmOwnerSend: true,
         isPromotional,
-        forceSandbox: opts.forceSandbox === true,
         idempotencyKey: `inbox_${restaurantId}_${activeConversation.customerPhone}_${Date.now()}`,
         ...(opts.approvedSuggestionMessageId
           ? { approvedSuggestionMessageId: opts.approvedSuggestionMessageId }
@@ -698,18 +695,13 @@ export function WhatsAppInboxView({
           `Sent via Meta Cloud API to +${activeConversation.customerPhone}${res.message?.wamid ? ` (${res.message.wamid})` : ''}.`,
       });
     } catch (err: any) {
-      const isAuthOrWindow =
-        err?.code === 'META_CLOUD_API_AUTH_ERROR' ||
-        err?.code === 'WINDOW_EXPIRED_TEMPLATE_REQUIRED';
       setNotice({
         type: 'err',
         text: err?.message || 'Failed to send WhatsApp message.',
-        canRetrySandbox: err?.code === 'META_CLOUD_API_AUTH_ERROR',
       });
       if (err?.code === 'WINDOW_EXPIRED_TEMPLATE_REQUIRED') {
         setComposerMode('template');
       }
-      void isAuthOrWindow;
     } finally {
       setSending(false);
     }
@@ -849,9 +841,9 @@ export function WhatsAppInboxView({
       );
     }
     return (
-      <span className="inline-flex items-center gap-0.5 text-[10px] opacity-85" title="Queued locally in sandbox mode">
+      <span className="inline-flex items-center gap-0.5 text-[10px] opacity-85" title="Pending Meta Cloud API delivery confirmation">
         <Clock className="w-3 h-3" />
-        <span>Queued</span>
+        <span>Pending</span>
       </span>
     );
   };
@@ -926,7 +918,7 @@ export function WhatsAppInboxView({
               </span>
             </div>
             <p className="text-xs text-slate-500 mt-0.5">
-              Two-way Meta Cloud API v21.0 messaging · Tamil &amp; English AI replies with human approval · CRM synced
+              Two-way Meta Cloud API v27.0 messaging · Tamil &amp; English AI replies with human approval · CRM synced
             </p>
           </div>
         </div>
@@ -1025,15 +1017,6 @@ export function WhatsAppInboxView({
         >
           <span>{notice.text}</span>
           <div className="flex items-center gap-2">
-            {notice.canRetrySandbox && (
-              <button
-                type="button"
-                onClick={() => void handleDispatchMessage({ mode: composerMode, forceSandbox: true })}
-                className="px-2.5 py-1 bg-white border border-red-300 rounded text-[11px] font-medium hover:bg-red-100 cursor-pointer"
-              >
-                Save to Sandbox
-              </button>
-            )}
             <button
               type="button"
               onClick={() => setNotice(null)}
@@ -1279,7 +1262,7 @@ export function WhatsAppInboxView({
                       : 'No conversations match this filter'}
                   </p>
                   <p className="text-[11px] text-slate-500">
-                    Incoming WhatsApp webhook messages from customers appear here in real time. Click Fetch Chats to drain queued webhooks, sync Firestore chats, and verify Meta Cloud API v21.0.
+                    Incoming WhatsApp webhook messages from customers appear here in real time. Click Fetch Chats to drain queued webhooks, sync Firestore chats, and verify Meta Cloud API v27.0.
                   </p>
                   <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
                     <button

@@ -1,4 +1,16 @@
 import crypto from 'node:crypto';
+import {
+  NAMAKKAL_MARKET_META_CONFIG,
+  OBSOLETE_WHATSAPP_ASSET_IDS,
+  PAANAGAM_WHATSAPP_CONFIG,
+  isObsoleteWhatsappAssetId,
+  isWhatsappMockModeEnabled,
+  resolveWhatsappAppSecret,
+  resolveWhatsappGraphApiVersion,
+  resolveWhatsappPhoneId,
+  resolveWhatsappWabaId,
+} from '../config/metaWhatsappConfig.ts';
+import { verifyAppRequestAsync, type HandshakeNonceStore } from './pos-handshake.ts';
 
 export type WhatsappDirection = 'inbound' | 'outbound';
 export type WhatsappMessageType =
@@ -122,24 +134,37 @@ export interface ParsedMetaWebhookPayload {
 }
 
 export const LEGACY_WHATSAPP_PHONE_NUMBER_ID = '1353107624562971';
-export const DEFAULT_WHATSAPP_PHONE_NUMBER_ID = '779454168588200';
-export const DEFAULT_WHATSAPP_BUSINESS_ACCOUNT_ID = '659350459843324';
-export const DEFAULT_META_BUSINESS_ID = '5650861795028175';
-export const DEFAULT_WHATSAPP_DISPLAY_NUMBER = '917871797171';
-export const DEFAULT_WHATSAPP_DISPLAY_PHONE = '+91 78717 97171';
-export const DEFAULT_WHATSAPP_API_VERSION = 'v21.0';
+export const DEFAULT_WHATSAPP_META_APP_ID = PAANAGAM_WHATSAPP_CONFIG.metaAppId;
+export const DEFAULT_WHATSAPP_BUSINESS_PORTFOLIO_ID = PAANAGAM_WHATSAPP_CONFIG.businessPortfolioId;
+export const DEFAULT_WHATSAPP_PHONE_NUMBER_ID = PAANAGAM_WHATSAPP_CONFIG.phoneNumberId;
+export const DEFAULT_WHATSAPP_BUSINESS_ACCOUNT_ID = PAANAGAM_WHATSAPP_CONFIG.wabaId;
+export const DEFAULT_META_BUSINESS_ID = NAMAKKAL_MARKET_META_CONFIG.businessId;
+export const DEFAULT_WHATSAPP_DISPLAY_NUMBER = PAANAGAM_WHATSAPP_CONFIG.displayDigits;
+export const DEFAULT_WHATSAPP_DISPLAY_PHONE = PAANAGAM_WHATSAPP_CONFIG.displayNumber;
+export const DEFAULT_WHATSAPP_API_VERSION = PAANAGAM_WHATSAPP_CONFIG.defaultGraphApiVersion;
 export const WHATSAPP_SERVICE_WINDOW_MS = 24 * 60 * 60 * 1000;
+export { OBSOLETE_WHATSAPP_ASSET_IDS, isObsoleteWhatsappAssetId };
 
 export function resolveEffectiveWhatsappPhoneNumberId(
   storedPhoneNumberId?: unknown,
   envPhoneNumberId?: string
 ): string {
-  const stored = String(storedPhoneNumberId ?? '').trim();
-  const envVal = String(envPhoneNumberId ?? process.env.WHATSAPP_PHONE_NUMBER_ID ?? '').trim();
-  if (stored && stored !== LEGACY_WHATSAPP_PHONE_NUMBER_ID) {
-    return stored;
-  }
-  return envVal || DEFAULT_WHATSAPP_PHONE_NUMBER_ID;
+  const effectiveEnv =
+    envPhoneNumberId !== undefined
+      ? { ...process.env, WHATSAPP_PHONE_NUMBER_ID: envPhoneNumberId }
+      : process.env;
+  return resolveWhatsappPhoneId(storedPhoneNumberId, effectiveEnv);
+}
+
+export function resolveEffectiveWhatsappWabaId(
+  storedWabaId?: unknown,
+  envWabaId?: string
+): string {
+  const effectiveEnv =
+    envWabaId !== undefined
+      ? { ...process.env, WHATSAPP_WABA_ID: envWabaId, WHATSAPP_BUSINESS_ACCOUNT_ID: envWabaId }
+      : process.env;
+  return resolveWhatsappWabaId(storedWabaId, effectiveEnv);
 }
 
 const runtimeVerifyTokens = new Map<string, string>(); // key: restaurantId -> verifyToken
@@ -180,7 +205,7 @@ export function validateE164Digits(raw: unknown): {
     return {
       valid: false,
       digits,
-      error: 'Enter recipient WhatsApp number in E.164 digits (8–16 digits, e.g. 917871797171).',
+      error: 'Enter recipient WhatsApp number in E.164 digits (8–16 digits, e.g. 919488713616).',
     };
   }
   return { valid: true, digits };
@@ -266,7 +291,7 @@ export function resolveRuntimeWhatsappOwnerSession(params: {
     }
   }
 
-  // Fallback for default configured Phone Number ID 1353107624562971 or single active tenant
+  // Fallback for default configured Phone Number ID or single active tenant
   if (!phoneId || phoneId === DEFAULT_WHATSAPP_PHONE_NUMBER_ID) {
     const byDefaultPhone = runtimeOwnerSessionsByPhone.get(DEFAULT_WHATSAPP_PHONE_NUMBER_ID);
     if (byDefaultPhone && now - byDefaultPhone.updatedAtMs < MAX_SESSION_AGE_MS) {
@@ -286,14 +311,19 @@ export function resolveExpectedWebhookTokens(envToken?: string): string[] {
   const tokens = new Set<string>();
   const primary = (
     envToken ??
-    process.env.WHATSAPP_VERIFY_TOKEN ??
     process.env.WHATSAPP_WEBHOOK_VERIFY_TOKEN ??
-    'localboost_wa_verify'
+    process.env.WHATSAPP_VERIFY_TOKEN ??
+    ''
   ).trim();
   if (primary) tokens.add(primary);
-  const legacyEnv = (process.env.WHATSAPP_WEBHOOK_VERIFY_TOKEN || '').trim();
-  if (legacyEnv) tokens.add(legacyEnv);
-  tokens.add('localboost_wa_verify');
+  const altEnv = (process.env.WHATSAPP_VERIFY_TOKEN || '').trim();
+  if (altEnv) tokens.add(altEnv);
+
+  const isStrictProduction =
+    process.env.NODE_ENV === 'production' && !isWhatsappMockModeEnabled(process.env);
+  if (!isStrictProduction && tokens.size === 0) {
+    tokens.add('localboost_wa_verify');
+  }
   for (const configured of runtimeVerifyTokens.values()) {
     if (configured) tokens.add(configured);
   }
@@ -342,19 +372,24 @@ export function verifyMetaWebhookSignature(params: {
   rawBody: Buffer | string | undefined;
   signatureHeader: string | string[] | undefined;
   appSecret?: string | null;
+  requireSecret?: boolean;
 }): {
   valid: boolean;
   enforced: boolean;
   reason: string;
 } {
-  const secret = String(params.appSecret ?? process.env.META_APP_SECRET ?? '').trim();
+  // STRICT ISOLATION: WhatsApp webhooks MUST use WHATSAPP_META_APP_SECRET (App 2778182889262054),
+  // never Namakkal Market META_APP_SECRET (App 29188659877407279).
+  const secret = String(params.appSecret ?? resolveWhatsappAppSecret(process.env)).trim();
   const headerRaw = Array.isArray(params.signatureHeader)
     ? params.signatureHeader[0]
     : params.signatureHeader;
   const sig = String(headerRaw || '').trim();
+  const failClosed =
+    params.requireSecret === true ||
+    (process.env.NODE_ENV === 'production' && !isWhatsappMockModeEnabled(process.env));
 
   if (!secret) {
-    // When META_APP_SECRET is not configured yet, do not fail open if a malformed signature is explicitly provided
     if (sig && !/^sha256=[a-f0-9]{64}$/i.test(sig)) {
       return {
         valid: false,
@@ -362,10 +397,19 @@ export function verifyMetaWebhookSignature(params: {
         reason: 'Malformed X-Hub-Signature-256 header format.',
       };
     }
+    if (failClosed) {
+      return {
+        valid: false,
+        enforced: true,
+        reason:
+          'WHATSAPP_META_APP_SECRET is not configured in server environment; production WhatsApp webhooks fail closed.',
+      };
+    }
     return {
       valid: true,
       enforced: false,
-      reason: 'META_APP_SECRET is not configured in server environment; signature verification not enforced.',
+      reason:
+        'WHATSAPP_META_APP_SECRET is not configured in non-production environment; signature verification not enforced.',
     };
   }
 
@@ -402,10 +446,175 @@ export function verifyMetaWebhookSignature(params: {
     valid: matched,
     enforced: true,
     reason: matched
-      ? 'X-Hub-Signature-256 HMAC-SHA256 verified.'
+      ? 'X-Hub-Signature-256 HMAC-SHA256 verified against WHATSAPP_META_APP_SECRET.'
       : 'X-Hub-Signature-256 HMAC-SHA256 verification failed.',
   };
 }
+
+export interface LocalboostWebhookAuthResult {
+  valid: boolean;
+  statusCode: number;
+  authSource: 'meta_hmac' | 'website_forward' | 'unauthenticated_dev';
+  forwardedByWebsite: boolean;
+  websiteAutoReplySent: boolean;
+  receiptHandledByPos: boolean;
+  reason: string;
+}
+
+/**
+ * Verifies inbound Localboost WhatsApp webhook traffic supporting BOTH:
+ * 1. Direct or Website-forwarded Meta payloads preserving X-Hub-Signature-256 (WHATSAPP_META_APP_SECRET)
+ * 2. Authenticated Website -> Localboost internal forwarding (PAANAGAM_WEBSITE_SIGNING_KEY / X-Paanagam-Token)
+ * Also guards against obsolete Phone Number IDs, replay windows, and duplicate auto-replies / POS receipts.
+ */
+export async function verifyLocalboostWhatsappWebhookRequest(params: {
+  rawBody: Buffer | string | undefined;
+  body: any;
+  headers: Record<string, string | string[] | undefined>;
+  path: string;
+  whatsappAppSecret?: string | null;
+  requireStrictAuth?: boolean;
+  nonceStore?: HandshakeNonceStore;
+}): Promise<LocalboostWebhookAuthResult> {
+  const payload = params.body && typeof params.body === 'object' ? params.body : {};
+  const metaSigHeader = params.headers['x-hub-signature-256'];
+  const hasWebsiteForwardHeader = Boolean(
+    params.headers['x-paanagam-signature'] ||
+      params.headers['x-paanagam-token'] ||
+      String(params.headers['x-paanagam-app'] || '').toLowerCase() === 'website'
+  );
+  const forwardedByWebsite =
+    hasWebsiteForwardHeader ||
+    payload?.forwarding?.sourceApp === 'website' ||
+    payload?.forwardedByWebsite === true;
+  const websiteAutoReplySent = Boolean(
+    payload?.forwarding?.websiteAutoReplySent ||
+      payload?.websiteAutoReplySent ||
+      payload?.forwarding?.autoReplyAlreadySent ||
+      payload?.disableAutoReply
+  );
+  const receiptHandledByPos = Boolean(
+    payload?.forwarding?.receiptHandledByPos || payload?.receiptHandledByPos
+  );
+
+  // Reject obsolete WhatsApp Phone Number IDs or WABA IDs immediately
+  const entries = Array.isArray(payload?.entry) ? payload.entry : [];
+  for (const entry of entries) {
+    const entryId = String(entry?.id || '').trim();
+    if (entryId && isObsoleteWhatsappAssetId(entryId)) {
+      return {
+        valid: false,
+        statusCode: 403,
+        authSource: 'meta_hmac',
+        forwardedByWebsite,
+        websiteAutoReplySent,
+        receiptHandledByPos,
+        reason: `Rejected webhook for obsolete WABA ID "${entryId}". Expected ${PAANAGAM_WHATSAPP_CONFIG.wabaId}.`,
+      };
+    }
+    const changes = Array.isArray(entry?.changes) ? entry.changes : [];
+    for (const change of changes) {
+      const pid = String(change?.value?.metadata?.phone_number_id || '').trim();
+      if (pid && isObsoleteWhatsappAssetId(pid)) {
+        return {
+          valid: false,
+          statusCode: 403,
+          authSource: 'meta_hmac',
+          forwardedByWebsite,
+          websiteAutoReplySent,
+          receiptHandledByPos,
+          reason: `Rejected webhook for obsolete Phone Number ID "${pid}". Expected ${PAANAGAM_WHATSAPP_CONFIG.phoneNumberId}.`,
+        };
+      }
+      const expectedPid = resolveWhatsappPhoneId(undefined, process.env);
+      if (pid && expectedPid && pid !== expectedPid && pid !== 'automated_probe_sandbox_test') {
+        return {
+          valid: false,
+          statusCode: 403,
+          authSource: 'meta_hmac',
+          forwardedByWebsite,
+          websiteAutoReplySent,
+          receiptHandledByPos,
+          reason: `Phone Number ID "${pid}" is not authorized for this tenant (expected ${expectedPid}).`,
+        };
+      }
+    }
+  }
+
+  // Option A: Authenticated internal Website forwarding contract
+  if (hasWebsiteForwardHeader && !metaSigHeader) {
+    const forwardAuth = await verifyAppRequestAsync({
+      headers: params.headers,
+      method: 'POST',
+      path: params.path,
+      body: payload,
+      nonceStore: params.nonceStore,
+    });
+    if (!forwardAuth.valid) {
+      return {
+        valid: false,
+        statusCode: forwardAuth.statusCode,
+        authSource: 'website_forward',
+        forwardedByWebsite: true,
+        websiteAutoReplySent,
+        receiptHandledByPos,
+        reason: `Website forwarding authentication failed: ${forwardAuth.reason}`,
+      };
+    }
+    if (forwardAuth.originApp !== 'website') {
+      return {
+        valid: false,
+        statusCode: 403,
+        authSource: 'website_forward',
+        forwardedByWebsite: true,
+        websiteAutoReplySent,
+        receiptHandledByPos,
+        reason: `Unexpected forwarding origin "${forwardAuth.originApp}"; only "website" forwarding is authorized.`,
+      };
+    }
+    return {
+      valid: true,
+      statusCode: 200,
+      authSource: 'website_forward',
+      forwardedByWebsite: true,
+      websiteAutoReplySent,
+      receiptHandledByPos,
+      reason: 'Authenticated Paanagam Website -> Localboost webhook forward.',
+    };
+  }
+
+  // Option B: Direct Meta or Website-forwarded preserved X-Hub-Signature-256
+  const sigResult = verifyMetaWebhookSignature({
+    rawBody: params.rawBody,
+    signatureHeader: metaSigHeader,
+    appSecret: params.whatsappAppSecret,
+    requireSecret: params.requireStrictAuth,
+  });
+
+  if (!sigResult.valid) {
+    return {
+      valid: false,
+      statusCode: 401,
+      authSource: 'meta_hmac',
+      forwardedByWebsite,
+      websiteAutoReplySent,
+      receiptHandledByPos,
+      reason: sigResult.reason,
+    };
+  }
+
+  return {
+    valid: true,
+    statusCode: 200,
+    authSource: sigResult.enforced ? 'meta_hmac' : 'unauthenticated_dev',
+    forwardedByWebsite,
+    websiteAutoReplySent,
+    receiptHandledByPos,
+    reason: sigResult.reason,
+  };
+}
+
+export { resolveWhatsappGraphApiVersion };
 
 export function normalizeWebhookMessageType(rawType: unknown): WhatsappMessageType {
   const t = String(rawType || 'text').toLowerCase().trim();

@@ -25,7 +25,24 @@ export type GbpSyncStatus = 'synced' | 'pending' | 'rate_limited' | 'failed';
 export type GbpServiceName =
   | 'mybusinessaccountmanagement'
   | 'mybusinessbusinessinformation'
-  | 'businessprofileperformance';
+  | 'businessprofileperformance'
+  | 'mybusiness';
+
+export interface GoogleApiQuotaTelemetry {
+  totalOutboundRequests: number;
+  minSpacingMs: number;
+  rateLimitCooldownMs: number;
+  maxRetries: number;
+  inFlightCount: number;
+  cachedProfilesCount: number;
+  schedulerRunning: boolean;
+  activeCooldowns: Array<{
+    service: GbpServiceName;
+    cooldownUntil: string;
+    remainingSeconds: number;
+  }>;
+  lastRequestAtByService: Record<string, string>;
+}
 
 export interface CachedGbpPerformanceSnapshot {
   dataSource?: 'google_performance_api' | 'unavailable' | null;
@@ -318,6 +335,40 @@ export class GoogleApiRateLimiter {
     } else {
       this.serviceCooldownUntil.clear();
     }
+  }
+
+  public getQuotaTelemetry(options?: {
+    cachedProfilesCount?: number;
+    schedulerRunning?: boolean;
+  }): GoogleApiQuotaTelemetry {
+    const now = this.nowFn();
+    const activeCooldowns: GoogleApiQuotaTelemetry['activeCooldowns'] = [];
+    for (const [service, untilMs] of this.serviceCooldownUntil.entries()) {
+      if (untilMs > now) {
+        activeCooldowns.push({
+          service,
+          cooldownUntil: new Date(untilMs).toISOString(),
+          remainingSeconds: Math.max(1, Math.ceil((untilMs - now) / 1000)),
+        });
+      }
+    }
+    const lastRequestAtByService: Record<string, string> = {};
+    for (const [service, ts] of this.lastRequestAtByService.entries()) {
+      if (ts > 0) {
+        lastRequestAtByService[service] = new Date(ts).toISOString();
+      }
+    }
+    return {
+      totalOutboundRequests: this.totalOutboundRequests,
+      minSpacingMs: this.minSpacingMs,
+      rateLimitCooldownMs: this.rateLimitCooldownMs,
+      maxRetries: this.maxRetries,
+      inFlightCount: this.inFlight.size,
+      cachedProfilesCount: options?.cachedProfilesCount ?? 0,
+      schedulerRunning: Boolean(options?.schedulerRunning),
+      activeCooldowns,
+      lastRequestAtByService,
+    };
   }
 
   public async fetchWithBackoff(params: {
@@ -857,6 +908,41 @@ export class GbpSyncManager {
 
   public isRunning(): boolean {
     return this.schedulerTimer !== null;
+  }
+
+  public getQuotaAndCacheTelemetry(): GoogleApiQuotaTelemetry {
+    return this.rateLimiter.getQuotaTelemetry({
+      cachedProfilesCount: this.store.listAll().filter((r) => hasValidCachedPerformance(r.cached_performance)).length,
+      schedulerRunning: this.isRunning(),
+    });
+  }
+
+  public updateLocationSelection(params: {
+    restaurantId: number;
+    ownerUid: string;
+    restaurantName: string;
+    locationIndex: number;
+    accountId?: string | null;
+    placeName?: string | null;
+  }): PublicGbpSyncStatus {
+    const base =
+      this.store.getByRestaurantId(params.restaurantId) ||
+      this.ensureProfileRecord({
+        restaurantId: params.restaurantId,
+        ownerUid: params.ownerUid,
+        restaurantName: params.restaurantName,
+        accountId: params.accountId || undefined,
+        locationIndex: params.locationIndex,
+      });
+    const nowIso = new Date(this.nowFn()).toISOString();
+    const updated = this.store.upsert({
+      ...base,
+      location_index: Math.max(0, Math.floor(params.locationIndex)),
+      account_id: params.accountId || base.account_id,
+      cached_place_name: params.placeName || base.cached_place_name,
+      updated_at: nowIso,
+    });
+    return this.toPublicSyncStatus(updated);
   }
 
   public start(): void {

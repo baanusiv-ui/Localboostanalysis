@@ -5,7 +5,14 @@ import {
   verifyRestaurantTenant,
   type AuthRequest,
 } from '../middleware/auth.ts';
-import { getDoc, nextNumericId, queryCollection, setDoc } from '../db/firestore-rest.ts';
+import { getDoc, nextNumericId, patchDoc, queryCollection, setDoc } from '../db/firestore-rest.ts';
+import { decryptCredential } from '../lib/crypto.ts';
+import {
+  NAMAKKAL_MARKET_META_CONFIG,
+  PAANAGAM_WHATSAPP_CONFIG,
+  resolveWhatsappGraphApiVersion,
+  resolveWhatsappPhoneId,
+} from '../config/metaWhatsappConfig.ts';
 import {
   buildRestoreDiffPreview,
   collectTenantSnapshotFromFirestore,
@@ -256,6 +263,8 @@ masterUpgradeRouter.get(
         googleProfiles,
         seoKeywords,
         growthAudits,
+        posSalesSummariesRaw,
+        pbosOrdersRaw,
       ] = await Promise.all([
         getDoc<AppPreferencesDoc>(
           `restaurants/${ctx.restaurantId}/appPreferences/default`,
@@ -279,6 +288,15 @@ masterUpgradeRouter.get(
         queryCollection<Record<string, any>>(`restaurants/${ctx.restaurantId}`, 'keywords', [], ctx.idToken).catch(() => []),
         pbosAdapter
           .queryDocs<Record<string, any>>(PBOS_FIRESTORE_COLLECTIONS.growthAudits)
+          .catch(() => []),
+        queryCollection<Record<string, any>>(
+          `restaurants/${ctx.restaurantId}`,
+          'posSalesSummaries',
+          [],
+          ctx.idToken
+        ).catch(() => []),
+        pbosAdapter
+          .queryDocs<Record<string, any>>(PBOS_FIRESTORE_COLLECTIONS.orders)
           .catch(() => []),
       ]);
 
@@ -562,6 +580,128 @@ masterUpgradeRouter.get(
           },
         ],
         dailyTrendSeries: Array.from(dayBuckets.values()),
+        posSalesSummaries: (() => {
+          const byDate = new Map<
+            string,
+            {
+              id: number;
+              restaurantId: number;
+              periodDate: string;
+              periodType: 'daily';
+              orderCount: number;
+              grossSales: number;
+              netSales: number;
+              avgOrderValue: number;
+              dedupeKey: string;
+              sourceProvider: string;
+              syncedAt: string;
+            }
+          >();
+          let syntheticId = 1;
+          const nowIso = new Date().toISOString();
+
+          for (const raw of posSalesSummariesRaw) {
+            const periodDate = String(raw.periodDate || raw.date || '').trim().slice(0, 10);
+            if (!/^\d{4}-\d{2}-\d{2}$/.test(periodDate)) continue;
+            const orderCount = Math.max(0, Math.round(Number(raw.orderCount || 0)));
+            const grossSales = Math.max(0, Number(raw.grossSales || 0));
+            const netRaw = Number(raw.netSales);
+            const netSales = Math.max(0, Number.isFinite(netRaw) && netRaw > 0 ? netRaw : grossSales);
+            if (orderCount === 0 && netSales === 0) continue;
+            const prev = byDate.get(periodDate);
+            const mergedOrders = (prev?.orderCount || 0) + orderCount;
+            const mergedGross = (prev?.grossSales || 0) + grossSales;
+            const mergedNet = (prev?.netSales || 0) + netSales;
+            const parsedId = Number(raw.id);
+            byDate.set(periodDate, {
+              id: Number.isFinite(parsedId) && parsedId > 0 ? parsedId : syntheticId++,
+              restaurantId: ctx.restaurantId,
+              periodDate,
+              periodType: 'daily',
+              orderCount: mergedOrders,
+              grossSales: Math.round(mergedGross * 100) / 100,
+              netSales: Math.round(mergedNet * 100) / 100,
+              avgOrderValue:
+                mergedOrders > 0 ? Math.round((mergedNet / mergedOrders) * 100) / 100 : 0,
+              dedupeKey: String(raw.dedupeKey || `pos:${ctx.restaurantId}:${periodDate}`),
+              sourceProvider: String(raw.sourceProvider || 'paanagam_pos'),
+              syncedAt: String(raw.syncedAt || raw.updatedAt || nowIso),
+            });
+          }
+
+          // Backfill any dates present in PBOS orders that are not yet in posSalesSummaries
+          const pbosByDate = new Map<string, { orders: number; gross: number; net: number }>();
+          for (const ordDoc of pbosOrdersRaw) {
+            const ord = (ordDoc?.data ?? ordDoc) as Record<string, any>;
+            const status = String(ord.status || '').toLowerCase();
+            if (status === 'cancelled' || status === 'void' || status === 'refunded') continue;
+            const tsRaw = String(ord.createdAt || ord.orderDate || ord.updatedAt || '');
+            const ts = Date.parse(tsRaw);
+            if (!Number.isFinite(ts)) continue;
+            const istDay = new Date(ts + 5.5 * 60 * 60 * 1000).toISOString().slice(0, 10);
+            if (byDate.has(istDay)) continue;
+            const total = Math.max(
+              0,
+              Number(ord.grandTotal ?? ord.totalAmount ?? ord.total ?? ord.netTotal ?? 0)
+            );
+            const entry = pbosByDate.get(istDay) || { orders: 0, gross: 0, net: 0 };
+            entry.orders += 1;
+            entry.gross += total;
+            entry.net += total;
+            pbosByDate.set(istDay, entry);
+          }
+          for (const [periodDate, agg] of pbosByDate.entries()) {
+            byDate.set(periodDate, {
+              id: syntheticId++,
+              restaurantId: ctx.restaurantId,
+              periodDate,
+              periodType: 'daily',
+              orderCount: agg.orders,
+              grossSales: Math.round(agg.gross * 100) / 100,
+              netSales: Math.round(agg.net * 100) / 100,
+              avgOrderValue:
+                agg.orders > 0 ? Math.round((agg.net / agg.orders) * 100) / 100 : 0,
+              dedupeKey: `pbos:${ctx.restaurantId}:${periodDate}`,
+              sourceProvider: 'pbos_orders',
+              syncedAt: nowIso,
+            });
+          }
+
+          // Include live in-memory POS telemetry for today if not yet persisted
+          if (latestPosMetrics) {
+            const todayIst = new Date(Date.now() + 5.5 * 60 * 60 * 1000)
+              .toISOString()
+              .slice(0, 10);
+            const liveOrders = Math.max(
+              0,
+              Math.round(Number(latestPosMetrics.totalOrders ?? latestPosMetrics.orderCount ?? 0))
+            );
+            const liveSales = Math.max(
+              0,
+              Number(latestPosMetrics.netSalesInr ?? latestPosMetrics.totalSales ?? 0)
+            );
+            if (!byDate.has(todayIst) && (liveOrders > 0 || liveSales > 0)) {
+              byDate.set(todayIst, {
+                id: syntheticId++,
+                restaurantId: ctx.restaurantId,
+                periodDate: todayIst,
+                periodType: 'daily',
+                orderCount: liveOrders,
+                grossSales: Math.round(liveSales * 100) / 100,
+                netSales: Math.round(liveSales * 100) / 100,
+                avgOrderValue:
+                  liveOrders > 0 ? Math.round((liveSales / liveOrders) * 100) / 100 : 0,
+                dedupeKey: `live:${ctx.restaurantId}:${todayIst}`,
+                sourceProvider: 'paanagam_pos_live',
+                syncedAt: posTelemetry?.lastUpdatedIso || nowIso,
+              });
+            }
+          }
+
+          return Array.from(byDate.values()).sort((a, b) =>
+            a.periodDate.localeCompare(b.periodDate)
+          );
+        })(),
         services,
         posPerformance: latestPosMetrics
           ? {
@@ -1127,6 +1267,181 @@ masterUpgradeRouter.post(
           ok: true,
           state: 'CONNECTED',
           message: `Google Drive folder "Paanagam Intelligence Backups" verified (${files.length} backup file(s) found).`,
+        });
+      }
+
+      if (provider === 'whatsapp_cloud_api') {
+        const [waRows, waCred] = await Promise.all([
+          queryCollection<Record<string, any>>(
+            `restaurants/${ctx.restaurantId}`,
+            'integrations',
+            [{ field: 'provider', op: 'EQUAL', value: 'whatsapp' }],
+            ctx.idToken
+          ).catch(() => []),
+          getDoc<Record<string, any>>(`restaurants/${ctx.restaurantId}/credentials/whatsapp`, ctx.idToken).catch(
+            () => null
+          ),
+        ]);
+        const waInt = waRows[0] || null;
+        let waToken = (process.env.WHATSAPP_ACCESS_TOKEN || '').trim();
+        let phoneNumberId = resolveWhatsappPhoneId(waInt?.metadata?.phoneNumberId);
+        if (waCred?.encryptedPayload && waCred?.iv && waCred?.authTag) {
+          try {
+            const dec = decryptCredential<{ accessToken?: string; phoneNumberId?: string | null }>(
+              waCred.encryptedPayload,
+              waCred.iv,
+              waCred.authTag
+            );
+            if (dec.accessToken) waToken = dec.accessToken.trim();
+            if (dec.phoneNumberId) phoneNumberId = resolveWhatsappPhoneId(dec.phoneNumberId);
+          } catch {
+            // Fall back to server env WHATSAPP_ACCESS_TOKEN if configured
+          }
+        }
+        if (!waToken) {
+          return res.json({
+            provider,
+            ok: false,
+            state: 'DISCONNECTED',
+            message: 'WhatsApp Cloud API access token missing. Configure System User token in Communication → WhatsApp.',
+          });
+        }
+        const graphVer = resolveWhatsappGraphApiVersion();
+        const probeRes = await fetch(
+          `https://graph.facebook.com/${graphVer}/${encodeURIComponent(phoneNumberId)}?fields=id,display_phone_number,verified_name,quality_rating&access_token=${encodeURIComponent(waToken)}`,
+          { method: 'GET', signal: AbortSignal.timeout(8000) }
+        );
+        const probeJson: any = await probeRes.json().catch(() => ({}));
+        if (probeRes.ok && probeJson?.id) {
+          const nowIso = new Date().toISOString();
+          const verifiedDisplay = String(probeJson.display_phone_number || PAANAGAM_WHATSAPP_CONFIG.displayNumber);
+          const verifiedName = String(probeJson.verified_name || 'Paanagam');
+          const quality = String(probeJson.quality_rating || 'GREEN');
+          if (waInt?.id) {
+            await patchDoc(
+              `restaurants/${ctx.restaurantId}/integrations/${waInt.id}`,
+              {
+                status: 'connected',
+                lastSyncAt: nowIso,
+                metadata: {
+                  ...(waInt.metadata || {}),
+                  phoneNumberId,
+                  displayPhoneNumber: verifiedDisplay,
+                  verifiedBusinessName: verifiedName,
+                  qualityRating: quality,
+                  hasVaultToken: true,
+                  lastVerifiedAt: nowIso,
+                  lastError: null,
+                },
+                updatedAt: nowIso,
+              },
+              ctx.idToken
+            ).catch(() => {});
+          }
+          return res.json({
+            provider,
+            ok: true,
+            state: 'CONNECTED',
+            message: `WhatsApp Cloud API verified live (${verifiedDisplay} · ${verifiedName}, Quality: ${quality}).`,
+          });
+        }
+        const errMsg = String(probeJson?.error?.message || `Graph API HTTP ${probeRes.status}`);
+        return res.json({
+          provider,
+          ok: false,
+          state: 'ACTION_REQUIRED',
+          message: `WhatsApp verification failed: ${errMsg}`,
+        });
+      }
+
+      if (provider === 'meta_facebook' || provider === 'meta_instagram') {
+        const [allInts, metaCred] = await Promise.all([
+          queryCollection<Record<string, any>>(
+            `restaurants/${ctx.restaurantId}`,
+            'integrations',
+            [],
+            ctx.idToken
+          ).catch(() => []),
+          getDoc<Record<string, any>>(`restaurants/${ctx.restaurantId}/credentials/meta`, ctx.idToken).catch(
+            () => null
+          ),
+        ]);
+        const fbInt = allInts.find((i) => i.provider === 'facebook') || null;
+        const igInt = allInts.find((i) => i.provider === 'instagram') || null;
+        let dec: Record<string, any> = {};
+        if (metaCred?.encryptedPayload && metaCred?.iv && metaCred?.authTag) {
+          try {
+            dec = decryptCredential<Record<string, any>>(metaCred.encryptedPayload, metaCred.iv, metaCred.authTag);
+          } catch {
+            dec = {};
+          }
+        }
+        const tokenToUse =
+          provider === 'meta_facebook'
+            ? String(dec.pageAccessToken || dec.accessToken || process.env.META_ACCESS_TOKEN || '').trim()
+            : String(dec.accessToken || dec.pageAccessToken || process.env.META_ACCESS_TOKEN || '').trim();
+        const targetId =
+          provider === 'meta_facebook'
+            ? String(fbInt?.metadata?.facebookPageId || fbInt?.metadata?.pageId || dec.pageId || '').trim()
+            : String(
+                igInt?.metadata?.instagramBusinessId ||
+                  igInt?.metadata?.instagramAccountId ||
+                  dec.instagramBusinessId ||
+                  ''
+              ).trim();
+
+        if (!tokenToUse || !targetId) {
+          return res.json({
+            provider,
+            ok: false,
+            state: 'DISCONNECTED',
+            message:
+              provider === 'meta_facebook'
+                ? 'Facebook Page ID or Meta OAuth token missing. Authorize in Connectivity → Meta.'
+                : 'Instagram Business Account ID or Meta OAuth token missing. Link IG Page in Connectivity → Meta.',
+          });
+        }
+        const fields = provider === 'meta_facebook' ? 'id,name,followers_count' : 'id,username,followers_count';
+        const probeRes = await fetch(
+          `https://graph.facebook.com/${NAMAKKAL_MARKET_META_CONFIG.graphApiVersion}/${encodeURIComponent(targetId)}?fields=${fields}&access_token=${encodeURIComponent(tokenToUse)}`,
+          { method: 'GET', signal: AbortSignal.timeout(8000) }
+        );
+        const probeJson: any = await probeRes.json().catch(() => ({}));
+        if (probeRes.ok && probeJson?.id) {
+          const nowIso = new Date().toISOString();
+          const targetInt = provider === 'meta_facebook' ? fbInt : igInt;
+          if (targetInt?.id) {
+            await patchDoc(
+              `restaurants/${ctx.restaurantId}/integrations/${targetInt.id}`,
+              {
+                status: 'connected',
+                lastSyncAt: nowIso,
+                metadata: {
+                  ...(targetInt.metadata || {}),
+                  lastVerifiedAt: nowIso,
+                  lastError: null,
+                },
+                updatedAt: nowIso,
+              },
+              ctx.idToken
+            ).catch(() => {});
+          }
+          return res.json({
+            provider,
+            ok: true,
+            state: 'CONNECTED',
+            message:
+              provider === 'meta_facebook'
+                ? `Facebook Page "${probeJson.name || targetId}" verified live (ID ${probeJson.id}).`
+                : `Instagram Business "${probeJson.username ? `@${probeJson.username}` : targetId}" verified live (ID ${probeJson.id}).`,
+          });
+        }
+        const errMsg = String(probeJson?.error?.message || `Graph API HTTP ${probeRes.status}`);
+        return res.json({
+          provider,
+          ok: false,
+          state: Number(probeJson?.error?.code) === 190 ? 'EXPIRED' : 'ACTION_REQUIRED',
+          message: `Meta verification failed: ${errMsg}`,
         });
       }
 

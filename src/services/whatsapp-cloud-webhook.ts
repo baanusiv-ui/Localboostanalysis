@@ -6,19 +6,25 @@ import { GoogleGenAI } from '@google/genai';
 import { getGeminiAnalystModelConfig } from './gemini-data-analyst.ts';
 import { executeAIRouterCompletion, shouldUseAIRouterForText } from './airouter-provider.ts';
 import {
-  DEFAULT_META_BUSINESS_ID,
   DEFAULT_WHATSAPP_API_VERSION,
   DEFAULT_WHATSAPP_BUSINESS_ACCOUNT_ID,
+  DEFAULT_WHATSAPP_BUSINESS_PORTFOLIO_ID,
   DEFAULT_WHATSAPP_DISPLAY_NUMBER,
   DEFAULT_WHATSAPP_PHONE_NUMBER_ID,
   enqueuePendingWebhookMessages,
+  isObsoleteWhatsappAssetId,
   normalizePhoneDigits,
   parseMetaWebhookPayload,
   redactWhatsappSecretString,
   resolveRuntimeWhatsappOwnerSession,
-  verifyMetaWebhookSignature,
+  verifyLocalboostWhatsappWebhookRequest,
   verifyWebhookChallenge,
 } from '../lib/whatsapp.ts';
+import {
+  resolveWhatsappGraphApiVersion,
+  resolveWhatsappPhoneId,
+  resolveWhatsappWabaId,
+} from '../config/metaWhatsappConfig.ts';
 import {
   processMetaWebhookPayload,
   recordExternalCloudOutboundReply,
@@ -100,26 +106,19 @@ export function clearProcessedWhatsAppCloudMessageIds(): void {
 export function getWhatsAppCloudConfig(
   env: Record<string, string | undefined> = process.env
 ): WhatsAppCloudConfig {
-  const rawApiVersion = String(env.WHATSAPP_API_VERSION || DEFAULT_WHATSAPP_API_VERSION).trim();
-  const apiVersion = SAFE_API_VERSION_RE.test(rawApiVersion)
-    ? rawApiVersion
-    : DEFAULT_WHATSAPP_API_VERSION;
-
-  const rawPhoneId = String(env.WHATSAPP_PHONE_NUMBER_ID || DEFAULT_WHATSAPP_PHONE_NUMBER_ID).trim();
-  const phoneNumberId = SAFE_PHONE_ID_RE.test(rawPhoneId)
-    ? rawPhoneId
-    : DEFAULT_WHATSAPP_PHONE_NUMBER_ID;
+  const apiVersion = resolveWhatsappGraphApiVersion(env);
+  const phoneNumberId = resolveWhatsappPhoneId(undefined, env);
 
   return {
     phoneNumberId,
-    businessAccountId: String(
-      env.WHATSAPP_BUSINESS_ACCOUNT_ID || env.WHATSAPP_WABA_ID || DEFAULT_WHATSAPP_BUSINESS_ACCOUNT_ID
+    businessAccountId: resolveWhatsappWabaId(undefined, env),
+    metaBusinessId: String(
+      env.WHATSAPP_BUSINESS_PORTFOLIO_ID || DEFAULT_WHATSAPP_BUSINESS_PORTFOLIO_ID
     ).trim(),
-    metaBusinessId: String(env.META_BUSINESS_ID || DEFAULT_META_BUSINESS_ID).trim(),
     displayNumber: String(env.WHATSAPP_DISPLAY_NUMBER || DEFAULT_WHATSAPP_DISPLAY_NUMBER).trim(),
     apiVersion,
     accessToken: String(env.WHATSAPP_ACCESS_TOKEN || '').trim(),
-    verifyToken: String(env.WHATSAPP_VERIFY_TOKEN || '').trim(),
+    verifyToken: String(env.WHATSAPP_WEBHOOK_VERIFY_TOKEN || env.WHATSAPP_VERIFY_TOKEN || '').trim(),
   };
 }
 
@@ -150,7 +149,7 @@ export function verifyWhatsAppCloudWebhookGet(params: {
     return {
       ok: false,
       status: 403,
-      body: 'Forbidden: WHATSAPP_VERIFY_TOKEN is not configured on the server.',
+      body: 'Forbidden: WHATSAPP_WEBHOOK_VERIFY_TOKEN is not configured on the server.',
     };
   }
 
@@ -206,7 +205,10 @@ export function extractWhatsAppCloudWebhookEvent(
 
   const cfg = getWhatsAppCloudConfig(env);
   const metaPhoneId = String(value.metadata?.phone_number_id || '').trim();
-  const phoneNumberId = SAFE_PHONE_ID_RE.test(metaPhoneId) ? metaPhoneId : cfg.phoneNumberId;
+  const phoneNumberId =
+    SAFE_PHONE_ID_RE.test(metaPhoneId) && !isObsoleteWhatsappAssetId(metaPhoneId)
+      ? metaPhoneId
+      : cfg.phoneNumberId;
   const senderName =
     typeof value.contacts?.[0]?.profile?.name === 'string'
       ? value.contacts[0].profile.name.trim().slice(0, 120) || null
@@ -533,7 +535,7 @@ function formatTemplateLabel(name: string): string {
 }
 
 /**
- * Probes Meta WhatsApp Business Cloud API v21.0 for live phone number health and approved templates.
+ * Probes Meta WhatsApp Business Cloud API (v27.0 default) for live phone number health and approved templates.
  * Note: Meta Cloud API does not expose a historical chat thread listing endpoint; live customer
  * chats arrive via webhook push events and are persisted to Firestore + local webhook store.
  */
@@ -552,14 +554,16 @@ export async function probeWhatsAppCloudAccountAndTemplates(params: {
     : DEFAULT_WHATSAPP_API_VERSION;
 
   const rawPhoneId = String(params.phoneNumberId || cfg.phoneNumberId).trim();
-  const phoneNumberId = SAFE_PHONE_ID_RE.test(rawPhoneId)
-    ? rawPhoneId
-    : DEFAULT_WHATSAPP_PHONE_NUMBER_ID;
+  const phoneNumberId =
+    SAFE_PHONE_ID_RE.test(rawPhoneId) && !isObsoleteWhatsappAssetId(rawPhoneId)
+      ? rawPhoneId
+      : DEFAULT_WHATSAPP_PHONE_NUMBER_ID;
 
   const rawWabaId = String(params.wabaId || cfg.businessAccountId).trim();
-  const wabaId = SAFE_PHONE_ID_RE.test(rawWabaId)
-    ? rawWabaId
-    : DEFAULT_WHATSAPP_BUSINESS_ACCOUNT_ID;
+  const wabaId =
+    SAFE_PHONE_ID_RE.test(rawWabaId) && !isObsoleteWhatsappAssetId(rawWabaId)
+      ? rawWabaId
+      : DEFAULT_WHATSAPP_BUSINESS_ACCOUNT_ID;
 
   const accessToken = String(params.accessToken ?? cfg.accessToken ?? '').trim();
 
@@ -683,14 +687,16 @@ export const handleWhatsAppCloudWebhookGet: RequestHandler = (req, res) => {
 
 export const handleWhatsAppCloudWebhookPost: RequestHandler = async (req, res) => {
   const rawBody: Buffer | undefined = (req as any).rawBody;
-  const sigResult = verifyMetaWebhookSignature({
+  const authResult = await verifyLocalboostWhatsappWebhookRequest({
     rawBody: rawBody ?? Buffer.from(JSON.stringify(req.body || {}), 'utf8'),
-    signatureHeader: req.headers['x-hub-signature-256'],
+    body: req.body,
+    headers: req.headers,
+    path: req.originalUrl ? req.originalUrl.split('?')[0] : '/webhook',
   });
-  if (!sigResult.valid) {
-    return res.status(401).json({
-      error: 'Invalid WhatsApp webhook signature.',
-      detail: sigResult.reason,
+  if (!authResult.valid) {
+    return res.status(authResult.statusCode).json({
+      error: 'Unauthorized WhatsApp webhook delivery.',
+      detail: authResult.reason,
     });
   }
 
@@ -725,7 +731,7 @@ export const handleWhatsAppCloudWebhookPost: RequestHandler = async (req, res) =
             rawPayload: payload,
             ownerUid: session.uid,
             idToken: session.token,
-            skipRemoteAi: Boolean(extracted.textMessage),
+            skipRemoteAi: Boolean(extracted.textMessage) || authResult.websiteAutoReplySent,
           }).catch((err) => {
             console.error('[WhatsApp Cloud Webhook] Inbox mirror error:', (err as any)?.message || err);
           });
@@ -734,8 +740,8 @@ export const handleWhatsAppCloudWebhookPost: RequestHandler = async (req, res) =
         }
       }
 
-      // 2. For text messages, route to Gemini & send reply via Meta Cloud API, then record outbound reply
-      if (extracted.isStatusOnly || !extracted.textMessage) {
+      // 2. Prevent duplicate auto-replies if Paanagam Website already answered the enquiry
+      if (extracted.isStatusOnly || !extracted.textMessage || authResult.websiteAutoReplySent) {
         return;
       }
 

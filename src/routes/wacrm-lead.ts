@@ -126,7 +126,7 @@ export function createUpstashRedisRateLimiterStore(
 }
 
 /**
- * Strict E.164 phone validator/normalizer (e.g., +919843677065).
+ * Strict E.164 phone validator/normalizer (e.g., +919488713616).
  * Accepts spaces, hyphens, or parentheses in input and normalizes to +<digits>.
  * Rejects numbers without a leading '+' country code or outside 8-15 digits.
  */
@@ -176,7 +176,7 @@ export function validateLeadPayload(
     return {
       ok: false,
       field: 'phone',
-      error: 'Please enter a valid WhatsApp phone number in international E.164 format (e.g. +919843677065).',
+      error: 'Please enter a valid WhatsApp phone number in international E.164 format (e.g. +919488713616).',
     };
   }
 

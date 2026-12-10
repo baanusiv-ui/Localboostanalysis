@@ -44,6 +44,8 @@ export interface PublicGoogleOAuthConfigStatus {
   backendApiUrl: string;
   oauthCallbackPath: string;
   redirectUri: string;
+  isProductionStableOrigin: boolean;
+  stableProductionRedirectUri: string | null;
   authorizedJavaScriptOrigins: string[];
   authorizedRedirectUris: string[];
   scopes: string[];
@@ -143,11 +145,58 @@ export function normalizeStrictOrigin(raw: string | undefined | null): string | 
   }
 }
 
+export function isRevisionSpecificCloudRunHost(hostname: string): boolean {
+  const host = String(hostname || '').trim().toLowerCase();
+  return host.endsWith('.run.app') && host.includes('---');
+}
+
+export function isDevOrPreviewOrigin(origin: string | null | undefined): boolean {
+  const normalized = normalizeStrictOrigin(origin);
+  if (!normalized) return false;
+  try {
+    const { hostname } = new URL(normalized);
+    const lower = hostname.toLowerCase();
+    return lower.startsWith('ais-dev-') || lower.startsWith('ais-pre-');
+  } catch {
+    return false;
+  }
+}
+
+export function isProductionStableOrigin(origin: string | null | undefined): boolean {
+  const normalized = normalizeStrictOrigin(origin);
+  if (!normalized) return false;
+  try {
+    const { hostname } = new URL(normalized);
+    if (isRevisionSpecificCloudRunHost(hostname)) return false;
+    if (isDevOrPreviewOrigin(normalized)) return false;
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function resolveStableProductionOrigin(): string | null {
+  const candidates = [
+    normalizeStrictOrigin(process.env.PRODUCTION_APP_URL),
+    normalizeStrictOrigin(process.env.CUSTOM_DOMAIN_URL),
+    normalizeStrictOrigin(process.env.APP_URL),
+  ];
+  for (const candidate of candidates) {
+    if (candidate && isProductionStableOrigin(candidate)) {
+      return candidate;
+    }
+  }
+  return null;
+}
+
 export function isTrustedHostedOrigin(origin: string | null | undefined): boolean {
   const normalized = normalizeStrictOrigin(origin);
   if (!normalized) return false;
   try {
     const { hostname } = new URL(normalized);
+    if (isRevisionSpecificCloudRunHost(hostname)) {
+      return false;
+    }
     return (
       hostname.endsWith('.run.app') ||
       hostname.endsWith('.web.app') ||
@@ -188,15 +237,33 @@ export function getConfiguredGoogleOAuthOrigins(requestOriginCandidate?: string 
 export function resolveActiveOAuthOrigin(requestOriginCandidate?: string | null): string {
   const allowedOrigins = getConfiguredGoogleOAuthOrigins(requestOriginCandidate);
   const normalizedCandidate = normalizeStrictOrigin(requestOriginCandidate);
+  const stableProdOrigin = resolveStableProductionOrigin();
+
+  if (
+    process.env.NODE_ENV === 'production' &&
+    stableProdOrigin &&
+    (!normalizedCandidate ||
+      !isProductionStableOrigin(normalizedCandidate) ||
+      isDevOrPreviewOrigin(normalizedCandidate))
+  ) {
+    return stableProdOrigin;
+  }
+
   if (
     normalizedCandidate &&
     (allowedOrigins.includes(normalizedCandidate) || isTrustedHostedOrigin(normalizedCandidate))
   ) {
     return normalizedCandidate;
   }
+  if (process.env.NODE_ENV === 'production' && stableProdOrigin) {
+    return stableProdOrigin;
+  }
   const envAppOrigin = normalizeStrictOrigin(process.env.APP_URL);
   if (envAppOrigin) {
     return envAppOrigin;
+  }
+  if (stableProdOrigin) {
+    return stableProdOrigin;
   }
   return VERIFIED_DEV_ORIGIN;
 }
@@ -266,6 +333,9 @@ export function getPublicGoogleOAuthConfigStatus(
   clientOverride?: GoogleOAuthClientOverride | null
 ): PublicGoogleOAuthConfigStatus {
   const cfg = getGoogleOAuthBackendConfig(originOrAppUrlOverride, clientOverride);
+  const stableOrigin =
+    resolveStableProductionOrigin() ||
+    (isProductionStableOrigin(cfg.activeOrigin) ? cfg.activeOrigin : null);
   return {
     configured: cfg.configured,
     hasClientId: cfg.hasClientId,
@@ -277,6 +347,8 @@ export function getPublicGoogleOAuthConfigStatus(
     backendApiUrl: cfg.activeOrigin,
     oauthCallbackPath: GOOGLE_OAUTH_CALLBACK_PATH,
     redirectUri: cfg.redirectUri,
+    isProductionStableOrigin: isProductionStableOrigin(cfg.activeOrigin),
+    stableProductionRedirectUri: stableOrigin ? `${stableOrigin}${GOOGLE_OAUTH_CALLBACK_PATH}` : null,
     authorizedJavaScriptOrigins: cfg.authorizedJavaScriptOrigins,
     authorizedRedirectUris: cfg.authorizedRedirectUris,
     scopes: [...GOOGLE_BUSINESS_SCOPES],

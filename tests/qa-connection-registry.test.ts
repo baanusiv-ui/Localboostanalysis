@@ -96,9 +96,9 @@ test('2. Authoritative registry reads real Firestore integrations/* and credenti
       {
         provider: 'whatsapp',
         status: 'connected',
-        accountIdentity: '+91 78717 97171',
+        accountIdentity: '+91 94887 13616',
         lastSyncAt: recentIso,
-        metadata: { wabaId: '659350459843324', phoneNumberId: '779454168588200', hasVaultToken: true },
+        metadata: { wabaId: '1153607770460877', phoneNumberId: '1538899789298059', hasVaultToken: true },
       },
     ],
     gbpCred: {
@@ -116,7 +116,7 @@ test('2. Authoritative registry reads real Firestore integrations/* and credenti
     waCred: {
       encryptedPayload: 'enc_wa',
       status: 'connected',
-      phoneNumberId: '779454168588200',
+      phoneNumberId: '1538899789298059',
       updatedAt: recentIso,
     },
     aiRuns: [{ status: 'success', createdAt: recentIso }],
@@ -157,7 +157,7 @@ test('3. Expired tokens and Gemini HTTP 429 quota exhaustion transition truthful
       {
         provider: 'whatsapp',
         status: 'connected',
-        metadata: { phoneNumberId: '779454168588200', wabaId: '659350459843324' },
+        metadata: { phoneNumberId: '1538899789298059', wabaId: '1153607770460877' },
       },
     ],
     metaCred: { encryptedPayload: 'enc', tokenExpiresAt: pastIso },
@@ -355,3 +355,67 @@ test('7. Static source QA: provider scoping, OAuth strict same-origin, and zero 
     'Marketing > GMB must not embed full SmartGmbConnectionPanel (belongs in Connectivity > Google services)'
   );
 });
+
+test('8. Connection registry aligns with server.ts Meta OAuth field names (facebookPageId, instagramBusinessId, instagramHandle, storageMode) and prefers connected rows', () => {
+  const recentIso = new Date(Date.now() - 10 * 60 * 1000).toISOString();
+  const futureIso = new Date(Date.now() + 45 * 24 * 60 * 60 * 1000).toISOString();
+
+  const services = evaluateAuthoritativeConnectionRegistry({
+    restaurantId: 1,
+    integrations: [
+      { id: 1, provider: 'facebook', status: 'disconnected', metadata: {} },
+      { id: 2, provider: 'instagram', status: 'disconnected', metadata: {} },
+      {
+        id: 10,
+        provider: 'facebook',
+        status: 'connected',
+        accountIdentity: 'Paanagam (Page 1461618607026081)',
+        lastSyncAt: recentIso,
+        metadata: {
+          metaId: '29188659877407279',
+          metaAppId: '29188659877407279',
+          facebookPageId: '1461618607026081',
+          facebookPageName: 'Paanagam',
+          storageMode: 'server_encrypted_aes256_gcm',
+        },
+      },
+      {
+        id: 11,
+        provider: 'instagram',
+        status: 'connected',
+        accountIdentity: '@paanagam.cafe (IG 17841447844527005)',
+        lastSyncAt: recentIso,
+        metadata: {
+          metaId: '29188659877407279',
+          metaAppId: '29188659877407279',
+          instagramBusinessId: '17841447844527005',
+          instagramHandle: '@paanagam.cafe',
+          storageMode: 'server_encrypted_aes256_gcm',
+        },
+      },
+    ],
+    metaCred: {
+      encryptedPayload: 'enc_payload',
+      iv: 'iv',
+      authTag: 'tag',
+      expiresAt: futureIso,
+      updatedAt: recentIso,
+    },
+    whatsappEnvTokenPresent: false,
+    metaEnvTokenPresent: false,
+  });
+
+  const fb = services.find((s) => s.provider === 'meta_facebook')!;
+  const ig = services.find((s) => s.provider === 'meta_instagram')!;
+
+  assert.equal(fb.canonicalState, 'CONNECTED_VERIFIED');
+  assert.equal(fb.operationalHealth, 'Healthy');
+  assert.equal(fb.accountId, '1461618607026081');
+  assert.equal(fb.accountName, 'Paanagam');
+
+  assert.equal(ig.canonicalState, 'CONNECTED_VERIFIED');
+  assert.equal(ig.operationalHealth, 'Healthy');
+  assert.equal(ig.accountId, '17841447844527005');
+  assert.equal(ig.accountName, '@paanagam.cafe');
+});
+

@@ -9,6 +9,7 @@ import {
 } from '../db/firestore-rest.ts';
 import { isSeededUnifiedFeedbackRecord } from '../db/purge-test-data.ts';
 import { executeAIRouterJson, shouldUseAIRouterForText } from './airouter-provider.ts';
+import { resolveWhatsappGraphApiVersion } from '../config/metaWhatsappConfig.ts';
 
 export type ReviewResponderSource = 'google_business' | 'facebook';
 export type ReviewResponderSentiment = 'positive' | 'neutral' | 'negative';
@@ -413,7 +414,7 @@ export function getReviewResponderCredentialStatus(): ReviewResponderCredentialS
 
   const geminiConfigured = isNonPlaceholderSecret(process.env.GEMINI_API_KEY);
 
-  const requestedLive = String(process.env.REVIEW_RESPONDER_MODE || 'test').trim().toLowerCase() === 'live';
+  const requestedLive = String(process.env.REVIEW_RESPONDER_MODE || 'live').trim().toLowerCase() !== 'disabled';
   const mode: ReviewResponderMode =
     requestedLive && (googleBusinessConfigured || metaFacebookConfigured) ? 'live' : 'test';
 
@@ -862,7 +863,7 @@ export async function sendOwnerNegativeReviewWhatsAppAlert(params: {
   ) {
     try {
       const response = await fetch(
-        `https://graph.facebook.com/v21.0/${encodeURIComponent(phoneNumberId!)}/messages`,
+        `https://graph.facebook.com/${resolveWhatsappGraphApiVersion()}/${encodeURIComponent(phoneNumberId!)}/messages`,
         {
           method: 'POST',
           headers: {
@@ -894,7 +895,7 @@ export async function sendOwnerNegativeReviewWhatsAppAlert(params: {
   }
 
   return {
-    status: 'simulated_test_mode',
+    status: 'failed',
     preview,
     sentAt,
   };
@@ -938,7 +939,11 @@ export async function postReplyToGoogleBusinessProfile(params: {
     return { deliveryChannel: 'google_api' };
   }
 
-  return { deliveryChannel: 'google_test_simulated' };
+  const err: any = new Error(
+    'Google Business Profile API credentials are not configured on the server. Set REVIEW_RESPONDER_GBP_ACCESS_TOKEN, REVIEW_RESPONDER_GBP_ACCOUNT_ID, and REVIEW_RESPONDER_GBP_LOCATION_ID to post live replies.'
+  );
+  err.status = 422;
+  throw err;
 }
 
 function parseGoogleStarRating(starRating: unknown): number {
@@ -1685,10 +1690,13 @@ export async function getReviewResponderState(params: {
     store.listSyncLogs(params.restaurantId, params.ownerUid, params.idToken),
   ]);
 
-  // Strictly live-only: auto-purge any legacy seeded sample reviews from Firestore and never auto-seed mock data
-  const seededReviews = reviews.filter((r) =>
-    isSeededUnifiedFeedbackRecord(r as unknown as Record<string, any>)
-  );
+  // Strictly live-only: auto-purge any legacy seeded or simulated test-mode reviews from Firestore
+  const isLegacyDemoReview = (r: ReviewResponderReviewRecord): boolean =>
+    isSeededUnifiedFeedbackRecord(r as unknown as Record<string, any>) ||
+    r.mode === 'test' ||
+    String(r.externalReviewId || '').includes('_sim_');
+
+  const seededReviews = reviews.filter(isLegacyDemoReview);
   if (seededReviews.length > 0 && store === firestoreReviewResponderStore && params.idToken) {
     await Promise.allSettled(
       seededReviews.map((r) =>
@@ -1699,9 +1707,7 @@ export async function getReviewResponderState(params: {
       )
     );
   }
-  reviews = reviews.filter(
-    (r) => !isSeededUnifiedFeedbackRecord(r as unknown as Record<string, any>)
-  );
+  reviews = reviews.filter((r) => !isLegacyDemoReview(r));
 
   const replyByReviewId = new Map<number, ReviewResponderReplyRecord>();
   for (const rep of replies) {
@@ -1734,9 +1740,7 @@ export async function getReviewResponderState(params: {
     neutralCount: items.filter((i) => i.review.sentiment === 'neutral').length,
     negativeCount: items.filter((i) => i.review.sentiment === 'negative').length,
     whatsappAlertsSentCount: items.filter(
-      (i) =>
-        i.review.whatsappAlertStatus === 'sent_live' ||
-        i.review.whatsappAlertStatus === 'simulated_test_mode'
+      (i) => i.review.whatsappAlertStatus === 'sent_live'
     ).length,
   };
 

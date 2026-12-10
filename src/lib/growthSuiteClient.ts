@@ -16,7 +16,7 @@ declare global {
             userID?: string;
           } | null;
         }) => void,
-        options?: { scope?: string; auth_type?: string }
+        options?: { scope?: string; auth_type?: string; config_id?: string }
       ) => void;
     };
     fbAsyncInit?: () => void;
@@ -44,9 +44,14 @@ declare global {
 
 export interface GrowthSuiteAppConfig {
   metaAppId: string;
+  metaConfigId: string;
+  metaBusinessId: string;
+  whatsappMetaAppId: string;
+  whatsappBusinessPortfolioId: string;
   whatsappWabaId: string;
   whatsappPhoneNumberId: string;
   whatsappPrimaryId: string;
+  whatsappGraphApiVersion: string;
   appOrigin: string;
   googleClientId: string;
 }
@@ -144,27 +149,49 @@ export const GROWTH_SUITE_APP_CONFIG_KEY = 'paanagam_meta_gmb_app_config_v1';
 export const GROWTH_SUITE_SCHEDULE_KEY = 'paanagam_growth_suite_scheduled_posts_v1';
 export const GROWTH_SUITE_RECEIPTS_KEY = 'paanagam_whatsapp_sent_receipts_v1';
 
-export const META_APP_ID = '29188659877407279';
-export const WHATSAPP_WABA_ID = '659350459843324';
-export const WHATSAPP_PHONE_NUMBER_ID = '779454168588200';
+const envMetaAppId =
+  typeof import.meta !== 'undefined' && (import.meta as any).env?.VITE_META_APP_ID
+    ? String((import.meta as any).env.VITE_META_APP_ID).trim()
+    : '';
+export const META_APP_ID = envMetaAppId || '29188659877407279';
+export const META_CONFIG_ID = '1445505124333564';
+export const META_BUSINESS_ID = '5650861795028175';
+
+export const WHATSAPP_META_APP_ID = '2778182889262054';
+export const WHATSAPP_BUSINESS_PORTFOLIO_ID = '1220162205109484';
+export const WHATSAPP_WABA_ID = '1153607770460877';
+export const WHATSAPP_PHONE_NUMBER_ID = '1538899789298059';
 export const WHATSAPP_PRIMARY_ID = WHATSAPP_WABA_ID;
+export const WHATSAPP_DISPLAY_PHONE_NUMBER = '+91 94887 13616';
+export const WHATSAPP_GRAPH_API_VERSION = 'v27.0';
+
 export const APP_ORIGIN =
-  'https://ais-dev-ihd6pkddqql65h2x3pjctx-623918699835.asia-northeast1.run.app';
+  typeof window !== 'undefined' && window.location?.origin
+    ? window.location.origin
+    : '';
 export const WHATSAPP_DEV_CONSOLE_URL =
-  'https://developers.facebook.com/apps/29188659877407279/whatsapp-business/wa-dev-console/';
+  'https://developers.facebook.com/apps/2778182889262054/whatsapp-business/wa-dev-console/';
 export const GOOGLE_CLIENT_ID =
+  (typeof import.meta !== 'undefined' &&
+    (import.meta as any).env?.VITE_GOOGLE_CLIENT_ID &&
+    String((import.meta as any).env.VITE_GOOGLE_CLIENT_ID).trim()) ||
   '316335710412-5gok8aj36uca0g106smka2g7kiu9f9m9.apps.googleusercontent.com';
 
 export const META_OAUTH_SCOPES =
-  'pages_show_list,pages_read_engagement,pages_manage_engagement,read_insights,instagram_basic,instagram_manage_insights,instagram_manage_comments,pages_manage_posts,instagram_content_publish';
+  'pages_show_list,pages_read_engagement,pages_manage_engagement,read_insights,instagram_basic,instagram_manage_insights,instagram_manage_comments,pages_manage_posts,instagram_content_publish,ads_read,business_management';
 export const GMB_OAUTH_SCOPE = 'https://www.googleapis.com/auth/business.manage';
 
 export function getEnvDefaultAppConfig(): GrowthSuiteAppConfig {
   return {
     metaAppId: META_APP_ID,
+    metaConfigId: META_CONFIG_ID,
+    metaBusinessId: META_BUSINESS_ID,
+    whatsappMetaAppId: WHATSAPP_META_APP_ID,
+    whatsappBusinessPortfolioId: WHATSAPP_BUSINESS_PORTFOLIO_ID,
     whatsappWabaId: WHATSAPP_WABA_ID,
     whatsappPhoneNumberId: WHATSAPP_PHONE_NUMBER_ID,
     whatsappPrimaryId: WHATSAPP_WABA_ID,
+    whatsappGraphApiVersion: WHATSAPP_GRAPH_API_VERSION,
     appOrigin: APP_ORIGIN,
     googleClientId: GOOGLE_CLIENT_ID,
   };
@@ -226,8 +253,8 @@ export const DEFAULT_GROWTH_SUITE_CREDS: GrowthSuiteCredentials = {
   whatsappPrimaryId: WHATSAPP_WABA_ID,
   whatsappAccessToken: '',
   whatsappPhoneNumberId: WHATSAPP_PHONE_NUMBER_ID,
-  whatsappDisplayPhoneNumber: '+91 78717 97171',
-  whatsappVerifiedName: 'Paanagam — The Karupatti Coffee',
+  whatsappDisplayPhoneNumber: WHATSAPP_DISPLAY_PHONE_NUMBER,
+  whatsappVerifiedName: 'Paanagam Messaging',
   whatsappConnected: false,
   googleAccessToken: '',
   googleAccountId: '',
@@ -453,7 +480,7 @@ export async function loginWithFacebookSdk(metaAppId: string): Promise<{
         }
         resolve({ ok: true, userAccessToken: token, errorAlert: null });
       },
-      { scope: META_OAUTH_SCOPES }
+      { scope: META_OAUTH_SCOPES, config_id: META_CONFIG_ID }
     );
   });
 }
@@ -943,7 +970,7 @@ export async function verifyGoogleLocation(
   };
 }
 
-// 1C. Pre-Configured WhatsApp Cloud API (Locked WABA 659350459843324 & Phone ID 779454168588200) & Receipt Sender
+// 1C. Pre-Configured WhatsApp Cloud API (Paanagam Messaging App 2778182889262054, WABA 1153607770460877 & Phone ID 1538899789298059)
 export async function verifyAndResolveWhatsAppPrimaryId(
   accessToken: string,
   fetchImpl: FetchLike = fetch
@@ -967,18 +994,18 @@ export async function verifyAndResolveWhatsAppPrimaryId(
       displayPhoneNumber: '',
       verifiedName: '',
       phones: [],
-      errorAlert: 'Paste your WhatsApp Access Token first to verify Phone Number ID 779454168588200.',
+      errorAlert: `Paste your WhatsApp Access Token first to verify Phone Number ID ${WHATSAPP_PHONE_NUMBER_ID}.`,
     };
   }
 
-  const phoneUrl = `https://graph.facebook.com/v21.0/${WHATSAPP_PHONE_NUMBER_ID}?fields=id,display_phone_number,verified_name&access_token=${encodeURIComponent(
+  const phoneUrl = `https://graph.facebook.com/${WHATSAPP_GRAPH_API_VERSION}/${WHATSAPP_PHONE_NUMBER_ID}?fields=id,display_phone_number,verified_name&access_token=${encodeURIComponent(
     token
   )}`;
   let res = await fetchImpl(phoneUrl, { method: 'GET' });
   let { json, rawText } = await parseResponseSafe(res);
 
   if (!res.ok) {
-    const wabaUrl = `https://graph.facebook.com/v21.0/${WHATSAPP_WABA_ID}?fields=id,name,phone_numbers{id,display_phone_number,verified_name}&access_token=${encodeURIComponent(
+    const wabaUrl = `https://graph.facebook.com/${WHATSAPP_GRAPH_API_VERSION}/${WHATSAPP_WABA_ID}?fields=id,name,phone_numbers{id,display_phone_number,verified_name}&access_token=${encodeURIComponent(
       token
     )}`;
     const fallbackRes = await fetchImpl(wabaUrl, { method: 'GET' });
@@ -1013,8 +1040,8 @@ export async function verifyAndResolveWhatsAppPrimaryId(
     .filter((p: any) => p?.id)
     .map((p: any) => ({
       id: String(p.id),
-      displayPhoneNumber: String(p.display_phone_number || '+91 78717 97171'),
-      verifiedName: String(p.verified_name || json?.verified_name || json?.name || 'Paanagam'),
+      displayPhoneNumber: String(p.display_phone_number || WHATSAPP_DISPLAY_PHONE_NUMBER),
+      verifiedName: String(p.verified_name || json?.verified_name || json?.name || 'Paanagam Messaging'),
     }));
 
   const matchedPhone =
@@ -1023,10 +1050,10 @@ export async function verifyAndResolveWhatsAppPrimaryId(
     matchedPhone?.id || json?.id || WHATSAPP_PHONE_NUMBER_ID
   ).trim();
   const resolvedDisplayPhone = String(
-    matchedPhone?.displayPhoneNumber || json?.display_phone_number || '+91 78717 97171'
+    matchedPhone?.displayPhoneNumber || json?.display_phone_number || WHATSAPP_DISPLAY_PHONE_NUMBER
   ).trim();
   const resolvedVerifiedName = String(
-    matchedPhone?.verifiedName || json?.verified_name || json?.name || 'Paanagam — The Karupatti Coffee'
+    matchedPhone?.verifiedName || json?.verified_name || json?.name || 'Paanagam Messaging'
   ).trim();
 
   if (phones.length === 0) {
@@ -1064,8 +1091,8 @@ export function bindWhatsAppToCredentials(
     whatsappPrimaryId: WHATSAPP_WABA_ID,
     whatsappAccessToken: params.accessToken.trim(),
     whatsappPhoneNumberId: (params.phoneNumberId || WHATSAPP_PHONE_NUMBER_ID).trim(),
-    whatsappDisplayPhoneNumber: (params.displayPhoneNumber || '+91 78717 97171').trim(),
-    whatsappVerifiedName: (params.verifiedName || 'Paanagam — The Karupatti Coffee').trim(),
+    whatsappDisplayPhoneNumber: (params.displayPhoneNumber || WHATSAPP_DISPLAY_PHONE_NUMBER).trim(),
+    whatsappVerifiedName: (params.verifiedName || 'Paanagam Messaging').trim(),
     whatsappConnected: Boolean(params.accessToken.trim()),
     lastVerifiedAt: new Date().toISOString(),
   };
@@ -1080,8 +1107,8 @@ export function disconnectWhatsAppFromCredentials(
     whatsappPrimaryId: WHATSAPP_WABA_ID,
     whatsappAccessToken: '',
     whatsappPhoneNumberId: WHATSAPP_PHONE_NUMBER_ID,
-    whatsappDisplayPhoneNumber: '+91 78717 97171',
-    whatsappVerifiedName: 'Paanagam — The Karupatti Coffee',
+    whatsappDisplayPhoneNumber: WHATSAPP_DISPLAY_PHONE_NUMBER,
+    whatsappVerifiedName: 'Paanagam Messaging',
     whatsappConnected: false,
   };
 }
@@ -1215,7 +1242,7 @@ export async function sendWhatsAppReceiptDirect(
   }
 
   const res = await fetchImpl(
-    `https://graph.facebook.com/v21.0/${encodeURIComponent(phoneId)}/messages`,
+    `https://graph.facebook.com/${WHATSAPP_GRAPH_API_VERSION}/${encodeURIComponent(phoneId)}/messages`,
     {
       method: 'POST',
       headers: {

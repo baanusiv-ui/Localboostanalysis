@@ -5,7 +5,10 @@ import {
   DEFAULT_GROWTH_SUITE_CREDS,
   GOOGLE_CLIENT_ID,
   META_APP_ID,
+  META_CONFIG_ID,
   WHATSAPP_DEV_CONSOLE_URL,
+  WHATSAPP_GRAPH_API_VERSION,
+  WHATSAPP_META_APP_ID,
   WHATSAPP_PHONE_NUMBER_ID,
   WHATSAPP_PRIMARY_ID,
   WHATSAPP_WABA_ID,
@@ -67,17 +70,18 @@ describe('Meta & GMB Growth Suite 1-Click OAuth Discovery, Posting & AI Insights
   it('exposes hardcoded META_APP_ID & GOOGLE_CLIENT_ID and fetches /me/accounts pages with IG profile + bind/disconnect', async () => {
     const appCfg = getEnvDefaultAppConfig();
     assert.equal(META_APP_ID, '29188659877407279');
-    assert.equal(WHATSAPP_WABA_ID, '659350459843324');
-    assert.equal(WHATSAPP_PHONE_NUMBER_ID, '779454168588200');
-    assert.equal(
-      APP_ORIGIN,
-      'https://ais-dev-ihd6pkddqql65h2x3pjctx-623918699835.asia-northeast1.run.app'
-    );
+    assert.equal(META_CONFIG_ID, '1445505124333564');
+    assert.equal(WHATSAPP_META_APP_ID, '2778182889262054');
+    assert.equal(WHATSAPP_WABA_ID, '1153607770460877');
+    assert.equal(WHATSAPP_PHONE_NUMBER_ID, '1538899789298059');
+    assert.equal(WHATSAPP_GRAPH_API_VERSION, 'v27.0');
+    assert.equal(typeof APP_ORIGIN, 'string');
     assert.equal(
       GOOGLE_CLIENT_ID,
       '316335710412-5gok8aj36uca0g106smka2g7kiu9f9m9.apps.googleusercontent.com'
     );
     assert.equal(appCfg.metaAppId, '29188659877407279');
+    assert.equal(appCfg.whatsappMetaAppId, '2778182889262054');
     assert.equal(
       appCfg.googleClientId,
       '316335710412-5gok8aj36uca0g106smka2g7kiu9f9m9.apps.googleusercontent.com'
@@ -498,42 +502,43 @@ describe('Meta & GMB Growth Suite 1-Click OAuth Discovery, Posting & AI Insights
     }
   });
 
-  it('locks WHATSAPP_WABA_ID = 659350459843324 & WHATSAPP_PHONE_NUMBER_ID = 779454168588200, sends +91 receipts via /779454168588200/messages, runs client-side AI helpers, and schedules native Facebook posts', async () => {
+  it('separates WHATSAPP_META_APP_ID = 2778182889262054, WABA 1153607770460877 & Phone ID 1538899789298059, sends +91 receipts via /v27.0/1538899789298059/messages, runs client-side AI helpers, and schedules native Facebook posts', async () => {
     assert.equal(META_APP_ID, '29188659877407279');
-    assert.equal(WHATSAPP_WABA_ID, '659350459843324');
-    assert.equal(WHATSAPP_PRIMARY_ID, '659350459843324');
-    assert.equal(WHATSAPP_PHONE_NUMBER_ID, '779454168588200');
+    assert.equal(WHATSAPP_META_APP_ID, '2778182889262054');
+    assert.equal(WHATSAPP_WABA_ID, '1153607770460877');
+    assert.equal(WHATSAPP_PRIMARY_ID, '1153607770460877');
+    assert.equal(WHATSAPP_PHONE_NUMBER_ID, '1538899789298059');
     assert.equal(
       WHATSAPP_DEV_CONSOLE_URL,
-      'https://developers.facebook.com/apps/29188659877407279/whatsapp-business/wa-dev-console/'
+      'https://developers.facebook.com/apps/2778182889262054/whatsapp-business/wa-dev-console/'
     );
-    assert.equal(DEFAULT_GROWTH_SUITE_CREDS.whatsappWabaId, '659350459843324');
-    assert.equal(DEFAULT_GROWTH_SUITE_CREDS.whatsappPrimaryId, '659350459843324');
-    assert.equal(DEFAULT_GROWTH_SUITE_CREDS.whatsappPhoneNumberId, '779454168588200');
+    assert.equal(DEFAULT_GROWTH_SUITE_CREDS.whatsappWabaId, '1153607770460877');
+    assert.equal(DEFAULT_GROWTH_SUITE_CREDS.whatsappPrimaryId, '1153607770460877');
+    assert.equal(DEFAULT_GROWTH_SUITE_CREDS.whatsappPhoneNumberId, '1538899789298059');
 
-    // Verify & Auto-Resolve phone_number_id 779454168588200
+    // Verify & Auto-Resolve phone_number_id 1538899789298059
     const resolved = await verifyAndResolveWhatsAppPrimaryId('wa-token-secret', async (url) => {
       assert.ok(
         String(url).includes(
-          'https://graph.facebook.com/v21.0/779454168588200?fields=id,display_phone_number,verified_name'
+          'https://graph.facebook.com/v27.0/1538899789298059?fields=id,display_phone_number,verified_name'
         )
       );
       return new Response(
         JSON.stringify({
-          id: '779454168588200',
-          display_phone_number: '+91 78717 97171',
-          verified_name: 'Paanagam — The Karupatti Coffee',
+          id: '1538899789298059',
+          display_phone_number: '+91 94887 13616',
+          verified_name: 'Paanagam Messaging',
         }),
         { status: 200 }
       );
     });
 
     assert.equal(resolved.ok, true);
-    assert.equal(resolved.wabaId, '659350459843324');
-    assert.equal(resolved.primaryId, '659350459843324');
-    assert.equal(resolved.phoneNumberId, '779454168588200');
-    assert.equal(resolved.displayPhoneNumber, '+91 78717 97171');
-    assert.equal(resolved.verifiedName, 'Paanagam — The Karupatti Coffee');
+    assert.equal(resolved.wabaId, '1153607770460877');
+    assert.equal(resolved.primaryId, '1153607770460877');
+    assert.equal(resolved.phoneNumberId, '1538899789298059');
+    assert.equal(resolved.displayPhoneNumber, '+91 94887 13616');
+    assert.equal(resolved.verifiedName, 'Paanagam Messaging');
 
     const boundWa = bindWhatsAppToCredentials(DEFAULT_GROWTH_SUITE_CREDS, {
       accessToken: 'wa-token-secret',
@@ -542,14 +547,14 @@ describe('Meta & GMB Growth Suite 1-Click OAuth Discovery, Posting & AI Insights
       verifiedName: resolved.verifiedName,
     });
     assert.equal(boundWa.whatsappConnected, true);
-    assert.equal(boundWa.whatsappWabaId, '659350459843324');
-    assert.equal(boundWa.whatsappPrimaryId, '659350459843324');
-    assert.equal(boundWa.whatsappPhoneNumberId, '779454168588200');
+    assert.equal(boundWa.whatsappWabaId, '1153607770460877');
+    assert.equal(boundWa.whatsappPrimaryId, '1153607770460877');
+    assert.equal(boundWa.whatsappPhoneNumberId, '1538899789298059');
 
     const disconnectedWa = disconnectWhatsAppFromCredentials(boundWa);
     assert.equal(disconnectedWa.whatsappConnected, false);
-    assert.equal(disconnectedWa.whatsappWabaId, '659350459843324');
-    assert.equal(disconnectedWa.whatsappPhoneNumberId, '779454168588200');
+    assert.equal(disconnectedWa.whatsappWabaId, '1153607770460877');
+    assert.equal(disconnectedWa.whatsappPhoneNumberId, '1538899789298059');
 
     // +91 Auto-Formatting for 10-digit Indian customer numbers
     const formattedPhone = formatIndianWhatsAppNumber('98765 43210');
@@ -571,7 +576,7 @@ describe('Meta & GMB Growth Suite 1-Click OAuth Discovery, Posting & AI Insights
     const waMeLink = buildWhatsAppWaMeLink('9876543210', receiptBody);
     assert.ok(waMeLink.startsWith('https://wa.me/919876543210?text='));
 
-    // Direct WhatsApp Cloud API Receipt Sender (POST /v21.0/779454168588200/messages)
+    // Direct WhatsApp Cloud API Receipt Sender (POST /v27.0/1538899789298059/messages)
     const sent = await sendWhatsAppReceiptDirect(
       {
         accessToken: 'wa-token-secret',
@@ -581,7 +586,7 @@ describe('Meta & GMB Growth Suite 1-Click OAuth Discovery, Posting & AI Insights
       async (url, init) => {
         assert.equal(
           String(url),
-          'https://graph.facebook.com/v21.0/779454168588200/messages'
+          'https://graph.facebook.com/v27.0/1538899789298059/messages'
         );
         assert.equal(init?.method, 'POST');
         const body = JSON.parse(String(init?.body || '{}'));

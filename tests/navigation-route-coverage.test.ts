@@ -17,38 +17,42 @@ function runNavigationRouteCoverageTests() {
   const appSource = fs.readFileSync(path.resolve(process.cwd(), 'src/App.tsx'), 'utf-8');
 
   // 1. Verify active 10-section PBOS structure (with POS, FIFO Inventory, Recipes/SOP, Staff & Ops, Facilities removed)
-  assert.equal(NAV_SECTIONS.length, 10, 'NAV_SECTIONS must contain 10 active PBOS internal sections');
+  assert.equal(NAV_SECTIONS.length, 12, 'NAV_SECTIONS must contain 12 active Intelligence & Growth sections');
   assert.deepEqual(
     NAV_SECTIONS.map((s) => s.id),
     [
       'executive_dashboard',
-      'orders',
-      'finance',
+      'business_intelligence',
+      'sales_intelligence',
       'website_management',
       'customers_loyalty',
       'marketing',
-      'whatsapp_communications',
+      'competitor_intelligence',
+      'ai_advisor',
       'seo_geo',
       'automations',
+      'reports_alerts',
       'settings',
     ],
-    'NAV_SECTIONS must match the active PBOS hierarchy'
+    'NAV_SECTIONS must match the active Intelligence & Growth hierarchy'
   );
   assert.deepEqual(
     NAV_SECTIONS.map((s) => s.label),
     [
       'Executive Dashboard',
-      'Orders',
-      'Finance',
+      'Business Intelligence',
+      'Sales Intelligence',
       'Website Management',
-      'Customers and Loyalty',
-      'Marketing',
-      'WhatsApp and Communications',
-      'Digital Growth',
-      'Automations',
-      'Settings',
+      'Customers & Loyalty',
+      'Marketing Intelligence',
+      'Competitor Intelligence',
+      'AI Business Advisor',
+      'Digital Growth Intelligence',
+      'Automation Centre',
+      'Reports & Alerts',
+      'Settings & Connections',
     ],
-    'NAV_SECTIONS labels must match active PBOS specification'
+    'NAV_SECTIONS labels must match active Intelligence & Growth specification'
   );
 
   for (const removedId of [
@@ -144,16 +148,16 @@ function runNavigationRouteCoverageTests() {
     ['overview', 'priority_alerts', 'executive_dashboard:priority_alerts'],
     ['ecosystem', 'registry', 'automations:active_workflows'],
     ['ecosystem', 'device_sync', 'executive_dashboard:connection_health'],
-    ['ecosystem', 'pos', 'finance:financial_economics'],
+    ['ecosystem', 'pos', 'business_intelligence:data_intelligence'],
     ['ecosystem', 'website', 'website_management:storefront_manager'],
     ['ecosystem', 'sop', 'executive_dashboard:business_summary'],
     ['business_analysis', 'data_intelligence', 'executive_dashboard:data_intelligence'],
-    ['business_analysis', 'financial_economics', 'finance:financial_economics'],
+    ['business_analysis', 'financial_economics', 'business_intelligence:data_intelligence'],
     ['business_analysis', 'menu_engineering', 'executive_dashboard:data_intelligence'],
     ['business_analysis', 'new_menu_lab', 'executive_dashboard:data_intelligence'],
-    ['communication', 'whatsapp_inbox', 'whatsapp_communications:whatsapp_inbox'],
-    ['communication', 'receipts', 'whatsapp_communications:receipts'],
-    ['communication', 'whatsapp_setup', 'whatsapp_communications:whatsapp_setup'],
+    ['communication', 'whatsapp_inbox', 'executive_dashboard:business_summary'],
+    ['communication', 'receipts', 'executive_dashboard:business_summary'],
+    ['communication', 'whatsapp_setup', 'executive_dashboard:business_summary'],
     ['local_visibility', 'gbp', 'seo_geo:gbp'],
     ['local_visibility', 'seo', 'seo_geo:seo'],
     ['local_visibility', 'geo', 'seo_geo:geo'],
@@ -162,17 +166,17 @@ function runNavigationRouteCoverageTests() {
     ['marketing', 'seo', 'seo_geo:seo'],
     ['marketing', 'gmb', 'seo_geo:gbp'],
     ['marketing', 'meta', 'marketing:meta_social'],
-    ['marketing', 'whatsapp_marketing', 'whatsapp_communications:whatsapp_inbox'],
+    ['marketing', 'whatsapp_marketing', 'executive_dashboard:business_summary'],
     ['marketing', 'loyalty_crm', 'customers_loyalty:crm'],
-    ['analysis', 'financial_economics', 'finance:financial_economics'],
+    ['analysis', 'financial_economics', 'business_intelligence:data_intelligence'],
     ['connectivity', 'ecosystem', 'automations:active_workflows'],
     ['settings', 'profile', 'settings:business_profile'],
     ['settings', 'backups', 'settings:backup_and_restore'],
     ['settings', 'project_connections', 'settings:firebase_migration'],
-    ['finance', 'accounting_ledger', 'finance:financial_economics'],
-    ['finance', 'daily_expenses', 'finance:financial_economics'],
-    ['finance', 'capital_assets', 'finance:financial_economics'],
-    ['finance', 'bank_reconciliation', 'finance:financial_economics'],
+    ['finance', 'accounting_ledger', 'business_intelligence:data_intelligence'],
+    ['finance', 'daily_expenses', 'business_intelligence:data_intelligence'],
+    ['finance', 'capital_assets', 'business_intelligence:data_intelligence'],
+    ['finance', 'bank_reconciliation', 'business_intelligence:data_intelligence'],
     ['unknown_section', 'unknown_subtab', 'executive_dashboard:business_summary'],
   ];
 
