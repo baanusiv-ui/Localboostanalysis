@@ -230,7 +230,6 @@ export function registerRuntimeWhatsappOwnerSession(params: {
   };
   runtimeOwnerSessionsByRestaurant.set(params.restaurantId, session);
   runtimeOwnerSessionsByPhone.set(effectivePhoneId, session);
-  runtimeOwnerSessionsByPhone.set(DEFAULT_WHATSAPP_PHONE_NUMBER_ID, session);
 }
 
 export function resolveRuntimeWhatsappOwnerSession(params: {
@@ -245,41 +244,17 @@ export function resolveRuntimeWhatsappOwnerSession(params: {
     return null;
   }
 
-  if (params.explicitRestaurantId && params.explicitRestaurantId > 0) {
-    const byRest = runtimeOwnerSessionsByRestaurant.get(params.explicitRestaurantId);
-    if (byRest && now - byRest.updatedAtMs < MAX_SESSION_AGE_MS) {
-      return byRest;
-    }
+  const restaurantId = params.explicitRestaurantId;
+  if (restaurantId != null && (!Number.isSafeInteger(restaurantId) || restaurantId <= 0)) return null;
+  const session = restaurantId != null
+    ? runtimeOwnerSessionsByRestaurant.get(restaurantId)
+    : runtimeOwnerSessionsByPhone.get(phoneId);
+  if (!session || now - session.updatedAtMs >= MAX_SESSION_AGE_MS) return null;
+  if (runtimeOwnerSessionsByRestaurant.get(session.restaurantId) !== session) return null;
+  if (phoneId && (session.phoneNumberId !== phoneId || runtimePhoneToRestaurant.get(phoneId) !== session.restaurantId)) {
+    return null;
   }
-
-  if (phoneId) {
-    const byPhone = runtimeOwnerSessionsByPhone.get(phoneId);
-    if (byPhone && now - byPhone.updatedAtMs < MAX_SESSION_AGE_MS) {
-      return byPhone;
-    }
-    const mappedRestId = runtimePhoneToRestaurant.get(phoneId);
-    if (mappedRestId) {
-      const byMapped = runtimeOwnerSessionsByRestaurant.get(mappedRestId);
-      if (byMapped && now - byMapped.updatedAtMs < MAX_SESSION_AGE_MS) {
-        return byMapped;
-      }
-    }
-  }
-
-  // Fallback for default configured Phone Number ID 1353107624562971 or single active tenant
-  if (!phoneId || phoneId === DEFAULT_WHATSAPP_PHONE_NUMBER_ID) {
-    const byDefaultPhone = runtimeOwnerSessionsByPhone.get(DEFAULT_WHATSAPP_PHONE_NUMBER_ID);
-    if (byDefaultPhone && now - byDefaultPhone.updatedAtMs < MAX_SESSION_AGE_MS) {
-      return byDefaultPhone;
-    }
-    for (const session of runtimeOwnerSessionsByRestaurant.values()) {
-      if (now - session.updatedAtMs < MAX_SESSION_AGE_MS) {
-        return session;
-      }
-    }
-  }
-
-  return null;
+  return session;
 }
 
 export function resolveExpectedWebhookTokens(envToken?: string): string[] {
