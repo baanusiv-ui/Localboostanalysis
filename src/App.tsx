@@ -382,8 +382,13 @@ function AuthenticatedApp() {
     typeof navigator !== 'undefined' &&
     /mac|iphone|ipad|ipod/i.test(navigator.platform || navigator.userAgent || '');
 
+  const role: WorkspaceRole = me?.user?.role || 'customer';
+  const canOpenSection = useCallback((section: MainSectionId) =>
+    NAV_SECTIONS.some((entry) => entry.id === section) && canAccessPbosSection(role, section), [role]);
+
   const navigateTo = useCallback((section: MainSectionId | string, subTab?: string) => {
     const resolved = resolveNavigationTarget(section, subTab);
+    if (!canOpenSection(resolved.section)) return;
 
     setRoute((prev) => {
       if (prev.section === resolved.section && prev.subTab === resolved.subTab) return prev;
@@ -400,16 +405,16 @@ function AuthenticatedApp() {
       }
     }
     setMobileMenuOpen(false);
-  }, []);
+  }, [canOpenSection]);
 
   const handleGoBack = useCallback(() => {
     setHistoryStack((prev) => {
       if (prev.length === 0) return prev;
       const last = prev[prev.length - 1];
-      setRoute(last);
+      if (canOpenSection(last.section)) setRoute(last);
       return prev.slice(0, -1);
     });
-  }, []);
+  }, [canOpenSection]);
 
   // Authoritative compatibility bridge for module callbacks, dashboard shortcuts & Command Palette
   const handleLegacyOrPaletteNavigate = useCallback(
@@ -420,10 +425,11 @@ function AuthenticatedApp() {
     [navigateTo]
   );
 
-  // Command palette items across all 5 permanent Paanagam Intelligence sections (26 sub-tabs)
+  // Command palette exposes only authorized Intelligence routes.
   const paletteItems = useMemo<CommandPaletteModuleItem[]>(() => {
     const items: CommandPaletteModuleItem[] = [];
     for (const sec of NAV_SECTIONS) {
+      if (!canOpenSection(sec.id)) continue;
       for (const sub of sec.subTabs) {
         items.push({
           id: `${sec.id}:${sub.id}`,
@@ -440,7 +446,7 @@ function AuthenticatedApp() {
       }
     }
     return items;
-  }, []);
+  }, [canOpenSection]);
 
   useEffect(() => {
     if (!firebaseUser) {
@@ -638,7 +644,6 @@ function AuthenticatedApp() {
     return <AuthGate errorMessage={authError} />;
   }
 
-  const role: WorkspaceRole = me?.user?.role || 'customer';
   const workspaceMode = resolveDefaultWorkspaceForRole(role);
   const visibleSections =
     workspaceMode === 'intelligence'
@@ -803,6 +808,9 @@ function AuthenticatedApp() {
 
   const renderActiveRouteContent = () => {
     if (!workspace) return null;
+    if (!canOpenSection(route.section)) {
+      return <div role="alert" className="rounded-xl border p-6">You do not have permission to access this module.</div>;
+    }
     const restaurantId = workspace.restaurant.id;
     const legacyRole = toLegacyModuleRole(role);
     const canManage = role === 'owner' || role === 'administrator' || role === 'manager';
