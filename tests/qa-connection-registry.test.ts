@@ -359,3 +359,17 @@ test('7. Static source QA: provider scoping, OAuth strict same-origin, and zero 
     'Marketing > GMB must not embed full SmartGmbConnectionPanel (belongs in Connectivity > Google services)'
   );
 });
+
+
+test('WhatsApp diagnostic route never substitutes approved templates or successful Graph probes on failure', () => {
+  const server = fs.readFileSync(path.join(ROOT, 'server.ts'), 'utf8');
+  const start = server.indexOf('// WhatsApp Business Cloud API Live Diagnostics');
+  const end = server.indexOf('const webhookCheck = verifyWebhookChallenge', start);
+  assert.ok(start >= 0 && end > start);
+  const diagnostics = server.slice(start, end);
+  assert.ok(!diagnostics.includes('defaultReadyTemplates'));
+  assert.ok(!diagnostics.includes("status: 'APPROVED'"));
+  assert.ok(diagnostics.includes("httpStatus: phoneRes?.status ?? null"));
+  assert.ok(diagnostics.includes("httpStatus: tplRes?.status ?? null"));
+  assert.ok(diagnostics.includes("status: 'skipped'"));
+});
