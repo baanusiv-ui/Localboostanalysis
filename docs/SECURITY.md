@@ -13,3 +13,7 @@ Deny by default. Authenticate and authorize server-side, enforce tenant/branch/o
 See [SECURITY_AUDIT.md](SECURITY_AUDIT.md) for required adversarial checks. No security certification is implied.
 
 Firestore REST read caches and in-flight requests are scoped to the resource and a hash of the exact bearer token. Writes invalidate affected entries across bearer scopes. The adapter keeps bounded snapshots in memory and no longer uses the shared temporary-file cache. A quota fallback requires a snapshot from the same bearer scope within 30 seconds of its cache expiry.
+
+Protected requests require Firebase session revocation verification. If the Firebase Admin identity lacks permission or the verification service is unavailable, the API denies access and returns HTTP 503. Check that permission in the target environment before release.
+
+`/api/health/ready` checks the configured Firestore database and the Firebase Auth user lookup needed for revocation verification. It returns HTTP 503 when either read-only Admin SDK probe fails or times out, HTTP 200 with `degraded` when optional AI providers are unconfigured, and HTTP 200 with `ready` when both probes succeed and at least one AI provider is configured. Optional provider configuration is reported separately from live provider availability.

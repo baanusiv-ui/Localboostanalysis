@@ -96,6 +96,7 @@ import { ownerDashboardChatRouter } from './src/routes/owner-dashboard-chat.ts';
 import { reviewResponderRouter } from './src/routes/review-responder.ts';
 import { startReviewResponderScheduler } from './src/services/review-responder-service.ts';
 import { masterUpgradeRouter } from './src/routes/master-upgrade.ts';
+import { createReadinessHandler } from './src/routes/readiness.ts';
 import { ecosystemFederationRouter } from './src/routes/ecosystem-federation.ts';
 import { ecosystemRoutingRouter } from './src/routes/ecosystem-routing.ts';
 import { geoSeoAutomationRouter } from './src/routes/geo-seo-automation.ts';
@@ -327,7 +328,6 @@ app.get('/api/health', (_req, res) => {
       model: aiSummary.model,
       environment: aiSummary.environment,
       connectionStatus: (aiSummary.provider==='openrouter'?aiSummary.openrouterConfigured:aiSummary.provider==='openai'?aiSummary.openaiConfigured:aiSummary.geminiConfigured) ? 'configured' : 'missing',
-      maskedKey: aiSummary.maskedPrimaryKey,
       architecture: aiSummary.architecture,
     },
   });
@@ -342,18 +342,26 @@ app.get('/api/health/ai', (_req, res) => {
     model: aiSummary.model,
     environment: aiSummary.environment,
     connectionStatus: aiSummary.airouterConfigured || aiSummary.geminiConfigured ? 'configured' : 'missing',
-    maskedKey: aiSummary.maskedPrimaryKey,
     architecture: 'airouter-primary-gemini-fallback',
   });
 });
 
-app.get('/api/health/ready', (_req, res) => {
-  res.json({
-    status: 'ready',
-    service: 'paanagam-intelligence-api',
-    timestamp: new Date().toISOString(),
-  });
-});
+app.get('/api/health/ready', createReadinessHandler(
+  () => Promise.allSettled([
+    getMasterFirestore().doc('_system/readiness').get(),
+    adminAuth.getUser('pbos-readiness-probe').catch((err) => {
+      if (err?.code !== 'auth/user-not-found') throw err;
+    }),
+  ]).then((results) => {
+    if (results.some((result) => result.status === 'rejected')) {
+      throw new Error('Firebase dependency unavailable');
+    }
+  }),
+  () => {
+    const ai = getActiveAiProviderSummary();
+    return ai.airouterConfigured || ai.geminiConfigured;
+  },
+));
 
 // Serve generated media buffers cached on server
 app.get('/api/media/:mediaId', (req, res) => {

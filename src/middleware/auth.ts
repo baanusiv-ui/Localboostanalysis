@@ -67,7 +67,6 @@ function resolveBootstrapOwnerEmail(): string | null {
 
 const USER_PROFILE_SYNC_TTL_MS = 10 * 60 * 1000;
 const WORKSPACE_AUTH_CACHE_TTL_MS = 60 * 1000;
-const TENANT_VERIFY_CACHE_TTL_MS = 2 * 60 * 1000;
 const AUTH_WATERMARK_POLL_TTL_MS = 15 * 1000;
 
 const userProfileSyncCache = new Map<
@@ -96,10 +95,6 @@ const orgHeaderAccessCache = new Map<
     cachedAtMs: number;
     expiresAtMs: number;
   }
->();
-const restaurantTenantCache = new Map<
-  string,
-  { doc: Record<string, any>; expiresAtMs: number }
 >();
 
 let localAuthWatermarkCache: { globalUpdatedAtMs: number; fetchedAtMs: number } = {
@@ -451,9 +446,6 @@ export async function resolveVerifiedMemberFromBackend(params: {
   return null;
 }
 
-const REVOCATION_IAM_COOLDOWN_MS = 5 * 60 * 1000;
-let revocationCheckUnavailableUntilMs = 0;
-
 function isRevocationCheckIamError(error: any): boolean {
   const code = String(error?.code || '').toLowerCase();
   const msg = String(error?.message || '').toLowerCase();
@@ -482,24 +474,7 @@ export const requireAuth = async (
   const token = authHeader.split('Bearer ')[1];
   let decoded: DecodedIdToken;
   try {
-    const skipRevocationCheck =
-      process.env.NODE_ENV !== 'test' && Date.now() < revocationCheckUnavailableUntilMs;
-    if (skipRevocationCheck) {
-      decoded = await adminAuth.verifyIdToken(token, false);
-    } else {
-      try {
-        decoded = await adminAuth.verifyIdToken(token, true);
-      } catch (verifyErr: any) {
-        if (!isRevocationCheckIamError(verifyErr)) {
-          throw verifyErr;
-        }
-        if (process.env.NODE_ENV !== 'test') {
-          revocationCheckUnavailableUntilMs = Date.now() + REVOCATION_IAM_COOLDOWN_MS;
-        }
-        // Cryptographically verify RS256 signature, issuer, audience, and expiry without Identity Toolkit IAM
-        decoded = await adminAuth.verifyIdToken(token, false);
-      }
-    }
+    decoded = await adminAuth.verifyIdToken(token, true);
     if (decoded.email_verified !== true || !decoded.email) {
       return res.status(403).json({
         error: 'Access denied: A verified Google account email is required.',
@@ -517,7 +492,10 @@ export const requireAuth = async (
         code: 'TOKEN_REVOKED',
       });
     }
-    console.error('Firebase ID token verification failed:', error?.code || error?.message || error);
+    if (isRevocationCheckIamError(error)) {
+      return res.status(503).json({ error: 'Session verification is temporarily unavailable.' });
+    }
+    console.error('Firebase ID token verification failed:', code || 'unknown');
     return res.status(401).json({ error: 'Unauthorized: Invalid or expired token' });
   }
 
@@ -858,27 +836,10 @@ export async function verifyRestaurantTenant(
   idToken?: string
 ) {
   if (!idToken || !Number.isInteger(restaurantId) || restaurantId <= 0) return null;
-  const cacheKey = `${restaurantId}:${organisationId}`;
-  const nowMs = Date.now();
-  const cached = restaurantTenantCache.get(cacheKey);
-  if (cached && cached.expiresAtMs > nowMs) {
-    return cached.doc;
-  }
   try {
     const doc = await getDoc<Record<string, any>>(`restaurants/${restaurantId}`, idToken);
-    if (!doc || doc.organisationId !== organisationId) {
-      restaurantTenantCache.delete(cacheKey);
-      return null;
-    }
-    restaurantTenantCache.set(cacheKey, {
-      doc,
-      expiresAtMs: nowMs + TENANT_VERIFY_CACHE_TTL_MS,
-    });
-    return doc;
+    return doc?.organisationId === organisationId ? doc : null;
   } catch (err: any) {
-    if (isQuotaExceededError(err) && cached) {
-      return cached.doc;
-    }
     if (err?.status === 403 || err?.status === 404) return null;
     throw err;
   }

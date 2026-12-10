@@ -112,9 +112,4 @@ describe('Phase 6 — 19 Digital Growth Disciplines & Integration Readiness', ()
     expect(digitalGrowth?.subTabs.some((t) => t.id === 'digital_growth')).toBe(true);
   });
 
-  it('enforces truthful readiness contract (200 ready/degraded, 503 critical failure)', () => {
-    const computeReadinessStatus = (criticalHealthy: boolean) => (criticalHealthy ? 200 : 503);
-    expect(computeReadinessStatus(true)).toBe(200);
-    expect(computeReadinessStatus(false)).toBe(503);
-  });
 });
