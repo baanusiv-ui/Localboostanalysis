@@ -888,7 +888,7 @@ app.get('/api/v1/restaurants/:restaurantId/workspace', requireAuth, async (req: 
       restaurant,
       locations: locationsList,
       menuItems: menuList,
-      integrations: integrationsList,
+      integrations: redactWhatsappSecrets(integrationsList),
       googleProfile: hydratedGoogleProfile,
       gbpSyncState,
       keywords: keywordsList,
@@ -9382,12 +9382,7 @@ app.post(
           process.env.WHATSAPP_WABA_ID ||
           DEFAULT_WHATSAPP_BUSINESS_ACCOUNT_ID
       ).trim();
-      const webhookVerifyToken = String(
-        req.body?.webhookVerifyToken ||
-          process.env.WHATSAPP_VERIFY_TOKEN ||
-          process.env.WHATSAPP_WEBHOOK_VERIFY_TOKEN ||
-          'localboost_wa_verify'
-      ).trim();
+
       const defaultTestRecipient = String(req.body?.defaultTestRecipient || '').trim();
       const accessTokenInput = typeof req.body?.accessToken === 'string' ? req.body.accessToken.trim() : '';
 
@@ -9424,6 +9419,11 @@ app.post(
 
       const existingWa = existingWaRows[0];
       const prevMeta = (existingWa?.metadata || {}) as Record<string, any>;
+      const webhookVerifyToken = String(
+        req.body?.webhookVerifyToken || prevMeta.webhookVerifyToken ||
+        process.env.WHATSAPP_VERIFY_TOKEN || process.env.WHATSAPP_WEBHOOK_VERIFY_TOKEN ||
+        'localboost_wa_verify'
+      ).trim();
 
       const clearAccessToken = req.body?.clearAccessToken === true;
       let effectiveToken: string | null = clearAccessToken ? null : accessTokenInput || null;
@@ -9586,7 +9586,7 @@ app.post(
 
       res.json({
         configured: true,
-        integration: savedIntegration,
+        integration: redactWhatsappSecrets(savedIntegration),
         accountIdentity,
         hasVaultToken: hasToken,
       });
@@ -9805,7 +9805,7 @@ app.get('/api/v1/restaurants/:restaurantId/whatsapp/diagnostics', requireAuth, a
       status: webhookCheck.ok ? 'pass' : 'fail',
       httpStatus: webhookCheck.status,
       detail: webhookCheck.ok
-        ? `Verify Token "${webhookVerifyToken}" validated (200 OK) · Routing active for Phone ID ${phoneNumberId}.`
+        ? `Webhook verification validated (200 OK) · Routing active for Phone ID ${phoneNumberId}.`
         : 'Webhook challenge verification failed.',
     });
 

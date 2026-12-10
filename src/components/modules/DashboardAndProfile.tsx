@@ -1880,7 +1880,7 @@ export function ConnectionsHubView({
     displayPhoneNumber: String(waInt?.metadata?.displayPhoneNumber || waInt?.accountIdentity || ''),
     phoneNumberId: String(waInt?.metadata?.phoneNumberId || ''),
     wabaId: String(waInt?.metadata?.wabaId || ''),
-    webhookVerifyToken: String(waInt?.metadata?.webhookVerifyToken || ''),
+    webhookVerifyToken: '',
     defaultTestRecipient: String(waInt?.metadata?.defaultTestRecipient || ''),
     accessToken: '',
   });
@@ -1926,7 +1926,6 @@ export function ConnectionsHubView({
       ),
       phoneNumberId: String(waInt?.metadata?.phoneNumberId || prev.phoneNumberId || ''),
       wabaId: String(waInt?.metadata?.wabaId || prev.wabaId || ''),
-      webhookVerifyToken: String(waInt?.metadata?.webhookVerifyToken || prev.webhookVerifyToken || ''),
       defaultTestRecipient: String(waInt?.metadata?.defaultTestRecipient || prev.defaultTestRecipient || ''),
     }));
   }, [
@@ -1935,7 +1934,6 @@ export function ConnectionsHubView({
     waInt?.metadata?.displayPhoneNumber,
     waInt?.metadata?.phoneNumberId,
     waInt?.metadata?.wabaId,
-    waInt?.metadata?.webhookVerifyToken,
     waInt?.metadata?.defaultTestRecipient,
   ]);
 
@@ -2191,7 +2189,6 @@ export function ConnectionsHubView({
         onRunDiagnostics={handleRunWaDiagnostics}
         diagnostics={waDiag}
         loadingDiagnostics={runningWaDiag}
-        savedVerifyToken={waForm.webhookVerifyToken}
         onOpenInbox={() => onNavigate('marketing:whatsapp')}
         onSendTestMessageClick={() => {
           setExpandedChannels((prev) => ({ ...prev, whatsapp: true }));
@@ -2421,19 +2418,9 @@ export function ConnectionsHubView({
                 <div className="min-w-0">
                   <p className="font-medium text-slate-800">Configured Webhook Verify Token</p>
                   <p className="font-mono text-[11px] text-slate-600 break-all">
-                    {waForm.webhookVerifyToken || 'Not configured yet'}
+                    Server-side only
                   </p>
                 </div>
-                {waForm.webhookVerifyToken && (
-                  <button
-                    type="button"
-                    onClick={() => handleCopyValue('wa_verify_token', waForm.webhookVerifyToken)}
-                    className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-md hover:bg-slate-50 cursor-pointer whitespace-nowrap shrink-0 self-start sm:self-center"
-                  >
-                    <Copy className="w-3 h-3" />
-                    <span>{copiedField === 'wa_verify_token' ? 'Copied' : 'Copy Verify Token'}</span>
-                  </button>
-                )}
               </div>
             </div>
           </div>

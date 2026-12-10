@@ -706,6 +706,7 @@ async function main() {
 
     const redactedObj = redactWhatsappSecrets({
       accessToken: fakeToken,
+      webhookVerifyToken: 'synthetic-webhook-challenge-value',
       metaAppSecret: 'super_secret_meta_key',
       nested: {
         authorization: `Bearer ${fakeToken}`,
@@ -714,6 +715,8 @@ async function main() {
     });
     const serializedObj = JSON.stringify(redactedObj);
     assert.ok(!serializedObj.includes(fakeToken));
+    assert.ok(!serializedObj.includes('synthetic-webhook-challenge-value'));
+    assert.ok(!Object.hasOwn(redactedObj, 'webhookVerifyToken'));
     assert.ok(!serializedObj.includes('super_secret_meta_key'));
 
     const healthJson = JSON.stringify(getWhatsappHealthTelemetry(RESTAURANT_ID));
