@@ -66,3 +66,12 @@
 - **Cloud CI Evidence (`afed1f7448dacf79c38f82f8f0345bc3625dff69`)**: GitHub Actions run `48331722001` (job `148401747363`) — **562/562 mandatory tests passed** (Node 498/498, Vitest 49/49, Firestore 6/6 in 13s, Retained UI 6/6, Startup 3/3; 0 failed, 0 skipped; 0 production vulnerabilities; historical POS UI 0/13 separately reported).
 - **Security Workflow**: Added `pbos-phase4-handover` to `.github/workflows/security-secrets.yml` (`on.push.branches`, read-only `contents: read`).
 - **Retained UI & Integration Acceptance**: Expanded `tests/ui/intelligence-growth.test.tsx` to 8/8 passing tests (covering all 12 modules, all 19 Digital Growth disciplines, owner RBAC, outlet isolation, and HTTP 200/503 readiness contract).
+
+
+## 2026-12-10 — Settings route restoration
+
+- Restored the existing WhatsApp-only ConnectionsHubView at `settings:whatsapp_setup`; legacy setup routes redirect there. This is a UI route restoration, not certification of independent provider credentials, webhooks or delivery queues.
+- Meta and Google setup routes now live under Settings & Connections, with compatibility redirects from their old Marketing and Digital Growth routes. Existing provider components were reused without credential or database changes.
+- Updated navigation coverage for the canonical routes and compatibility redirects. Static inspection found 12 primary sections and 39 registered routes, each with an App switch handler. Runtime authorization and mobile UI checks remain pending.
+- Baseline CI at bd4a71c: 566/580 tests passed; production dependency audit, typecheck, build and browser artifact scan passed. Secret scans failed; current Firebase public configuration key restrictions remain unverified. Do not merge until required checks pass; no production deployment or Firebase console change authorized.
+- Settings changes through 7a0db12 are pending full CI certification.
