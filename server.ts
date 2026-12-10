@@ -190,6 +190,21 @@ import {
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
+function readWhatsappWebhookToken(stored: unknown): string {
+  if (stored && typeof stored === 'object') {
+    const record = stored as Record<string, unknown>;
+    if (typeof record.encryptedPayload !== 'string' || typeof record.iv !== 'string' || typeof record.authTag !== 'string') {
+      throw new Error('Invalid WhatsApp webhook credential record');
+    }
+    const payload = decryptCredential(record.encryptedPayload, record.iv, record.authTag);
+    if (typeof payload.verifyToken !== 'string') throw new Error('Invalid WhatsApp webhook credential');
+    return payload.verifyToken;
+  }
+  // Legacy custom values are re-encrypted on the next configuration save.
+  if (typeof stored === 'string' && stored.trim() && stored !== 'localboost_wa_verify') return stored.trim();
+  return (process.env.WHATSAPP_VERIFY_TOKEN || process.env.WHATSAPP_WEBHOOK_VERIFY_TOKEN || '').trim();
+}
+
 const app = express();
 app.disable('x-powered-by');
 app.set('trust proxy', 1);
@@ -736,11 +751,7 @@ app.get('/api/v1/restaurants/:restaurantId/workspace', requireAuth, async (req: 
       restaurantName: String(restaurant.name || 'Paanagam'),
       uid,
       token,
-      webhookVerifyToken:
-        waIntegration?.metadata?.webhookVerifyToken ||
-        process.env.WHATSAPP_VERIFY_TOKEN ||
-        process.env.WHATSAPP_WEBHOOK_VERIFY_TOKEN ||
-        'localboost_wa_verify',
+      webhookVerifyToken: readWhatsappWebhookToken(waIntegration?.metadata?.webhookVerifyToken),
       phoneNumberId: resolvedWaPhoneId,
     });
     keywordsList.sort((a, b) => Number(b.opportunityScore || 0) - Number(a.opportunityScore || 0));
@@ -9445,11 +9456,17 @@ app.post(
 
       const existingWa = existingWaRows[0];
       const prevMeta = (existingWa?.metadata || {}) as Record<string, any>;
-      const webhookVerifyToken = String(
-        req.body?.webhookVerifyToken || prevMeta.webhookVerifyToken ||
-        process.env.WHATSAPP_VERIFY_TOKEN || process.env.WHATSAPP_WEBHOOK_VERIFY_TOKEN ||
-        'localboost_wa_verify'
-      ).trim();
+      const suppliedVerifyToken = String(req.body?.webhookVerifyToken || '').trim();
+      if (suppliedVerifyToken === 'localboost_wa_verify') {
+        return res.status(400).json({ error: 'Choose a private webhook verification token.' });
+      }
+      const storedVerifyToken = suppliedVerifyToken ||
+        (typeof prevMeta.webhookVerifyToken === 'string' && prevMeta.webhookVerifyToken !== 'localboost_wa_verify'
+          ? prevMeta.webhookVerifyToken.trim() : '');
+      const webhookCredential = storedVerifyToken
+        ? encryptCredential({ verifyToken: storedVerifyToken })
+        : typeof prevMeta.webhookVerifyToken === 'object' ? prevMeta.webhookVerifyToken : null;
+      const webhookVerifyToken = readWhatsappWebhookToken(webhookCredential);
 
       const clearAccessToken = req.body?.clearAccessToken === true;
       let effectiveToken: string | null = clearAccessToken ? null : accessTokenInput || null;
@@ -9533,7 +9550,7 @@ app.post(
         wabaId: wabaId || null,
         verifiedBusinessName: verifiedBusinessName || null,
         qualityRating,
-        webhookVerifyToken,
+        webhookVerifyToken: webhookCredential,
         defaultTestRecipient: defaultTestRecipient || prevMeta.defaultTestRecipient || null,
         hasVaultToken: hasToken,
         graphVerifiedAt: graphVerified ? nowIso : null,
@@ -9645,12 +9662,7 @@ app.get('/api/v1/restaurants/:restaurantId/whatsapp/diagnostics', requireAuth, a
         process.env.WHATSAPP_WABA_ID ||
         DEFAULT_WHATSAPP_BUSINESS_ACCOUNT_ID
     );
-    const webhookVerifyToken = String(
-      meta.webhookVerifyToken ||
-        process.env.WHATSAPP_VERIFY_TOKEN ||
-        process.env.WHATSAPP_WEBHOOK_VERIFY_TOKEN ||
-        'localboost_wa_verify'
-    );
+    const webhookVerifyToken = readWhatsappWebhookToken(meta.webhookVerifyToken);
     registerRuntimeWhatsappOwnerSession({
       restaurantId,
       organisationId: req.organisationId!,
@@ -11019,9 +11031,7 @@ app.get('/api/v1/restaurants/:restaurantId/whatsapp/messages', requireAuth, asyn
       token,
     });
     const configuredPhoneId = phoneNumberId || DEFAULT_WHATSAPP_PHONE_NUMBER_ID;
-    const configuredVerifyToken = waInt?.metadata?.webhookVerifyToken
-      ? String(waInt.metadata.webhookVerifyToken)
-      : process.env.WHATSAPP_VERIFY_TOKEN || process.env.WHATSAPP_WEBHOOK_VERIFY_TOKEN || 'localboost_wa_verify';
+    const configuredVerifyToken = readWhatsappWebhookToken(waInt?.metadata?.webhookVerifyToken);
 
     registerRuntimeWhatsappOwnerSession({
       restaurantId,
@@ -11081,9 +11091,7 @@ app.get('/api/v1/restaurants/:restaurantId/whatsapp/inbox', requireAuth, async (
       token,
     });
     const configuredPhoneId = phoneNumberId || DEFAULT_WHATSAPP_PHONE_NUMBER_ID;
-    const configuredVerifyToken = waInt?.metadata?.webhookVerifyToken
-      ? String(waInt.metadata.webhookVerifyToken)
-      : process.env.WHATSAPP_VERIFY_TOKEN || process.env.WHATSAPP_WEBHOOK_VERIFY_TOKEN || 'localboost_wa_verify';
+    const configuredVerifyToken = readWhatsappWebhookToken(waInt?.metadata?.webhookVerifyToken);
 
     registerRuntimeWhatsappOwnerSession({
       restaurantId,
@@ -11151,9 +11159,7 @@ app.post('/api/v1/restaurants/:restaurantId/whatsapp/fetch-chats', requireAuth, 
         process.env.WHATSAPP_BUSINESS_ACCOUNT_ID ||
         DEFAULT_WHATSAPP_BUSINESS_ACCOUNT_ID
     ).trim();
-    const configuredVerifyToken = waInt?.metadata?.webhookVerifyToken
-      ? String(waInt.metadata.webhookVerifyToken)
-      : process.env.WHATSAPP_VERIFY_TOKEN || process.env.WHATSAPP_WEBHOOK_VERIFY_TOKEN || 'localboost_wa_verify';
+    const configuredVerifyToken = readWhatsappWebhookToken(waInt?.metadata?.webhookVerifyToken);
 
     registerRuntimeWhatsappOwnerSession({
       restaurantId,
@@ -11519,11 +11525,6 @@ app.get('/api/v1/restaurants/:restaurantId/whatsapp/health', requireAuth, async 
           legacyShared: `${sharedBase}/whatsapp/webhook`,
           legacyDev: `${devBase}/whatsapp/webhook`,
         },
-        webhookVerifyToken: String(
-          waInt?.metadata?.webhookVerifyToken ||
-            process.env.WHATSAPP_WEBHOOK_VERIFY_TOKEN ||
-            'localboost_wa_verify'
-        ),
         health: inbox.health,
         unreadTotal: inbox.unreadTotal,
         escalatedTotal: inbox.escalatedTotal,
@@ -11554,11 +11555,7 @@ app.post(
         uid,
         token,
       });
-      const verifyToken = String(
-        waInt?.metadata?.webhookVerifyToken ||
-          process.env.WHATSAPP_WEBHOOK_VERIFY_TOKEN ||
-          'localboost_wa_verify'
-      );
+      const verifyToken = readWhatsappWebhookToken(waInt?.metadata?.webhookVerifyToken);
       const challengeVal = `lb_verify_${Date.now()}`;
       const baseUrl = `http://127.0.0.1:${PORT}/api/webhooks/whatsapp`;
 
