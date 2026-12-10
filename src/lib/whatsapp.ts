@@ -921,7 +921,10 @@ const SECRET_KEY_RE = /(access_?token|app_?secret|authorization|bearer|encrypted
 const META_TOKEN_VALUE_RE = /\b(EAA[A-Za-z0-9]{20,}|sk-or-v1-[A-Za-z0-9]{16,})\b/g;
 
 export function redactWhatsappSecretString(raw: string): string {
-  return String(raw || '').replace(META_TOKEN_VALUE_RE, '[REDACTED_SECRET]');
+  return String(raw || '')
+    .replace(META_TOKEN_VALUE_RE, '[REDACTED_SECRET]')
+    .replace(/((?:hub[.\-_]|webhook[\-_]?)?verify[\-_]?token|access[\-_]?token|refresh[\-_]?token|client[\-_]?secret|api[\-_]?key)(\s*[=:]\s*)([^&\s"',;]+)/gi, '$1$2[REDACTED_SECRET]')
+    .replace(/Bearer\s+[^\s"',;]+/gi, 'Bearer [REDACTED_SECRET]');
 }
 
 export function redactWhatsappSecrets<T>(input: T): T {
@@ -935,7 +938,7 @@ export function redactWhatsappSecrets<T>(input: T): T {
   if (typeof input === 'object') {
     const out: Record<string, any> = {};
     for (const [k, v] of Object.entries(input as Record<string, any>)) {
-      if (/^(?:webhook_?verify_?token|verify_?token)$/i.test(k)) {
+      if (/^(?:(?:webhook|hub)[_.-]?)?verify[_.-]?token$/i.test(k)) {
         // Keep verification credentials entirely out of browser-facing payloads.
         continue;
       } else if (SECRET_KEY_RE.test(k)) {
