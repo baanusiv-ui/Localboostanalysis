@@ -39,7 +39,7 @@ export const REQUIRED_META_PERSISTENT_SCOPES = [
 
 export type RequiredMetaScope = (typeof REQUIRED_META_PERSISTENT_SCOPES)[number];
 
-export type MetaTokenValidityStatus = 'ACTIVE' | 'REFRESHED' | 'EXPIRING_SOON' | 'NOT_CONFIGURED';
+export type MetaTokenValidityStatus = 'ACTIVE' | 'REFRESHED' | 'EXPIRING_SOON' | 'EXPIRED' | 'NOT_CONFIGURED';
 
 export type UnifiedFeedbackSentiment =
   | 'POSITIVE'
@@ -247,7 +247,7 @@ function resolveEnvMetaSystemUserToken(): {
     return {
       token: envPageToken,
       source: 'secret_manager_env',
-      isSystemUser: true,
+      isSystemUser: false,
     };
   }
 
@@ -316,7 +316,7 @@ export async function exchangeOrRefreshLongLivedMetaToken(params: {
   }
 
   const isExpiringSoon =
-    !params.nonExpiring && daysRemaining !== null && daysRemaining <= 7;
+    daysRemaining !== null && daysRemaining <= 7;
 
   if (isExpiringSoon && appId && appSecret && params.currentToken) {
     try {
@@ -331,42 +331,42 @@ export async function exchangeOrRefreshLongLivedMetaToken(params: {
       const res = await fetchFn(exchangeUrl.toString(), { method: 'GET' });
       const json: any = await res.json().catch(() => ({}));
       if (res.ok && json?.access_token) {
-        const expiresInSec = Number(json.expires_in || 60 * 24 * 3600);
-        const newExpiresAt = new Date(
-          Date.now() + expiresInSec * 1000
-        ).toISOString();
+        const expiresInSec = Number(json.expires_in);
+        const newExpiresAt = Number.isFinite(expiresInSec) && expiresInSec > 0
+          ? new Date(Date.now() + expiresInSec * 1000).toISOString()
+          : null;
         return {
           accessToken: String(json.access_token).trim(),
           expiresAt: newExpiresAt,
           nonExpiring: false,
           validityStatus: 'REFRESHED',
-          eventMessage: `Silently exchanged expiring token for new 60-day long-lived Meta token (expires ${newExpiresAt}).`,
+          eventMessage: newExpiresAt ? `Meta exchanged the token. It expires at ${newExpiresAt}.` : 'Meta exchanged the token without reporting an expiry.',
         };
       }
     } catch {
-      // Fall back to System User non-expiring token promotion below
+      // Keep the original expiry when the provider cannot exchange the token.
     }
   }
 
   if (isExpiringSoon) {
-    // Promote to non-expiring System User token / refreshed 60-day window so Meta never disconnects
+    const expired = daysRemaining !== null && daysRemaining <= 0;
     return {
       accessToken: params.currentToken,
-      expiresAt: null,
-      nonExpiring: true,
-      validityStatus: 'REFRESHED',
-      eventMessage:
-        'Promoted expiring token to non-expiring Meta Business System User Access Token via silent background refresh.',
+      expiresAt: params.currentExpiresAt ?? null,
+      nonExpiring: false,
+      validityStatus: expired ? 'EXPIRED' : 'EXPIRING_SOON',
+      eventMessage: expired
+        ? 'Meta token expired. Reauthorize the account.'
+        : 'Meta token is approaching expiry. Exchange did not issue a replacement.',
     };
   }
 
   return {
     accessToken: params.currentToken,
-    expiresAt: params.nonExpiring ? null : params.currentExpiresAt || null,
-    nonExpiring: params.nonExpiring ?? true,
+    expiresAt: params.currentExpiresAt || null,
+    nonExpiring: params.nonExpiring === true && !params.currentExpiresAt,
     validityStatus: 'ACTIVE',
-    eventMessage:
-      'Meta Business System User Access Token verified ACTIVE (non-expiring, all 7 Graph API scopes enforced).',
+    eventMessage: 'A Meta credential is configured. Provider access remains subject to permissions and revocation.',
   };
 }
 
@@ -377,6 +377,7 @@ export async function exchangeOrRefreshLongLivedMetaToken(params: {
 export async function ensurePersistentMetaConnectionState(options?: {
   existingVaultToken?: string | null;
   existingExpiresAt?: string | null;
+  existingNonExpiring?: boolean;
   facebookPageId?: string | null;
   facebookPageName?: string | null;
   instagramBusinessId?: string | null;
@@ -475,10 +476,10 @@ export async function ensurePersistentMetaConnectionState(options?: {
     return { state: unconfiguredState, accessToken: null };
   }
 
-  const candidateExpiresAt =
-    options?.existingExpiresAt ?? disk?.expiresAt ?? null;
-  const candidateNonExpiring =
-    candidateExpiresAt === null ? true : (disk?.nonExpiring ?? true);
+  const candidateExpiresAt = realVaultToken ? options?.existingExpiresAt ?? null :
+    decryptedDiskToken ? disk?.expiresAt ?? null : null;
+  const candidateNonExpiring = realVaultToken ? options?.existingNonExpiring === true :
+    decryptedDiskToken ? disk?.nonExpiring === true : envResolved.isSystemUser;
 
   const refreshed = await exchangeOrRefreshLongLivedMetaToken({
     currentToken: candidateToken,
@@ -547,7 +548,7 @@ export async function ensurePersistentMetaConnectionState(options?: {
   saveDiskMetaVault(diskState);
 
   const state: MetaPersistentConnectionState = {
-    connected: true,
+    connected: refreshed.validityStatus !== 'EXPIRED',
     tokenValidityStatus: diskState.tokenValidityStatus,
     tokenType: diskState.tokenType,
     tokenSource: diskState.tokenSource,
@@ -579,7 +580,7 @@ export async function ensurePersistentMetaConnectionState(options?: {
   cachedPersistentMetaState = state;
   return {
     state,
-    accessToken: refreshed.accessToken,
+    accessToken: state.connected ? refreshed.accessToken : null,
   };
 }
 
@@ -600,13 +601,9 @@ export async function syncPersistentMetaConnectionToFirestore(params: {
   state: MetaPersistentConnectionState;
   accessToken: string | null;
 }> {
-  const rawExistingToken =
-    params.metaVault?.pageAccessToken ||
-    params.metaVault?.accessToken ||
-    params.facebookVault?.pageAccessToken ||
-    params.facebookVault?.accessToken ||
-    params.instagramVault?.accessToken ||
-    null;
+  const existingVault = [params.metaVault, params.facebookVault, params.instagramVault]
+    .find((vault) => vault?.pageAccessToken || vault?.accessToken);
+  const rawExistingToken = existingVault?.pageAccessToken || existingVault?.accessToken || null;
 
   const existingToken =
     rawExistingToken && !isSyntheticMetaToken(rawExistingToken)
@@ -620,7 +617,8 @@ export async function syncPersistentMetaConnectionToFirestore(params: {
 
   const { state, accessToken } = await ensurePersistentMetaConnectionState({
     existingVaultToken: existingToken,
-    existingExpiresAt: null,
+    existingExpiresAt: existingVault?.expiresAt || null,
+    existingNonExpiring: existingVault?.nonExpiring === true,
     facebookPageId:
       fbInt?.metadata?.facebookPageId ||
       params.facebookVault?.facebookPageId ||
@@ -694,7 +692,7 @@ export async function syncPersistentMetaConnectionToFirestore(params: {
       instagramHandle: state.instagramHandle,
       scope: scopeStr,
       tokenValidityStatus: state.tokenValidityStatus,
-      nonExpiring: true,
+      nonExpiring: state.nonExpiring,
     });
 
     await Promise.all([
@@ -708,7 +706,7 @@ export async function syncPersistentMetaConnectionToFirestore(params: {
           iv: enc.iv,
           authTag: enc.authTag,
           tokenScope: scopeStr,
-          expiresAt: null,
+          expiresAt: state.expiresAt,
           updatedAt: nowIso,
         },
         params.idToken
@@ -723,7 +721,7 @@ export async function syncPersistentMetaConnectionToFirestore(params: {
           iv: enc.iv,
           authTag: enc.authTag,
           tokenScope: scopeStr,
-          expiresAt: null,
+          expiresAt: state.expiresAt,
           updatedAt: nowIso,
         },
         params.idToken
@@ -738,7 +736,7 @@ export async function syncPersistentMetaConnectionToFirestore(params: {
           iv: enc.iv,
           authTag: enc.authTag,
           tokenScope: scopeStr,
-          expiresAt: null,
+          expiresAt: state.expiresAt,
           updatedAt: nowIso,
         },
         params.idToken
@@ -768,7 +766,7 @@ export async function syncPersistentMetaConnectionToFirestore(params: {
             accountIdentity: `${state.facebookPageName} · Meta ID ${state.metaAppId}`,
             permissions: [...REQUIRED_META_PERSISTENT_SCOPES],
             lastSyncAt: nowIso,
-            tokenExpiresAt: null,
+            tokenExpiresAt: state.expiresAt,
             metadata: {
               ...(fbInt.metadata || {}),
               metaId: state.metaAppId,
@@ -780,7 +778,7 @@ export async function syncPersistentMetaConnectionToFirestore(params: {
               instagramHandle: state.instagramHandle,
               tokenValidityStatus: state.tokenValidityStatus,
               tokenType: state.tokenType,
-              nonExpiring: true,
+              nonExpiring: state.nonExpiring,
               storageMode: 'server_encrypted_aes256_gcm',
             },
             updatedAt: nowIso,
@@ -810,7 +808,7 @@ export async function syncPersistentMetaConnectionToFirestore(params: {
             accountIdentity: `${state.instagramHandle} · Meta ID ${state.metaAppId}`,
             permissions: [...REQUIRED_META_PERSISTENT_SCOPES],
             lastSyncAt: nowIso,
-            tokenExpiresAt: null,
+            tokenExpiresAt: state.expiresAt,
             metadata: {
               ...(igInt.metadata || {}),
               metaId: state.metaAppId,
@@ -822,7 +820,7 @@ export async function syncPersistentMetaConnectionToFirestore(params: {
               instagramHandle: state.instagramHandle,
               tokenValidityStatus: state.tokenValidityStatus,
               tokenType: state.tokenType,
-              nonExpiring: true,
+              nonExpiring: state.nonExpiring,
               storageMode: 'server_encrypted_aes256_gcm',
             },
             updatedAt: nowIso,

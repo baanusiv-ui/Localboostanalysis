@@ -59,14 +59,17 @@ test('Persistent Meta Connection enforces all 7 required scopes and remains disc
     assert.equal(connected.state.missingScopes.length, 0);
     assert.ok((connected.accessToken || '').length > 10);
 
-    // Verify silent refresh promotion when a 60-day token is expiring within 7 days
+    // A failed exchange preserves the original token expiry.
     const soonIso = new Date(Date.now() + 2 * 86400_000).toISOString();
     const refreshed = await exchangeOrRefreshLongLivedMetaToken({
       currentToken: 'EAAShortLivedExpiringToken1234567890',
       currentExpiresAt: soonIso,
       nonExpiring: false,
+      fetchImpl: async () => Response.json({}, { status: 400 }),
     });
-    assert.ok(['REFRESHED', 'EXPIRING_SOON'].includes(refreshed.validityStatus));
+    assert.equal(refreshed.validityStatus, 'EXPIRING_SOON');
+    assert.equal(refreshed.expiresAt, soonIso);
+    assert.equal(refreshed.nonExpiring, false);
   } finally {
     if (hadVaultBefore && previousVaultContent !== null) {
       fs.writeFileSync(vaultFile, previousVaultContent, 'utf8');
@@ -74,6 +77,30 @@ test('Persistent Meta Connection enforces all 7 required scopes and remains disc
       fs.unlinkSync(vaultFile);
     }
   }
+});
+
+test('Meta expiry overrides stale non-expiring metadata, while an explicit system grant keeps its lifecycle', async () => {
+  const expiredAt = new Date(Date.now() - 60_000).toISOString();
+  const fetchImpl: typeof fetch = async () => Response.json({}, { status: 400 });
+  const expired = await exchangeOrRefreshLongLivedMetaToken({
+    currentToken: 'sample',
+    currentExpiresAt: expiredAt,
+    nonExpiring: true,
+    fetchImpl,
+  });
+  assert.equal(expired.validityStatus, 'EXPIRED');
+  assert.equal(expired.expiresAt, expiredAt);
+  assert.equal(expired.nonExpiring, false);
+  const systemGrant = await exchangeOrRefreshLongLivedMetaToken({
+    currentToken: 'sample',
+    currentExpiresAt: null,
+    nonExpiring: true,
+    fetchImpl: async () => { assert.fail('No exchange is expected for an explicit system grant'); },
+  });
+  assert.equal(systemGrant.nonExpiring, true);
+  assert.equal(systemGrant.expiresAt, null);
+  const unspecified = await exchangeOrRefreshLongLivedMetaToken({ currentToken: 'sample' });
+  assert.equal(unspecified.nonExpiring, false);
 });
 
 test('Unified Analytics Meta Performance (FB & IG) never fabricates reach or followers when disconnected', async () => {

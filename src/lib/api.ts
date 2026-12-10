@@ -3917,7 +3917,7 @@ export interface ScheduleRunLedgerEntry {
 
 export interface MetaPersistentConnectionSummary {
   connected: boolean;
-  tokenValidityStatus: 'ACTIVE' | 'REFRESHED' | 'EXPIRING_SOON';
+  tokenValidityStatus: 'ACTIVE' | 'REFRESHED' | 'EXPIRING_SOON' | 'EXPIRED' | 'NOT_CONFIGURED';
   tokenType: 'SYSTEM_USER_NON_EXPIRING' | 'LONG_LIVED_60D_AUTO_REFRESH';
   tokenSource:
     | 'secret_manager_env'
@@ -3939,7 +3939,7 @@ export interface MetaPersistentConnectionSummary {
   autoReconnectEnabled: boolean;
   healthLogs: Array<{
     timestamp: string;
-    status: 'ACTIVE' | 'REFRESHED' | 'EXPIRING_SOON';
+    status: 'ACTIVE' | 'REFRESHED' | 'EXPIRING_SOON' | 'EXPIRED' | 'NOT_CONFIGURED';
     event: string;
   }>;
 }
