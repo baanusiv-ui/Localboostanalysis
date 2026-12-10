@@ -17,6 +17,8 @@ import {
   matchWhatsappAutoReply,
   parseMetaWebhookMessages,
   registerRuntimeWhatsappWebhookConfig,
+  registerRuntimeWhatsappOwnerSession,
+  resolveRuntimeWhatsappOwnerSession,
   validateE164Digits,
   verifyWebhookChallenge,
 } from '../src/lib/whatsapp.ts';
@@ -70,6 +72,20 @@ async function runWhatsAppTests() {
     assert.strictEqual(runtimeValid.status, 200);
 
     return 'Verified default, rejected invalid (403), and accepted runtime-configured webhook token';
+  });
+
+  await record('Owner sessions require matching restaurant and phone identity', () => {
+    const restaurantId = 98001;
+    const phoneNumberId = 'fixture-phone-a';
+    const owner = { restaurantId, uid: 'fixture-owner', token: 'fixture-session' };
+    registerRuntimeWhatsappOwnerSession({ ...owner, phoneNumberId });
+    assert.equal(resolveRuntimeWhatsappOwnerSession({ phoneNumberId })?.restaurantId, restaurantId);
+    assert.equal(resolveRuntimeWhatsappOwnerSession({ explicitRestaurantId: restaurantId, phoneNumberId: 'fixture-phone-b' }), null);
+    assert.equal(resolveRuntimeWhatsappOwnerSession({ explicitRestaurantId: restaurantId + 1, phoneNumberId }), null);
+    assert.equal(resolveRuntimeWhatsappOwnerSession({}), null);
+    registerRuntimeWhatsappOwnerSession({ ...owner, phoneNumberId: 'fixture-phone-b' });
+    assert.equal(resolveRuntimeWhatsappOwnerSession({ phoneNumberId }), null);
+    return 'Verified matching owner, conflicting identifiers, missing identifiers and replaced phone';
   });
 
   // 2. E.164 recipient digit validation
