@@ -98,7 +98,7 @@ test('2. Authoritative registry reads real Firestore integrations/* and credenti
         status: 'connected',
         accountIdentity: '+91 78717 97171',
         lastSyncAt: recentIso,
-        metadata: { wabaId: '659350459843324', phoneNumberId: '779454168588200', hasVaultToken: true },
+        metadata: { wabaId: '659350459843324', phoneNumberId: '779454168588200', hasVaultToken: true, graphVerifiedAt: recentIso },
       },
     ],
     gbpCred: {
@@ -388,4 +388,14 @@ test('Scheduled Google renewal persists canonical credentials without a browser 
   assert.ok(refresh.includes('current.updateTime?.isEqual(backgroundCredential.updateTime)'));
   assert.ok(refresh.includes('encryptCredential('));
   assert.ok(!refresh.includes('.catch(() => {})'));
+});
+
+
+test('WhatsApp credential routes never borrow the Meta social vault', () => {
+  const server = fs.readFileSync(path.join(ROOT, 'server.ts'), 'utf8');
+  const start = server.indexOf('// Configure WhatsApp Business Cloud API');
+  assert.ok(start >= 0);
+  assert.ok(!server.slice(start).includes('/credentials/meta'));
+  assert.ok(!server.slice(start).includes('[waCred, metaCred]'));
+  assert.ok(server.slice(start).includes('graphVerifiedAt: graphVerified ? nowIso : null'));
 });
