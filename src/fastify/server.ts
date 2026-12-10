@@ -28,6 +28,7 @@ async function startFastifyServer(): Promise<void> {
 
   const app = await buildFastifyApp({
     store,
+    readinessProbe: pool ? async () => { await pool.query({ text: 'SELECT 1', query_timeout: 5000 }); } : undefined,
     logger: process.env.NODE_ENV !== 'test',
   });
 
