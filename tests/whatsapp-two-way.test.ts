@@ -713,6 +713,13 @@ async function main() {
         note: `failed with ${fakeToken}`,
       },
     });
+    const challenge = ['synthetic', 'verification', 'challenge'].join('-');
+    const diagnosticUrl = 'https://example.invalid/webhook?hub.verify_token=' + encodeURIComponent(challenge) + '&hub.mode=subscribe';
+    assert.ok(!redactWhatsappSecretString(diagnosticUrl).includes(challenge));
+    assert.ok(redactWhatsappSecretString(diagnosticUrl).includes('hub.mode=subscribe'));
+    const aliasPayload = redactWhatsappSecrets({ nested: { 'hub.verify_token': challenge, 'webhook-verify-token': challenge, webhookVerifyTokenConfigured: true } });
+    assert.ok(!JSON.stringify(aliasPayload).includes(challenge));
+    assert.equal(aliasPayload.nested.webhookVerifyTokenConfigured, true);
     const serializedObj = JSON.stringify(redactedObj);
     assert.ok(!serializedObj.includes(fakeToken));
     assert.ok(!serializedObj.includes('synthetic-webhook-challenge-value'));
