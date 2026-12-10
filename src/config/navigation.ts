@@ -419,6 +419,12 @@ export const NAV_SECTIONS: NavSectionConfig[] = [
         description: 'Paanagam Café identity, outlets, opening hours, and brand colors',
       },
       {
+        id: 'whatsapp_setup',
+        label: 'PBOS WhatsApp Connection',
+        shortLabel: 'WhatsApp',
+        description: 'Dedicated PBOS WhatsApp configuration (separate from POS)',
+      },
+      {
         id: 'users_and_permissions',
         label: 'Users & Role Permissions',
         shortLabel: 'Team & Roles',
