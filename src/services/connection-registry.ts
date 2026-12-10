@@ -951,7 +951,7 @@ export function evaluateAuthoritativeConnectionRegistry(
   // 6. WhatsApp Cloud API
   // --------------------------------------------------------------------------
   const waEnvToken = Boolean(src.whatsappEnvTokenPresent ?? process.env.WHATSAPP_ACCESS_TOKEN);
-  const waHasVault = Boolean(waCred?.encryptedPayload || waInt?.metadata?.hasVaultToken || waEnvToken);
+  const waHasVault = Boolean(waCred?.encryptedPayload || waEnvToken);
   const waPhoneNumberId =
     String(waInt?.metadata?.phoneNumberId || waCred?.phoneNumberId || '').trim() || null;
   const waWabaId =
@@ -974,7 +974,9 @@ export function evaluateAuthoritativeConnectionRegistry(
   const waVerified = Boolean(
     waHasVault &&
       Boolean(waPhoneNumberId) &&
-      (waInt?.status === 'connected' || waCred?.status === 'connected')
+      typeof waInt?.metadata?.graphVerifiedAt === 'string' &&
+      Number.isFinite(Date.parse(waInt.metadata.graphVerifiedAt)) &&
+      waInt?.status === 'connected'
   );
   const waDerived = deriveCanonicalConnectionState({
     configured: waConfigured,
@@ -1038,11 +1040,11 @@ export function evaluateAuthoritativeConnectionRegistry(
         : waError ||
           (waDerived.canonicalState === 'CONFIGURED_UNVERIFIED'
             ? waHasVault
-              ? 'WhatsApp Cloud API configured; run live verification in Communication → WhatsApp.'
-              : 'WhatsApp IDs saved without a Cloud API access token. Save token in Communication → WhatsApp.'
+              ? 'WhatsApp Cloud API configured; run live verification in Settings & Connections → PBOS WhatsApp.'
+              : 'WhatsApp IDs saved without a Cloud API access token. Save token in Settings & Connections → PBOS WhatsApp.'
             : waDerived.canonicalState === 'TOKEN_EXPIRED'
-              ? 'WhatsApp Cloud API access token expired. Save a fresh System User token in Communication → WhatsApp.'
-              : 'Not configured. Configure WABA, Phone Number ID, and Cloud API token in Communication → WhatsApp.'),
+              ? 'WhatsApp Cloud API access token expired. Save a fresh System User token in Settings & Connections → PBOS WhatsApp.'
+              : 'Not configured. Configure WABA, Phone Number ID, and Cloud API token in Settings & Connections → PBOS WhatsApp.'),
     hideCredentialForm: waDerived.hideCredentialForm,
     canSyncNow: waDerived.canonicalState === 'CONNECTED_VERIFIED',
     canTestConnection: waConfigured,
