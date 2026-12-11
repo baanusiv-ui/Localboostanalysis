@@ -45,12 +45,9 @@ import {
 } from '../../lib/api';
 import { auth } from '../../lib/firebase';
 import { ResponsiveTableContainer } from '../ResponsiveTableContainer';
-import { SmartGmbConnectionPanel } from '../SmartGmbConnectionPanel';
-import { MasterConnectedServicesModule } from '../modules/MasterConnectedServicesModule';
 import { CompetitorWatchView, GoogleBusinessView } from '../modules/VisibilityAndReputation';
 import { ReviewsIntelligenceView } from '../modules/ReviewsIntelligenceModule';
 import { SocialIntelligenceView } from '../modules/SocialIntelligenceModule';
-import { MakeAutomationModule } from '../modules/MakeAutomationModule';
 
 export type GrowthStatusState =
   | 'healthy'
@@ -2551,30 +2548,23 @@ export function DigitalGrowthDashboard({
                 )}
               </div>
 
-              <MakeAutomationModule
-                restaurantId={restaurantId}
-                outletId={growthData.outletId}
-                canManage={canManage}
-                onRefreshGrowth={loadWorkspace}
-              />
-
-              <SmartGmbConnectionPanel
-                restaurantId={restaurantId}
-                canManage={canManage}
-                initialStatus={gmbConnectionStatus}
-                onStatusChange={onGmbConnectionStatusChange}
-                onWorkspaceRefresh={async () => { await onRefresh(); }}
-              />
-
-              <MasterConnectedServicesModule
-                restaurantId={restaurantId}
-                providerGroup="google"
-                onOpenLegacyProviderSetup={(provider) => {
-                  if (provider === 'meta') onNavigate('marketing', 'meta_connections');
-                  else if (provider === 'whatsapp') onNavigate('whatsapp_communications', 'whatsapp_setup');
-                  else onNavigate('seo_geo', 'google_services');
-                }}
-              />
+              <section className={cardClass} aria-label="Provider connection settings">
+                <h3 className="font-display text-sm font-bold">Provider connections</h3>
+                <p className="text-xs mt-2">Manage credentials and verify connections in their dedicated settings. Growth reports use the existing connection services.</p>
+                <div className="mt-3 flex flex-wrap gap-2 text-xs">
+                  {([
+                    ['settings', 'google_services', 'Google connections'],
+                    ['settings', 'meta_connections', 'Meta connections'],
+                    ['settings', 'whatsapp_setup', 'PBOS WhatsApp'],
+                    ['automations', 'make_automation', 'Make.com'],
+                  ] as const).map(([section, tab, label]) => (
+                    <button key={tab} type="button" onClick={() => onNavigate(section, tab)}
+                      className="rounded-lg border px-3 py-2 font-medium focus-visible:ring-2 focus-visible:ring-[#D6A437]">
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              </section>
             </div>
           )}
         </>
