@@ -9,3 +9,6 @@ coverage/
 .vault_key
 .data/
 .pbos-test-runs/
+
+# Private Meta runtime connection state (not source configuration)
+/data/meta-persistent-connection.json
