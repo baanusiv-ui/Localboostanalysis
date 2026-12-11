@@ -209,11 +209,6 @@ const PublicValayapattyCafePage = lazy(() =>
     default: m.PublicValayapattyCafePage,
   }))
 );
-const FinancialPerformanceUnitEconomics = lazy(() =>
-  import('./components/modules/FinancialPerformanceUnitEconomics').then((m) => ({
-    default: m.FinancialPerformanceUnitEconomics,
-  }))
-);
 const MasterFirebaseConfigModule = lazy(() =>
   import('./components/modules/MasterFirebaseConfigModule').then((m) => ({
     default: m.MasterFirebaseConfigModule,
@@ -946,23 +941,6 @@ function AuthenticatedApp() {
             mode="connections_all"
             compact
             onNavigate={(sec, sub) => navigateTo(sec, sub)}
-          />
-        );
-
-      // 2. ORDERS (1 sub-tab)
-      case 'orders:live_queue':
-        return <PbosOperationsHubModule mode="orders_queue" userRole={role} />;
-
-      // 3. FINANCE (2 sub-tabs — strictly blocked on backend & UI for cashiers/customers)
-      case 'finance:gst_reconciliation':
-        return <PbosOperationsHubModule mode="finance_gst" userRole={role} />;
-      case 'finance:financial_economics':
-        return (
-          <FinancialPerformanceUnitEconomics
-            workspace={workspace}
-            userRole={legacyRole}
-            onRefresh={refreshWorkspace}
-            onNavigate={handleLegacyOrPaletteNavigate}
           />
         );
 

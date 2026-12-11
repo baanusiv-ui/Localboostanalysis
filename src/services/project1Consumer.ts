@@ -86,7 +86,8 @@ export async function fetchProject2Data(
     process.env.SUPPLIER_DISPATCH_URL ||
     'https://96degree.co.in/api/v1/project2/dispatch';
   const handshakeSecret =
-    config.handshakeSecret || process.env.HANDSHAKE_SECRET || 'paanagam-project1-project2-handshake-secret';
+    config.handshakeSecret || process.env.HANDSHAKE_SECRET;
+  if (!handshakeSecret) throw new Error('Project 2 handshake credential is not configured.');
   const ttlMs =
     Number(config.cacheTtlMs) || Number(process.env.CACHE_TTL_MS) || 300000; // default 5 minutes
 
@@ -211,6 +212,8 @@ Analyze the supplied data above. Return strictly valid JSON adhering to the spec
       responseMimeType: 'application/json',
       responseSchema: responseSchema as any,
     },
+  }).catch(() => {
+    throw new Error('Project 1 AI API enrichment request failed.');
   });
 
   const rawText = String(response.text || '').trim();
@@ -220,7 +223,7 @@ Analyze the supplied data above. Return strictly valid JSON adhering to the spec
   try {
     parsed = JSON.parse(cleaned);
   } catch (parseErr: any) {
-    throw new Error(`Failed to parse Project 1 AI enrichment JSON response: ${parseErr?.message || parseErr}\nRaw text: ${rawText}`);
+    throw new Error('Failed to parse Project 1 AI enrichment JSON response.');
   }
 
   // Ensure every incoming item's id and title are strictly preserved/mapped back

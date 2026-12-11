@@ -1,0 +1,6 @@
+# Exact historical matches for reviewed synthetic credential fixtures.
+# The Firebase Web API key matches are deliberately kept active pending restriction verification.
+84a6a3b8d5a46321371b1ede8f5d5e573ff77754:tests/integration.test.ts:generic-api-key:274
+84a6a3b8d5a46321371b1ede8f5d5e573ff77754:tests/integration.test.ts:generic-api-key:280
+84a6a3b8d5a46321371b1ede8f5d5e573ff77754:tests/openrouter-integration.test.ts:generic-api-key:168
+84a6a3b8d5a46321371b1ede8f5d5e573ff77754:tests/openrouter-integration.test.ts:generic-api-key:342
