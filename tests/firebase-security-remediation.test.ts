@@ -11,6 +11,19 @@ import {
   parseAndValidateServiceAccountJson,
 } from '../src/lib/firebase-admin.ts';
 
+test('Firebase CLI targets the SDK project and named database while emulators stay on loopback', () => {
+  const read = (file: string) => JSON.parse(fs.readFileSync(path.resolve(process.cwd(), file), 'utf8'));
+  const client = resolveFirebaseClientConfig({});
+  assert.equal(read('.firebaserc').projects.default, client.sdkConfig.projectId);
+  assert.deepEqual(read('firebase.json').firestore, [
+    { database: client.firestoreDatabaseId, rules: 'firestore.rules' },
+  ]);
+  const local = read('firebase.emulator.json');
+  assert.equal(local.firestore.rules, 'firestore.rules');
+  assert.deepEqual(local.emulators.firestore, { host: '127.0.0.1', port: 8085 });
+  assert.deepEqual(local.emulators.auth, { host: '127.0.0.1', port: 9099 });
+});
+
 test('Firebase client config passes only required public SDK fields and supports VITE_FIREBASE_* overrides', () => {
   const defaultResolved = resolveFirebaseClientConfig({});
   assert.equal(defaultResolved.sdkConfig.projectId, 'gen-lang-client-0958063085');
