@@ -158,13 +158,33 @@ function runNavigationRouteCoverageTests() {
     const routeId = `${section}:${subTab}`;
     const target = { section, subTab };
     assert.ok(configuredIds.has(routeId));
-    assert.deepEqual(ROUTE_REGISTRY[routeId].mappedComponents, ['ComplianceFacilitiesModule']);
+    assert.deepEqual(ROUTE_REGISTRY[routeId].mappedComponents, subTab === 'compliance_licences' ? ['ComplianceFacilitiesModule', 'FacilitiesAndUtilitiesModule'] : ['ComplianceFacilitiesModule']);
     assert.deepEqual(resolveNavigationTarget('facilities_utilities', subTab), target);
     assert.ok(appSource.includes(`mode="${subTab}"`));
     for (const role of ['owner', 'administrator']) assert.equal(canAccessPbosRoute(role, target), true);
     for (const role of ['manager', 'viewer', 'marketing_staff', 'cashier', 'operator', 'customer']) {
       assert.equal(canAccessPbosRoute(role, target), false, `Unauthorized facilities route: ${role} ${routeId}`);
     }
+  }
+  const recoveredFacilitiesRoutes = [
+    ['business_intelligence', 'eb_electricity'],
+    ['business_intelligence', 'smart_plugs_iot'],
+    ['business_intelligence', 'cctv_nvr'],
+    ['business_intelligence', 'gas_water_utilities'],
+    ['reports_alerts', 'equipment_register'],
+  ] as const;
+  for (const [section, subTab] of recoveredFacilitiesRoutes) {
+    const target = { section, subTab };
+    assert.deepEqual(resolveNavigationTarget('facilities_utilities', subTab), target);
+    assert.deepEqual(ROUTE_REGISTRY[`${section}:${subTab}`].mappedComponents, ['FacilitiesAndUtilitiesModule']);
+    assert.ok(appSource.includes(`activeSubTab="${subTab}"`));
+    for (const role of ['owner','administrator']) assert.equal(canAccessPbosRoute(role,target),true);
+    for (const role of ['manager','viewer','marketing_staff','cashier','operator','customer']) assert.equal(canAccessPbosRoute(role,target),false);
+  }
+  const restoredApi = fs.readFileSync(path.resolve(process.cwd(), 'src/routes/pbos.ts'), 'utf-8');
+  assert.ok(restoredApi.includes("get('/facilities/workspace', requirePbosPermission('settings:read'), facilitiesOwnerOnly"));
+  for (const endpoint of ['equipment','eb-readings','smart-plugs','gas-water']) {
+    assert.ok(restoredApi.replace(/\s+/g,'').includes(`post('/facilities/${endpoint}',requirePbosPermission('settings:governance'),facilitiesOwnerOnly`));
   }
   const facilitiesApi = fs.readFileSync(path.resolve(process.cwd(), 'src/routes/compliance-facilities.ts'), 'utf-8');
   const facilitiesHandlers = [...facilitiesApi.matchAll(/complianceFacilitiesRouter\.(?:get|post|patch|delete|put)\(\s*'[^']+',\s*requireAuth,\s*requireRestaurantTenant,\s*requireRole\(/g)];
