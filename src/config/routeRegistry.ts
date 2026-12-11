@@ -396,22 +396,10 @@ const LEGACY_ROUTE_REDIRECTS: Record<string, ResolvedNavTarget> = {
   'settings:ai': { section: 'settings', subTab: 'ai_preferences' },
   'settings:device_sync': { section: 'executive_dashboard', subTab: 'connection_health' },
 
-  // Retired module redirects
-  billing: { section: 'business_intelligence', subTab: 'data_intelligence' },
-  'finance:accounting_ledger': { section: 'business_intelligence', subTab: 'data_intelligence' },
-  'finance:daily_expenses': { section: 'business_intelligence', subTab: 'data_intelligence' },
-  'finance:capital_assets': { section: 'business_intelligence', subTab: 'data_intelligence' },
-  'finance:bank_reconciliation': { section: 'business_intelligence', subTab: 'data_intelligence' },
-  inventory_purchases: { section: 'executive_dashboard', subTab: 'business_summary' },
-  recipes_sop: { section: 'executive_dashboard', subTab: 'business_summary' },
-  staff_operations: { section: 'executive_dashboard', subTab: 'business_summary' },
-  facilities_utilities: { section: 'executive_dashboard', subTab: 'business_summary' },
-
   // Single-token legacy module identifiers
   command_center: { section: 'executive_dashboard', subTab: 'business_summary' },
   growth_intelligence: { section: 'executive_dashboard', subTab: 'data_intelligence' },
   data_intelligence: { section: 'executive_dashboard', subTab: 'data_intelligence' },
-  financial_economics: { section: 'business_intelligence', subTab: 'data_intelligence' },
   content_studio: { section: 'marketing', subTab: 'meta_social' },
   social_intelligence: { section: 'marketing', subTab: 'meta_social' },
   meta_accounts: { section: 'marketing', subTab: 'meta_connections' },
@@ -434,7 +422,6 @@ const LEGACY_ROUTE_REDIRECTS: Record<string, ResolvedNavTarget> = {
   campaigns: { section: 'marketing', subTab: 'meta_social' },
   google: { section: 'seo_geo', subTab: 'google_services' },
   meta_connections: { section: 'marketing', subTab: 'meta_connections' },
-  pos: { section: 'business_intelligence', subTab: 'data_intelligence' },
   launch: { section: 'executive_dashboard', subTab: 'business_summary' },
   intelligence: { section: 'executive_dashboard', subTab: 'data_intelligence' },
   consultant: { section: 'executive_dashboard', subTab: 'data_intelligence' },
