@@ -8,6 +8,7 @@ import {
 } from '../src/config/navigation';
 import {
   ROUTE_REGISTRY,
+  LEGACY_ROUTE_REDIRECTS,
   getAllConfiguredRoutes,
   resolveNavigationTarget,
 } from '../src/config/routeRegistry';
@@ -135,6 +136,13 @@ function runNavigationRouteCoverageTests() {
   }
   assert.equal(resolveNavigationTarget('marketing', 'meta_connections').section, 'settings');
   assert.equal(resolveNavigationTarget('analysis', 'new_menu_lab').subTab, 'new_menu_lab');
+  for (const [alias, expected] of Object.entries(LEGACY_ROUTE_REDIRECTS)) {
+    assert.ok(configuredIds.has(`${expected.section}:${expected.subTab}`), `Invalid alias target ${alias}`);
+    assert.deepEqual(resolveNavigationTarget(alias), expected, `Incorrect legacy redirect ${alias}`);
+  }
+  assert.deepEqual(resolveNavigationTarget('constructor'), { section: 'executive_dashboard', subTab: 'business_summary' });
+  assert.deepEqual(resolveNavigationTarget('whatsapp_communications', 'whatsapp_inbox'), { section: 'settings', subTab: 'whatsapp_inbox' });
+  assert.deepEqual(resolveNavigationTarget('finance', 'financial_economics'), { section: 'sales_intelligence', subTab: 'sales_analytics' });
   // 4. Verify ModuleErrorBoundary, non-blank default fallback, and Warm Ivory / Dark Walnut palette in App.tsx
   assert.ok(
     appSource.includes('<ModuleErrorBoundary'),
@@ -163,7 +171,7 @@ function runNavigationRouteCoverageTests() {
     ['business_analysis', 'financial_economics', 'business_intelligence:data_intelligence'],
     ['business_analysis', 'menu_engineering', 'executive_dashboard:data_intelligence'],
     ['business_analysis', 'new_menu_lab', 'business_intelligence:new_menu_lab'],
-    ['communication', 'whatsapp_inbox', 'executive_dashboard:business_summary'],
+    ['communication', 'whatsapp_inbox', 'settings:whatsapp_inbox'],
     ['communication', 'receipts', 'executive_dashboard:business_summary'],
     ['communication', 'whatsapp_setup', 'settings:whatsapp_setup'],
     ['local_visibility', 'gbp', 'seo_geo:gbp'],
@@ -174,7 +182,7 @@ function runNavigationRouteCoverageTests() {
     ['marketing', 'seo', 'seo_geo:seo'],
     ['marketing', 'gmb', 'seo_geo:gbp'],
     ['marketing', 'meta', 'marketing:meta_social'],
-    ['marketing', 'whatsapp_marketing', 'executive_dashboard:business_summary'],
+    ['marketing', 'whatsapp_marketing', 'settings:whatsapp_inbox'],
     ['marketing', 'loyalty_crm', 'customers_loyalty:crm'],
     ['analysis', 'financial_economics', 'business_intelligence:data_intelligence'],
     ['connectivity', 'ecosystem', 'automations:active_workflows'],
