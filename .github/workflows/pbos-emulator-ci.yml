@@ -2,9 +2,9 @@ name: PBOS Emulator CI
 on:
   workflow_dispatch:
   push:
-    branches: [main, pbos-phase4-handover, pbos-full-module-parity, pbos-main-reconciliation, pbos-certified-059e3e8]
+    branches: [main, pbos-phase4-handover, pbos-full-module-parity, pbos-main-reconciliation, pbos-certified-059e3e8, pbos-release-consolidation-dec12]
   pull_request:
-    branches: [pbos-full-module-parity, main]
+    branches: [pbos-full-module-parity, main, fix/pbos-retained-scope-ci-dec11]
     types: [opened, synchronize, reopened]
 permissions:
   contents: read
