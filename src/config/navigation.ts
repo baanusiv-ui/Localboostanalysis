@@ -556,3 +556,13 @@ export function resolveDefaultWorkspaceForRole(role: PbosRole | string | undefin
   void role;
   return 'intelligence';
 }
+
+/** Groups used by the mobile sub-tab sheet for large sections. Purely presentational; routes are unchanged. */
+export const SUBTAB_GROUPS: Partial<Record<NavSectionId, ReadonlyArray<{ label: string; ids: readonly string[] }>>> = {
+  settings: [
+    { label: 'Business', ids: ['business_profile'] },
+    { label: 'Connections', ids: ['meta_connections', 'google_services', 'whatsapp_setup', 'whatsapp_inbox'] },
+    { label: 'Team & AI', ids: ['users_and_permissions', 'ai_preferences'] },
+    { label: 'Security & data', ids: ['firebase_and_security', 'backup_and_restore', 'audit_logs', 'firebase_migration'] },
+  ],
+};

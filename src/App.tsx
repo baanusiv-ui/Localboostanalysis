@@ -29,6 +29,7 @@ import { OfflineIndicator, PWAInstallButton } from './components/PWAControls';
 import { OwnerDashboardChatWidget } from './components/OwnerDashboardChatWidget';
 import { useTheme } from './hooks/useTheme';
 import { useDialogA11y } from './hooks/useDialogA11y';
+import { SubTabNav } from './components/ui/SubTabNav';
 import {
   AlertTriangle,
   ArrowLeft,
@@ -47,6 +48,7 @@ import {
   MOBILE_PRIMARY_SECTIONS,
   MOBILE_TAB_LABELS,
   NAV_GROUPS,
+  SUBTAB_GROUPS,
   NAV_SECTIONS,
   type MainSectionId,
 } from './config/navigation';
@@ -1256,39 +1258,20 @@ function AuthenticatedApp() {
             </div>
           </header>
 
-          {/* Clean Underline Sub-Tab Bar (only shown when section has multiple views) */}
-          {activeSectionDef.subTabs.length > 1 && (
-            <div className="bg-white dark:bg-[#1E140F] border-b border-[#E8DEC8] dark:border-[#3E2B21] px-4 sm:px-6 overflow-x-auto">
-              <div className="flex items-center gap-1 min-w-max" role="tablist" aria-label={activeSectionDef.label}>
-                {activeSectionDef.subTabs.map((tab) => {
-                  const active = route.subTab === tab.id;
-                  return (
-                    <button
-                      key={tab.id}
-                      type="button"
-                      role="tab"
-                      aria-selected={active}
-                      title={tab.description}
-                      onClick={() => navigateTo(activeSectionDef.id, tab.id)}
-                      className={`px-3 py-2.5 min-h-[42px] border-b-2 text-[13px] transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#D6A437] ${
-                        active
-                          ? 'border-[#3E2723] text-[#3E2723] dark:border-[#D6A437] dark:text-[#FFF8E7] font-semibold'
-                          : 'border-transparent text-[#6B5142] dark:text-[#C5AE96] hover:text-[#3E2723] dark:hover:text-[#FFF8E7] hover:bg-[#FFF8E7]/70 dark:hover:bg-[#2C1E17]/60 rounded-t-md font-medium'
-                      }`}
-                    >
-                      {tab.shortLabel || tab.label}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          )}
+          {/* Sub-tab navigation: segmented control (<=4), grouped sheet on phones (>4), underline bar on desktop */}
+          <SubTabNav
+            tabs={activeSectionDef.subTabs}
+            activeId={route.subTab}
+            onSelect={(id) => navigateTo(activeSectionDef.id, id)}
+            ariaLabel={activeSectionDef.label}
+            groups={SUBTAB_GROUPS[activeSectionDef.id]}
+          />
 
           {/* Active Workspace Content */}
           <main className="flex-1 p-4 sm:p-6 lg:p-8 pb-24 lg:pb-8 max-w-7xl w-full mx-auto overflow-x-clip">
             {/* iPhone-style large title (mobile only); desktop keeps the breadcrumb header */}
             <div className="lg:hidden mb-4">
-              <h1 className="text-[28px] leading-8 font-bold tracking-tight text-[#3E2723] dark:text-[#FFF8E7]">
+              <h1 data-shell-title className="text-[28px] leading-8 font-bold tracking-tight text-[#3E2723] dark:text-[#FFF8E7]">
                 {activeSectionDef.subTabs.length > 1 ? activeSubTabDef.label : activeSectionDef.label}
               </h1>
               <p className="mt-0.5 text-sm text-[#6B5142] dark:text-[#D4C2AD]">{activeSectionDef.subtitle}</p>
@@ -1361,6 +1344,7 @@ function AuthenticatedApp() {
       {/* Clean 5-Slot Mobile Bottom Navigation Bar */}
       <nav
         aria-label="Mobile navigation"
+        data-bottom-nav
         className="lg:hidden fixed bottom-0 inset-x-0 z-40 bg-white/95 dark:bg-[#221712]/95 backdrop-blur-sm border-t border-[#E8DEC8] dark:border-[#3E2B21] pb-safe"
       >
         <div className="flex items-stretch">

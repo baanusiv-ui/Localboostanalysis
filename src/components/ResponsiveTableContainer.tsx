@@ -74,6 +74,40 @@ export function ResponsiveTableContainer({
     };
   }, [measureOverflow, screenWidth, enableHorizontalScroll]);
 
+  // Phones: label every cell from its column header so CSS can reflow rows into compact cards.
+  // Presentation only — rows, sorting and actions are untouched; desktop table markup is unchanged.
+  useEffect(() => {
+    const root = scrollRef.current;
+    if (!root) return;
+    let frame = 0;
+    const labelCells = () => {
+      root.querySelectorAll<HTMLTableElement>('table').forEach((table) => {
+        if (table.hasAttribute('data-no-cards')) return;
+        const headerRows = table.querySelectorAll('thead tr');
+        if (headerRows.length !== 1) return;
+        const heads = Array.from(headerRows[0].children).map((th) => (th.textContent || '').trim());
+        if (!heads.some(Boolean)) return;
+        table.setAttribute('data-stacked', 'true');
+        table.querySelectorAll('tbody tr').forEach((row) => {
+          Array.from(row.children).forEach((cell, i) => {
+            if (cell.tagName === 'TD' && !cell.hasAttribute('data-label')) cell.setAttribute('data-label', heads[i] || '');
+          });
+        });
+      });
+    };
+    const schedule = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(labelCells);
+    };
+    labelCells();
+    const mo = typeof MutationObserver !== 'undefined' ? new MutationObserver(schedule) : null;
+    mo?.observe(root, { childList: true, subtree: true });
+    return () => {
+      cancelAnimationFrame(frame);
+      mo?.disconnect();
+    };
+  }, []);
+
   const isScrollEnabled = enableHorizontalScroll || hasContentOverflow;
 
   return (
