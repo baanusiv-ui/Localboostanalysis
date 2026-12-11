@@ -771,7 +771,7 @@ export function deriveEcosystemDisplayStatusAndDimensions(params: {
 } {
   const isHub = params.appKey === 'intelligence';
   const hasEndpoint = isHub || Boolean(params.deploymentUrl);
-  const hasSync = isHub || Boolean(params.lastSuccessfulTransferAt);
+  const hasSync = isHub || (params.appKey !== 'pos' && Boolean(params.lastSuccessfulTransferAt));
 
   let displayStatus: ExplicitConnectionDisplayStatus;
   switch (params.status) {
@@ -936,7 +936,13 @@ export async function probeEcosystemAppConnection(
       errorCode = result.errorCode;
       errorMessage = result.errorMessage;
       probeMethod = status === 'Configuration required' ? 'none' : 'https_endpoint';
-      if (status === 'Verified connected') rec.lastHeartbeatAt = checkedAt;
+      if (result.status === 'Verified connected') {
+        rec.lastHeartbeatAt = checkedAt;
+        // A valid identity response is not a verified sales transfer.
+        errorMessage = result.salesExport === 'unavailable'
+          ? 'Authenticated POS handshake verified; authoritative sales export is unavailable.'
+          : 'Authenticated POS handshake verified; authoritative sales synchronization has not been verified.';
+      }
     } else {
       const targetUrl = String(rec.deploymentUrl || '').trim();
       if (!targetUrl) {
