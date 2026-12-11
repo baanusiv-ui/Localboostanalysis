@@ -5,12 +5,30 @@ import { buildFastifyApp } from './app.ts';
 import { InMemoryLocalBoostStore, PostgresLocalBoostStore } from './store/repository.ts';
 
 async function startFastifyServer(): Promise<void> {
-  const store = isSqlConfigured()
-    ? new PostgresLocalBoostStore(createPool())
+  const production = process.env.NODE_ENV === 'production';
+  const sqlConfigured = isSqlConfigured();
+  if (production && process.env.PBOS_FASTIFY_FALLBACK_ENABLED !== 'true') {
+    throw new Error('Fastify fallback is disabled in production');
+  }
+  if (production && !sqlConfigured) {
+    throw new Error('Fastify fallback requires persistent PostgreSQL storage in production');
+  }
+  const pool = sqlConfigured ? createPool() : undefined;
+  if (pool) {
+    try {
+      await pool.query({ text: 'SELECT 1', query_timeout: 5000 });
+    } catch {
+      await pool.end();
+      throw new Error('Fastify fallback PostgreSQL startup probe failed');
+    }
+  }
+  const store = pool
+    ? new PostgresLocalBoostStore(pool)
     : new InMemoryLocalBoostStore();
 
   const app = await buildFastifyApp({
     store,
+    readinessProbe: pool ? async () => { await pool.query({ text: 'SELECT 1', query_timeout: 5000 }); } : undefined,
     logger: process.env.NODE_ENV !== 'test',
   });
 
@@ -22,6 +40,7 @@ async function startFastifyServer(): Promise<void> {
 
   const shutdown = async () => {
     await app.close();
+    if (pool) await pool.end();
     process.exit(0);
   };
   process.on('SIGTERM', () => {
