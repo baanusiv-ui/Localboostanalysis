@@ -425,6 +425,12 @@ export const NAV_SECTIONS: NavSectionConfig[] = [
         description: 'Direct PBOS WhatsApp Cloud API credentials and diagnostics',
       },
       {
+        id: 'whatsapp_inbox',
+        label: 'PBOS WhatsApp Inbox',
+        shortLabel: 'Inbox',
+        description: 'PBOS-only customer conversations, analytics and approved automation',
+      },
+      {
         id: 'users_and_permissions',
         label: 'Users & 7-Role Permissions',
         shortLabel: 'Team & Roles',
