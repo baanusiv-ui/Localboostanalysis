@@ -507,15 +507,17 @@ export function EcosystemConnectionsModule({
               </span>
             </div>
             <div>
-              <span className="text-[#7A6458] dark:text-[#A99585]">Last transfer: </span>
+              <span className="text-[#7A6458] dark:text-[#A99585]">{app.appKey === 'pos' ? 'Last verified sales sync: ' : 'Last transfer: '}</span>
               <span className="font-mono text-[#3E2723] dark:text-[#FFF8E7]">
-                {formatTs(app.lastSuccessfulTransferAt)}
+                {formatTs(app.appKey === 'pos' ? app.dimensions?.lastSuccessfulSync : app.lastSuccessfulTransferAt)}
               </span>
             </div>
             <div>
               <span className="text-[#7A6458] dark:text-[#A99585]">Availability: </span>
               <span className="font-medium text-[#3E2723] dark:text-[#FFF8E7]">
-                {app.serviceAvailable ? 'Available' : 'Unavailable / Unverified'}
+                {app.appKey === 'pos'
+                  ? app.verifiedLive ? 'Handshake verified' : 'Handshake unverified'
+                  : app.serviceAvailable ? 'Available' : 'Unavailable / Unverified'}
               </span>
             </div>
             <div>
