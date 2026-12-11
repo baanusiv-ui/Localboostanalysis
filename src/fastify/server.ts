@@ -14,9 +14,11 @@ async function startFastifyServer(): Promise<void> {
     throw new Error('Fastify fallback requires persistent PostgreSQL storage in production');
   }
   const pool = sqlConfigured ? createPool() : undefined;
+  // pg supports query_timeout at runtime; the installed QueryConfig type omits it.
+  const readinessQuery = { text: 'SELECT 1', query_timeout: 5000 };
   if (pool) {
     try {
-      await pool.query({ text: 'SELECT 1', query_timeout: 5000 });
+      await pool.query(readinessQuery);
     } catch {
       await pool.end();
       throw new Error('Fastify fallback PostgreSQL startup probe failed');
@@ -28,7 +30,7 @@ async function startFastifyServer(): Promise<void> {
 
   const app = await buildFastifyApp({
     store,
-    readinessProbe: pool ? async () => { await pool.query({ text: 'SELECT 1', query_timeout: 5000 }); } : undefined,
+    readinessProbe: pool ? async () => { await pool.query(readinessQuery); } : undefined,
     logger: process.env.NODE_ENV !== 'test',
   });
 
