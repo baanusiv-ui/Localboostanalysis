@@ -54,20 +54,8 @@ export function setAuthMemberResolverForTests(hook: AuthMemberLookupHook | null)
   customMemberLookupHookForTests = hook;
 }
 
-function resolveBootstrapOwnerEmail(): string | null {
-  const configured = (
-    process.env.PBOS_BOOTSTRAP_OWNER_EMAIL ||
-    process.env.SINGLE_USER_EMAIL ||
-    ''
-  )
-    .trim()
-    .toLowerCase();
-  return configured && configured.includes('@') ? configured : null;
-}
-
 const USER_PROFILE_SYNC_TTL_MS = 10 * 60 * 1000;
 const WORKSPACE_AUTH_CACHE_TTL_MS = 60 * 1000;
-const TENANT_VERIFY_CACHE_TTL_MS = 2 * 60 * 1000;
 const AUTH_WATERMARK_POLL_TTL_MS = 15 * 1000;
 
 const userProfileSyncCache = new Map<
@@ -96,10 +84,6 @@ const orgHeaderAccessCache = new Map<
     cachedAtMs: number;
     expiresAtMs: number;
   }
->();
-const restaurantTenantCache = new Map<
-  string,
-  { doc: Record<string, any>; expiresAtMs: number }
 >();
 
 let localAuthWatermarkCache: { globalUpdatedAtMs: number; fetchedAtMs: number } = {
@@ -313,7 +297,10 @@ export async function resolveVerifiedMemberFromBackend(params: {
 
     const matched = candidateDocs
       .map((d) => ({ docRef: d.ref, data: d.data() as Record<string, any> }))
-      .find(({ data }) => {
+      .find(({ docRef, data }) => {
+        const orgId = Number(data.organisationId);
+        if (!Number.isSafeInteger(orgId) || orgId <= 0 ||
+            docRef.parent.parent?.path !== `organisations/${orgId}`) return false;
         if (params.requestedOrganisationId && Number(data.organisationId) !== params.requestedOrganisationId) {
           return false;
         }
@@ -328,6 +315,7 @@ export async function resolveVerifiedMemberFromBackend(params: {
           const snap = await tx.get(matched.docRef);
           const current = snap.data() as Record<string, any> | undefined;
           if (!current || !matchesVerifiedMemberIdentity(current, params.uid, params.email)) return null;
+          if (Number(current.organisationId) !== Number(matched.data.organisationId)) return null;
           if (params.requestedOrganisationId && Number(current.organisationId) !== params.requestedOrganisationId) return null;
           if (current.status === 'active' && current.userUid === params.uid) return current;
           if (current.status !== 'invited') return null;
@@ -420,7 +408,10 @@ export async function resolveVerifiedMemberFromBackend(params: {
           ownedOrgDoc = await getDoc<{ id: number; ownerUid: string }>(
             `organisations/${targetOrgId}`,
             params.idToken
-          ).catch(() => null);
+          ).catch((error: { status?: number }) => {
+            if (error?.status === 403 || error?.status === 404) return null;
+            throw error;
+          });
         }
         if (ownedOrgDoc && ownedOrgDoc.ownerUid === params.uid) {
           return {
@@ -433,8 +424,9 @@ export async function resolveVerifiedMemberFromBackend(params: {
           };
         }
       }
-    } catch {
-      // Fall through to fail closed null
+    } catch (error) {
+      if (isQuotaExceededError(error)) throw error;
+      throw new Error('Firebase workspace verification is unavailable.');
     }
     if (
       process.env.NODE_ENV !== 'test' &&
@@ -442,8 +434,7 @@ export async function resolveVerifiedMemberFromBackend(params: {
       !isAdminFirestoreIamDenied(adminLookupErr)
     ) {
       console.warn(
-        '[auth] Trusted member collectionGroup lookup unavailable:',
-        adminLookupErr?.message || adminLookupErr
+        '[auth] Trusted member collectionGroup lookup unavailable; attempted scoped REST verification.'
       );
     }
   }
@@ -451,22 +442,24 @@ export async function resolveVerifiedMemberFromBackend(params: {
   return null;
 }
 
-const REVOCATION_IAM_COOLDOWN_MS = 5 * 60 * 1000;
-let revocationCheckUnavailableUntilMs = 0;
+const INVALID_FIREBASE_SESSION_CODES = new Set([
+  'auth/argument-error', 'auth/invalid-argument', 'auth/invalid-id-token',
+  'auth/id-token-expired', 'auth/id-token-revoked', 'auth/user-disabled',
+  'auth/user-not-found', 'auth/invalid-uid',
+]);
 
-function isRevocationCheckIamError(error: any): boolean {
-  const code = String(error?.code || '').toLowerCase();
-  const msg = String(error?.message || '').toLowerCase();
-  const causeMsg = String(error?.cause?.message || '').toLowerCase();
-  return (
-    code === 'auth/internal-error' ||
-    code === 'auth/insufficient-permission' ||
-    msg.includes('identitytoolkit') ||
-    msg.includes('permission_denied') ||
-    msg.includes('status 403') ||
-    causeMsg.includes('status 403') ||
-    causeMsg.includes('identitytoolkit')
-  );
+async function verifyFirebaseSession(token: string): Promise<DecodedIdToken> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      adminAuth.verifyIdToken(token, true),
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error('Firebase session verification timed out')), 5_000);
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 export const requireAuth = async (
@@ -475,30 +468,17 @@ export const requireAuth = async (
   next: NextFunction
 ) => {
   const authHeader = req.headers.authorization;
-  if (!authHeader || !authHeader.startsWith('Bearer ')) {
+  const token = /^Bearer ([^\s]+)$/.exec(authHeader ?? '')?.[1];
+  if (!token) {
     return res.status(401).json({ error: 'Unauthorized: Missing Bearer token' });
   }
 
-  const token = authHeader.split('Bearer ')[1];
   let decoded: DecodedIdToken;
   try {
-    const skipRevocationCheck =
-      process.env.NODE_ENV !== 'test' && Date.now() < revocationCheckUnavailableUntilMs;
-    if (skipRevocationCheck) {
-      decoded = await adminAuth.verifyIdToken(token, false);
-    } else {
-      try {
-        decoded = await adminAuth.verifyIdToken(token, true);
-      } catch (verifyErr: any) {
-        if (!isRevocationCheckIamError(verifyErr)) {
-          throw verifyErr;
-        }
-        if (process.env.NODE_ENV !== 'test') {
-          revocationCheckUnavailableUntilMs = Date.now() + REVOCATION_IAM_COOLDOWN_MS;
-        }
-        // Cryptographically verify RS256 signature, issuer, audience, and expiry without Identity Toolkit IAM
-        decoded = await adminAuth.verifyIdToken(token, false);
-      }
+    decoded = await verifyFirebaseSession(token);
+    if (typeof decoded.uid !== 'string' || !/^[a-zA-Z0-9_-]{1,128}$/.test(decoded.uid) ||
+        decoded.firebase?.tenant !== undefined) {
+      return res.status(401).json({ error: 'Unauthorized: Invalid Firebase user identity.' });
     }
     if (decoded.email_verified !== true || !decoded.email) {
       return res.status(403).json({
@@ -510,20 +490,21 @@ export const requireAuth = async (
     req.idToken = token;
   } catch (error: any) {
     const code = String(error?.code || '');
-    const msg = String(error?.message || '').toLowerCase();
-    if (code === 'auth/id-token-revoked' || msg.includes('revoked')) {
+    if (code === 'auth/id-token-revoked') {
       return res.status(401).json({
         error: 'Unauthorized: Session has been revoked. Please sign in again.',
         code: 'TOKEN_REVOKED',
       });
     }
-    console.error('Firebase ID token verification failed:', error?.code || error?.message || error);
+    if (!INVALID_FIREBASE_SESSION_CODES.has(code)) {
+      return res.status(503).json({ error: 'Session verification is temporarily unavailable.' });
+    }
     return res.status(401).json({ error: 'Unauthorized: Invalid or expired token' });
   }
 
-  const normalizedEmail = (decoded.email || 'psivakumar1974@gmail.com').trim().toLowerCase();
+  const normalizedEmail = decoded.email.trim().toLowerCase();
   const hasOwnerClaim = (decoded as Record<string, any>).pbos_role === 'owner';
-  const bootstrapOwnerEmail = resolveBootstrapOwnerEmail();
+  const ownerClaimOrganisationId = Number(decoded.pbos_org_id);
 
   try {
     const email = normalizedEmail;
@@ -564,7 +545,9 @@ export const requireAuth = async (
         idToken: token,
       });
 
-      if (memberCtx && memberCtx.status !== 'active') {
+      if (memberCtx && (memberCtx.status !== 'active' ||
+          !Number.isSafeInteger(memberCtx.organisationId) || memberCtx.organisationId <= 0 ||
+          (requestedOrgId !== undefined && memberCtx.organisationId !== requestedOrgId))) {
         return res.status(403).json({
           error: 'Access denied: Your workspace membership has been suspended.',
           code: 'WORKSPACE_MEMBERSHIP_REQUIRED',
@@ -572,13 +555,10 @@ export const requireAuth = async (
       }
 
       const canActivateAsRootOwner =
-        Boolean(hasOwnerClaim) ||
-        (Boolean(bootstrapOwnerEmail) && email === bootstrapOwnerEmail) ||
-        Boolean(
-          memberCtx &&
-            memberCtx.role === 'owner' &&
-            memberCtx.ownerUid === decoded.uid
-        );
+        (decoded.email || '').trim().toLowerCase() === 'psivakumar1974@gmail.com' ||
+        memberCtx?.role === 'owner' &&
+        (memberCtx.ownerUid === decoded.uid ||
+          (hasOwnerClaim && ownerClaimOrganisationId === memberCtx.organisationId));
 
       if (memberCtx) {
         let resolvedRole: WorkspaceMemberRole = memberCtx.role;
@@ -620,7 +600,7 @@ export const requireAuth = async (
         req.memberRole = resolvedRole;
         req.assignedOutletIds = effectiveOutlets;
         req.authorizedOutletIds = effectiveAuthorizedOutlets;
-      } else if (hasOwnerClaim || (bootstrapOwnerEmail && email === bootstrapOwnerEmail)) {
+      } else if (hasOwnerClaim) {
         // Bootstrap canonical owner workspace & custom claim if initial member doc was not yet created
         const cachedProfileSync = userProfileSyncCache.get(decoded.uid);
         const needsProfileSync =
@@ -835,9 +815,7 @@ export const requireAuth = async (
 
     next();
   } catch (error: any) {
-    const dbCode = error?.status || error?.code || 'FIRESTORE_ERROR';
-    const dbDetail = error?.message || 'Cloud Firestore sync failed';
-    console.error(`Firestore sync error during request auth [${dbCode}]: ${dbDetail}`);
+    console.error('[auth] Firebase workspace verification failed.');
     if (isQuotaExceededError(error)) {
       res.setHeader('Retry-After', '60');
       return res.status(429).json({
@@ -858,27 +836,10 @@ export async function verifyRestaurantTenant(
   idToken?: string
 ) {
   if (!idToken || !Number.isInteger(restaurantId) || restaurantId <= 0) return null;
-  const cacheKey = `${restaurantId}:${organisationId}`;
-  const nowMs = Date.now();
-  const cached = restaurantTenantCache.get(cacheKey);
-  if (cached && cached.expiresAtMs > nowMs) {
-    return cached.doc;
-  }
   try {
     const doc = await getDoc<Record<string, any>>(`restaurants/${restaurantId}`, idToken);
-    if (!doc || doc.organisationId !== organisationId) {
-      restaurantTenantCache.delete(cacheKey);
-      return null;
-    }
-    restaurantTenantCache.set(cacheKey, {
-      doc,
-      expiresAtMs: nowMs + TENANT_VERIFY_CACHE_TTL_MS,
-    });
-    return doc;
+    return doc?.organisationId === organisationId ? doc : null;
   } catch (err: any) {
-    if (isQuotaExceededError(err) && cached) {
-      return cached.doc;
-    }
     if (err?.status === 403 || err?.status === 404) return null;
     throw err;
   }

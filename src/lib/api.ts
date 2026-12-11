@@ -4218,6 +4218,7 @@ export async function apiRequest<T>(
 
   const executeFetch = async (bearer: string) => {
     const headers: Record<string, string> = {
+      Accept: 'application/json',
       'Content-Type': 'application/json',
       Authorization: `Bearer ${bearer}`,
     };
@@ -4226,6 +4227,8 @@ export async function apiRequest<T>(
     }
 
     return fetch(path, {
+      credentials: options.credentials ?? 'include',
+      cache: options.cache ?? 'no-store',
       ...options,
       headers: {
         ...headers,
@@ -4233,6 +4236,9 @@ export async function apiRequest<T>(
       },
     });
   };
+
+  const isProxyAuthRedirect = (response: Response): boolean =>
+    Boolean(response.redirected && /\/__cookie_check\.html|\/_aistudio/i.test(response.url || ''));
 
   const parseResponseBody = async (response: Response): Promise<{ data: any; nonJson: boolean }> => {
     if (response.status === 204) return { data: {}, nonJson: false };
@@ -4254,6 +4260,25 @@ export async function apiRequest<T>(
   let res = await executeFetch(inMemoryToken);
   let parsed = await parseResponseBody(res);
   let data: any = parsed.data;
+
+  // Retry read-only requests briefly when the preview/Cloud Run backend returns a transient warm-up HTML page
+  const method = String(options.method || 'GET').toUpperCase();
+  if (
+    (method === 'GET' || method === 'HEAD') &&
+    res.ok &&
+    parsed.nonJson &&
+    !isProxyAuthRedirect(res)
+  ) {
+    for (const delayMs of [900, 1800]) {
+      await new Promise((resolve) => setTimeout(resolve, delayMs));
+      res = await executeFetch(inMemoryToken);
+      parsed = await parseResponseBody(res);
+      data = parsed.data;
+      if (!res.ok || !parsed.nonJson || isProxyAuthRedirect(res)) {
+        break;
+      }
+    }
+  }
 
   // Automatically force-refresh the Firebase ID token once on session 401 expiry
   const isUpstreamMetaError = data?.code === 'META_CLOUD_API_AUTH_ERROR';
@@ -4285,8 +4310,15 @@ export async function apiRequest<T>(
   }
 
   if (parsed.nonJson) {
+    if (isProxyAuthRedirect(res)) {
+      throw new ApiRequestError(
+        'Preview session cookie expired or was blocked by the browser. Reload the page (or open in a new tab) to reconnect.',
+        503,
+        'PROXY_SESSION_EXPIRED'
+      );
+    }
     throw new ApiRequestError(
-      'The backend service returned a temporary non-JSON response. Please refresh or retry in a moment.',
+      'The backend service returned a temporary non-JSON response. Please refresh or reload the page in a moment.',
       503,
       'NON_JSON_RESPONSE'
     );

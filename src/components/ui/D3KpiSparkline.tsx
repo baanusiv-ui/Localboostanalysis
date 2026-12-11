@@ -1,5 +1,13 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
-import * as d3 from 'd3';
+import {
+  area,
+  bisector,
+  curveMonotoneX,
+  extent,
+  line,
+  scaleLinear,
+  scaleTime,
+} from 'd3';
 import type { SocialPostKpiSparklinePoint } from '../../lib/api';
 
 interface ParsedSparkPoint {
@@ -95,7 +103,7 @@ export function D3KpiSparkline({
     const innerWidth = Math.max(20, width - padX * 2);
     const innerHeight = Math.max(12, height - padTop - padBottom);
 
-    const [minValRaw, maxValRaw] = d3.extent(validPoints, (d) => d.value);
+    const [minValRaw, maxValRaw] = extent(validPoints, (d) => d.value);
     const minVal = minValRaw ?? 0;
     const maxVal = maxValRaw ?? 0;
     const yDomain: [number, number] =
@@ -103,8 +111,7 @@ export function D3KpiSparkline({
         ? [minVal - 1, maxVal + 1]
         : [minVal - (maxVal - minVal) * 0.08, maxVal + (maxVal - minVal) * 0.08];
 
-    const yScale = d3
-      .scaleLinear()
+    const yScale = scaleLinear()
       .domain(yDomain)
       .range([padTop + innerHeight, padTop]);
 
@@ -115,14 +122,12 @@ export function D3KpiSparkline({
     const xFor = (pt: ParsedSparkPoint, index: number): number => {
       if (validPoints.length === 1) return padX + innerWidth / 2;
       if (useIndexScale) {
-        const idxScale = d3
-          .scaleLinear()
+        const idxScale = scaleLinear()
           .domain([0, validPoints.length - 1])
           .range([padX, padX + innerWidth]);
         return idxScale(index);
       }
-      const timeScale = d3
-        .scaleTime()
+      const timeScale = scaleTime()
         .domain([new Date(firstMs), new Date(lastMs)])
         .range([padX, padX + innerWidth]);
       return timeScale(pt.date);
@@ -136,12 +141,11 @@ export function D3KpiSparkline({
 
     if (coords.length === 1) {
       const yMid = coords[0].cy;
-      const baselineLine = d3.line<[number, number]>()([
+      const baselineLine = line<[number, number]>()([
         [padX, yMid],
         [padX + innerWidth, yMid],
       ]);
-      const baselineArea = d3
-        .area<[number, number]>()
+      const baselineArea = area<[number, number]>()
         .x((d) => d[0])
         .y0(padTop + innerHeight)
         .y1((d) => d[1])([
@@ -156,18 +160,16 @@ export function D3KpiSparkline({
       };
     }
 
-    const lineGenerator = d3
-      .line<(typeof coords)[number]>()
+    const lineGenerator = line<(typeof coords)[number]>()
       .x((d) => d.cx)
       .y((d) => d.cy)
-      .curve(d3.curveMonotoneX);
+      .curve(curveMonotoneX);
 
-    const areaGenerator = d3
-      .area<(typeof coords)[number]>()
+    const areaGenerator = area<(typeof coords)[number]>()
       .x((d) => d.cx)
       .y0(padTop + innerHeight)
       .y1((d) => d.cy)
-      .curve(d3.curveMonotoneX);
+      .curve(curveMonotoneX);
 
     return {
       coords,
@@ -213,7 +215,7 @@ export function D3KpiSparkline({
   const handlePointerMove = (e: React.PointerEvent<SVGSVGElement>) => {
     const rect = e.currentTarget.getBoundingClientRect();
     const pointerX = e.clientX - rect.left;
-    const xBisector = d3.bisector<(typeof geometry.coords)[number], number>((d) => d.cx).center;
+    const xBisector = bisector<(typeof geometry.coords)[number], number>((d) => d.cx).center;
     const nearestIdx = xBisector(geometry.coords, pointerX);
     setHoverIndex(Math.max(0, Math.min(geometry.coords.length - 1, nearestIdx)));
   };

@@ -63,30 +63,12 @@ export default defineConfig(() => {
             /^\/api\//,
             /^\/assets\//,
             /^\/auth\//,
+            /^\/__cookie_check\.html/,
+            /^\/_aistudio/,
             /^\/webhook(?:\/|$)/,
             /^\/valayapatty-cafe(?:\/|$)/,
             /^\/robots\.txt$/,
             /^\/sitemap\.xml$/,
-          ],
-          runtimeCaching: [
-            {
-              urlPattern: ({url}) =>
-                url.pathname.startsWith('/api/v1/') &&
-                !url.pathname.includes('/backups') &&
-                !url.pathname.includes('/auth'),
-              handler: 'NetworkFirst',
-              options: {
-                cacheName: 'paanagam-api-cache',
-                networkTimeoutSeconds: 8,
-                expiration: {
-                  maxEntries: 60,
-                  maxAgeSeconds: 60 * 15,
-                },
-                cacheableResponse: {
-                  statuses: [0, 200],
-                },
-              },
-            },
           ],
         },
         devOptions: {

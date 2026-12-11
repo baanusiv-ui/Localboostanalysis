@@ -203,6 +203,34 @@ export function parseGoogleOAuthError(err: any): {
     };
   }
 
+  if (
+    code === 'auth/permission-denied-on-the-service' ||
+    code.includes('requests-from-referer') ||
+    rawMessage.includes('auth/permission-denied-on-the-service') ||
+    rawMessage.toLowerCase().includes('permission denied on the service') ||
+    rawMessage.toLowerCase().includes('requests-from-referer')
+  ) {
+    const currentOrigin = typeof window !== 'undefined' ? window.location.origin : 'this origin';
+    return {
+      code:
+        code === 'OAUTH_ERROR' ? 'auth/permission-denied-on-the-service' : code,
+      isPopupError: false,
+      message: `Firebase sign-in was rejected by API key restrictions for ${currentOrigin}. Allow "${currentOrigin}/*" under the Firebase Web API key Website Referrer restrictions (with Identity Toolkit API and Token Service API enabled) and ensure your browser is not stripping Referer headers.`,
+    };
+  }
+
+  if (
+    code === 'auth/unauthorized-domain' ||
+    rawMessage.includes('auth/unauthorized-domain')
+  ) {
+    const currentHost = typeof window !== 'undefined' ? window.location.host : 'this domain';
+    return {
+      code: 'auth/unauthorized-domain',
+      isPopupError: false,
+      message: `Firebase Authentication blocked sign-in from "${currentHost}". Add "${currentHost}" under Firebase Console → Authentication → Settings → Authorized domains.`,
+    };
+  }
+
   return {
     code,
     isPopupError: false,

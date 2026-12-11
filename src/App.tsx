@@ -9,6 +9,7 @@ import {
   consumeGoogleBusinessRedirectCallback,
   DEFAULT_GMB_ACCOUNT_EMAIL,
   parseGoogleOAuthCallbackFromUrl,
+  parseGoogleOAuthError,
 } from './lib/firebase';
 import {
   apiRequest,
@@ -25,6 +26,7 @@ import { canAccessPbosSection } from './lib/pbos-rbac';
 import { AuthGate } from './components/AuthGate';
 import { CommandPaletteModal, type CommandPaletteModuleItem } from './components/CommandPaletteModal';
 import { ModuleErrorBoundary } from './components/ErrorBoundary';
+import { clearCachesAndReload } from './lib/bundleRecovery';
 import { OfflineIndicator, PWAInstallButton } from './components/PWAControls';
 import { OwnerDashboardChatWidget } from './components/OwnerDashboardChatWidget';
 import { useTheme } from './hooks/useTheme';
@@ -578,7 +580,8 @@ function AuthenticatedApp() {
             await fetchSessionAndWorkspace();
           }
         } catch (err: any) {
-          setAuthError(err?.message || 'Failed to verify session.');
+          const parsed = parseGoogleOAuthError(err);
+          setAuthError(parsed.message || 'Failed to verify session.');
         }
       } else {
         loadedUidRef.current = null;
@@ -769,6 +772,36 @@ function AuthenticatedApp() {
 
       {/* Grouped Single-Line Navigation */}
       <nav aria-label="Primary navigation" className="flex-1 overflow-y-auto px-2.5 py-4 space-y-5">
+        {groupedSections.length === 0 && !sidebarCollapsed && (
+          <div className="px-2.5 py-3 rounded-lg bg-[#2C1C14]/80 border border-[#5B3D2E] space-y-2.5 text-xs text-[#E8D8C3]">
+            <p className="leading-relaxed">
+              {loadError
+                ? 'Workspace navigation will load once the backend connection is restored.'
+                : 'Loading Paanagam workspace navigation...'}
+            </p>
+            {loadError && (
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileMenuOpen(false);
+                    void fetchSessionAndWorkspace();
+                  }}
+                  className="px-2.5 py-1.5 rounded-md bg-[#D6A437] text-[#17100C] font-semibold cursor-pointer"
+                >
+                  Retry
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void clearCachesAndReload()}
+                  className="px-2.5 py-1.5 rounded-md border border-[#6E4B3A] text-[#FFF8E7] hover:bg-[#4F3528] cursor-pointer"
+                >
+                  Reload Page
+                </button>
+              </div>
+            )}
+          </div>
+        )}
         {groupedSections.map((group, groupIndex) => (
           <div
             key={group.id}
@@ -1432,13 +1465,22 @@ function AuthenticatedApp() {
             ) : loadError ? (
               <div className="rounded-xl border border-red-300 dark:border-red-900 bg-white dark:bg-[#221712] p-6 space-y-3">
                 <p className="text-sm font-medium text-red-800 dark:text-red-200">{loadError}</p>
-                <button
-                  type="button"
-                  onClick={() => fetchSessionAndWorkspace()}
-                  className="px-4 py-2 text-xs font-medium bg-[#3E2723] text-[#FFF8E7] rounded-lg cursor-pointer"
-                >
-                  Retry Connection
-                </button>
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => fetchSessionAndWorkspace()}
+                    className="px-4 py-2 text-xs font-medium bg-[#3E2723] text-[#FFF8E7] rounded-lg cursor-pointer"
+                  >
+                    Retry Connection
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void clearCachesAndReload()}
+                    className="px-4 py-2 text-xs font-medium border border-[#D8C7AE] dark:border-[#4F3528] text-[#3E2723] dark:text-[#FFF8E7] hover:bg-[#FFF8E7] dark:hover:bg-[#2C1E17] rounded-lg cursor-pointer"
+                  >
+                    Clear Cache &amp; Reload
+                  </button>
+                </div>
               </div>
             ) : workspace ? (
               <ModuleErrorBoundary resetKey={activeRouteId} moduleLabel={activeRouteLabel}>

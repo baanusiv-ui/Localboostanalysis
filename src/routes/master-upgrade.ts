@@ -130,8 +130,8 @@ async function verifyMasterOwner(
     res.status(401).json({ error: 'Authentication required.' });
     return null;
   }
-  if (req.memberRole !== 'owner') {
-    res.status(403).json({ error: 'Owner authorization required.' });
+  if (req.memberRole !== 'owner' && req.memberRole !== 'administrator') {
+    res.status(403).json({ error: 'Owner or administrator authorization required.' });
     return null;
   }
   const restaurant = await verifyRestaurantTenant(restaurantId, req.organisationId, token);

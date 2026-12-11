@@ -1,5 +1,11 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import * as d3 from 'd3';
+import {
+  interpolateRgbBasis,
+  max,
+  scaleBand,
+  scaleLinear,
+  select,
+} from 'd3';
 import { ArrowUpRight, RefreshCw } from 'lucide-react';
 import {
   apiRequest,
@@ -187,7 +193,7 @@ export function DailyActivityHeatmap({
   // Build D3 sequential color scale
   const colorStops = COLOR_STOPS_BY_CHANNEL[channelFilter];
   const colorScale = useMemo(() => {
-    const interpolator = d3.interpolateRgbBasis(colorStops.slice(1));
+    const interpolator = interpolateRgbBasis(colorStops.slice(1));
     const maxVal = Math.max(1, matrix.maxCellValue);
     return (value: number): string => {
       if (value <= 0) return colorStops[0];
@@ -212,29 +218,27 @@ export function DailyActivityHeatmap({
 
     const reducedMotion =
       typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
       window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-    const svg = d3.select(svgEl);
+    const svg = select(svgEl);
     svg.selectAll('*').remove();
 
-    const xScale = d3
-      .scaleBand<number>()
+    const xScale = scaleBand<number>()
       .domain(HOURS)
       .range([0, innerWidth])
       .paddingInner(0.14)
       .paddingOuter(0.04);
 
-    const yScale = d3
-      .scaleBand<number>()
+    const yScale = scaleBand<number>()
       .domain([0, 1, 2, 3, 4, 5, 6])
       .range([0, gridHeight])
       .paddingInner(0.15)
       .paddingOuter(0);
 
-    const maxHourTotal = Math.max(1, d3.max(matrix.hourlyTotals) || 1);
+    const maxHourTotal = Math.max(1, max(matrix.hourlyTotals) || 1);
     const sparkHeight = 24;
-    const sparkYScale = d3
-      .scaleLinear()
+    const sparkYScale = scaleLinear()
       .domain([0, maxHourTotal])
       .range([0, sparkHeight]);
 
@@ -403,7 +407,7 @@ export function DailyActivityHeatmap({
         .attr('width', xScale.bandwidth() + 4)
         .attr('opacity', 0.045);
 
-      d3.select(event.currentTarget as SVGRectElement)
+      select(event.currentTarget as SVGRectElement)
         .attr('stroke', '#0F172A')
         .attr('stroke-width', 1.75);
 
@@ -418,7 +422,7 @@ export function DailyActivityHeatmap({
       rowHighlight.attr('opacity', 0);
       colHighlight.attr('opacity', 0);
       const isPinned = pinnedCellKey === `${d.dayIndex}-${d.hour}`;
-      d3.select(event.currentTarget as SVGRectElement)
+      select(event.currentTarget as SVGRectElement)
         .attr('stroke', isPinned ? '#0F172A' : d.value > 0 ? 'rgba(15, 23, 42, 0.08)' : '#E2E8F0')
         .attr('stroke-width', isPinned ? 1.75 : 0.75);
       setHoveredCell(null);

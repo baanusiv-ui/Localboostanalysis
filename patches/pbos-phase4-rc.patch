@@ -1,0 +1,952 @@
+diff --git a/index.html b/index.html
+index 524ffa6..ca1a133 100644
+--- a/index.html
++++ b/index.html
+@@ -3,6 +3,7 @@
+   <head>
+     <meta charset="UTF-8" />
+     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
++    <meta name="referrer" content="strict-origin-when-cross-origin" />
+     <meta name="theme-color" content="#3B261C" />
+     <meta name="mobile-web-app-capable" content="yes" />
+     <meta name="apple-mobile-web-app-capable" content="yes" />
+diff --git a/src/App.tsx b/src/App.tsx
+index 04c7237..3c0b7dd 100644
+--- a/src/App.tsx
++++ b/src/App.tsx
+@@ -9,6 +9,7 @@ import {
+   consumeGoogleBusinessRedirectCallback,
+   DEFAULT_GMB_ACCOUNT_EMAIL,
+   parseGoogleOAuthCallbackFromUrl,
++  parseGoogleOAuthError,
+ } from './lib/firebase';
+ import {
+   apiRequest,
+@@ -533,7 +534,8 @@ function AuthenticatedApp() {
+             await fetchSessionAndWorkspace();
+           }
+         } catch (err: any) {
+-          setAuthError(err?.message || 'Failed to verify session.');
++          const parsed = parseGoogleOAuthError(err);
++          setAuthError(parsed.message || 'Failed to verify session.');
+         }
+       } else {
+         loadedUidRef.current = null;
+diff --git a/src/components/DailyActivityHeatmap.tsx b/src/components/DailyActivityHeatmap.tsx
+index a574db2..f11f7ee 100644
+--- a/src/components/DailyActivityHeatmap.tsx
++++ b/src/components/DailyActivityHeatmap.tsx
+@@ -1,5 +1,11 @@
+ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+-import * as d3 from 'd3';
++import {
++  interpolateRgbBasis,
++  max,
++  scaleBand,
++  scaleLinear,
++  select,
++} from 'd3';
+ import { ArrowUpRight, RefreshCw } from 'lucide-react';
+ import {
+   apiRequest,
+@@ -187,7 +193,7 @@ export function DailyActivityHeatmap({
+   // Build D3 sequential color scale
+   const colorStops = COLOR_STOPS_BY_CHANNEL[channelFilter];
+   const colorScale = useMemo(() => {
+-    const interpolator = d3.interpolateRgbBasis(colorStops.slice(1));
++    const interpolator = interpolateRgbBasis(colorStops.slice(1));
+     const maxVal = Math.max(1, matrix.maxCellValue);
+     return (value: number): string => {
+       if (value <= 0) return colorStops[0];
+@@ -212,29 +218,27 @@ export function DailyActivityHeatmap({
+ 
+     const reducedMotion =
+       typeof window !== 'undefined' &&
++      typeof window.matchMedia === 'function' &&
+       window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+ 
+-    const svg = d3.select(svgEl);
++    const svg = select(svgEl);
+     svg.selectAll('*').remove();
+ 
+-    const xScale = d3
+-      .scaleBand<number>()
++    const xScale = scaleBand<number>()
+       .domain(HOURS)
+       .range([0, innerWidth])
+       .paddingInner(0.14)
+       .paddingOuter(0.04);
+ 
+-    const yScale = d3
+-      .scaleBand<number>()
++    const yScale = scaleBand<number>()
+       .domain([0, 1, 2, 3, 4, 5, 6])
+       .range([0, gridHeight])
+       .paddingInner(0.15)
+       .paddingOuter(0);
+ 
+-    const maxHourTotal = Math.max(1, d3.max(matrix.hourlyTotals) || 1);
++    const maxHourTotal = Math.max(1, max(matrix.hourlyTotals) || 1);
+     const sparkHeight = 24;
+-    const sparkYScale = d3
+-      .scaleLinear()
++    const sparkYScale = scaleLinear()
+       .domain([0, maxHourTotal])
+       .range([0, sparkHeight]);
+ 
+@@ -403,7 +407,7 @@ export function DailyActivityHeatmap({
+         .attr('width', xScale.bandwidth() + 4)
+         .attr('opacity', 0.045);
+ 
+-      d3.select(event.currentTarget as SVGRectElement)
++      select(event.currentTarget as SVGRectElement)
+         .attr('stroke', '#0F172A')
+         .attr('stroke-width', 1.75);
+ 
+@@ -418,7 +422,7 @@ export function DailyActivityHeatmap({
+       rowHighlight.attr('opacity', 0);
+       colHighlight.attr('opacity', 0);
+       const isPinned = pinnedCellKey === `${d.dayIndex}-${d.hour}`;
+-      d3.select(event.currentTarget as SVGRectElement)
++      select(event.currentTarget as SVGRectElement)
+         .attr('stroke', isPinned ? '#0F172A' : d.value > 0 ? 'rgba(15, 23, 42, 0.08)' : '#E2E8F0')
+         .attr('stroke-width', isPinned ? 1.75 : 0.75);
+       setHoveredCell(null);
+diff --git a/src/components/ErrorBoundary.tsx b/src/components/ErrorBoundary.tsx
+index e18c68b..8feea2a 100644
+--- a/src/components/ErrorBoundary.tsx
++++ b/src/components/ErrorBoundary.tsx
+@@ -1,5 +1,9 @@
+ import { Component, type ErrorInfo, type ReactNode } from 'react';
+ import { AlertTriangle, RefreshCw } from 'lucide-react';
++import {
++  attemptStaleBundleAutoRecovery,
++  clearCachesAndReload,
++} from '../lib/bundleRecovery';
+ 
+ interface Props {
+   children: ReactNode;
+@@ -8,15 +12,17 @@ interface Props {
+ interface State {
+   hasError: boolean;
+   message: string;
++  reloading: boolean;
+ }
+ 
+ export class ErrorBoundary extends Component<Props, State> {
+   state: State = {
+     hasError: false,
+     message: '',
++    reloading: false,
+   };
+ 
+-  static getDerivedStateFromError(error: Error): State {
++  static getDerivedStateFromError(error: Error): Partial<State> {
+     let readable = error?.message || 'An unexpected application error occurred.';
+     try {
+       const parsed = JSON.parse(readable);
+@@ -31,8 +37,14 @@ export class ErrorBoundary extends Component<Props, State> {
+ 
+   componentDidCatch(error: Error, info: ErrorInfo) {
+     console.error('Application ErrorBoundary caught error:', error, info);
++    attemptStaleBundleAutoRecovery(error);
+   }
+ 
++  private handleHardReload = () => {
++    this.setState({ reloading: true });
++    void clearCachesAndReload();
++  };
++
+   render() {
+     if (this.state.hasError) {
+       return (
+@@ -49,11 +61,16 @@ export class ErrorBoundary extends Component<Props, State> {
+             </p>
+             <button
+               type="button"
+-              onClick={() => window.location.reload()}
+-              className="px-4 py-2.5 min-h-[44px] text-xs font-medium bg-[#3B261C] hover:bg-[#2A1A13] dark:bg-[#D6A437] dark:text-[#17100C] text-[#FFF8E7] rounded-lg inline-flex items-center gap-2 cursor-pointer"
++              disabled={this.state.reloading}
++              onClick={this.handleHardReload}
++              className="px-4 py-2.5 min-h-[44px] text-xs font-medium bg-[#3B261C] hover:bg-[#2A1A13] disabled:opacity-60 dark:bg-[#D6A437] dark:text-[#17100C] text-[#FFF8E7] rounded-lg inline-flex items-center gap-2 cursor-pointer"
+             >
+-              <RefreshCw className="w-3.5 h-3.5" />
+-              <span>Reload Paanagam Intelligence</span>
++              <RefreshCw className={`w-3.5 h-3.5 ${this.state.reloading ? 'animate-spin' : ''}`} />
++              <span>
++                {this.state.reloading
++                  ? 'Clearing cache & reloading...'
++                  : 'Reload Paanagam Intelligence'}
++              </span>
+             </button>
+           </div>
+         </div>
+@@ -74,20 +91,9 @@ interface ModuleErrorBoundaryState {
+   hasError: boolean;
+   message: string;
+   lastResetKey: string;
++  reloading: boolean;
+ }
+ 
+-function isStaleChunkOrReactMismatchError(error: Error | null | undefined): boolean {
+-  const msg = String(error?.message || '');
+-  return (
+-    /Cannot read properties of null \(reading 'use(?:State|Effect|Ref|Context|Memo|Callback|Reducer)'\)/i.test(msg) ||
+-    /Invalid hook call/i.test(msg) ||
+-    /Failed to fetch dynamically imported module/i.test(msg) ||
+-    /Importing a module script failed/i.test(msg)
+-  );
+-}
+-
+-const STALE_BUNDLE_RELOAD_KEY = 'pbos_stale_bundle_reload_ts';
+-
+ export class ModuleErrorBoundary extends Component<
+   ModuleErrorBoundaryProps,
+   ModuleErrorBoundaryState
+@@ -96,6 +102,7 @@ export class ModuleErrorBoundary extends Component<
+     hasError: false,
+     message: '',
+     lastResetKey: '',
++    reloading: false,
+   };
+ 
+   static getDerivedStateFromProps(
+@@ -107,6 +114,7 @@ export class ModuleErrorBoundary extends Component<
+         hasError: false,
+         message: '',
+         lastResetKey: props.resetKey,
++        reloading: false,
+       };
+     }
+     return null;
+@@ -127,20 +135,14 @@ export class ModuleErrorBoundary extends Component<
+ 
+   componentDidCatch(error: Error, info: ErrorInfo) {
+     console.error(`ModuleErrorBoundary [${this.props.moduleLabel}] caught error:`, error, info);
+-    if (typeof window !== 'undefined' && isStaleChunkOrReactMismatchError(error)) {
+-      try {
+-        const lastReload = Number(window.sessionStorage.getItem(STALE_BUNDLE_RELOAD_KEY) || '0');
+-        const now = Date.now();
+-        if (!Number.isFinite(lastReload) || now - lastReload > 15_000) {
+-          window.sessionStorage.setItem(STALE_BUNDLE_RELOAD_KEY, String(now));
+-          window.location.reload();
+-        }
+-      } catch {
+-        // ignore storage errors in restricted iframes
+-      }
+-    }
++    attemptStaleBundleAutoRecovery(error);
+   }
+ 
++  private handleHardReload = () => {
++    this.setState({ reloading: true });
++    void clearCachesAndReload();
++  };
++
+   render() {
+     if (this.state.hasError) {
+       return (
+@@ -165,11 +167,12 @@ export class ModuleErrorBoundary extends Component<
+             </button>
+             <button
+               type="button"
+-              onClick={() => window.location.reload()}
+-              className="px-4 py-2 min-h-[40px] text-xs font-medium border border-[#E8DEC8] dark:border-[#3E2B21] text-[#3B261C] dark:text-[#FFF8E7] hover:bg-[#FFFBF2] dark:hover:bg-[#2B1D16] rounded-lg inline-flex items-center gap-2 cursor-pointer"
++              disabled={this.state.reloading}
++              onClick={this.handleHardReload}
++              className="px-4 py-2 min-h-[40px] text-xs font-medium border border-[#E8DEC8] dark:border-[#3E2B21] text-[#3B261C] dark:text-[#FFF8E7] hover:bg-[#FFFBF2] dark:hover:bg-[#2B1D16] disabled:opacity-60 rounded-lg inline-flex items-center gap-2 cursor-pointer"
+             >
+-              <RefreshCw className="w-3.5 h-3.5" />
+-              <span>Reload Page</span>
++              <RefreshCw className={`w-3.5 h-3.5 ${this.state.reloading ? 'animate-spin' : ''}`} />
++              <span>{this.state.reloading ? 'Clearing Cache...' : 'Clear Cache & Reload'}</span>
+             </button>
+           </div>
+         </div>
+diff --git a/src/components/ui/D3KpiSparkline.tsx b/src/components/ui/D3KpiSparkline.tsx
+index ffa6e5a..2dcde5b 100644
+--- a/src/components/ui/D3KpiSparkline.tsx
++++ b/src/components/ui/D3KpiSparkline.tsx
+@@ -1,5 +1,13 @@
+ import { useEffect, useId, useMemo, useRef, useState } from 'react';
+-import * as d3 from 'd3';
++import {
++  area,
++  bisector,
++  curveMonotoneX,
++  extent,
++  line,
++  scaleLinear,
++  scaleTime,
++} from 'd3';
+ import type { SocialPostKpiSparklinePoint } from '../../lib/api';
+ 
+ interface ParsedSparkPoint {
+@@ -95,7 +103,7 @@ export function D3KpiSparkline({
+     const innerWidth = Math.max(20, width - padX * 2);
+     const innerHeight = Math.max(12, height - padTop - padBottom);
+ 
+-    const [minValRaw, maxValRaw] = d3.extent(validPoints, (d) => d.value);
++    const [minValRaw, maxValRaw] = extent(validPoints, (d) => d.value);
+     const minVal = minValRaw ?? 0;
+     const maxVal = maxValRaw ?? 0;
+     const yDomain: [number, number] =
+@@ -103,8 +111,7 @@ export function D3KpiSparkline({
+         ? [minVal - 1, maxVal + 1]
+         : [minVal - (maxVal - minVal) * 0.08, maxVal + (maxVal - minVal) * 0.08];
+ 
+-    const yScale = d3
+-      .scaleLinear()
++    const yScale = scaleLinear()
+       .domain(yDomain)
+       .range([padTop + innerHeight, padTop]);
+ 
+@@ -115,14 +122,12 @@ export function D3KpiSparkline({
+     const xFor = (pt: ParsedSparkPoint, index: number): number => {
+       if (validPoints.length === 1) return padX + innerWidth / 2;
+       if (useIndexScale) {
+-        const idxScale = d3
+-          .scaleLinear()
++        const idxScale = scaleLinear()
+           .domain([0, validPoints.length - 1])
+           .range([padX, padX + innerWidth]);
+         return idxScale(index);
+       }
+-      const timeScale = d3
+-        .scaleTime()
++      const timeScale = scaleTime()
+         .domain([new Date(firstMs), new Date(lastMs)])
+         .range([padX, padX + innerWidth]);
+       return timeScale(pt.date);
+@@ -136,12 +141,11 @@ export function D3KpiSparkline({
+ 
+     if (coords.length === 1) {
+       const yMid = coords[0].cy;
+-      const baselineLine = d3.line<[number, number]>()([
++      const baselineLine = line<[number, number]>()([
+         [padX, yMid],
+         [padX + innerWidth, yMid],
+       ]);
+-      const baselineArea = d3
+-        .area<[number, number]>()
++      const baselineArea = area<[number, number]>()
+         .x((d) => d[0])
+         .y0(padTop + innerHeight)
+         .y1((d) => d[1])([
+@@ -156,18 +160,16 @@ export function D3KpiSparkline({
+       };
+     }
+ 
+-    const lineGenerator = d3
+-      .line<(typeof coords)[number]>()
++    const lineGenerator = line<(typeof coords)[number]>()
+       .x((d) => d.cx)
+       .y((d) => d.cy)
+-      .curve(d3.curveMonotoneX);
++      .curve(curveMonotoneX);
+ 
+-    const areaGenerator = d3
+-      .area<(typeof coords)[number]>()
++    const areaGenerator = area<(typeof coords)[number]>()
+       .x((d) => d.cx)
+       .y0(padTop + innerHeight)
+       .y1((d) => d.cy)
+-      .curve(d3.curveMonotoneX);
++      .curve(curveMonotoneX);
+ 
+     return {
+       coords,
+@@ -213,7 +215,7 @@ export function D3KpiSparkline({
+   const handlePointerMove = (e: React.PointerEvent<SVGSVGElement>) => {
+     const rect = e.currentTarget.getBoundingClientRect();
+     const pointerX = e.clientX - rect.left;
+-    const xBisector = d3.bisector<(typeof geometry.coords)[number], number>((d) => d.cx).center;
++    const xBisector = bisector<(typeof geometry.coords)[number], number>((d) => d.cx).center;
+     const nearestIdx = xBisector(geometry.coords, pointerX);
+     setHoverIndex(Math.max(0, Math.min(geometry.coords.length - 1, nearestIdx)));
+   };
+diff --git a/src/lib/bundleRecovery.ts b/src/lib/bundleRecovery.ts
+new file mode 100644
+index 0000000..f22d1e3
+--- /dev/null
++++ b/src/lib/bundleRecovery.ts
+@@ -0,0 +1,111 @@
++const STALE_BUNDLE_RELOAD_KEY = 'pbos_stale_bundle_reload_ts';
++const RELOAD_COOLDOWN_MS = 30_000;
++
++export function isStaleChunkOrReactMismatchError(error: unknown): boolean {
++  const message =
++    typeof error === 'string'
++      ? error
++      : error instanceof Error
++        ? `${error.name || ''}: ${error.message || ''}`
++        : String((error as { message?: unknown } | null)?.message || '');
++
++  return (
++    /Cannot read properties of null \(reading 'use(?:State|Effect|Ref|Context|Memo|Callback|Reducer)'\)/i.test(
++      message
++    ) ||
++    /Invalid hook call/i.test(message) ||
++    /Failed to fetch dynamically imported module/i.test(message) ||
++    /Importing a module script failed/i.test(message) ||
++    /Unable to preload CSS/i.test(message) ||
++    /ChunkLoadError|Loading (?:CSS )?chunk/i.test(message) ||
++    /Expected a JavaScript-or-Wasm module script/i.test(message) ||
++    /MIME type of ["']text\/html["']/i.test(message)
++  );
++}
++
++export async function clearServiceWorkerCaches(): Promise<void> {
++  if (typeof window === 'undefined') return;
++  try {
++    if ('serviceWorker' in navigator && typeof navigator.serviceWorker.getRegistrations === 'function') {
++      const registrations = await navigator.serviceWorker.getRegistrations();
++      await Promise.allSettled(registrations.map((reg) => reg.unregister()));
++    }
++  } catch {
++    // ignore SW unregister errors in restricted iframes
++  }
++  try {
++    if ('caches' in window && typeof window.caches.keys === 'function') {
++      const keys = await window.caches.keys();
++      await Promise.allSettled(keys.map((key) => window.caches.delete(key)));
++    }
++  } catch {
++    // ignore Cache Storage errors in restricted contexts
++  }
++}
++
++export async function clearCachesAndReload(): Promise<void> {
++  if (typeof window === 'undefined') return;
++  await clearServiceWorkerCaches();
++  window.location.reload();
++}
++
++export function attemptStaleBundleAutoRecovery(error: unknown): boolean {
++  if (typeof window === 'undefined' || !isStaleChunkOrReactMismatchError(error)) {
++    return false;
++  }
++  try {
++    const lastReload = Number(window.sessionStorage.getItem(STALE_BUNDLE_RELOAD_KEY) || '0');
++    const now = Date.now();
++    if (!Number.isFinite(lastReload) || now - lastReload > RELOAD_COOLDOWN_MS) {
++      window.sessionStorage.setItem(STALE_BUNDLE_RELOAD_KEY, String(now));
++      void clearCachesAndReload();
++      return true;
++    }
++  } catch {
++    // ignore storage errors in restricted iframes
++  }
++  return false;
++}
++
++export function installProductionBundleRecovery(): void {
++  if (typeof window === 'undefined') return;
++
++  window.addEventListener('vite:preloadError', (event: Event) => {
++    const payload = (event as CustomEvent)?.detail ?? (event as { payload?: unknown })?.payload;
++    if (attemptStaleBundleAutoRecovery(payload ?? new Error('Failed to fetch dynamically imported module'))) {
++      event.preventDefault();
++    }
++  });
++
++  if ('serviceWorker' in navigator) {
++    let hadExistingController = Boolean(navigator.serviceWorker.controller);
++    let reloadingForController = false;
++
++    navigator.serviceWorker.addEventListener('controllerchange', () => {
++      if (!hadExistingController) {
++        hadExistingController = true;
++        return;
++      }
++      if (reloadingForController) return;
++      reloadingForController = true;
++      try {
++        const lastReload = Number(window.sessionStorage.getItem(STALE_BUNDLE_RELOAD_KEY) || '0');
++        const now = Date.now();
++        if (!Number.isFinite(lastReload) || now - lastReload > RELOAD_COOLDOWN_MS) {
++          window.sessionStorage.setItem(STALE_BUNDLE_RELOAD_KEY, String(now));
++          window.location.reload();
++        }
++      } catch {
++        window.location.reload();
++      }
++    });
++
++    document.addEventListener('visibilitychange', () => {
++      if (document.visibilityState !== 'visible') return;
++      void navigator.serviceWorker
++        .getRegistration()
++        .then((reg) => reg?.update())
++        .catch(() => {});
++    });
++  }
++}
+diff --git a/src/lib/firebase.ts b/src/lib/firebase.ts
+index 99be3e6..c901e18 100644
+--- a/src/lib/firebase.ts
++++ b/src/lib/firebase.ts
+@@ -203,6 +203,34 @@ export function parseGoogleOAuthError(err: any): {
+     };
+   }
+ 
++  if (
++    code === 'auth/permission-denied-on-the-service' ||
++    code.includes('requests-from-referer') ||
++    rawMessage.includes('auth/permission-denied-on-the-service') ||
++    rawMessage.toLowerCase().includes('permission denied on the service') ||
++    rawMessage.toLowerCase().includes('requests-from-referer')
++  ) {
++    const currentOrigin = typeof window !== 'undefined' ? window.location.origin : 'this origin';
++    return {
++      code:
++        code === 'OAUTH_ERROR' ? 'auth/permission-denied-on-the-service' : code,
++      isPopupError: false,
++      message: `Firebase sign-in was rejected by API key restrictions for ${currentOrigin}. Allow "${currentOrigin}/*" under the Firebase Web API key Website Referrer restrictions (with Identity Toolkit API and Token Service API enabled) and ensure your browser is not stripping Referer headers.`,
++    };
++  }
++
++  if (
++    code === 'auth/unauthorized-domain' ||
++    rawMessage.includes('auth/unauthorized-domain')
++  ) {
++    const currentHost = typeof window !== 'undefined' ? window.location.host : 'this domain';
++    return {
++      code: 'auth/unauthorized-domain',
++      isPopupError: false,
++      message: `Firebase Authentication blocked sign-in from "${currentHost}". Add "${currentHost}" under Firebase Console → Authentication → Settings → Authorized domains.`,
++    };
++  }
++
+   return {
+     code,
+     isPopupError: false,
+diff --git a/src/main.tsx b/src/main.tsx
+index c3240b1..cda8e50 100644
+--- a/src/main.tsx
++++ b/src/main.tsx
+@@ -1,8 +1,11 @@
+ import {createRoot} from 'react-dom/client';
+ import App from './App.tsx';
+ import { ErrorBoundary } from './components/ErrorBoundary.tsx';
++import { installProductionBundleRecovery } from './lib/bundleRecovery.ts';
+ import './index.css';
+ 
++installProductionBundleRecovery();
++
+ createRoot(document.getElementById('root')!).render(
+   <ErrorBoundary>
+     <App />
+diff --git a/tests/phase4-runtime-auth-blockers.test.ts b/tests/phase4-runtime-auth-blockers.test.ts
+new file mode 100644
+index 0000000..e25120b
+--- /dev/null
++++ b/tests/phase4-runtime-auth-blockers.test.ts
+@@ -0,0 +1,181 @@
++import assert from 'node:assert/strict';
++import fs from 'node:fs';
++import path from 'node:path';
++import test from 'node:test';
++import { adminAuth } from '../src/lib/firebase-admin.ts';
++import {
++  invalidateWorkspaceAuthCache,
++  requireAuth,
++  setAuthMemberResolverForTests,
++} from '../src/middleware/auth.ts';
++import { parseGoogleOAuthError } from '../src/lib/firebase.ts';
++
++function walkSourceFiles(dir: string, acc: string[] = []): string[] {
++  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
++    const full = path.join(dir, entry.name);
++    if (entry.isDirectory()) {
++      walkSourceFiles(full, acc);
++    } else if (/\.(ts|tsx|js|jsx)$/.test(entry.name)) {
++      acc.push(full);
++    }
++  }
++  return acc;
++}
++
++test('Phase 4 regression: no frontend source file invokes tree-shaken D3 selection .transition()', () => {
++  const srcRoot = path.resolve(process.cwd(), 'src');
++  const offending: string[] = [];
++
++  for (const file of walkSourceFiles(srcRoot)) {
++    const content = fs.readFileSync(file, 'utf8');
++    if (/\.\s*transition\s*\(/.test(content)) {
++      offending.push(path.relative(process.cwd(), file));
++    }
++  }
++
++  assert.deepEqual(
++    offending,
++    [],
++    `Found unsafe D3 .transition() calls that crash when Vite 8/Rolldown tree-shakes d3-transition: ${offending.join(', ')}`
++  );
++
++  for (const file of [
++    'src/components/DailyActivityHeatmap.tsx',
++    'src/components/ui/D3KpiSparkline.tsx',
++  ]) {
++    const content = fs.readFileSync(path.resolve(process.cwd(), file), 'utf8');
++    assert.ok(
++      !/import\s+\*\s+as\s+d3\s+from\s+['"]d3['"]/.test(content),
++      `${file} should use explicit named d3 imports instead of barrel namespace import`
++    );
++  }
++});
++
++test('Phase 4 regression: Firebase browser config matches target project and index.html enforces origin referrer', () => {
++  const cfg = JSON.parse(
++    fs.readFileSync(path.resolve(process.cwd(), 'firebase-applet-config.json'), 'utf8')
++  );
++  assert.equal(cfg.projectId, 'gen-lang-client-0958063085');
++  assert.equal(cfg.authDomain, 'gen-lang-client-0958063085.firebaseapp.com');
++  assert.equal(
++    cfg.firestoreDatabaseId,
++    'ai-studio-7386f56b-34d5-4005-a1a8-985829db20a7'
++  );
++  assert.equal(cfg.messagingSenderId, '135557955895');
++  assert.ok(typeof cfg.apiKey === 'string' && cfg.apiKey.length > 20);
++
++  const indexHtml = fs.readFileSync(path.resolve(process.cwd(), 'index.html'), 'utf8');
++  assert.match(
++    indexHtml,
++    /<meta\s+name="referrer"\s+content="strict-origin-when-cross-origin"\s*\/?>/i,
++    'index.html must set strict-origin-when-cross-origin referrer policy so Firebase API key Website Referrer restrictions work even under Service Worker caching'
++  );
++});
++
++test('Phase 4 regression: parseGoogleOAuthError classifies auth/permission-denied-on-the-service without leaking secrets', () => {
++  const denied = parseGoogleOAuthError({
++    code: 'auth/permission-denied-on-the-service',
++    message: 'Firebase: Error (auth/permission-denied-on-the-service).',
++  });
++  assert.equal(denied.code, 'auth/permission-denied-on-the-service');
++  assert.equal(denied.isPopupError, false);
++  assert.match(denied.message, /Website Referrer restrictions/i);
++  assert.match(denied.message, /Identity Toolkit API/i);
++  assert.ok(!/AIza[0-9A-Za-z_-]{10,}/.test(denied.message));
++
++  const refererBlocked = parseGoogleOAuthError({
++    code: 'auth/requests-from-referer-https://paanagaminteligence.ai.studio-are-blocked.',
++    message: 'Requests from referer https://paanagaminteligence.ai.studio are blocked.',
++  });
++  assert.match(refererBlocked.message, /Website Referrer restrictions/i);
++
++  const unauthorizedDomain = parseGoogleOAuthError({
++    code: 'auth/unauthorized-domain',
++    message: 'Firebase: Error (auth/unauthorized-domain).',
++  });
++  assert.equal(unauthorizedDomain.code, 'auth/unauthorized-domain');
++  assert.match(unauthorizedDomain.message, /Authorized domains/i);
++});
++
++test('Phase 4 regression: auth middleware removes revocation downgrade and fails closed with 503 on IAM errors', async (t) => {
++  const authSource = fs.readFileSync(
++    path.resolve(process.cwd(), 'src/middleware/auth.ts'),
++    'utf8'
++  );
++  assert.ok(
++    !authSource.includes('verifyIdToken(token, false)'),
++    'src/middleware/auth.ts must never fall back to verifyIdToken(token, false)'
++  );
++  assert.ok(
++    !authSource.includes('isRevocationCheckIamError'),
++    'src/middleware/auth.ts must not contain silent revocation IAM downgrade helper'
++  );
++
++  const calls: Array<boolean | undefined> = [];
++  t.mock.method(
++    adminAuth,
++    'verifyIdToken',
++    async (_token: string, checkRevoked?: boolean) => {
++      calls.push(checkRevoked);
++      const err: any = new Error(
++        'Identity Toolkit API has not been used in caller project'
++      );
++      err.code = 'auth/internal-error';
++      throw err;
++    }
++  );
++  setAuthMemberResolverForTests(async () => ({
++    organisationId: 101,
++    role: 'owner',
++    assignedOutletIds: ['outlet-1'],
++    authorizedOutletIds: ['outlet-1'],
++    status: 'active',
++    ownerUid: 'owner-uid',
++  }));
++  t.after(() => {
++    setAuthMemberResolverForTests(null);
++    invalidateWorkspaceAuthCache();
++  });
++
++  let statusCode = 200;
++  let payload: any = null;
++  let nextCalled = false;
++  const req: any = {
++    headers: { authorization: 'Bearer test.revocation.failclosed' },
++    path: '/api/v1/auth/me',
++    method: 'GET',
++  };
++  const res: any = {
++    status(code: number) {
++      statusCode = code;
++      return this;
++    },
++    json(body: any) {
++      payload = body;
++      return this;
++    },
++  };
++
++  await requireAuth(req, res, () => {
++    nextCalled = true;
++  });
++
++  assert.deepEqual(calls, [true], 'verifyIdToken must be called once with checkRevoked=true and zero fallback retries');
++  assert.equal(nextCalled, false);
++  assert.equal(statusCode, 503);
++  assert.deepEqual(payload, {
++    error: 'Session verification is temporarily unavailable.',
++  });
++});
++
++test('Phase 4 regression: firestore.rules binds member create/update organisationId to path orgId', () => {
++  const rules = fs.readFileSync(
++    path.resolve(process.cwd(), 'firestore.rules'),
++    'utf8'
++  );
++  const matches = rules.match(/&&\s*string\(incoming\(\)\.organisationId\)\s*==\s*orgId/g) || [];
++  assert.ok(
++    matches.length >= 2,
++    `Expected at least 2 organisationId == orgId member rule checks, found ${matches.length}`
++  );
++});
+diff --git a/tests/production-cache-recovery.test.ts b/tests/production-cache-recovery.test.ts
+new file mode 100644
+index 0000000..8c2611d
+--- /dev/null
++++ b/tests/production-cache-recovery.test.ts
+@@ -0,0 +1,63 @@
++import assert from 'node:assert/strict';
++import fs from 'node:fs';
++import path from 'node:path';
++import test from 'node:test';
++import { isStaleChunkOrReactMismatchError } from '../src/lib/bundleRecovery.ts';
++
++test('isStaleChunkOrReactMismatchError detects stale chunk, MIME, and hook mismatch errors', () => {
++  assert.equal(
++    isStaleChunkOrReactMismatchError(new TypeError('Failed to fetch dynamically imported module: /assets/Foo-abc.js')),
++    true
++  );
++  assert.equal(
++    isStaleChunkOrReactMismatchError(new Error('Importing a module script failed.')),
++    true
++  );
++  assert.equal(
++    isStaleChunkOrReactMismatchError(
++      new Error('Failed to load module script: Expected a JavaScript-or-Wasm module script but the server responded with a MIME type of "text/html".')
++    ),
++    true
++  );
++  assert.equal(
++    isStaleChunkOrReactMismatchError(new Error("Cannot read properties of null (reading 'useState')")),
++    true
++  );
++  assert.equal(
++    isStaleChunkOrReactMismatchError(new Error('ChunkLoadError: Loading chunk 42 failed.')),
++    true
++  );
++  // Regular application/API errors must NOT trigger infinite auto-reloads
++  assert.equal(
++    isStaleChunkOrReactMismatchError(new Error('Permission denied for restaurant #1')),
++    false
++  );
++  assert.equal(isStaleChunkOrReactMismatchError(null), false);
++});
++
++test('production build artifacts exclude chat uploads from SW precache and have zero .transition() calls', () => {
++  const distDir = path.resolve(process.cwd(), 'dist');
++  const swPath = path.join(distDir, 'sw.js');
++  if (!fs.existsSync(swPath)) {
++    return;
++  }
++
++  const swContent = fs.readFileSync(swPath, 'utf8');
++  assert.equal(swContent.includes('assets/aistudio/'), false, 'dist/sw.js must not precache assets/aistudio/*');
++  assert.equal(swContent.includes('skipWaiting'), true, 'dist/sw.js must call skipWaiting()');
++  assert.equal(swContent.includes('clientsClaim'), true, 'dist/sw.js must call clientsClaim()');
++  assert.equal(swContent.includes('cleanupOutdatedCaches'), true, 'dist/sw.js must call cleanupOutdatedCaches()');
++  assert.equal(swContent.includes('^\\/assets\\/'), true, 'dist/sw.js must exclude /assets/ from NavigationRoute');
++  assert.equal(swContent.includes('^\\/auth\\/'), true, 'dist/sw.js must exclude /auth/ from NavigationRoute');
++
++  const assetsDir = path.join(distDir, 'assets');
++  const jsFiles = fs.readdirSync(assetsDir).filter((f) => f.endsWith('.js'));
++  for (const file of jsFiles) {
++    const content = fs.readFileSync(path.join(assetsDir, file), 'utf8');
++    assert.equal(
++      /\.\s*transition\s*\(/.test(content),
++      false,
++      `Unexpected .transition() call found in production chunk ${file}`
++    );
++  }
++});
+diff --git a/tests/ui/daily-activity-heatmap.test.tsx b/tests/ui/daily-activity-heatmap.test.tsx
+new file mode 100644
+index 0000000..08d1d9e
+--- /dev/null
++++ b/tests/ui/daily-activity-heatmap.test.tsx
+@@ -0,0 +1,129 @@
++// @vitest-environment jsdom
++import React from 'react';
++import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
++import { cleanup, render, screen } from '@testing-library/react';
++import { DailyActivityHeatmap } from '../../src/components/DailyActivityHeatmap';
++import type { WorkspaceData } from '../../src/lib/api';
++
++vi.mock('../../src/lib/api', async (importOriginal) => {
++  const actual = await importOriginal<typeof import('../../src/lib/api')>();
++  return {
++    ...actual,
++    apiRequest: vi.fn().mockResolvedValue({ posts: [], items: [], messages: [] }),
++  };
++});
++
++function createMinimalWorkspace(): WorkspaceData {
++  const nowIso = new Date().toISOString();
++  return {
++    restaurant: {
++      id: 1,
++      organisationId: 1,
++      name: 'Paanagam Café',
++      cuisineCategories: ['South Indian'],
++      services: ['Dine-in'],
++      brandDescription: 'Traditional filter coffee & heritage beverages',
++      brandVoice: 'Warm',
++      targetCustomers: 'Families',
++      serviceArea: 'Valayapatty, Namakkal',
++      languages: ['en', 'ta'],
++      brandColors: { primary: '#3B261C', secondary: '#C66A32', accent: '#D6A437' },
++      website: 'https://paanagam.example.test',
++      logoUrl: '',
++      coverImageUrl: '',
++    },
++    locations: [],
++    menuItems: [],
++    integrations: [
++      {
++        id: 1,
++        restaurantId: 1,
++        provider: 'google_business',
++        accountIdentity: 'Paanagam Café',
++        status: 'connected',
++        permissions: [],
++        lastSyncAt: nowIso,
++        tokenExpiresAt: null,
++      },
++    ],
++    reviews: [
++      {
++        id: 10,
++        restaurantId: 1,
++        source: 'google',
++        authorName: 'Test Diner',
++        rating: 5,
++        text: 'Great filter coffee',
++        sentiment: 'positive',
++        createdAt: nowIso,
++      } as any,
++    ],
++    contentItems: [],
++    campaigns: [],
++    aiInsights: [],
++    analytics: null,
++  } as unknown as WorkspaceData;
++}
++
++function mockMatchMedia(reducedMotion: boolean) {
++  Object.defineProperty(window, 'matchMedia', {
++    writable: true,
++    configurable: true,
++    value: vi.fn().mockImplementation((query: string) => ({
++      matches: reducedMotion && query.includes('prefers-reduced-motion'),
++      media: query,
++      onchange: null,
++      addListener: vi.fn(),
++      removeListener: vi.fn(),
++      addEventListener: vi.fn(),
++      removeEventListener: vi.fn(),
++      dispatchEvent: vi.fn(),
++    })),
++  });
++}
++
++describe('DailyActivityHeatmap regression (Incognito / non-reduced-motion D3 transition crash)', () => {
++  beforeEach(() => {
++    mockMatchMedia(false);
++  });
++
++  afterEach(() => {
++    cleanup();
++    vi.clearAllMocks();
++  });
++
++  it('renders 7x24 heatmap cells cleanly with prefers-reduced-motion=false without invoking d3-transition', () => {
++    const { container } = render(
++      <DailyActivityHeatmap
++        workspace={createMinimalWorkspace()}
++        onNavigate={() => {}}
++      />
++    );
++
++    expect(screen.getByText('Daily Customer Engagement Heatmap')).toBeTruthy();
++
++    const cellRects = container.querySelectorAll('svg rect[role="button"]');
++    expect(cellRects.length).toBe(168);
++
++    const firstStyle = cellRects[0].getAttribute('style') || '';
++    expect(firstStyle).toContain('transition');
++    expect(firstStyle).toContain('160ms');
++  });
++
++  it('renders cleanly with prefers-reduced-motion=true and disables CSS fill transitions', () => {
++    mockMatchMedia(true);
++
++    const { container } = render(
++      <DailyActivityHeatmap
++        workspace={createMinimalWorkspace()}
++        onNavigate={() => {}}
++      />
++    );
++
++    const cellRects = container.querySelectorAll('svg rect[role="button"]');
++    expect(cellRects.length).toBe(168);
++
++    const firstStyle = cellRects[0].getAttribute('style') || '';
++    expect(firstStyle).toContain('transition: none');
++  });
++});
+diff --git a/vite.config.ts b/vite.config.ts
+index e62d4fe..f23c0ad 100644
+--- a/vite.config.ts
++++ b/vite.config.ts
+@@ -53,10 +53,17 @@ export default defineConfig(() => {
+           ],
+         },
+         workbox: {
++          skipWaiting: true,
++          clientsClaim: true,
++          cleanupOutdatedCaches: true,
+           maximumFileSizeToCacheInBytes: 6 * 1024 * 1024,
+           globPatterns: ['**/*.{js,css,html,ico,png,svg,woff2}'],
++          globIgnores: ['**/assets/aistudio/**', '**/*.map'],
+           navigateFallbackDenylist: [
+             /^\/api\//,
++            /^\/assets\//,
++            /^\/auth\//,
++            /^\/webhook(?:\/|$)/,
+             /^\/valayapatty-cafe(?:\/|$)/,
+             /^\/robots\.txt$/,
+             /^\/sitemap\.xml$/,
