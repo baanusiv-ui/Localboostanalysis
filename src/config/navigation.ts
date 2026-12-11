@@ -16,7 +16,7 @@ import {
 import type { PbosNavSectionId, PbosRole } from '../lib/pbos-rbac';
 
 /**
- * Paanagam Business OS (PBOS) — Unified 14-Section Navigation Hierarchy
+ * Paanagam Business OS (PBOS) — Intelligence & Growth — 12-Section Navigation Hierarchy
  *
  * Brand Palette:
  *   - Background: Warm Ivory (#FFF8E7)
@@ -87,13 +87,13 @@ export const NAV_SECTIONS: NavSectionConfig[] = [
         id: 'business_summary',
         label: 'Business Summary',
         shortLabel: 'Summary',
-        description: 'Live revenue, GST, orders, and Gemini executive brief',
+        description: 'Revenue analytics, channel performance, and Gemini executive brief',
       },
       {
         id: 'priority_alerts',
         label: 'Priority Alerts',
         shortLabel: 'Alerts',
-        description: 'Inventory, expiry, review escalation, and health alerts',
+        description: 'Review escalation, integration health, and business alerts',
       },
       {
         id: 'data_intelligence',
