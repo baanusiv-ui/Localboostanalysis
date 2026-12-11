@@ -223,6 +223,15 @@ Analyze the supplied data above. Return strictly valid JSON adhering to the spec
     throw new Error(`Failed to parse Project 1 AI enrichment JSON response: ${parseErr?.message || parseErr}\nRaw text: ${rawText}`);
   }
 
+  return reconcileProject1Enrichment(payload, parsed);
+
+}
+
+/** Preserve input identity even if an AI response renames, omits or reorders items. Pure and offline-testable. */
+export function reconcileProject1Enrichment(
+  payload: Project2Payload,
+  parsed: Project1EnrichedResponse,
+): Project1EnrichedResponse {
   // Ensure every incoming item's id and title are strictly preserved/mapped back
   const inputItems = Array.isArray(payload.items) ? payload.items : [];
   const enrichedMap = new Map<string, EnrichedItem>();
