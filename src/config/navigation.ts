@@ -22,9 +22,8 @@ import type { PbosNavSectionId, PbosRole } from '../lib/pbos-rbac';
  *   - Background: Warm Ivory (#FFF8E7)
  *   - Primary Text / Chrome: Dark Walnut (#3E2723)
  *   - Intelligence / Executive / Loyalty: Amber (#D97706)
- *   - POS / Billing / Orders / Inventory / Finance: Blue (#3478C9)
  *   - Website Management: Green (#26966C)
- *   - Recipes & SOP / Staff / Automations: Purple (#8B65C6)
+ *   - Automations: Purple (#8B65C6)
  */
 export type NavSectionId = PbosNavSectionId;
 export type MainSectionId = NavSectionId;
@@ -93,7 +92,7 @@ export const NAV_SECTIONS: NavSectionConfig[] = [
         id: 'priority_alerts',
         label: 'Priority Alerts',
         shortLabel: 'Alerts',
-        description: 'Inventory, expiry, review escalation, and health alerts',
+        description: 'Review escalation and system health alerts',
       },
       {
         id: 'data_intelligence',
@@ -422,7 +421,7 @@ export const NAV_SECTIONS: NavSectionConfig[] = [
         id: 'users_and_permissions',
         label: 'Users & 7-Role Permissions',
         shortLabel: 'Team & Roles',
-        description: 'Manage Owner, Administrator, Manager, Cashier, Kitchen, Marketing & Customer roles',
+        description: 'Manage user roles and access permissions',
       },
       {
         id: 'ai_preferences',
