@@ -172,6 +172,7 @@ const GovernanceAndAuditView = lazy(() =>
     default: m.GovernanceAndAuditView,
   }))
 );
+const FacilitiesAndUtilitiesModule = lazy(() => import('./components/modules/FacilitiesAndUtilitiesModule').then(m => ({ default: m.FacilitiesAndUtilitiesModule })));
 const ComplianceFacilitiesModule = lazy(() => import('./components/modules/ComplianceFacilitiesModule').then(m => ({ default: m.ComplianceFacilitiesModule })));
 const WhatsAppInboxView = lazy(() => import('./components/modules/WhatsAppInboxModule').then(m => ({ default: m.WhatsAppInboxView })));
 const SocialIntelligenceView = lazy(() =>
@@ -830,6 +831,16 @@ function AuthenticatedApp() {
             onNavigateTarget={(sec, sub) => navigateTo(sec, sub)}
           />
         );
+      case 'business_intelligence:eb_electricity':
+        return <FacilitiesAndUtilitiesModule key={activeRouteId + ':' + restaurantId} standalone activeSubTab="eb_electricity" />;
+      case 'business_intelligence:smart_plugs_iot':
+        return <FacilitiesAndUtilitiesModule key={activeRouteId + ':' + restaurantId} standalone activeSubTab="smart_plugs_iot" />;
+      case 'business_intelligence:cctv_nvr':
+        return <FacilitiesAndUtilitiesModule key={activeRouteId + ':' + restaurantId} standalone activeSubTab="cctv_nvr" readOnly onCanonicalRegistration={() => navigateTo('business_intelligence', 'cctv_vision')} />;
+      case 'business_intelligence:gas_water_utilities':
+        return <FacilitiesAndUtilitiesModule key={activeRouteId + ':' + restaurantId} standalone activeSubTab="gas_water_utilities" />;
+      case 'reports_alerts:equipment_register':
+        return <FacilitiesAndUtilitiesModule key={activeRouteId + ':' + restaurantId} standalone activeSubTab="equipment_register" />;
       case 'business_intelligence:cctv_vision':
         return <ComplianceFacilitiesModule key={activeRouteId + ':' + restaurantId} restaurantId={restaurantId} mode="cctv_vision" canManage={role === 'owner' || role === 'administrator'} />;
       case 'business_intelligence:workforce_intelligence':
@@ -837,7 +848,7 @@ function AuthenticatedApp() {
       case 'business_intelligence:energy_management':
         return <ComplianceFacilitiesModule key={activeRouteId + ':' + restaurantId} restaurantId={restaurantId} mode="energy_management" canManage={role === 'owner' || role === 'administrator'} />;
       case 'reports_alerts:compliance_licences':
-        return <ComplianceFacilitiesModule key={activeRouteId + ':' + restaurantId} restaurantId={restaurantId} mode="compliance_licences" canManage={role === 'owner' || role === 'administrator'} />;
+        return <div key={activeRouteId + ':' + restaurantId} className="space-y-4"><ComplianceFacilitiesModule restaurantId={restaurantId} mode="compliance_licences" canManage={role === 'owner' || role === 'administrator'} /><FacilitiesAndUtilitiesModule standalone activeSubTab="compliance_licences" readOnly /></div>;
       case 'reports_alerts:compliance_audit':
         return <ComplianceFacilitiesModule key={activeRouteId + ':' + restaurantId} restaurantId={restaurantId} mode="compliance_audit" canManage={role === 'owner' || role === 'administrator'} />;
       case 'reports_alerts:equipment_maintenance':
