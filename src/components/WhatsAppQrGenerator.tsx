@@ -20,12 +20,14 @@ export interface WhatsAppQrGeneratorProps {
   restaurantName: string;
   initialPhone: string;
   compact?: boolean;
+  lockPhone?: boolean;
 }
 
 export function WhatsAppQrGenerator({
   restaurantName,
   initialPhone,
   compact = false,
+  lockPhone = false,
 }: WhatsAppQrGeneratorProps) {
   const presets = useMemo(
     () => buildWhatsAppGreetingPresets(restaurantName),
@@ -43,10 +45,10 @@ export function WhatsAppQrGenerator({
   const [downloadingCard, setDownloadingCard] = useState(false);
 
   useEffect(() => {
-    if (initialPhone) {
+    if (initialPhone || lockPhone) {
       setPhoneInput(initialPhone);
     }
-  }, [initialPhone]);
+  }, [initialPhone, lockPhone]);
 
   const phoneValidation = useMemo(
     () => validateWhatsAppPhoneNumber(phoneInput),
@@ -281,6 +283,7 @@ export function WhatsAppQrGenerator({
               id="wa-qr-phone-input"
               type="tel"
               value={phoneInput}
+              readOnly={lockPhone}
               onChange={(e) => setPhoneInput(e.target.value)}
               placeholder="+91 78717 97171"
               className={`w-full px-3 py-2 text-xs font-mono border rounded-md bg-white focus:outline-hidden focus:ring-2 ${
