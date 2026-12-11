@@ -150,7 +150,7 @@ export const ROUTE_REGISTRY: Record<string, RouteRegistryEntry> = {
     section: 'website_management',
     subTab: 'storefront_manager',
     label: 'Storefront & Live Menu',
-    mappedComponents: ['PbosOperationsHubModule'],
+    mappedComponents: ['WebsiteAdminOverviewModule'],
   },
   'website_management:public_preview': {
     routeId: 'website_management:public_preview',
