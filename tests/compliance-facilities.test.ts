@@ -4,6 +4,7 @@ import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import {
   computeNextRenewalExpiry,
+  belongsToFacilitiesScope,
   DEFAULT_CLOSING_CHECKLIST_ITEMS,
   DEFAULT_OPENING_CHECKLIST_ITEMS,
   evaluateComplianceLicence,
@@ -100,7 +101,7 @@ test('statutory presets and default checklists are populated', () => {
   assert.ok(DEFAULT_CLOSING_CHECKLIST_ITEMS.length >= 4);
 });
 
-test('ComplianceFacilitiesModule renders cleanly across all 6 modes without duplicate React keys', () => {
+test('ComplianceFacilitiesModule renders cleanly across all 7 modes without duplicate React keys', () => {
   const modes: ComplianceFacilitiesMode[] = [
     'compliance_licences',
     'compliance_audit',
@@ -134,4 +135,17 @@ test('ComplianceFacilitiesModule renders cleanly across all 6 modes without dupl
 
   const keyWarnings = warnings.filter((w) => w.includes('same key'));
   assert.equal(keyWarnings.length, 0, `Unexpected duplicate React key warnings: ${keyWarnings.join('; ')}`);
+});
+
+test('facilities persistence rejects mismatched or ambiguous record scope', () => {
+  const record = { ownerUid: 'owner-a', organisationId: 1, restaurantId: 2, outletId: 'outlet-a' };
+  const accepts = (value: Record<string, unknown> | null) => belongsToFacilitiesScope(value, 'owner-a', 1, 2, 'outlet-a');
+  assert.equal(accepts(record), true);
+  assert.equal(accepts({ ...record, ownerUid: 'owner-b' }), false);
+  assert.equal(accepts({ ...record, organisationId: 9 }), false);
+  assert.equal(accepts({ ...record, restaurantId: 9 }), false);
+  assert.equal(accepts({ ...record, outletId: 'outlet-b' }), false);
+  assert.equal(accepts({ ...record, restaurantId: undefined }), false);
+  assert.equal(accepts({ ...record, outletId: undefined }), false);
+  assert.equal(accepts(null), false);
 });
