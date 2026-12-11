@@ -1,3 +1,16 @@
+/** Existing facilities records must match all tenant and outlet dimensions. */
+export function belongsToFacilitiesScope(
+  doc: Record<string, unknown> | null,
+  ownerUid: string,
+  organisationId: number,
+  restaurantId: number,
+  outletId: string
+): boolean {
+  return Boolean(doc && doc.ownerUid === ownerUid &&
+    Number(doc.organisationId) === organisationId &&
+    Number(doc.restaurantId) === restaurantId && doc.outletId === outletId);
+}
+
 export type ComplianceLicenceStatus = 'ACTIVE' | 'EXPIRING_SOON' | 'EXPIRED';
 
 export type ComplianceAlertTier =
