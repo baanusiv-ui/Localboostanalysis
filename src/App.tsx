@@ -174,11 +174,6 @@ const GovernanceAndAuditView = lazy(() =>
     default: m.GovernanceAndAuditView,
   }))
 );
-const WhatsAppInboxView = lazy(() =>
-  import('./components/modules/WhatsAppInboxModule').then((m) => ({
-    default: m.WhatsAppInboxView,
-  }))
-);
 const SocialIntelligenceView = lazy(() =>
   import('./components/modules/SocialIntelligenceModule').then((m) => ({
     default: m.SocialIntelligenceView,
@@ -209,11 +204,6 @@ const PublicValayapattyCafePage = lazy(() =>
     default: m.PublicValayapattyCafePage,
   }))
 );
-const FinancialPerformanceUnitEconomics = lazy(() =>
-  import('./components/modules/FinancialPerformanceUnitEconomics').then((m) => ({
-    default: m.FinancialPerformanceUnitEconomics,
-  }))
-);
 const MasterFirebaseConfigModule = lazy(() =>
   import('./components/modules/MasterFirebaseConfigModule').then((m) => ({
     default: m.MasterFirebaseConfigModule,
@@ -237,11 +227,6 @@ const PbosOperationsHubModule = lazy(() =>
 const PublicWebsitePage = lazy(() =>
   import('./components/PublicWebsitePage').then((m) => ({
     default: m.PublicWebsitePage,
-  }))
-);
-const ComplianceFacilitiesModule = lazy(() =>
-  import('./components/modules/ComplianceFacilitiesModule').then((m) => ({
-    default: m.ComplianceFacilitiesModule,
   }))
 );
 
@@ -380,11 +365,6 @@ function AuthenticatedApp() {
   const [studioDraftCampaignId, setStudioDraftCampaignId] = useState<number | null>(null);
   const [gmbConnectionStatus, setGmbConnectionStatus] =
     useState<GmbConnectionStatusResponse | null>(null);
-  const [complianceUrgent30d, setComplianceUrgent30d] = useState<{
-    total: number;
-    expired: number;
-  }>({ total: 0, expired: 0 });
-
   const activeRestaurantIdRef = useRef<number | null>(null);
   activeRestaurantIdRef.current = activeRestaurantId;
   const loadedUidRef = useRef<string | null>(null);
@@ -424,29 +404,6 @@ function AuthenticatedApp() {
 
   const role: WorkspaceRole = me?.user?.role || 'customer';
 
-  useEffect(() => {
-    if (!activeRestaurantId || !['owner', 'administrator', 'manager'].includes(role)) {
-      setComplianceUrgent30d({ total: 0, expired: 0 });
-      return;
-    }
-    let cancelled = false;
-    apiRequest<{ summary?: { totalUrgent30d?: number; expiredCount?: number } }>(
-      `/api/v1/restaurants/${activeRestaurantId}/facilities/compliance-alerts`
-    )
-      .then((res) => {
-        if (cancelled) return;
-        setComplianceUrgent30d({
-          total: Number(res?.summary?.totalUrgent30d || 0),
-          expired: Number(res?.summary?.expiredCount || 0),
-        });
-      })
-      .catch(() => {
-        if (!cancelled) setComplianceUrgent30d({ total: 0, expired: 0 });
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [activeRestaurantId, role, route.section]);
   const visibleSections = useMemo(() => {
     const workspaceMode = resolveDefaultWorkspaceForRole(role);
     return workspaceMode === 'intelligence'
@@ -837,18 +794,6 @@ function AuthenticatedApp() {
                     {!sidebarCollapsed && (
                       <span className="truncate flex-1 text-left">{sec.shortLabel}</span>
                     )}
-                    {sec.id === 'facilities_utilities' && complianceUrgent30d.total > 0 && (
-                      <span
-                        title={`${complianceUrgent30d.total} compliance item(s) expiring within 30 days`}
-                        className={`inline-flex items-center justify-center rounded-full font-mono text-[10px] font-bold px-1.5 min-w-[18px] h-[18px] shrink-0 ${
-                          complianceUrgent30d.expired > 0
-                            ? 'bg-red-600 text-white'
-                            : 'bg-amber-500 text-[#17100C]'
-                        }`}
-                      >
-                        {complianceUrgent30d.total}
-                      </span>
-                    )}
                   </button>
                 );
               })}
@@ -949,23 +894,6 @@ function AuthenticatedApp() {
           />
         );
 
-      // 2. ORDERS (1 sub-tab)
-      case 'orders:live_queue':
-        return <PbosOperationsHubModule mode="orders_queue" userRole={role} />;
-
-      // 3. FINANCE (2 sub-tabs — strictly blocked on backend & UI for cashiers/customers)
-      case 'finance:gst_reconciliation':
-        return <PbosOperationsHubModule mode="finance_gst" userRole={role} />;
-      case 'finance:financial_economics':
-        return (
-          <FinancialPerformanceUnitEconomics
-            workspace={workspace}
-            userRole={legacyRole}
-            onRefresh={refreshWorkspace}
-            onNavigate={handleLegacyOrPaletteNavigate}
-          />
-        );
-
       // 4. WEBSITE MANAGEMENT (2 sub-tabs)
       case 'website_management:storefront_manager':
         return <PbosOperationsHubModule mode="website_manager" userRole={role} />;
@@ -1055,23 +983,6 @@ function AuthenticatedApp() {
           />
         );
 
-      // 11. WHATSAPP AND COMMUNICATIONS (3 sub-tabs)
-      case 'whatsapp_communications:whatsapp_inbox':
-        return (
-          <WhatsAppInboxView
-            workspace={workspace}
-            userRole={legacyRole}
-            onNavigate={handleLegacyOrPaletteNavigate}
-          />
-        );
-      case 'whatsapp_communications:receipts':
-        return (
-          <EcosystemConnectionsModule
-            restaurantId={restaurantId}
-            mode="receipts"
-            onNavigate={(sec, sub) => navigateTo(sec, sub)}
-          />
-        );
       case 'settings:whatsapp_setup':
         return (
           <ConnectionsHubView
@@ -1179,64 +1090,6 @@ function AuthenticatedApp() {
             restaurantId={restaurantId}
             mode="failures"
             onNavigate={(sec, sub) => navigateTo(sec, sub)}
-          />
-        );
-
-      // Compliance and Facilities (6 sub-tabs — migrated from paanagam-ai-pos)
-      case 'facilities_utilities:compliance_licences':
-        return (
-          <ComplianceFacilitiesModule
-            restaurantId={restaurantId}
-            mode="compliance_licences"
-            canManage={canManage}
-          />
-        );
-      case 'facilities_utilities:compliance_audit':
-        return (
-          <ComplianceFacilitiesModule
-            restaurantId={restaurantId}
-            mode="compliance_audit"
-            canManage={canManage}
-          />
-        );
-      case 'facilities_utilities:cctv_vision':
-        return (
-          <ComplianceFacilitiesModule
-            restaurantId={restaurantId}
-            mode="cctv_vision"
-            canManage={canManage}
-          />
-        );
-      case 'facilities_utilities:workforce_intelligence':
-        return (
-          <ComplianceFacilitiesModule
-            restaurantId={restaurantId}
-            mode="workforce_intelligence"
-            canManage={canManage}
-          />
-        );
-      case 'facilities_utilities:energy_management':
-        return (
-          <ComplianceFacilitiesModule
-            restaurantId={restaurantId}
-            mode="energy_management"
-            canManage={canManage}
-          />
-        );
-      case 'facilities_utilities:equipment_maintenance':
-        return (
-          <ComplianceFacilitiesModule
-            restaurantId={restaurantId}
-            mode="equipment_maintenance"
-            canManage={canManage}
-          />
-        );
-      case 'facilities_utilities:housekeeping':
-        return (
-          <ComplianceFacilitiesModule
-            restaurantId={restaurantId}
-            mode="housekeeping"
-            canManage={canManage}
           />
         );
 
@@ -1383,26 +1236,6 @@ function AuthenticatedApp() {
             </div>
 
             <div className="flex items-center gap-2 shrink-0">
-              {complianceUrgent30d.total > 0 && (
-                <button
-                  type="button"
-                  onClick={() => navigateTo('facilities_utilities', 'compliance_licences')}
-                  title={`${complianceUrgent30d.total} compliance item(s) expiring within 30 days`}
-                  className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 min-h-[34px] text-xs font-bold rounded-lg border-2 cursor-pointer whitespace-nowrap shrink-0 shadow-sm ${
-                    complianceUrgent30d.expired > 0
-                      ? 'bg-red-600 hover:bg-red-700 border-red-700 text-white'
-                      : 'bg-amber-100 hover:bg-amber-200 border-amber-500 text-amber-950 dark:bg-amber-950/75 dark:text-amber-200'
-                  }`}
-                >
-                  <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
-                  <span className="hidden sm:inline">
-                    {complianceUrgent30d.expired > 0
-                      ? `${complianceUrgent30d.total} Compliance Alert${complianceUrgent30d.total === 1 ? '' : 's'}`
-                      : `${complianceUrgent30d.total} Expiring ≤30d`}
-                  </span>
-                  <span className="sm:hidden">{complianceUrgent30d.total}</span>
-                </button>
-              )}
               <PWAInstallButton compact />
 
               <button
