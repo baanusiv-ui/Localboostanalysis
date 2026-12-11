@@ -1144,7 +1144,9 @@ export function redactWhatsappSecrets<T>(input: T): T {
   if (typeof input === 'object') {
     const out: Record<string, any> = {};
     for (const [k, v] of Object.entries(input as Record<string, any>)) {
-      if (SECRET_KEY_RE.test(k) || /^(?:webhook_?)?verify_?token$/i.test(k)) {
+      if (typeof v === 'boolean' && ['hasAccessTokenVaulted', 'metaAppSecretConfigured', 'whatsappAppSecretConfigured', 'webhookVerifyTokenConfigured'].includes(k)) {
+        out[k] = v;
+      } else if (SECRET_KEY_RE.test(k) || /^(?:webhook_?)?verify_?token$/i.test(k)) {
         out[k] = '[REDACTED]';
       } else {
         out[k] = redactWhatsappSecrets(v);
