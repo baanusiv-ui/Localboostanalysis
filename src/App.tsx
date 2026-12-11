@@ -51,7 +51,7 @@ import {
   resolveDefaultWorkspaceForRole,
   type MainSectionId,
 } from './config/navigation';
-import { resolveNavigationTarget, type PrimarySectionId } from './config/routeRegistry';
+import { canAccessFacilityRoute, resolveNavigationTarget, type PrimarySectionId } from './config/routeRegistry';
 
 const MakeAutomationModule = lazy(() =>
   import('./components/modules/MakeAutomationModule').then((m) => ({
@@ -230,6 +230,8 @@ const PublicWebsitePage = lazy(() =>
   }))
 );
 
+const ComplianceFacilitiesModule = lazy(() => import('./components/modules/ComplianceFacilitiesModule').then((m) => ({ default: m.ComplianceFacilitiesModule })));
+
 function toLegacyModuleRole(role: WorkspaceRole): 'owner' | 'manager' | 'operator' {
   if (role === 'owner' || role === 'administrator') return 'owner';
   if (role === 'manager') return 'manager';
@@ -406,12 +408,13 @@ function AuthenticatedApp() {
 
   const visibleSections = useMemo(() => {
     const workspaceMode = resolveDefaultWorkspaceForRole(role);
-    return workspaceMode === 'intelligence'
+    const sections = workspaceMode === 'intelligence'
       ? INTELLIGENCE_SIDEBAR_ITEMS.map((item) => {
           const base = NAV_SECTIONS.find((s) => s.id === item.id);
           return base ? { ...base, label: item.label, shortLabel: item.label } : null;
         }).filter((s): s is (typeof NAV_SECTIONS)[number] => Boolean(s))
       : NAV_SECTIONS.filter((sec) => canAccessPbosSection(role, sec.id));
+    return sections.map((sec) => ({ ...sec, subTabs: sec.subTabs.filter((tab) => canAccessFacilityRoute(role, `${sec.id}:${tab.id}`)) }));
   }, [role]);
 
   // Authoritative compatibility bridge for module callbacks, dashboard shortcuts & Command Palette
@@ -831,7 +834,23 @@ function AuthenticatedApp() {
     const legacyRole = toLegacyModuleRole(role);
     const canManage = role === 'owner' || role === 'administrator' || role === 'manager';
 
+    if (!canAccessFacilityRoute(role, activeRouteId)) return <div role="alert" className="p-4">Access restricted to PBOS management roles.</div>;
     switch (activeRouteId) {
+      case 'business_intelligence:cctv_vision':
+        return <ComplianceFacilitiesModule key={activeRouteId + ':' + restaurantId} restaurantId={restaurantId} mode="cctv_vision" canManage={role === 'owner' || role === 'administrator'} />;
+      case 'business_intelligence:workforce_intelligence':
+        return <ComplianceFacilitiesModule key={activeRouteId + ':' + restaurantId} restaurantId={restaurantId} mode="workforce_intelligence" canManage={role === 'owner' || role === 'administrator'} />;
+      case 'business_intelligence:energy_management':
+        return <ComplianceFacilitiesModule key={activeRouteId + ':' + restaurantId} restaurantId={restaurantId} mode="energy_management" canManage={role === 'owner' || role === 'administrator'} />;
+      case 'reports_alerts:equipment_maintenance':
+        return <ComplianceFacilitiesModule key={activeRouteId + ':' + restaurantId} restaurantId={restaurantId} mode="equipment_maintenance" canManage={role === 'owner' || role === 'administrator'} />;
+      case 'reports_alerts:compliance_licences':
+        return <ComplianceFacilitiesModule key={activeRouteId + ':' + restaurantId} restaurantId={restaurantId} mode="compliance_licences" canManage={role === 'owner' || role === 'administrator'} />;
+      case 'reports_alerts:compliance_audit':
+        return <ComplianceFacilitiesModule key={activeRouteId + ':' + restaurantId} restaurantId={restaurantId} mode="compliance_audit" canManage={role === 'owner' || role === 'administrator'} />;
+      case 'reports_alerts:housekeeping':
+        return <ComplianceFacilitiesModule key={activeRouteId + ':' + restaurantId} restaurantId={restaurantId} mode="housekeeping" canManage={role === 'owner' || role === 'administrator'} />;
+
       // 1. EXECUTIVE DASHBOARD (4 sub-tabs)
       case 'ai_advisor:advisor_brief':
       case 'executive_dashboard:business_summary':
