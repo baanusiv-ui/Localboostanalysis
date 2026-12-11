@@ -17,6 +17,26 @@ export interface RouteRegistryEntry {
  * Maps every configured `section:subTab` across all 12 main sections to its React components.
  */
 export const ROUTE_REGISTRY: Record<string, RouteRegistryEntry> = {
+  'business_intelligence:eb_electricity': {
+    routeId: 'business_intelligence:eb_electricity', section: 'business_intelligence', subTab: 'eb_electricity',
+    label: 'EB Electricity', mappedComponents: ['FacilitiesAndUtilitiesModule'], requiredPermission: 'settings:read',
+  },
+  'business_intelligence:smart_plugs_iot': {
+    routeId: 'business_intelligence:smart_plugs_iot', section: 'business_intelligence', subTab: 'smart_plugs_iot',
+    label: 'Smart Plugs & IoT', mappedComponents: ['FacilitiesAndUtilitiesModule'], requiredPermission: 'settings:read',
+  },
+  'business_intelligence:cctv_nvr': {
+    routeId: 'business_intelligence:cctv_nvr', section: 'business_intelligence', subTab: 'cctv_nvr',
+    label: 'CCTV & NVR', mappedComponents: ['FacilitiesAndUtilitiesModule'], requiredPermission: 'settings:read',
+  },
+  'business_intelligence:gas_water_utilities': {
+    routeId: 'business_intelligence:gas_water_utilities', section: 'business_intelligence', subTab: 'gas_water_utilities',
+    label: 'Gas, Water & Utilities', mappedComponents: ['FacilitiesAndUtilitiesModule'], requiredPermission: 'settings:read',
+  },
+  'reports_alerts:equipment_register': {
+    routeId: 'reports_alerts:equipment_register', section: 'reports_alerts', subTab: 'equipment_register',
+    label: 'Equipment Register', mappedComponents: ['FacilitiesAndUtilitiesModule'], requiredPermission: 'settings:read',
+  },
   'business_intelligence:cctv_vision': {
     routeId: 'business_intelligence:cctv_vision', section: 'business_intelligence', subTab: 'cctv_vision',
     label: 'CCTV & Vision', mappedComponents: ['ComplianceFacilitiesModule'], requiredPermission: 'settings:read',
@@ -31,7 +51,7 @@ export const ROUTE_REGISTRY: Record<string, RouteRegistryEntry> = {
   },
   'reports_alerts:compliance_licences': {
     routeId: 'reports_alerts:compliance_licences', section: 'reports_alerts', subTab: 'compliance_licences',
-    label: 'Statutory Licences', mappedComponents: ['ComplianceFacilitiesModule'], requiredPermission: 'settings:read',
+    label: 'Statutory Licences', mappedComponents: ['ComplianceFacilitiesModule', 'FacilitiesAndUtilitiesModule'], requiredPermission: 'settings:read',
   },
   'reports_alerts:compliance_audit': {
     routeId: 'reports_alerts:compliance_audit', section: 'reports_alerts', subTab: 'compliance_audit',
@@ -352,6 +372,11 @@ export function canAccessPbosRoute(role: string | null | undefined, target: Reso
  * bookmarks, module `onNavigate` calls, and deep links into the 12-section PBOS hierarchy.
  */
 export const LEGACY_ROUTE_REDIRECTS: Record<string, ResolvedNavTarget> = {
+  'facilities_utilities:eb_electricity': { section: 'business_intelligence', subTab: 'eb_electricity' },
+  'facilities_utilities:smart_plugs_iot': { section: 'business_intelligence', subTab: 'smart_plugs_iot' },
+  'facilities_utilities:cctv_nvr': { section: 'business_intelligence', subTab: 'cctv_nvr' },
+  'facilities_utilities:gas_water_utilities': { section: 'business_intelligence', subTab: 'gas_water_utilities' },
+  'facilities_utilities:equipment_register': { section: 'reports_alerts', subTab: 'equipment_register' },
   'facilities_utilities:cctv_vision': { section: 'business_intelligence', subTab: 'cctv_vision' },
   'facilities_utilities:workforce_intelligence': { section: 'business_intelligence', subTab: 'workforce_intelligence' },
   'facilities_utilities:energy_management': { section: 'business_intelligence', subTab: 'energy_management' },
