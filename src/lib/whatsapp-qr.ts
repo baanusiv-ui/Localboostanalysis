@@ -154,3 +154,12 @@ export function buildWhatsAppGreetingPresets(restaurantName: string): WhatsAppGr
     },
   ];
 }
+
+/** PBOS communication must never fall back to a general location or another app's number. */
+export function resolvePbosWhatsAppNumber(workspace?: Pick<WorkspaceData, 'integrations'> | null): string {
+  const integration = workspace?.integrations?.find(i => i.provider === 'whatsapp');
+  const displayNumber = integration?.metadata?.displayPhoneNumber;
+  if (typeof displayNumber !== 'string') return '';
+  const result = validateWhatsAppPhoneNumber(displayNumber);
+  return result.valid ? result.formatted : '';
+}
