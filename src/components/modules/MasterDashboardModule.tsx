@@ -170,7 +170,9 @@ export function MasterDashboardModule({
   const [briefing, setBriefing] = useState<DailyBriefingData | null>(null);
   const [briefingLoading, setBriefingLoading] = useState(false);
 
+  const invalidDateRange = range === 'custom' && Boolean(customFrom && customTo && customFrom > customTo);
   const loadDashboard = useCallback(async () => {
+    if (invalidDateRange) return;
     setLoading(true);
     setError(null);
     try {
@@ -191,7 +193,7 @@ export function MasterDashboardModule({
     } finally {
       setLoading(false);
     }
-  }, [restaurantId, range, customFrom, customTo]);
+  }, [restaurantId, range, customFrom, customTo, invalidDateRange]);
 
   const loadDailyBriefing = useCallback(
     async (bypassCache = false) => {
@@ -262,6 +264,8 @@ export function MasterDashboardModule({
               <input
                 type="date"
                 aria-label="Start date"
+                aria-invalid={invalidDateRange}
+                aria-describedby={invalidDateRange ? 'dashboard-date-error' : undefined}
                 max={customTo || undefined}
                 value={customFrom}
                 onChange={(e) => setCustomFrom(e.target.value)}
@@ -271,11 +275,14 @@ export function MasterDashboardModule({
               <input
                 type="date"
                 aria-label="End date"
+                aria-invalid={invalidDateRange}
+                aria-describedby={invalidDateRange ? 'dashboard-date-error' : undefined}
                 min={customFrom || undefined}
                 value={customTo}
                 onChange={(e) => setCustomTo(e.target.value)}
                 className="px-2 py-1.5 text-xs rounded-lg border border-[#E8DEC8] dark:border-[#3E2B21] bg-white dark:bg-[#221712] text-[#3B261C] dark:text-[#FFF8E7]"
               />
+              {invalidDateRange && <p id="dashboard-date-error" role="alert" className="text-xs text-red-700 dark:text-red-300">Choose an end date on or after the start date.</p>}
             </div>
           )}
         </div>
