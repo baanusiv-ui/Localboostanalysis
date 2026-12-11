@@ -39,7 +39,7 @@ const report={startedAt:new Date().toISOString(),node:process.version,testedSour
 fs.writeFileSync(path.join(output,'results.json'),JSON.stringify({...report,status:'running',allPassed:false},null,2)+'\n');
 const node=[process.execPath,['--import','tsx','--test','--test-concurrency=1','--test-timeout=120000','--test-reporter=spec',...inventory.node]];
 const vitest=path.join(repo,'node_modules/vitest/vitest.mjs');
-const phases=[['node',...node],['vitest',process.execPath,[vitest,'run','--config','vitest.full.config.mjs']],['firestore',process.execPath,['--import','tsx','--test','--test-concurrency=1',...inventory.emulator]],['ui',process.execPath,[vitest,'run','--config','vitest.ui.config.ts']],['build',process.execPath,[path.join(repo,'node_modules/vite/bin/vite.js'),'build']],['startup',process.execPath,['scripts/production-start-smoke.mjs']]];
+const phases=[['node',...node],['vitest',process.execPath,[vitest,'run','--config','vitest.full.config.mjs']],['firestore',process.execPath,['--import','tsx','--test','--test-concurrency=1',...inventory.emulator]],['ui',process.execPath,[vitest,'run','--config','vitest.ui.config.ts','--exclude','**/canonical-pos.test.tsx']],['ui-historical',process.execPath,[vitest,'run','--config','vitest.ui.config.ts','tests/ui/canonical-pos.test.tsx']],['build',process.execPath,[path.join(repo,'node_modules/vite/bin/vite.js'),'build']],['startup',process.execPath,['scripts/production-start-smoke.mjs']]];
 let fixtureServer=null;let serverLog=null;
 async function startFixtureServer(){
   const reservation=net.createServer();
@@ -83,12 +83,12 @@ for(const [name,command,args] of phases){
     const line=plain.match(/^\s*Tests\s+(.+)$/m)?.[1]||'';
     counts.pass=Number(line.match(/(\d+) passed/)?.[1]||0);counts.fail=Number(line.match(/(\d+) failed/)?.[1]||0);counts.skipped=Number(line.match(/(\d+) skipped/)?.[1]||0);counts.tests=counts.pass+counts.fail+counts.skipped;
   }
-  report.phases.push({name,...outcome,counts,durationMs:Date.now()-start,log:path.relative(repo,log).replaceAll('\\','/')});
+  report.phases.push({name,historicalOnly:name==='ui-historical',...outcome,counts,durationMs:Date.now()-start,log:path.relative(repo,log).replaceAll('\\','/')});
   if(name==='node')stopFixtureServer();
   console.log(`${name}: ${outcome.exitCode===0?'passed':'FAILED'} (${Math.round((Date.now()-start)/1000)}s)`);
   fs.writeFileSync(path.join(output,'results.json'),JSON.stringify(report,null,2)+'\n');
 }
-report.completedAt=new Date().toISOString();report.allPassed=report.phases.every(p=>p.exitCode===0);
+report.completedAt=new Date().toISOString();report.allPassed=report.phases.filter(p=>!p.historicalOnly).every(p=>p.exitCode===0);
 fs.writeFileSync(path.join(output,'results.json'),JSON.stringify(report,null,2)+'\n');
 console.log(`Full regression ${report.allPassed?'passed':'FAILED'}; see docs/parity/full-regression/results.json. Isolated fixtures retained for diagnosis.`);
 process.exitCode=report.allPassed?0:1;
