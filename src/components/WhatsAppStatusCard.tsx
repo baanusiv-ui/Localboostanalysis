@@ -21,6 +21,8 @@ import {
   type WhatsAppHealthPanelResponse,
 } from '../lib/api';
 
+import { ConnectionStatusBadge } from './ConnectionStatusBadge';
+
 const WHATSAPP_META_APP_ID = '2778182889262054';
 const DEFAULT_BUSINESS_PORTFOLIO_ID = '1220162205109484';
 const DEFAULT_PHONE_NUMBER_ID = '1538899789298059';
@@ -76,6 +78,7 @@ export function WhatsAppStatusCard({
   const [webhookEnv, setWebhookEnv] = useState<'shared' | 'dev'>('shared');
   const [copiedKey, setCopiedKey] = useState<'callback_url' | 'verify_token' | null>(null);
   const [healthData, setHealthData] = useState<WhatsAppHealthPanelResponse | null>(null);
+  const [registryStatus, setRegistryStatus] = useState<{ restaurantId: number; canonicalState?: string; displayStatus?: string } | null>(null);
   const [testingWebhook, setTestingWebhook] = useState(false);
   const [webhookTestResult, setWebhookTestResult] = useState<{
     ok: boolean;
@@ -100,6 +103,22 @@ export function WhatsAppStatusCard({
   useEffect(() => {
     void loadHealth();
   }, [loadHealth, diagnostics?.checkedAt]);
+
+  useEffect(() => {
+    setRegistryStatus(null);
+    if (!restaurantId) return;
+    const request = new AbortController();
+    apiRequest<{ services: Array<{ provider: string; canonicalState?: string; displayStatus?: string }> }>(
+      `/api/v1/restaurants/${restaurantId}/master/connection-registry?group=whatsapp`,
+      { signal: request.signal }
+    ).then(({ services }) => {
+      const service = services.find((item) => item.provider === 'whatsapp_cloud_api');
+      if (!request.signal.aborted && service) setRegistryStatus({ restaurantId, canonicalState: service.canonicalState, displayStatus: service.displayStatus });
+    }).catch(() => {
+      if (!request.signal.aborted) setRegistryStatus(null);
+    });
+    return () => request.abort();
+  }, [restaurantId, diagnostics?.checkedAt, integration?.status]);
 
   const handleTestWebhook = async () => {
     if (!restaurantId) return;
@@ -129,7 +148,7 @@ export function WhatsAppStatusCard({
     }
   };
 
-  const isConnected = integration?.status === 'connected' || healthData?.connectionStatus === 'connected';
+  const currentRegistry = registryStatus?.restaurantId === restaurantId ? registryStatus : null;
   const meta = (integration?.metadata || {}) as Record<string, any>;
   const rawPhoneNumberId = String(
     healthData?.phoneNumberId || meta.phoneNumberId || diagnostics?.phoneNumberId || DEFAULT_PHONE_NUMBER_ID
@@ -198,8 +217,6 @@ export function WhatsAppStatusCard({
   const campaignReady =
     healthData?.campaignReady ?? Boolean(diagnostics?.campaignReadiness?.ready);
 
-  const isOperational =
-    Boolean(phoneNumberId) && hasVaultToken && (isConnected || Boolean(diagnostics));
 
   const handleCopy = async (key: 'callback_url' | 'verify_token', value: string) => {
     try {
@@ -242,17 +259,7 @@ export function WhatsAppStatusCard({
         </div>
 
         <div className="flex flex-wrap items-center gap-2 shrink-0">
-          {isOperational ? (
-            <span className="inline-flex items-center gap-1.5 text-xs font-medium text-emerald-700 bg-emerald-50 border border-emerald-200 px-2.5 py-1 rounded">
-              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
-              <span>Connected</span>
-            </span>
-          ) : (
-            <span className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-600 bg-slate-100 px-2.5 py-1 rounded">
-              <XCircle className="w-3.5 h-3.5 text-slate-400" />
-              <span>Disconnected</span>
-            </span>
-          )}
+          <ConnectionStatusBadge canonicalState={currentRegistry?.canonicalState || 'UNKNOWN'} displayStatus={currentRegistry?.displayStatus} />
           {onOpenInbox && (
             <button
               type="button"
