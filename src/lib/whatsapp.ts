@@ -1126,7 +1126,7 @@ export function evaluate24HourServiceWindow(
   };
 }
 
-const SECRET_KEY_RE = /(access_?token|app_?secret|authorization|bearer|encryptedPayload|authTag|api_?key)/i;
+const SECRET_KEY_RE = /(webhook_?verify_?token|verify_?token|access_?token|app_?secret|authorization|bearer|encryptedPayload|authTag|api_?key)/i;
 const META_TOKEN_VALUE_RE = /\b(EAA[A-Za-z0-9]{20,}|sk-or-v1-[A-Za-z0-9]{16,})\b/g;
 
 export function redactWhatsappSecretString(raw: string): string {
