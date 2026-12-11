@@ -723,6 +723,10 @@ async function main() {
     });
     assert.equal(verifyRedacted.metadata.webhookVerifyToken, '[REDACTED]');
     assert.equal(verifyRedacted.metadata.webhookVerifyTokenConfigured, true);
+    const availability = redactWhatsappSecrets({ hasAccessTokenVaulted: false, metaAppSecretConfigured: false, whatsappAppSecretConfigured: true });
+    assert.equal(availability.hasAccessTokenVaulted, false);
+    assert.equal(availability.metaAppSecretConfigured, false);
+    assert.equal(availability.whatsappAppSecretConfigured, true);
     assert.equal(verifyRedacted.diagnostics.verifyToken, '[REDACTED]');
     assert.equal(verifyRedacted.diagnostics.verify_token, '[REDACTED]');
     assert.ok(!JSON.stringify(verifyRedacted).includes(syntheticVerifyValue));
