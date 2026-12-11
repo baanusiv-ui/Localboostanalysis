@@ -537,12 +537,20 @@ export const INTELLIGENCE_SIDEBAR_ITEMS: readonly WorkspaceSidebarItem[] = [
   { id: 'settings', label: 'Settings & Connections' },
 ];
 
+/** Bottom-bar destinations (plus "More"). Hidden automatically when the role cannot access a section. */
 export const MOBILE_PRIMARY_SECTIONS: readonly NavSectionId[] = [
   'executive_dashboard',
-  'business_intelligence',
-  'marketing',
   'seo_geo',
+  'ai_advisor',
+  'reports_alerts',
 ] as const;
+
+export const MOBILE_TAB_LABELS: Partial<Record<NavSectionId, string>> = {
+  executive_dashboard: 'Home',
+  seo_geo: 'Growth',
+  ai_advisor: 'AI Advisor',
+  reports_alerts: 'Alerts',
+};
 
 export function resolveDefaultWorkspaceForRole(role: PbosRole | string | undefined): PbosWorkspaceId {
   void role;

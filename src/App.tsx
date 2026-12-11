@@ -28,6 +28,7 @@ import { ModuleErrorBoundary } from './components/ErrorBoundary';
 import { OfflineIndicator, PWAInstallButton } from './components/PWAControls';
 import { OwnerDashboardChatWidget } from './components/OwnerDashboardChatWidget';
 import { useTheme } from './hooks/useTheme';
+import { useDialogA11y } from './hooks/useDialogA11y';
 import {
   AlertTriangle,
   ArrowLeft,
@@ -44,6 +45,7 @@ import {
 import {
   INTELLIGENCE_SIDEBAR_ITEMS,
   MOBILE_PRIMARY_SECTIONS,
+  MOBILE_TAB_LABELS,
   NAV_GROUPS,
   NAV_SECTIONS,
   type MainSectionId,
@@ -359,6 +361,7 @@ function AuthenticatedApp() {
   const [historyStack, setHistoryStack] = useState<NavRouteState[]>([]);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const drawerRef = useDialogA11y(mobileMenuOpen, () => setMobileMenuOpen(false));
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
 
   const [studioSubTab, setStudioSubTab] = useState<'studio' | 'campaigns'>('studio');
@@ -1155,21 +1158,33 @@ function AuthenticatedApp() {
 
         {/* Mobile Drawer */}
         {mobileMenuOpen && (
-          <div className="fixed inset-0 z-50 lg:hidden flex">
-            <div className="w-64 h-full shadow-2xl">{SidebarContent}</div>
-            <div className="flex-1 bg-black/50" onClick={() => setMobileMenuOpen(false)} />
+          <div
+            ref={drawerRef}
+            role="dialog"
+            aria-modal="true"
+            aria-label="Navigation menu"
+            tabIndex={-1}
+            className="fixed inset-0 z-50 lg:hidden flex pt-[env(safe-area-inset-top)] outline-none"
+          >
+            <div className="w-72 max-w-[85vw] h-full shadow-2xl overscroll-contain overflow-y-auto">{SidebarContent}</div>
+            <button
+              type="button"
+              aria-label="Close navigation menu"
+              className="flex-1 bg-black/50 cursor-default"
+              onClick={() => setMobileMenuOpen(false)}
+            />
           </div>
         )}
 
         {/* Main Column */}
-        <div className="flex-1 min-w-0 flex flex-col pb-16 lg:pb-0">
+        <div className="flex-1 min-w-0 flex flex-col pb-[calc(3.5rem+env(safe-area-inset-bottom))] lg:pb-0">
           {/* Calm Top Header */}
-          <header className="h-14 bg-white/95 dark:bg-[#221712]/95 backdrop-blur-sm border-b border-[#E8DEC8] dark:border-[#3E2B21] px-4 sm:px-6 flex items-center justify-between gap-4 sticky top-0 z-30">
+          <header className="h-[calc(3.5rem+env(safe-area-inset-top))] pt-[env(safe-area-inset-top)] bg-white/95 dark:bg-[#221712]/95 backdrop-blur-sm border-b border-[#E8DEC8] dark:border-[#3E2B21] px-4 sm:px-6 flex items-center justify-between gap-4 sticky top-0 z-30">
             <div className="flex items-center gap-2.5 min-w-0">
               <button
                 type="button"
                 onClick={() => setMobileMenuOpen(true)}
-                className="lg:hidden p-2 min-h-[40px] min-w-[40px] inline-flex items-center justify-center text-[#3E2723] dark:text-[#FFF8E7] rounded-lg hover:bg-[#FFF8E7] dark:hover:bg-[#2C1E17] cursor-pointer shrink-0"
+                className="lg:hidden p-2 min-h-[44px] min-w-[44px] inline-flex items-center justify-center text-[#3E2723] dark:text-[#FFF8E7] rounded-lg hover:bg-[#FFF8E7] dark:hover:bg-[#2C1E17] cursor-pointer shrink-0"
                 aria-label="Open navigation"
               >
                 <Menu className="w-5 h-5" />
@@ -1180,14 +1195,14 @@ function AuthenticatedApp() {
                   type="button"
                   onClick={handleGoBack}
                   title="Go Back"
-                  className="p-1.5 min-h-[34px] min-w-[34px] inline-flex items-center justify-center rounded-lg text-[#6B5142] dark:text-[#D4C2AD] hover:text-[#3E2723] dark:hover:text-[#FFF8E7] hover:bg-[#FFF8E7] dark:hover:bg-[#2C1E17] transition-colors cursor-pointer shrink-0"
+                  className="p-2 min-h-[44px] min-w-[44px] lg:min-h-[34px] lg:min-w-[34px] inline-flex items-center justify-center rounded-lg text-[#6B5142] dark:text-[#D4C2AD] hover:text-[#3E2723] dark:hover:text-[#FFF8E7] hover:bg-[#FFF8E7] dark:hover:bg-[#2C1E17] transition-colors cursor-pointer shrink-0"
                   aria-label="Go back"
                 >
                   <ArrowLeft className="w-4 h-4" />
                 </button>
               )}
 
-              <nav aria-label="Breadcrumb" className="flex items-center gap-2 text-sm min-w-0 truncate">
+              <nav aria-label="Breadcrumb" className="hidden lg:flex items-center gap-2 text-sm min-w-0 truncate">
                 {activeSectionDef.subTabs.length > 1 ? (
                   <>
                     <button
@@ -1270,7 +1285,14 @@ function AuthenticatedApp() {
           )}
 
           {/* Active Workspace Content */}
-          <main className="flex-1 p-4 sm:p-6 lg:p-8 pb-20 lg:pb-8 max-w-7xl w-full mx-auto">
+          <main className="flex-1 p-4 sm:p-6 lg:p-8 pb-24 lg:pb-8 max-w-7xl w-full mx-auto overflow-x-clip">
+            {/* iPhone-style large title (mobile only); desktop keeps the breadcrumb header */}
+            <div className="lg:hidden mb-4">
+              <h1 className="text-[28px] leading-8 font-bold tracking-tight text-[#3E2723] dark:text-[#FFF8E7]">
+                {activeSectionDef.subTabs.length > 1 ? activeSubTabDef.label : activeSectionDef.label}
+              </h1>
+              <p className="mt-0.5 text-sm text-[#6B5142] dark:text-[#D4C2AD]">{activeSectionDef.subtitle}</p>
+            </div>
             {loading && !workspace ? (
               <ModuleSkeleton />
             ) : loadError ? (
@@ -1351,27 +1373,28 @@ function AuthenticatedApp() {
                 type="button"
                 onClick={() => navigateTo(sec.id)}
                 aria-current={active ? 'page' : undefined}
-                className={`flex-1 min-w-0 flex flex-col items-center justify-center py-2 px-1 min-h-[52px] text-[11px] transition-colors cursor-pointer border-t-2 ${
+                className={`flex-1 min-w-0 flex flex-col items-center justify-center py-2 px-1 min-h-[56px] text-[11px] transition-colors cursor-pointer border-t-2 ${
                   active
                     ? 'border-[#3E2723] dark:border-[#D6A437] text-[#3E2723] dark:text-[#FFF8E7] font-semibold'
                     : 'border-transparent text-[#6B5142] dark:text-[#C5AE96] font-medium'
                 }`}
               >
-                <Icon className="w-4 h-4 mb-0.5 shrink-0" />
-                <span className="truncate max-w-full">{sec.shortLabel}</span>
+                <Icon className="w-5 h-5 mb-0.5 shrink-0" aria-hidden="true" />
+                <span className="truncate max-w-full">{MOBILE_TAB_LABELS[sec.id] ?? sec.shortLabel}</span>
               </button>
             );
           })}
           <button
             type="button"
             onClick={() => setMobileMenuOpen(true)}
-            className={`flex-1 min-w-0 flex flex-col items-center justify-center py-2 px-1 min-h-[52px] text-[11px] transition-colors cursor-pointer border-t-2 ${
+            aria-haspopup="dialog"
+            className={`flex-1 min-w-0 flex flex-col items-center justify-center py-2 px-1 min-h-[56px] text-[11px] transition-colors cursor-pointer border-t-2 ${
               !isRouteInMobilePinned
                 ? 'border-[#3E2723] dark:border-[#D6A437] text-[#3E2723] dark:text-[#FFF8E7] font-semibold'
                 : 'border-transparent text-[#6B5142] dark:text-[#C5AE96] font-medium'
             }`}
           >
-            <MoreHorizontal className="w-4 h-4 mb-0.5 shrink-0" />
+            <MoreHorizontal className="w-5 h-5 mb-0.5 shrink-0" aria-hidden="true" />
             <span className="truncate max-w-full">More</span>
           </button>
         </div>
