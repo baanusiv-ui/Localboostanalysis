@@ -150,6 +150,30 @@ export const NAV_SECTIONS: NavSectionConfig[] = [
         shortLabel: 'Energy',
         description: 'Energy devices, consumption and efficiency',
       },
+      {
+        id: 'eb_electricity',
+        label: 'EB Electricity',
+        shortLabel: 'Electricity',
+        description: 'Meter readings and electricity cost estimates',
+      },
+      {
+        id: 'smart_plugs_iot',
+        label: 'Smart Plugs & IoT',
+        shortLabel: 'IoT',
+        description: 'Monitor registered devices and protected equipment',
+      },
+      {
+        id: 'cctv_nvr',
+        label: 'CCTV & NVR',
+        shortLabel: 'NVR',
+        description: 'Previously registered cameras and recorded gateway status',
+      },
+      {
+        id: 'gas_water_utilities',
+        label: 'Gas, Water & Utilities',
+        shortLabel: 'Utilities',
+        description: 'LPG cylinder readings and utility costs',
+      },
     ],
   },
   {
@@ -428,6 +452,12 @@ export const NAV_SECTIONS: NavSectionConfig[] = [
         label: 'Housekeeping & Hygiene',
         shortLabel: 'Hygiene',
         description: 'Hygiene checklists and housekeeping compliance',
+      },
+      {
+        id: 'equipment_register',
+        label: 'Equipment Register',
+        shortLabel: 'Equipment',
+        description: 'Registered equipment and identifying details',
       },
     ],
   },
