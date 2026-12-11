@@ -363,6 +363,7 @@ function AuthenticatedApp() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
 
+  const [whatsappInitialTab, setWhatsappInitialTab] = useState<'inbox' | 'analytics' | 'automations' | 'qr'>('inbox');
   const [studioSubTab, setStudioSubTab] = useState<'studio' | 'campaigns'>('studio');
   const [studioDraftCampaignId, setStudioDraftCampaignId] = useState<number | null>(null);
   const [gmbConnectionStatus, setGmbConnectionStatus] =
@@ -385,6 +386,7 @@ function AuthenticatedApp() {
       setRoute(resolved);
     }
 
+    if (resolved.section === 'settings' && resolved.subTab === 'whatsapp_inbox') setWhatsappInitialTab('inbox');
     if (resolved.section === 'marketing' && resolved.subTab === 'meta_social') {
       const requestedToken = `${section}:${subTab || ''}`.toLowerCase();
       if (requestedToken.includes('campaign')) {
@@ -894,7 +896,13 @@ function AuthenticatedApp() {
 
       // 4. WEBSITE MANAGEMENT (2 sub-tabs)
       case 'website_management:storefront_manager':
-        return <WebsiteAdminOverviewModule key={restaurantId} owner={role === 'owner'} />;
+        return <WebsiteAdminOverviewModule key={restaurantId} canOpen={(destination) => canAccessPbosRoute(role, destination === 'campaigns' ? {section:'marketing',subTab:'meta_social'} : {section:'settings',subTab:destination === 'setup' ? 'whatsapp_setup' : 'whatsapp_inbox'})} onOpen={(destination) => {
+          if (destination === 'campaigns') { navigateTo('marketing','campaigns'); return; }
+          if (destination === 'setup') { navigateTo('settings','whatsapp_setup'); return; }
+          if (!canAccessPbosRoute(role,{section:'settings',subTab:'whatsapp_inbox'})) return;
+          navigateTo('settings','whatsapp_inbox');
+          setWhatsappInitialTab(destination);
+        }} />;
       case 'website_management:public_preview':
         return <PublicValayapattyCafePage embedded />;
 
@@ -1079,7 +1087,7 @@ function AuthenticatedApp() {
         );
 
       case 'settings:whatsapp_inbox':
-        return <WhatsAppInboxView workspace={workspace} userRole={legacyRole} onNavigate={handleLegacyOrPaletteNavigate} />;
+        return <WhatsAppInboxView key={restaurantId + ':' + whatsappInitialTab} initialTab={whatsappInitialTab} workspace={workspace} userRole={legacyRole} onNavigate={handleLegacyOrPaletteNavigate} />;
       case 'settings:whatsapp_setup':
         return <ConnectionsHubView workspace={workspace} userRole={legacyRole} onRefresh={refreshWorkspace} onNavigate={handleLegacyOrPaletteNavigate} providerScope="whatsapp" />;
       // 14. SETTINGS (7 sub-tabs)
