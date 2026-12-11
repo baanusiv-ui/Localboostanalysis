@@ -173,10 +173,10 @@ function runNavigationRouteCoverageTests() {
     ['settings', 'profile', 'settings:business_profile'],
     ['settings', 'backups', 'settings:backup_and_restore'],
     ['settings', 'project_connections', 'settings:firebase_migration'],
-    ['finance', 'accounting_ledger', 'business_intelligence:data_intelligence'],
-    ['finance', 'daily_expenses', 'business_intelligence:data_intelligence'],
-    ['finance', 'capital_assets', 'business_intelligence:data_intelligence'],
-    ['finance', 'bank_reconciliation', 'business_intelligence:data_intelligence'],
+    ['finance', 'accounting_ledger', 'executive_dashboard:business_summary'],
+    ['finance', 'daily_expenses', 'executive_dashboard:business_summary'],
+    ['finance', 'capital_assets', 'executive_dashboard:business_summary'],
+    ['finance', 'bank_reconciliation', 'executive_dashboard:business_summary'],
     ['unknown_section', 'unknown_subtab', 'executive_dashboard:business_summary'],
   ];
 
