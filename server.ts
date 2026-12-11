@@ -916,7 +916,7 @@ app.get('/api/v1/restaurants/:restaurantId/workspace', requireAuth, async (req: 
       restaurant,
       locations: locationsList,
       menuItems: menuList,
-      integrations: integrationsList,
+      integrations: integrationsList.map((integration: any) => integration.provider === 'whatsapp' ? redactWhatsappSecrets(integration) : integration),
       googleProfile: hydratedGoogleProfile,
       gbpSyncState,
       keywords: keywordsList,
@@ -10122,12 +10122,6 @@ app.post(
       const businessPortfolioId = resolveWhatsappBusinessPortfolioId();
       const graphApiVersion = resolveWhatsappGraphApiVersion();
 
-      const webhookVerifyToken = String(
-        req.body?.webhookVerifyToken ||
-          process.env.WHATSAPP_WEBHOOK_VERIFY_TOKEN ||
-          process.env.WHATSAPP_VERIFY_TOKEN ||
-          'localboost_wa_verify'
-      ).trim();
       const defaultTestRecipient = String(req.body?.defaultTestRecipient || '').trim();
       const accessTokenInput = typeof req.body?.accessToken === 'string' ? req.body.accessToken.trim() : '';
 
@@ -10163,6 +10157,10 @@ app.post(
 
       const existingWa = existingWaRows[0];
       const prevMeta = (existingWa?.metadata || {}) as Record<string, any>;
+      const webhookVerifyToken = String(
+        (typeof req.body?.webhookVerifyToken === 'string' && req.body.webhookVerifyToken.trim() && req.body.webhookVerifyToken !== '[REDACTED]' ? req.body.webhookVerifyToken : '') ||
+        prevMeta.webhookVerifyToken || process.env.WHATSAPP_WEBHOOK_VERIFY_TOKEN || process.env.WHATSAPP_VERIFY_TOKEN || 'localboost_wa_verify'
+      ).trim();
 
       const clearAccessToken = req.body?.clearAccessToken === true;
       let effectiveToken: string | null = clearAccessToken ? null : accessTokenInput || null;
@@ -10334,7 +10332,7 @@ app.post(
         businessPortfolioId,
         graphApiVersion,
         graphVersionCompatibility: versionCompatibility,
-        integration: savedIntegration,
+        integration: redactWhatsappSecrets(savedIntegration),
         accountIdentity,
         hasVaultToken: hasToken,
       });
