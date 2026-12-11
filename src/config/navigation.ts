@@ -497,5 +497,6 @@ export const MOBILE_PRIMARY_SECTIONS: readonly NavSectionId[] = [
 ] as const;
 
 export function resolveDefaultWorkspaceForRole(role: PbosRole | string | undefined): PbosWorkspaceId {
-  return role === 'owner' ? 'intelligence' : 'pos';
+  void role;
+  return 'intelligence';
 }
