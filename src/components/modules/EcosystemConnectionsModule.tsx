@@ -902,14 +902,14 @@ export function EcosystemConnectionsModule({
                   <th className="px-4 py-2.5 font-semibold">API Submitted</th>
                   <th className="px-4 py-2.5 font-semibold">Delivery Status</th>
                   <th className="px-4 py-2.5 font-semibold">Provider Message ID</th>
-                  <th className="px-4 py-2.5 font-semibold">POS Notified</th>
+                  <th className="px-4 py-2.5 font-semibold">Legacy POS notification</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#EFE5D0] dark:divide-[#34241C]">
                 {overview.monitor.receipts.length === 0 ? (
                   <tr>
                     <td colSpan={5} className="px-4 py-8 text-center text-[#6B5449] dark:text-[#C5B3A4]">
-                      No WhatsApp receipts dispatched yet. Receipts fire immediately when POS confirms a succeeded payment.
+                      No historical central receipt records. POS now handles its own WhatsApp receipts.
                     </td>
                   </tr>
                 ) : (
