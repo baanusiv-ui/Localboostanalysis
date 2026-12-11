@@ -680,7 +680,7 @@ test('9. Permanent project identities stay distinct from database IDs and cannot
   );
   assert.equal(
     PARTICIPATING_APPLICATIONS['paanagam-ai-pos'].whatsappRoutingMode,
-    'via_central_hub_only_direct_disabled'
+    'independent_direct'
   );
 
   for (const pid of ['paanagam-ai-pos', 'paanagam-website', 'paanagam-sop'] as const) {
