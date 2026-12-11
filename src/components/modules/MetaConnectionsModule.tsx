@@ -1,3 +1,4 @@
+import { StateBlock } from '../ui/primitives';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Area,
@@ -961,30 +962,9 @@ export function MetaConnectionsView({
         </div>
 
         {loadingMetrics && !metricsReport ? (
-          <div className="p-5 space-y-4">
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-              {[1, 2, 3].map((slot) => (
-                <div key={slot} className="h-24 rounded-md bg-slate-100 animate-pulse" />
-              ))}
-            </div>
-            <div className="h-56 rounded-md bg-slate-100 animate-pulse" />
-          </div>
+          <StateBlock kind="loading" title="Loading Meta Graph metrics" />
         ) : metricsError ? (
-          <div className="p-6 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 bg-red-50/40">
-            <div className="text-xs text-red-800">
-              <p className="font-medium">Unable to load Meta Graph metrics</p>
-              <p className="mt-0.5 text-red-700">{metricsError}</p>
-            </div>
-            <button
-              type="button"
-              disabled={loadingMetrics}
-              onClick={() => void loadAccountMetrics(metricsWindow)}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded border border-red-200 bg-white text-red-800 hover:bg-red-50 cursor-pointer whitespace-nowrap shrink-0"
-            >
-              <RefreshCw className="w-3.5 h-3.5" />
-              <span>Retry</span>
-            </button>
-          </div>
+          <StateBlock kind="error" title="Unable to load Meta Graph metrics" message={metricsError} onRetry={loadingMetrics ? undefined : () => void loadAccountMetrics(metricsWindow)} />
         ) : !metricsReport || metricsReport.status === 'oauth_required' ? (
           (() => {
             const isSessionExpired = Boolean(

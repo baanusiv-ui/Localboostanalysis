@@ -71,7 +71,6 @@ export function WhatsAppStatusCard({
   onRunDiagnostics,
   diagnostics,
   loadingDiagnostics,
-  savedVerifyToken,
   onOpenInbox,
   onSendTestMessageClick,
 }: WhatsAppStatusCardProps) {
@@ -170,14 +169,6 @@ export function WhatsAppStatusCard({
         ? diagnostics.qualityRating
         : 'UNKNOWN'
   );
-
-  const verifyToken = String(
-    savedVerifyToken ||
-      healthData?.webhookVerifyToken ||
-      meta.webhookVerifyToken ||
-      diagnostics?.webhookVerifyToken ||
-      'localboost_wa_verify'
-  ).trim();
 
   const sharedUrl =
     healthData?.webhookUrls?.primaryShared ||
@@ -461,26 +452,10 @@ export function WhatsAppStatusCard({
                 data-testid="whatsapp-webhook-verify-token"
                 className="font-mono tabular-nums text-xs text-slate-900 truncate select-all"
               >
-                {verifyToken}
+                Server-managed (hidden)
               </p>
             </div>
-            <button
-              type="button"
-              onClick={() => handleCopy('verify_token', verifyToken)}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-md hover:bg-slate-100 cursor-pointer whitespace-nowrap shrink-0 self-start sm:self-center"
-            >
-              {copiedKey === 'verify_token' ? (
-                <>
-                  <Check className="w-3.5 h-3.5 text-emerald-600" />
-                  <span className="text-emerald-700">Copied Token</span>
-                </>
-              ) : (
-                <>
-                  <Copy className="w-3.5 h-3.5 text-slate-500" />
-                  <span>Copy Verify Token</span>
-                </>
-              )}
-            </button>
+
             </div>
           </div>
 

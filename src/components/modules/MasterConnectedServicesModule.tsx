@@ -1,12 +1,21 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
   Cloud,
+  Facebook,
+  Instagram,
+  MapPin,
+  MessageCircle,
+  Plug,
   RefreshCw,
+  Search,
   ShieldAlert,
   Sparkles,
   Unplug,
+  type LucideIcon,
 } from 'lucide-react';
+import { useDialogA11y } from '../../hooks/useDialogA11y';
 import { apiRequest } from '../../lib/api';
+import { SettingsGroup, SettingsRow } from '../ui/primitives';
 import {
   clearGoogleDriveAccessToken,
   connectGoogleDriveOAuth,
@@ -17,6 +26,25 @@ import {
   ConnectionStatusBadge,
   type CanonicalConnectionState,
 } from '../ConnectionStatusBadge';
+
+const PROVIDER_ICONS: Partial<Record<ConnectedServiceItem['provider'], LucideIcon>> = {
+  meta_facebook: Facebook,
+  meta_instagram: Instagram,
+  google_business_profile: MapPin,
+  google_search_console: Search,
+  whatsapp_cloud_api: MessageCircle,
+  google_drive_backup: Cloud,
+  gemini_ai: Sparkles,
+};
+const PROVIDER_ACCENTS: Partial<Record<ConnectedServiceItem['provider'], string>> = {
+  meta_facebook: '#1877F2',
+  meta_instagram: '#C13584',
+  google_business_profile: '#4285F4',
+  google_search_console: '#34A853',
+  whatsapp_cloud_api: '#25D366',
+  google_drive_backup: '#4285F4',
+  gemini_ai: '#8B65C6',
+};
 
 export interface ConnectedServiceItem {
   provider:
@@ -99,6 +127,7 @@ export function MasterConnectedServicesModule({
   const [busyProvider, setBusyProvider] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
   const [confirmDisconnect, setConfirmDisconnect] = useState<ConnectedServiceItem | null>(null);
+  const disconnectDialogRef = useDialogA11y(confirmDisconnect !== null, () => setConfirmDisconnect(null));
 
   const loadServices = useCallback(async () => {
     setLoading(true);
@@ -242,7 +271,7 @@ export function MasterConnectedServicesModule({
         <button
           type="button"
           onClick={() => void loadServices()}
-          className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[40px] rounded-lg border border-[#E8DEC8] dark:border-[#3E2B21] bg-white dark:bg-[#221712] text-[#3B261C] dark:text-[#FFF8E7] text-xs font-medium cursor-pointer"
+          className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[44px] rounded-lg border border-[#E8DEC8] dark:border-[#3E2B21] bg-white dark:bg-[#221712] text-[#3B261C] dark:text-[#FFF8E7] text-xs font-medium cursor-pointer"
         >
           <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
           <span>Verify Connections</span>
@@ -261,59 +290,41 @@ export function MasterConnectedServicesModule({
         </div>
       )}
 
-      <div className={`grid grid-cols-1 ${compact ? 'md:grid-cols-3' : 'md:grid-cols-2'} gap-4`}>
+      <SettingsGroup>
         {services.map((svc) => {
           const isBusy = busyProvider === svc.provider;
           const isSearchConsole = svc.provider === 'google_search_console';
-
+          const verified = svc.lastVerifiedAt || svc.lastSyncedAt;
           return (
-            <div
+            <SettingsRow
               key={svc.provider}
-              className="rounded-xl border border-[#E8DEC8] dark:border-[#3E2B21] bg-white dark:bg-[#221712] p-5 flex flex-col justify-between gap-4"
-            >
-              <div className="space-y-2.5">
-                <div className="flex items-start justify-between gap-3">
-                  <div className="min-w-0">
-                    <h3 className="font-display text-sm font-semibold text-[#3B261C] dark:text-[#FFF8E7]">
-                      {svc.label}
-                    </h3>
-                    {svc.accountName && (
-                      <p className="text-xs text-[#6B5142] dark:text-[#D4C2AD] mt-0.5 truncate">
-                        {svc.accountName}
-                        {svc.accountId ? ` · ${svc.accountId}` : ''}
-                      </p>
-                    )}
-                  </div>
-                  <ConnectionStatusBadge
-                    canonicalState={svc.canonicalState}
-                    legacyState={svc.state}
-                  />
-                </div>
-
-                <p className="text-xs text-[#6B5142] dark:text-[#D4C2AD] leading-relaxed">
-                  {svc.healthMessage}
-                </p>
-
-                {svc.lastError && (
-                  <p className="text-[11px] rounded border border-red-200 dark:border-red-900/50 bg-red-50/70 dark:bg-red-950/30 px-2.5 py-1.5 text-red-800 dark:text-red-300">
-                    {svc.lastError}
-                  </p>
-                )}
-
-                <div className="text-[11px] text-[#8E7463] dark:text-[#B8A590] flex flex-wrap items-center gap-x-3 gap-y-1 tabular-nums">
-                  <span>
-                    Last Verified:{' '}
-                    {svc.lastVerifiedAt || svc.lastSyncedAt
-                      ? new Date(svc.lastVerifiedAt || svc.lastSyncedAt!).toLocaleString()
-                      : 'Not yet verified'}
-                  </span>
-                  {svc.authStatus && <span>· Auth: {svc.authStatus.replace(/_/g, ' ')}</span>}
-                  {svc.tokenExpiryHint && <span>· {svc.tokenExpiryHint}</span>}
-                </div>
-              </div>
-
-              {!compact && (
-                <div className="flex flex-wrap items-center gap-2 pt-3 border-t border-[#E8DEC8] dark:border-[#3E2B21]">
+              icon={PROVIDER_ICONS[svc.provider] ?? Plug}
+              accent={PROVIDER_ACCENTS[svc.provider]}
+              title={svc.label}
+              subtitle={svc.accountName ? `${svc.accountName}${svc.accountId ? ` · ${svc.accountId}` : ''}` : undefined}
+              status={<ConnectionStatusBadge canonicalState={svc.canonicalState} legacyState={svc.state} />}
+              verifiedAt={verified ? new Date(verified).toLocaleString() : undefined}
+              details={
+                <>
+                  <p className="text-xs text-[#6B5142] dark:text-[#D4C2AD] leading-relaxed break-words">{svc.healthMessage}</p>
+                  {!verified && <p className="text-[11px] text-[#6B5142] dark:text-[#C5AE96]">Not yet verified</p>}
+                  {svc.lastError && (
+                    <p className="text-[11px] rounded border border-red-200 dark:border-red-900/50 bg-red-50/70 dark:bg-red-950/30 px-2.5 py-1.5 text-red-800 dark:text-red-300 break-words">
+                      {svc.lastError}
+                    </p>
+                  )}
+                  {(svc.authStatus || svc.tokenExpiryHint) && (
+                    <p className="text-[11px] text-[#6B5142] dark:text-[#C5AE96]">
+                      {svc.authStatus && <>Auth: {svc.authStatus.replace(/_/g, ' ')}</>}
+                      {svc.authStatus && svc.tokenExpiryHint && ' · '}
+                      {svc.tokenExpiryHint}
+                    </p>
+                  )}
+                </>
+              }
+              actions={
+                compact ? undefined : (
+<>
                   {svc.hideCredentialForm ? (
                     <>
                       {svc.canTestConnection && (
@@ -321,7 +332,7 @@ export function MasterConnectedServicesModule({
                           type="button"
                           disabled={isBusy}
                           onClick={() => void handleTestConnection(svc)}
-                          className="px-3 py-1.5 min-h-[36px] rounded-lg border border-[#E8DEC8] dark:border-[#3E2B21] text-xs font-medium text-[#3B261C] dark:text-[#FFF8E7] hover:bg-[#FFF8E7] dark:hover:bg-[#2C1E17] cursor-pointer"
+                          className="px-3 py-1.5 min-h-[44px] rounded-lg border border-[#E8DEC8] dark:border-[#3E2B21] text-xs font-medium text-[#3B261C] dark:text-[#FFF8E7] hover:bg-[#FFF8E7] dark:hover:bg-[#2C1E17] cursor-pointer"
                         >
                           {isBusy ? 'Testing...' : 'Verify Now'}
                         </button>
@@ -330,7 +341,7 @@ export function MasterConnectedServicesModule({
                         <button
                           type="button"
                           onClick={() => setConfirmDisconnect(svc)}
-                          className="inline-flex items-center gap-1 px-3 py-1.5 min-h-[36px] rounded-lg text-xs font-medium text-[#C66A32] dark:text-[#D6A437] hover:bg-[#FFF8E7] dark:hover:bg-[#2C1E17] cursor-pointer"
+                          className="inline-flex items-center gap-1 px-3 py-1.5 min-h-[44px] rounded-lg text-xs font-medium text-[#C66A32] dark:text-[#D6A437] hover:bg-[#FFF8E7] dark:hover:bg-[#2C1E17] cursor-pointer"
                         >
                           <Unplug className="w-3.5 h-3.5" />
                           <span>Disconnect / Replace</span>
@@ -348,7 +359,7 @@ export function MasterConnectedServicesModule({
                       type="button"
                       disabled={isBusy}
                       onClick={() => void handleConnectDrive()}
-                      className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[38px] rounded-lg bg-[#3B261C] text-[#FFF8E7] dark:bg-[#D6A437] dark:text-[#17100C] text-xs font-medium cursor-pointer"
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[44px] rounded-lg bg-[#3B261C] text-[#FFF8E7] dark:bg-[#D6A437] dark:text-[#17100C] text-xs font-medium cursor-pointer"
                     >
                       <Cloud className="w-3.5 h-3.5" />
                       <span>{isBusy ? 'Authorizing...' : 'Connect Google Drive'}</span>
@@ -358,7 +369,7 @@ export function MasterConnectedServicesModule({
                       type="button"
                       disabled={isBusy}
                       onClick={() => void handleTestConnection(svc)}
-                      className="px-3.5 py-2 min-h-[38px] rounded-lg border border-[#E8DEC8] dark:border-[#3E2B21] text-xs font-medium text-[#3B261C] dark:text-[#FFF8E7] hover:bg-[#FFF8E7] dark:hover:bg-[#2C1E17] cursor-pointer"
+                      className="px-3.5 py-2 min-h-[44px] rounded-lg border border-[#E8DEC8] dark:border-[#3E2B21] text-xs font-medium text-[#3B261C] dark:text-[#FFF8E7] hover:bg-[#FFF8E7] dark:hover:bg-[#2C1E17] cursor-pointer"
                     >
                       {isBusy ? 'Checking...' : 'Check Search Console Status'}
                     </button>
@@ -374,30 +385,34 @@ export function MasterConnectedServicesModule({
                               : 'meta';
                         onOpenLegacyProviderSetup(target);
                       }}
-                      className="px-3.5 py-2 min-h-[38px] rounded-lg bg-[#3B261C] text-[#FFF8E7] dark:bg-[#D6A437] dark:text-[#17100C] text-xs font-medium cursor-pointer"
+                      className="px-3.5 py-2 min-h-[44px] rounded-lg bg-[#3B261C] text-[#FFF8E7] dark:bg-[#D6A437] dark:text-[#17100C] text-xs font-medium cursor-pointer"
                     >
                       {svc.canonicalState === 'NOT_CONFIGURED' || svc.state === 'DISCONNECTED'
                         ? 'Connect Account'
                         : 'Reconnect / Fix Token'}
                     </button>
                   )}
-                </div>
-              )}
-            </div>
+                </>
+                )
+              }
+            />
           );
         })}
-      </div>
+      </SettingsGroup>
 
       {/* Protected Disconnect Confirmation Dialog */}
       {confirmDisconnect && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50"
-          role="dialog"
-          aria-modal="true"
           onClick={() => setConfirmDisconnect(null)}
         >
           <div
-            className="w-full max-w-md rounded-xl border border-[#E8DEC8] dark:border-[#3E2B21] bg-white dark:bg-[#221712] p-6 space-y-4"
+            ref={disconnectDialogRef}
+            role="dialog"
+            aria-modal="true"
+            aria-label="Confirm disconnect or replace"
+            tabIndex={-1}
+            className="outline-none w-full max-w-md rounded-xl border border-[#E8DEC8] dark:border-[#3E2B21] bg-white dark:bg-[#221712] p-6 space-y-4"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center gap-2 text-[#C66A32] dark:text-[#D6A437]">
@@ -413,14 +428,14 @@ export function MasterConnectedServicesModule({
               <button
                 type="button"
                 onClick={() => setConfirmDisconnect(null)}
-                className="px-4 py-2 min-h-[40px] rounded-lg border border-[#E8DEC8] dark:border-[#3E2B21] text-xs font-medium text-[#3B261C] dark:text-[#FFF8E7] cursor-pointer"
+                className="px-4 py-2 min-h-[44px] rounded-lg border border-[#E8DEC8] dark:border-[#3E2B21] text-xs font-medium text-[#3B261C] dark:text-[#FFF8E7] cursor-pointer"
               >
                 Cancel
               </button>
               <button
                 type="button"
                 onClick={() => void handleConfirmedDisconnect()}
-                className="px-4 py-2 min-h-[40px] rounded-lg bg-[#C66A32] text-white text-xs font-medium cursor-pointer"
+                className="px-4 py-2 min-h-[44px] rounded-lg bg-[#C66A32] text-white text-xs font-medium cursor-pointer"
               >
                 Continue
               </button>

@@ -1,3 +1,4 @@
+import { KpiCard, KpiGrid, StateBlock } from '../ui/primitives';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Bar,
@@ -45,12 +46,9 @@ import {
 } from '../../lib/api';
 import { auth } from '../../lib/firebase';
 import { ResponsiveTableContainer } from '../ResponsiveTableContainer';
-import { SmartGmbConnectionPanel } from '../SmartGmbConnectionPanel';
-import { MasterConnectedServicesModule } from '../modules/MasterConnectedServicesModule';
 import { CompetitorWatchView, GoogleBusinessView } from '../modules/VisibilityAndReputation';
 import { ReviewsIntelligenceView } from '../modules/ReviewsIntelligenceModule';
 import { SocialIntelligenceView } from '../modules/SocialIntelligenceModule';
-import { MakeAutomationModule } from '../modules/MakeAutomationModule';
 
 export type GrowthStatusState =
   | 'healthy'
@@ -614,6 +612,7 @@ export function DigitalGrowthDashboard({
   const [aiTopic, setAiTopic] = useState<string>(
     'Early morning 5 AM Valayapatty Degree Filter Coffee & Karupatti Coffee on Trichy Road'
   );
+  const [topicMissing, setTopicMissing] = useState(false);
   const [aiGenerating, setAiGenerating] = useState<boolean>(false);
 
   // Recommendation filter
@@ -703,9 +702,10 @@ export function DigitalGrowthDashboard({
     if (!canManage) return;
     const topicVal = (overrideTopic ?? aiTopic).trim();
     if (!topicVal) {
-      setBannerMsg({ kind: 'error', text: 'Enter a topic before generating content.' });
+      setTopicMissing(true);
       return;
     }
+    setTopicMissing(false);
     setAiGenerating(true);
     setBannerMsg(null);
     try {
@@ -987,91 +987,21 @@ export function DigitalGrowthDashboard({
         </div>
       )}
 
-      {errorMsg && (
-        <div className="rounded-xl border border-rose-300 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/40 p-4 text-xs text-rose-800 dark:text-rose-200 flex items-center gap-2">
-          <AlertTriangle className="w-4 h-4 shrink-0" />
-          <span>{errorMsg}</span>
-        </div>
-      )}
-
+      {errorMsg && <StateBlock kind="error" title="Digital Growth data unavailable" message={errorMsg} onRetry={loading ? undefined : () => void loadWorkspace()} />}
       {loading && !growthData ? (
-        <div className="space-y-4">
-          <div className="h-28 rounded-xl bg-white dark:bg-[#221712] border border-[#E8DEC8] dark:border-[#3E2B21] animate-pulse" />
-          <div className="h-64 rounded-xl bg-white dark:bg-[#221712] border border-[#E8DEC8] dark:border-[#3E2B21] animate-pulse" />
-        </div>
+        <StateBlock kind="loading" title="Loading Digital Growth" />
       ) : growthData ? (
         <>
           {/* 1. GROWTH OVERVIEW */}
           {activeSubTab === 'growth_overview' && (
             <div className="space-y-5">
-              {/* Top KPI Strip */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-5 gap-3">
-                <div className={cardClass}>
-                  <div className="text-[11px] font-medium text-[#6B5142] dark:text-[#D4C2AD]">
-                    19 Disciplines Health
-                  </div>
-                  <div className="mt-1 text-2xl font-bold tabular-nums">
-                    {growthData.overview.healthyCount}
-                    <span className="text-sm font-normal text-[#6B5142] dark:text-[#D4C2AD]">
-                      {' '}
-                      / {growthData.overview.disciplinesCount} Healthy
-                    </span>
-                  </div>
-                  <div className="mt-1 text-[11px] text-[#6B5142] dark:text-[#D4C2AD] tabular-nums">
-                    {growthData.overview.warningCount} Warn · {growthData.overview.criticalCount} Critical ·{' '}
-                    {growthData.overview.disconnectedCount} Disconnected
-                  </div>
-                </div>
-
-                <div className={cardClass}>
-                  <div className="text-[11px] font-medium text-[#6B5142] dark:text-[#D4C2AD]">
-                    Estimated GEO / AEO Readiness
-                  </div>
-                  <div className="mt-1 text-2xl font-bold tabular-nums text-[#D97706]">
-                    {growthData.overview.estimatedOverallReadinessPct}%
-                  </div>
-                  <div className="mt-1 text-[11px] text-[#6B5142] dark:text-[#D4C2AD]">
-                    Estimated readiness score (not external AI rank)
-                  </div>
-                </div>
-
-                <div className={cardClass}>
-                  <div className="text-[11px] font-medium text-[#6B5142] dark:text-[#D4C2AD]">
-                    Confirmed Orders ({growthData.dateFilter.range} · {growthData.dateFilter.days}d)
-                  </div>
-                  <div className="mt-1 text-2xl font-bold tabular-nums text-[#26966C]">
-                    {growthData.overview.periodComparison.confirmedOrdersCurrent}
-                  </div>
-                  <div className="mt-1 text-[11px] text-[#6B5142] dark:text-[#D4C2AD] tabular-nums">
-                    Previous period: {growthData.overview.periodComparison.confirmedOrdersPrevious}
-                  </div>
-                </div>
-
-                <div className={cardClass}>
-                  <div className="text-[11px] font-medium text-[#6B5142] dark:text-[#D4C2AD]">
-                    Confirmed PBOS Revenue
-                  </div>
-                  <div className="mt-1 text-2xl font-bold tabular-nums">
-                    {formatInr(growthData.overview.periodComparison.confirmedRevenueInrCurrent)}
-                  </div>
-                  <div className="mt-1 text-[11px] text-[#6B5142] dark:text-[#D4C2AD] tabular-nums">
-                    Prev: {formatInr(growthData.overview.periodComparison.confirmedRevenueInrPrevious)}
-                  </div>
-                </div>
-
-                <div className={cardClass}>
-                  <div className="text-[11px] font-medium text-[#6B5142] dark:text-[#D4C2AD]">
-                    Web & WhatsApp Order Requests
-                  </div>
-                  <div className="mt-1 text-2xl font-bold tabular-nums text-[#3478C9]">
-                    {growthData.overview.periodComparison.webAndWhatsappRequestsCurrent}
-                  </div>
-                  <div className="mt-1 text-[11px] text-[#6B5142] dark:text-[#D4C2AD] tabular-nums">
-                    Separate from settled revenue · Prev:{' '}
-                    {growthData.overview.periodComparison.webAndWhatsappRequestsPrevious}
-                  </div>
-                </div>
-              </div>
+              <KpiGrid>
+                <KpiCard label="Discipline health" value={`${growthData.overview.healthyCount} / ${growthData.overview.disciplinesCount} healthy`} freshness={`${growthData.overview.warningCount} warning · ${growthData.overview.criticalCount} critical · ${growthData.overview.disconnectedCount} disconnected`} />
+                <KpiCard label="Estimated GEO / AEO readiness" value={growthData.overview.estimatedOverallReadinessPct} unit="%" freshness="Internal readiness estimate" />
+                <KpiCard label={`Confirmed orders (${growthData.dateFilter.range} · ${growthData.dateFilter.days}d)`} value={growthData.overview.periodComparison.confirmedOrdersCurrent} freshness={`Previous period: ${growthData.overview.periodComparison.confirmedOrdersPrevious}`} />
+                <KpiCard label="Confirmed PBOS revenue" value={formatInr(growthData.overview.periodComparison.confirmedRevenueInrCurrent)} freshness={`Previous period: ${formatInr(growthData.overview.periodComparison.confirmedRevenueInrPrevious)}`} />
+                <KpiCard label="Web & WhatsApp order requests" value={growthData.overview.periodComparison.webAndWhatsappRequestsCurrent} freshness={`Separate from settled revenue · Previous period: ${growthData.overview.periodComparison.webAndWhatsappRequestsPrevious}`} />
+              </KpiGrid>
 
               {/* Trend Chart */}
               <div className={cardClass}>
@@ -1710,11 +1640,15 @@ export function DigitalGrowthDashboard({
                     </div>
                     <textarea
                       rows={3}
+                      aria-label="Content topic"
+                      aria-invalid={topicMissing}
+                      aria-describedby={topicMissing ? 'growth-topic-error' : undefined}
                       value={aiTopic}
-                      onChange={(e) => setAiTopic(e.target.value)}
+                      onChange={(e) => { setAiTopic(e.target.value); if (e.target.value.trim()) setTopicMissing(false); }}
                       placeholder="Describe campaign, menu item, morning coffee hook, or festival offer..."
                       className="w-full px-3 py-2 rounded-lg border border-[#E8DEC8] dark:border-[#3E2B21] bg-[#FFF8E7] dark:bg-[#19110D]"
                     />
+                    {topicMissing && <p id="growth-topic-error" role="alert">Enter a topic before generating content.</p>}
                     <button
                       type="button"
                       disabled={!canManage || aiGenerating}
@@ -2551,30 +2485,14 @@ export function DigitalGrowthDashboard({
                 )}
               </div>
 
-              <MakeAutomationModule
-                restaurantId={restaurantId}
-                outletId={growthData.outletId}
-                canManage={canManage}
-                onRefreshGrowth={loadWorkspace}
-              />
-
-              <SmartGmbConnectionPanel
-                restaurantId={restaurantId}
-                canManage={canManage}
-                initialStatus={gmbConnectionStatus}
-                onStatusChange={onGmbConnectionStatusChange}
-                onWorkspaceRefresh={async () => { await onRefresh(); }}
-              />
-
-              <MasterConnectedServicesModule
-                restaurantId={restaurantId}
-                providerGroup="google"
-                onOpenLegacyProviderSetup={(provider) => {
-                  if (provider === 'meta') onNavigate('marketing', 'meta_connections');
-                  else if (provider === 'whatsapp') onNavigate('whatsapp_communications', 'whatsapp_setup');
-                  else onNavigate('seo_geo', 'google_services');
-                }}
-              />
+              <div className={cardClass}>
+                <h3 className="font-semibold text-sm mb-2">Connection management</h3>
+                <p className="text-xs mb-3">Manage Google, Meta and PBOS WhatsApp in Settings &amp; Connections. Make automation workflows have a dedicated Automation Centre.</p>
+                <button type="button" className="underline text-sm mr-4" onClick={() => onNavigate('settings', 'google_services')}>Google connections</button>
+                <button type="button" className="underline text-sm mr-4" onClick={() => onNavigate('settings', 'meta_connections')}>Meta connections</button>
+                <button type="button" className="underline text-sm mr-4" onClick={() => onNavigate('settings', 'whatsapp_setup')}>PBOS WhatsApp</button>
+                <button type="button" className="underline text-sm" onClick={() => onNavigate('automations', 'make_automation')}>Make automation</button>
+              </div>
             </div>
           )}
         </>

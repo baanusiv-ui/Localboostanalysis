@@ -16,7 +16,7 @@ import {
 import type { PbosNavSectionId, PbosRole } from '../lib/pbos-rbac';
 
 /**
- * Paanagam Business OS (PBOS) — Unified 14-Section Navigation Hierarchy
+ * Paanagam Business OS (PBOS) — Unified 12-Section Navigation Hierarchy
  *
  * Brand Palette:
  *   - Background: Warm Ivory (#FFF8E7)
@@ -132,6 +132,24 @@ export const NAV_SECTIONS: NavSectionConfig[] = [
         shortLabel: 'Menu Lab',
         description: 'Owner-gated menu engineering and item performance analytics',
       },
+      {
+        id: 'cctv_vision',
+        label: 'CCTV & Vision',
+        shortLabel: 'CCTV',
+        description: 'Privacy-conscious camera registration and operational insights',
+      },
+      {
+        id: 'workforce_intelligence',
+        label: 'Workforce Intelligence',
+        shortLabel: 'Workforce',
+        description: 'Read-only service and workforce indicators',
+      },
+      {
+        id: 'energy_management',
+        label: 'Energy Management',
+        shortLabel: 'Energy',
+        description: 'Energy devices, consumption and efficiency',
+      },
     ],
   },
   {
@@ -238,12 +256,6 @@ export const NAV_SECTIONS: NavSectionConfig[] = [
         shortLabel: 'AI Marketing OS',
         description: '20-Skill Gemini Router, Brand Guardian, Transactional Outbox & 10 Make Scenarios',
       },
-      {
-        id: 'meta_connections',
-        label: 'Meta Connections',
-        shortLabel: 'Setup',
-        description: 'Facebook Page and Instagram Business account configuration',
-      },
     ],
   },
   {
@@ -325,12 +337,6 @@ export const NAV_SECTIONS: NavSectionConfig[] = [
         shortLabel: 'Growth Hub',
         description: 'Unified 19-discipline Growth, Search, GEO/AEO, Voice, CRO, ORM & Retention Engine',
       },
-      {
-        id: 'google_services',
-        label: 'Google Connections',
-        shortLabel: 'Setup',
-        description: 'Google OAuth and verified Business Profile accounts',
-      },
     ],
   },
   {
@@ -399,6 +405,30 @@ export const NAV_SECTIONS: NavSectionConfig[] = [
         shortLabel: 'Reports',
         description: 'Daily, weekly, and monthly executive intelligence exports',
       },
+      {
+        id: 'compliance_licences',
+        label: 'Statutory Licences',
+        shortLabel: 'Licences',
+        description: 'Regulatory licence tracking and renewal deadlines',
+      },
+      {
+        id: 'compliance_audit',
+        label: 'Compliance Audit',
+        shortLabel: 'Audit',
+        description: 'Audit trail, inspections and compliance alerts',
+      },
+      {
+        id: 'equipment_maintenance',
+        label: 'Equipment Maintenance',
+        shortLabel: 'Maintenance',
+        description: 'Equipment maintenance schedules and tasks',
+      },
+      {
+        id: 'housekeeping',
+        label: 'Housekeeping & Hygiene',
+        shortLabel: 'Hygiene',
+        description: 'Hygiene checklists and housekeeping compliance',
+      },
     ],
   },
   {
@@ -417,6 +447,30 @@ export const NAV_SECTIONS: NavSectionConfig[] = [
         label: 'Business & Outlet Profile',
         shortLabel: 'Profile',
         description: 'Paanagam Café identity, outlets, opening hours, and brand colors',
+      },
+      {
+        id: 'meta_connections',
+        label: 'Meta Connections',
+        shortLabel: 'Meta',
+        description: 'Facebook and Instagram account configuration',
+      },
+      {
+        id: 'google_services',
+        label: 'Google Connections',
+        shortLabel: 'Google',
+        description: 'Google OAuth and verified Business Profile accounts',
+      },
+      {
+        id: 'whatsapp_setup',
+        label: 'PBOS WhatsApp',
+        shortLabel: 'WhatsApp',
+        description: 'Direct PBOS WhatsApp Cloud API credentials and diagnostics',
+      },
+      {
+        id: 'whatsapp_inbox',
+        label: 'PBOS WhatsApp Inbox',
+        shortLabel: 'Inbox',
+        description: 'PBOS-only customer conversations, analytics and approved automation',
       },
       {
         id: 'users_and_permissions',
@@ -483,13 +537,32 @@ export const INTELLIGENCE_SIDEBAR_ITEMS: readonly WorkspaceSidebarItem[] = [
   { id: 'settings', label: 'Settings & Connections' },
 ];
 
+/** Bottom-bar destinations (plus "More"). Hidden automatically when the role cannot access a section. */
 export const MOBILE_PRIMARY_SECTIONS: readonly NavSectionId[] = [
   'executive_dashboard',
-  'business_intelligence',
-  'marketing',
   'seo_geo',
+  'ai_advisor',
+  'reports_alerts',
 ] as const;
 
+export const MOBILE_TAB_LABELS: Partial<Record<NavSectionId, string>> = {
+  executive_dashboard: 'Home',
+  seo_geo: 'Growth',
+  ai_advisor: 'AI Advisor',
+  reports_alerts: 'Alerts',
+};
+
 export function resolveDefaultWorkspaceForRole(role: PbosRole | string | undefined): PbosWorkspaceId {
-  return role === 'owner' ? 'intelligence' : 'pos';
+  void role;
+  return 'intelligence';
 }
+
+/** Groups used by the mobile sub-tab sheet for large sections. Purely presentational; routes are unchanged. */
+export const SUBTAB_GROUPS: Partial<Record<NavSectionId, ReadonlyArray<{ label: string; ids: readonly string[] }>>> = {
+  settings: [
+    { label: 'Business', ids: ['business_profile'] },
+    { label: 'Connections', ids: ['meta_connections', 'google_services', 'whatsapp_setup', 'whatsapp_inbox'] },
+    { label: 'Team & AI', ids: ['users_and_permissions', 'ai_preferences'] },
+    { label: 'Security & data', ids: ['firebase_and_security', 'backup_and_restore', 'audit_logs', 'firebase_migration'] },
+  ],
+};
