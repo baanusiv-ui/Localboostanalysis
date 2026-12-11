@@ -1603,8 +1603,10 @@ service cloud.firestore {
           && (existing().ownerUid == request.auth.uid || existing().userUid == request.auth.uid);
         allow list: if isVerifiedUser() && resource.data.ownerUid == request.auth.uid;
         allow create: if isValidId(orgId) && isValidId(memberId) && isOrgOwner(orgId) && isValidMember(incoming())
+          && string(incoming().organisationId) == orgId
           && (incoming().role != 'owner' || incoming().userUid == request.auth.uid);
         allow update: if isValidId(orgId) && isValidId(memberId) && isOrgOwner(orgId) && isValidMember(incoming())
+          && string(incoming().organisationId) == orgId
           && incoming().id == existing().id
           && incoming().organisationId == existing().organisationId
           && incoming().ownerUid == existing().ownerUid
