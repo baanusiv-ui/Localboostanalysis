@@ -45,12 +45,9 @@ import {
 } from '../../lib/api';
 import { auth } from '../../lib/firebase';
 import { ResponsiveTableContainer } from '../ResponsiveTableContainer';
-import { SmartGmbConnectionPanel } from '../SmartGmbConnectionPanel';
-import { MasterConnectedServicesModule } from '../modules/MasterConnectedServicesModule';
 import { CompetitorWatchView, GoogleBusinessView } from '../modules/VisibilityAndReputation';
 import { ReviewsIntelligenceView } from '../modules/ReviewsIntelligenceModule';
 import { SocialIntelligenceView } from '../modules/SocialIntelligenceModule';
-import { MakeAutomationModule } from '../modules/MakeAutomationModule';
 
 export type GrowthStatusState =
   | 'healthy'
@@ -2551,30 +2548,14 @@ export function DigitalGrowthDashboard({
                 )}
               </div>
 
-              <MakeAutomationModule
-                restaurantId={restaurantId}
-                outletId={growthData.outletId}
-                canManage={canManage}
-                onRefreshGrowth={loadWorkspace}
-              />
-
-              <SmartGmbConnectionPanel
-                restaurantId={restaurantId}
-                canManage={canManage}
-                initialStatus={gmbConnectionStatus}
-                onStatusChange={onGmbConnectionStatusChange}
-                onWorkspaceRefresh={async () => { await onRefresh(); }}
-              />
-
-              <MasterConnectedServicesModule
-                restaurantId={restaurantId}
-                providerGroup="google"
-                onOpenLegacyProviderSetup={(provider) => {
-                  if (provider === 'meta') onNavigate('marketing', 'meta_connections');
-                  else if (provider === 'whatsapp') onNavigate('whatsapp_communications', 'whatsapp_setup');
-                  else onNavigate('seo_geo', 'google_services');
-                }}
-              />
+              <div className={cardClass}>
+                <h3 className="font-semibold text-sm mb-2">Connection management</h3>
+                <p className="text-xs mb-3">Manage Google, Meta and PBOS WhatsApp in Settings &amp; Connections. Make automation workflows have a dedicated Automation Centre.</p>
+                <button type="button" className="underline text-sm mr-4" onClick={() => onNavigate('settings', 'google_services')}>Google connections</button>
+                <button type="button" className="underline text-sm mr-4" onClick={() => onNavigate('settings', 'meta_connections')}>Meta connections</button>
+                <button type="button" className="underline text-sm mr-4" onClick={() => onNavigate('settings', 'whatsapp_setup')}>PBOS WhatsApp</button>
+                <button type="button" className="underline text-sm" onClick={() => onNavigate('automations', 'make_automation')}>Make automation</button>
+              </div>
             </div>
           )}
         </>
