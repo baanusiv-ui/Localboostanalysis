@@ -10069,6 +10069,52 @@ const handleWhatsappWebhookVerification: express.RequestHandler = (req, res) => 
   return res.status(challengeResult.status).type('text/plain').send(challengeResult.body);
 };
 
+type ColdDeliveryChange = {
+  phoneNumberId: string;
+  wabaId: string;
+  statuses: ReturnType<typeof parseMetaWebhookPayload>['statuses'];
+};
+
+async function persistColdWhatsappDeliveries(changes: ColdDeliveryChange[], explicitRestaurantId: number | null) {
+  const db = getMasterFirestore();
+  const rank = ['sandbox_queued', 'sent', 'delivered', 'read', 'failed'];
+  await db.runTransaction(async (tx) => {
+    const updates = new Map<string, { ref: FirebaseFirestore.DocumentReference; status: string; statusUpdatedAt: string }>();
+    for (const change of changes) {
+      const bindings = await tx.get(db.collectionGroup('integrations')
+        .where('metadata.phoneNumberId', '==', change.phoneNumberId).limit(2));
+      if (bindings.size !== 1) throw new Error('Ambiguous or missing PBOS binding');
+      const binding = bindings.docs[0];
+      const config = binding.data();
+      const restaurant = binding.ref.parent.parent;
+      if (!restaurant || !/^restaurants\/[1-9]\d*$/.test(restaurant.path) ||
+          config.provider !== 'whatsapp' || config.status !== 'connected' ||
+          !config.ownerUid || !change.wabaId || config.metadata?.wabaId !== change.wabaId ||
+          config.restaurantId !== Number(restaurant.id) ||
+          (explicitRestaurantId !== null && explicitRestaurantId !== config.restaurantId)) {
+        throw new Error('PBOS binding mismatch');
+      }
+      const owner = await tx.get(restaurant);
+      if (!owner.exists || owner.get('ownerUid') !== config.ownerUid) throw new Error('PBOS owner mismatch');
+      for (const event of change.statuses) {
+        const matches = await tx.get(restaurant.collection('whatsappMessages').where('wamid', '==', event.wamid).limit(2));
+        if (matches.size !== 1) throw new Error('Missing or ambiguous PBOS delivery');
+        const message = matches.docs[0];
+        if (message.get('ownerUid') !== config.ownerUid || message.get('direction') !== 'outbound') {
+          throw new Error('PBOS message identity mismatch');
+        }
+        const prior = updates.get(message.ref.path)?.status ?? message.get('status');
+        if (rank.indexOf(event.status) > rank.indexOf(prior)) {
+          updates.set(message.ref.path, { ref: message.ref, status: event.status, statusUpdatedAt: event.timestamp });
+        }
+      }
+    }
+    for (const update of updates.values()) {
+      tx.update(update.ref, { status: update.status, statusUpdatedAt: update.statusUpdatedAt });
+    }
+  });
+}
+
 const handleWhatsappWebhookInbound: express.RequestHandler = async (req, res) => {
   try {
     const rawBody: Buffer | undefined = (req as any).rawBody;
@@ -10089,6 +10135,7 @@ const handleWhatsappWebhookInbound: express.RequestHandler = async (req, res) =>
     }
     // Resolve every signed change before writing. Meta can batch multiple phones.
     const groups = [];
+    const coldDeliveries: ColdDeliveryChange[] = [];
     for (const entry of Array.isArray(req.body?.entry) ? req.body.entry : []) {
       for (const change of Array.isArray(entry?.changes) ? entry.changes : []) {
         const value = change?.value;
@@ -10096,7 +10143,15 @@ const handleWhatsappWebhookInbound: express.RequestHandler = async (req, res) =>
         const phoneNumberId = String(value.metadata?.phone_number_id || '').trim();
         if (!phoneNumberId) return res.status(400).json({ error: 'Missing webhook phone identity.' });
         const session = resolveRuntimeWhatsappOwnerSession({ phoneNumberId });
-        if (!session) return res.status(503).json({ error: 'PBOS phone binding unavailable.' });
+        if (!session) {
+          if (!sigResult.enforced || value.messages?.length) return res.status(503).json({ error: 'PBOS phone binding unavailable.' });
+          const parsed = parseMetaWebhookPayload({ object: req.body.object, entry: [{ ...entry, changes: [change] }] });
+          if (!parsed.statuses.length || parsed.statuses.length !== value.statuses?.length) {
+            return res.status(400).json({ error: 'Invalid delivery status batch.' });
+          }
+          coldDeliveries.push({ phoneNumberId, wabaId: String(entry.id || ''), statuses: parsed.statuses });
+          continue;
+        }
         if (hasValidExplicitRest && explicitRestId !== session.restaurantId) {
           return res.status(403).json({ error: 'Webhook restaurant binding mismatch.' });
         }
@@ -10104,6 +10159,7 @@ const handleWhatsappWebhookInbound: express.RequestHandler = async (req, res) =>
       }
     }
 
+    if (coldDeliveries.length) await persistColdWhatsappDeliveries(coldDeliveries, hasValidExplicitRest ? explicitRestId : null);
     for (const { session, payload: payloadCopy } of groups) {
         const resolvedRestaurantId = session.restaurantId;
         const resolvedOwnerUid = session.uid;
