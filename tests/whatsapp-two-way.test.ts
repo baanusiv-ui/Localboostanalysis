@@ -716,6 +716,17 @@ async function main() {
     assert.ok(!serializedObj.includes(fakeToken));
     assert.ok(!serializedObj.includes('super_secret_meta_key'));
 
+    const syntheticVerifyValue = ['test', 'webhook', 'verification', 'value'].join('-');
+    const verifyRedacted = redactWhatsappSecrets({
+      metadata: { webhookVerifyToken: syntheticVerifyValue, webhookVerifyTokenConfigured: true },
+      diagnostics: { verifyToken: syntheticVerifyValue, verify_token: syntheticVerifyValue },
+    });
+    assert.equal(verifyRedacted.metadata.webhookVerifyToken, '[REDACTED]');
+    assert.equal(verifyRedacted.metadata.webhookVerifyTokenConfigured, true);
+    assert.equal(verifyRedacted.diagnostics.verifyToken, '[REDACTED]');
+    assert.equal(verifyRedacted.diagnostics.verify_token, '[REDACTED]');
+    assert.ok(!JSON.stringify(verifyRedacted).includes(syntheticVerifyValue));
+
     const healthJson = JSON.stringify(getWhatsappHealthTelemetry(RESTAURANT_ID));
     assert.ok(!healthJson.includes(fakeToken), 'Health telemetry must never expose raw tokens');
 
