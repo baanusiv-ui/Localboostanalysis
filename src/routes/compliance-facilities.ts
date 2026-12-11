@@ -35,6 +35,7 @@ import {
 } from '../services/compliance-deadline-monitor.ts';
 import {
   computeNextRenewalExpiry,
+  belongsToFacilitiesScope as belongsToTenant,
   DEFAULT_CLOSING_CHECKLIST_ITEMS,
   DEFAULT_OPENING_CHECKLIST_ITEMS,
   evaluateComplianceLicence,
@@ -107,18 +108,6 @@ function getOutletId(req: AuthRequest): string {
     .trim()
     .toLowerCase();
   return /^[a-z0-9_-]{2,64}$/.test(raw) ? raw : 'valayapatty-main';
-}
-
-function belongsToTenant(
-  doc: Record<string, any> | null,
-  ownerUid: string,
-  organisationId: number,
-  restaurantId: number,
-  outletId: string
-): boolean {
-  if (!doc) return false;
-  return doc.ownerUid === ownerUid && Number(doc.organisationId) === organisationId &&
-    Number(doc.restaurantId) === restaurantId && doc.outletId === outletId;
 }
 
 async function listTenantFacilitiesDocs<T extends Record<string, any>>(
