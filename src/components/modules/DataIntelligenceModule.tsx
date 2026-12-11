@@ -48,6 +48,7 @@ import {
 import { ResponsiveTableContainer } from '../ResponsiveTableContainer';
 
 interface DataIntelligenceViewProps {
+  initialSources?: DataIntelSourceKey[];
   workspace: WorkspaceData;
   userRole: 'owner' | 'manager' | 'operator';
   onRefresh: () => Promise<void>;
@@ -126,6 +127,7 @@ export function DataIntelligenceView({
   userRole,
   onRefresh,
   onNavigate,
+  initialSources,
 }: DataIntelligenceViewProps) {
   const restaurantId = workspace.restaurant.id;
   const canManage = userRole === 'owner' || userRole === 'manager';
@@ -133,7 +135,7 @@ export function DataIntelligenceView({
   const [preset, setPreset] = useState<DataIntelDatePreset>('30d');
   const [customStart, setCustomStart] = useState('');
   const [customEnd, setCustomEnd] = useState('');
-  const [selectedSources, setSelectedSources] = useState<DataIntelSourceKey[]>([
+  const [selectedSources, setSelectedSources] = useState<DataIntelSourceKey[]>(initialSources ?? [
     'ga4',
     'gbp',
     'meta',

@@ -14,12 +14,18 @@ interface FacilitiesAndUtilitiesModuleProps {
   activeSubTab?: string;
   onSubTabChange?: (subTab: FacilitiesSubTab) => void;
   outletId?: string;
+  standalone?: boolean;
+  readOnly?: boolean;
+  onCanonicalRegistration?: () => void;
 }
 
 export const FacilitiesAndUtilitiesModule: React.FC<FacilitiesAndUtilitiesModuleProps> = ({
   activeSubTab = 'equipment_register',
   onSubTabChange,
   outletId = 'valayapatty-main',
+  standalone = false,
+  readOnly = false,
+  onCanonicalRegistration,
 }) => {
   const VALID_TABS: FacilitiesSubTab[] = [
     'equipment_register',
@@ -38,7 +44,8 @@ export const FacilitiesAndUtilitiesModule: React.FC<FacilitiesAndUtilitiesModule
   useEffect(() => {
     setTab(normalizeSubTab(activeSubTab));
   }, [activeSubTab]);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [workspace, setWorkspace] = useState<any>({
     equipment: [],
@@ -58,7 +65,7 @@ export const FacilitiesAndUtilitiesModule: React.FC<FacilitiesAndUtilitiesModule
   const [ebMeter, setEbMeter] = useState('EB-MAIN-01');
   const [ebPrev, setEbPrev] = useState('');
   const [ebCurr, setEbCurr] = useState('');
-  const [ebTariffPaise, setEbTariffPaise] = useState('850');
+  const [ebTariffPaise, setEbTariffPaise] = useState('');
 
   const [plugName, setPlugName] = useState('');
   const [plugCat, setPlugCat] = useState('Freezer');
@@ -68,10 +75,10 @@ export const FacilitiesAndUtilitiesModule: React.FC<FacilitiesAndUtilitiesModule
 
   const [utilLabel, setUtilLabel] = useState('Commercial LPG 19kg');
   const [utilType, setUtilType] = useState<'lpg_cylinder' | 'water' | 'internet'>('lpg_cylinder');
-  const [utilTare, setUtilTare] = useState('18.5');
-  const [utilNet, setUtilNet] = useState('19');
-  const [utilCurr, setUtilCurr] = useState('32.5');
-  const [utilPriceRupees, setUtilPriceRupees] = useState('1850');
+  const [utilTare, setUtilTare] = useState('');
+  const [utilNet, setUtilNet] = useState('');
+  const [utilCurr, setUtilCurr] = useState('');
+  const [utilPriceRupees, setUtilPriceRupees] = useState('');
 
   const [licType, setLicType] = useState('FSSAI Registration');
   const [licRegNo, setLicRegNo] = useState('');
@@ -79,9 +86,11 @@ export const FacilitiesAndUtilitiesModule: React.FC<FacilitiesAndUtilitiesModule
 
   const loadWorkspace = async () => {
     setLoading(true);
+    setLoaded(false);
     setError(null);
     try {
       const res = (await apiRequest(`/api/v1/pbos/facilities/workspace?outletId=${encodeURIComponent(outletId)}`)) as any;
+      if (!res?.ok) throw new Error('Facilities workspace unavailable');
       if (res?.ok) {
         setWorkspace({
           equipment: Array.isArray(res.equipment) ? res.equipment : [],
@@ -91,6 +100,7 @@ export const FacilitiesAndUtilitiesModule: React.FC<FacilitiesAndUtilitiesModule
           gasWater: Array.isArray(res.gasWater) ? res.gasWater : [],
           compliance: Array.isArray(res.compliance) ? res.compliance : [],
         });
+        setLoaded(true);
       }
     } catch (err: any) {
       setError(err?.message || 'Failed to load facilities data');
@@ -119,10 +129,10 @@ export const FacilitiesAndUtilitiesModule: React.FC<FacilitiesAndUtilitiesModule
           outletId,
           name: eqName.trim(),
           category: eqCategory,
-          brand: 'Standard',
-          model: 'Commercial',
-          serialNumber: eqSerial.trim() || `SN-${Date.now()}`,
-          qrCodeId: eqQr.trim() || `QR-${Date.now()}`,
+          brand: '',
+          model: '',
+          serialNumber: eqSerial.trim(),
+          qrCodeId: eqQr.trim(),
           maintenanceScheduleDays: 30,
           repairExpensePaise: 0,
           downtimeHours: 0,
@@ -157,8 +167,8 @@ export const FacilitiesAndUtilitiesModule: React.FC<FacilitiesAndUtilitiesModule
           readingDate: today,
           previousReadingKwh: prev,
           currentReadingKwh: curr,
-          tariffPaisePerKwh: Number(ebTariffPaise) || 850,
-          fixedChargePaise: 15000,
+          tariffPaisePerKwh: Number(ebTariffPaise),
+          fixedChargePaise: 0,
           periodStart: today,
           periodEnd: today,
           paymentStatus: 'pending',
@@ -276,7 +286,7 @@ export const FacilitiesAndUtilitiesModule: React.FC<FacilitiesAndUtilitiesModule
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#3E2723]/15 pb-3">
-        <div className="flex flex-wrap gap-2">
+        {!standalone && <div className="flex flex-wrap gap-2">
           {tabs.map((t) => {
             const Icon = t.icon;
             const active = tab === t.id;
@@ -296,7 +306,8 @@ export const FacilitiesAndUtilitiesModule: React.FC<FacilitiesAndUtilitiesModule
               </button>
             );
           })}
-        </div>
+        </div>}
+        {standalone && <h2 className="font-semibold">{tab === 'compliance_licences' ? 'Previously registered licences' : tabs.find(t => t.id === tab)?.label}</h2>}
         <button
           type="button"
           onClick={() => void loadWorkspace()}
@@ -311,7 +322,8 @@ export const FacilitiesAndUtilitiesModule: React.FC<FacilitiesAndUtilitiesModule
         <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">{error}</div>
       )}
 
-      <div className="rounded-xl border border-[#3E2723]/15 bg-white p-5 shadow-sm space-y-4">
+      {loading && <p role="status">Loading facilities records…</p>}
+      {!loading && loaded && <div className="rounded-xl border border-[#3E2723]/15 bg-white dark:bg-[#221712] p-5 shadow-sm space-y-4">
         {tab === 'equipment_register' && (
           <>
             <form onSubmit={handleSaveEquipment} className="grid grid-cols-1 md:grid-cols-5 gap-2">
@@ -341,7 +353,7 @@ export const FacilitiesAndUtilitiesModule: React.FC<FacilitiesAndUtilitiesModule
               <input value={ebMeter} onChange={(e) => setEbMeter(e.target.value)} placeholder="Meter #" className="rounded border px-3 py-2 text-sm" />
               <input type="number" step="0.01" value={ebPrev} onChange={(e) => setEbPrev(e.target.value)} placeholder="Previous kWh" className="rounded border px-3 py-2 text-sm" required />
               <input type="number" step="0.01" value={ebCurr} onChange={(e) => setEbCurr(e.target.value)} placeholder="Current kWh" className="rounded border px-3 py-2 text-sm" required />
-              <input type="number" value={ebTariffPaise} onChange={(e) => setEbTariffPaise(e.target.value)} placeholder="Tariff (paise/kWh)" className="rounded border px-3 py-2 text-sm" />
+              <input type="number" value={ebTariffPaise} onChange={(e) => setEbTariffPaise(e.target.value)} placeholder="Tariff (paise/kWh)" required min="0" className="rounded border px-3 py-2 text-sm" />
               <button type="submit" className="inline-flex items-center justify-center gap-1 rounded bg-[#D97706] px-3 py-2 text-sm font-medium text-white">
                 <Plus className="h-4 w-4" /> Record Reading
               </button>
@@ -350,7 +362,7 @@ export const FacilitiesAndUtilitiesModule: React.FC<FacilitiesAndUtilitiesModule
               {workspace.ebReadings.map((r: any) => (
                 <li key={r.id} className="py-2 flex justify-between">
                   <span>Meter {r.meterNumber} ({r.readingDate}): {r.kwhConsumed} kWh</span>
-                  <span>Est. ₹{(r.estimatedBillPaise / 100).toFixed(2)} (₹{(r.allocatedDailyPaise / 100).toFixed(2)}/day)</span>
+                  <span>Est. energy charge ₹{(r.estimatedBillPaise / 100).toFixed(2)} (₹{(r.allocatedDailyPaise / 100).toFixed(2)}/day)</span>
                 </li>
               ))}
             </ul>
@@ -379,13 +391,13 @@ export const FacilitiesAndUtilitiesModule: React.FC<FacilitiesAndUtilitiesModule
 
         {tab === 'cctv_nvr' && (
           <>
-            <form onSubmit={handleSaveCamera} className="grid grid-cols-1 md:grid-cols-3 gap-2">
+            {readOnly ? <div className="space-y-2 text-sm"><p>Camera registration is centralized in CCTV & Vision. Gateway status is a saved record, not a verified live connection.</p>{onCanonicalRegistration && <button type="button" onClick={onCanonicalRegistration} className="rounded border px-3 py-2">Open registration</button>}</div> : <form onSubmit={handleSaveCamera} className="grid grid-cols-1 md:grid-cols-3 gap-2">
               <input value={camName} onChange={(e) => setCamName(e.target.value)} placeholder="Camera name" className="rounded border px-3 py-2 text-sm" required />
               <input value={camLoc} onChange={(e) => setCamLoc(e.target.value)} placeholder="Location" className="rounded border px-3 py-2 text-sm" />
               <button type="submit" className="inline-flex items-center justify-center gap-1 rounded bg-[#D97706] px-3 py-2 text-sm font-medium text-white">
                 <Plus className="h-4 w-4" /> Register Camera
               </button>
-            </form>
+            </form>}
             <ul className="divide-y text-sm">
               {workspace.cctv.map((c: any) => (
                 <li key={c.id} className="py-2 flex justify-between">
@@ -406,9 +418,10 @@ export const FacilitiesAndUtilitiesModule: React.FC<FacilitiesAndUtilitiesModule
                 <option value="internet">Internet</option>
               </select>
               <input value={utilLabel} onChange={(e) => setUtilLabel(e.target.value)} placeholder="Label" className="rounded border px-3 py-2 text-sm" />
-              <input type="number" step="0.1" value={utilTare} onChange={(e) => setUtilTare(e.target.value)} placeholder="Tare kg" className="rounded border px-3 py-2 text-sm" />
-              <input type="number" step="0.1" value={utilCurr} onChange={(e) => setUtilCurr(e.target.value)} placeholder="Current kg" className="rounded border px-3 py-2 text-sm" />
-              <input type="number" value={utilPriceRupees} onChange={(e) => setUtilPriceRupees(e.target.value)} placeholder="Price ₹" className="rounded border px-3 py-2 text-sm" />
+              {utilType === 'lpg_cylinder' && <><input type="number" step="0.1" min="0" required value={utilTare} onChange={(e) => setUtilTare(e.target.value)} placeholder="Tare kg" className="rounded border px-3 py-2 text-sm" />
+              <input type="number" step="0.1" min="0.1" required value={utilNet} onChange={(e) => setUtilNet(e.target.value)} placeholder="Net gas kg" className="rounded border px-3 py-2 text-sm" />
+              <input type="number" step="0.1" min="0" required value={utilCurr} onChange={(e) => setUtilCurr(e.target.value)} placeholder="Current kg" className="rounded border px-3 py-2 text-sm" /></>}
+              <input type="number" value={utilPriceRupees} onChange={(e) => setUtilPriceRupees(e.target.value)} placeholder="Price ₹" required min="0" step="0.01" className="rounded border px-3 py-2 text-sm" />
               <button type="submit" className="inline-flex items-center justify-center gap-1 rounded bg-[#D97706] px-3 py-2 text-sm font-medium text-white">
                 <Plus className="h-4 w-4" /> Save Utility
               </button>
@@ -426,14 +439,14 @@ export const FacilitiesAndUtilitiesModule: React.FC<FacilitiesAndUtilitiesModule
 
         {tab === 'compliance_licences' && (
           <>
-            <form onSubmit={handleSaveCompliance} className="grid grid-cols-1 md:grid-cols-4 gap-2">
+            {readOnly ? <div className="space-y-2 text-sm"><p>Licence registration and renewal are centralized in Statutory Licences. These older records are retained read-only.</p>{onCanonicalRegistration && <button type="button" onClick={onCanonicalRegistration} className="rounded border px-3 py-2">Open registration</button>}</div> : <form onSubmit={handleSaveCompliance} className="grid grid-cols-1 md:grid-cols-4 gap-2">
               <input value={licType} onChange={(e) => setLicType(e.target.value)} placeholder="Licence type" className="rounded border px-3 py-2 text-sm" />
               <input value={licRegNo} onChange={(e) => setLicRegNo(e.target.value)} placeholder="Registration #" className="rounded border px-3 py-2 text-sm" required />
               <input type="date" value={licExpiry} onChange={(e) => setLicExpiry(e.target.value)} className="rounded border px-3 py-2 text-sm" />
               <button type="submit" className="inline-flex items-center justify-center gap-1 rounded bg-[#D97706] px-3 py-2 text-sm font-medium text-white">
                 <Plus className="h-4 w-4" /> Save Licence
               </button>
-            </form>
+            </form>}
             <ul className="divide-y text-sm">
               {workspace.compliance.map((l: any) => (
                 <li key={l.id} className="py-2 flex justify-between">
@@ -444,7 +457,7 @@ export const FacilitiesAndUtilitiesModule: React.FC<FacilitiesAndUtilitiesModule
             </ul>
           </>
         )}
-      </div>
+      </div>}
     </div>
   );
 };

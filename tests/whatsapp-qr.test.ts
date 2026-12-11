@@ -6,6 +6,7 @@ import {
   buildWhatsAppGreetingPresets,
   normalizeWhatsAppPhoneNumber,
   resolveRestaurantWhatsAppNumber,
+  resolvePbosWhatsAppNumber,
   validateWhatsAppPhoneNumber,
 } from '../src/lib/whatsapp-qr.js';
 
@@ -87,4 +88,11 @@ describe('WhatsApp Chat QR Code Generator Helpers', () => {
     assert.ok(presets.length >= 4);
     assert.ok(presets.every((p) => p.message.includes('Paanagam')));
   });
+});
+
+it('PBOS QR resolves only its configured WhatsApp integration number', () => {
+  assert.equal(resolvePbosWhatsAppNumber(null), '');
+  assert.equal(resolvePbosWhatsAppNumber({integrations:[]} as any),'');
+  assert.equal(resolvePbosWhatsAppNumber({integrations:[{provider:'whatsapp',accountIdentity:'+1 202 555 0100',metadata:{}}]} as any),'');
+  assert.equal(resolvePbosWhatsAppNumber({integrations:[{provider:'whatsapp',metadata:{displayPhoneNumber:'+91 90000 00001'}}]} as any),'+91 90000 00001');
 });

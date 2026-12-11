@@ -149,6 +149,25 @@ function makeId(prefix: string): string {
   return `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
 }
 
+/** Shared physical collections also contain compliance-mode records. Never cast those
+ * records into the older equipment/utility schema or silently overwrite them. */
+export function isLegacyFacilitiesRecord(collection: string, value: unknown): boolean {
+  if (!value || typeof value !== 'object') return false;
+  const d = value as Record<string, unknown>;
+  const str = (key: string) => typeof d[key] === 'string' && String(d[key]).length > 0;
+  const num = (key: string) => typeof d[key] === 'number' && Number.isFinite(d[key]);
+  if (!str('id') || d.recordKind) return false;
+  switch (collection) {
+    case 'pbosFacilitiesEquipment': return str('name') && str('category') && str('condition');
+    case 'pbosFacilitiesEbReadings': return str('meterNumber') && str('readingDate') && num('kwhConsumed') && num('estimatedBillPaise') && num('allocatedDailyPaise');
+    case 'pbosFacilitiesSmartPlugs': return str('deviceName') && str('equipmentCategory') && str('status');
+    case 'pbosFacilitiesCctv': return str('cameraName') && str('location') && str('gatewayStatus');
+    case 'pbosFacilitiesGasWater': return str('utilityType') && str('label') && str('recordedDate') && num('pricePaise');
+    case 'pbosFacilitiesCompliance': return str('licenceType') && str('registrationNumber') && str('expiryDate');
+    default: return false;
+  }
+}
+
 async function listCollection<T extends { organisationId: number; outletId: string }>(
   collection: string,
   organisationId: number,
@@ -156,19 +175,27 @@ async function listCollection<T extends { organisationId: number; outletId: stri
   idToken?: string
 ): Promise<T[]> {
   const docs = await resolvePbosPersistenceAdapter(idToken).queryDocs<T>(collection, { field: 'organisationId', value: organisationId });
-  return docs.map((d) => d.data).filter((d) => d.outletId === outletId);
+  return docs.map((d) => d.data).filter((d) =>
+    d.organisationId === organisationId && d.outletId === outletId &&
+    isLegacyFacilitiesRecord(collection, d));
+
 }
 
 async function saveTenantScopedRecord<T extends { id: string; organisationId: number; outletId: string }>(
   collection: string,
   record: T,
-  idToken?: string
+  idToken?: string,
+  createOnly = false
 ): Promise<T> {
   const adapter = resolvePbosPersistenceAdapter(idToken);
   await adapter.runTransaction(async (tx) => {
+    if (createOnly) {
+      tx.create(collection, record.id, record);
+      return;
+    }
     const existing = await tx.get<T>(collection, record.id);
     if (existing) {
-      if (existing.organisationId !== record.organisationId || existing.outletId !== record.outletId) {
+      if (existing.organisationId !== record.organisationId || existing.outletId !== record.outletId || !isLegacyFacilitiesRecord(collection, existing)) {
         throw new Error('CROSS_TENANT_OVERWRITE_DENIED: Record belongs to a different organisation or outlet');
       }
     }
@@ -203,7 +230,7 @@ export async function upsertFacilitiesEquipment(
     id,
     updatedAt: new Date().toISOString(),
   };
-  await saveTenantScopedRecord('pbosFacilitiesEquipment', record, idToken);
+  await saveTenantScopedRecord('pbosFacilitiesEquipment', record, idToken, !input.id);
   return record;
 }
 
@@ -236,7 +263,7 @@ export async function recordEbReading(
     allocatedDailyPaise,
     updatedAt: new Date().toISOString(),
   };
-  await saveTenantScopedRecord('pbosFacilitiesEbReadings', record, idToken);
+  await saveTenantScopedRecord('pbosFacilitiesEbReadings', record, idToken, !input.id);
   return record;
 }
 
@@ -256,7 +283,7 @@ export async function upsertSmartPlug(
     monitoringOnly: critical ? true : (input.monitoringOnly ?? true),
     updatedAt: new Date().toISOString(),
   };
-  await saveTenantScopedRecord('pbosFacilitiesSmartPlugs', record, idToken);
+  await saveTenantScopedRecord('pbosFacilitiesSmartPlugs', record, idToken, !input.id);
   return record;
 }
 
@@ -271,7 +298,7 @@ export async function upsertCctvCamera(
     facialRecognitionEnabled: false,
     updatedAt: new Date().toISOString(),
   };
-  await saveTenantScopedRecord('pbosFacilitiesCctv', record, idToken);
+  await saveTenantScopedRecord('pbosFacilitiesCctv', record, idToken, !input.id);
   return record;
 }
 
@@ -305,7 +332,7 @@ export async function recordGasWaterUtility(
     refillAlert,
     updatedAt: new Date().toISOString(),
   };
-  await saveTenantScopedRecord('pbosFacilitiesGasWater', record, idToken);
+  await saveTenantScopedRecord('pbosFacilitiesGasWater', record, idToken, !input.id);
   return record;
 }
 
@@ -319,6 +346,6 @@ export async function upsertComplianceLicence(
     id,
     updatedAt: new Date().toISOString(),
   };
-  await saveTenantScopedRecord('pbosFacilitiesCompliance', record, idToken);
+  await saveTenantScopedRecord('pbosFacilitiesCompliance', record, idToken, !input.id);
   return record;
 }

@@ -46,10 +46,9 @@ import {
   MOBILE_PRIMARY_SECTIONS,
   NAV_GROUPS,
   NAV_SECTIONS,
-  resolveDefaultWorkspaceForRole,
   type MainSectionId,
 } from './config/navigation';
-import { resolveNavigationTarget, type PrimarySectionId } from './config/routeRegistry';
+import { canAccessPbosRoute, resolveNavigationTarget, type PrimarySectionId } from './config/routeRegistry';
 
 const MakeAutomationModule = lazy(() =>
   import('./components/modules/MakeAutomationModule').then((m) => ({
@@ -132,6 +131,7 @@ const LocalSeoKeywordsView = lazy(() =>
     default: m.LocalSeoKeywordsView,
   }))
 );
+const CompetitorInsightsModule = lazy(() => import('./components/modules/CompetitorInsightsModule').then(m => ({default: m.CompetitorInsightsModule})));
 const CompetitorWatchView = lazy(() =>
   import('./components/modules/VisibilityAndReputation').then((m) => ({
     default: m.CompetitorWatchView,
@@ -172,11 +172,10 @@ const GovernanceAndAuditView = lazy(() =>
     default: m.GovernanceAndAuditView,
   }))
 );
-const WhatsAppInboxView = lazy(() =>
-  import('./components/modules/WhatsAppInboxModule').then((m) => ({
-    default: m.WhatsAppInboxView,
-  }))
-);
+const WebsiteAdminOverviewModule = lazy(() => import('./components/modules/WebsiteAdminOverviewModule').then(m => ({ default: m.WebsiteAdminOverviewModule })));
+const FacilitiesAndUtilitiesModule = lazy(() => import('./components/modules/FacilitiesAndUtilitiesModule').then(m => ({ default: m.FacilitiesAndUtilitiesModule })));
+const ComplianceFacilitiesModule = lazy(() => import('./components/modules/ComplianceFacilitiesModule').then(m => ({ default: m.ComplianceFacilitiesModule })));
+const WhatsAppInboxView = lazy(() => import('./components/modules/WhatsAppInboxModule').then(m => ({ default: m.WhatsAppInboxView })));
 const SocialIntelligenceView = lazy(() =>
   import('./components/modules/SocialIntelligenceModule').then((m) => ({
     default: m.SocialIntelligenceView,
@@ -207,11 +206,6 @@ const PublicValayapattyCafePage = lazy(() =>
     default: m.PublicValayapattyCafePage,
   }))
 );
-const FinancialPerformanceUnitEconomics = lazy(() =>
-  import('./components/modules/FinancialPerformanceUnitEconomics').then((m) => ({
-    default: m.FinancialPerformanceUnitEconomics,
-  }))
-);
 const MasterFirebaseConfigModule = lazy(() =>
   import('./components/modules/MasterFirebaseConfigModule').then((m) => ({
     default: m.MasterFirebaseConfigModule,
@@ -235,11 +229,6 @@ const PbosOperationsHubModule = lazy(() =>
 const PublicWebsitePage = lazy(() =>
   import('./components/PublicWebsitePage').then((m) => ({
     default: m.PublicWebsitePage,
-  }))
-);
-const ComplianceFacilitiesModule = lazy(() =>
-  import('./components/modules/ComplianceFacilitiesModule').then((m) => ({
-    default: m.ComplianceFacilitiesModule,
   }))
 );
 
@@ -374,14 +363,11 @@ function AuthenticatedApp() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
 
+  const [whatsappInitialTab, setWhatsappInitialTab] = useState<'inbox' | 'analytics' | 'automations' | 'qr'>('inbox');
   const [studioSubTab, setStudioSubTab] = useState<'studio' | 'campaigns'>('studio');
   const [studioDraftCampaignId, setStudioDraftCampaignId] = useState<number | null>(null);
   const [gmbConnectionStatus, setGmbConnectionStatus] =
     useState<GmbConnectionStatusResponse | null>(null);
-  const [complianceUrgent30d, setComplianceUrgent30d] = useState<{
-    total: number;
-    expired: number;
-  }>({ total: 0, expired: 0 });
 
   const activeRestaurantIdRef = useRef<number | null>(null);
   activeRestaurantIdRef.current = activeRestaurantId;
@@ -391,15 +377,16 @@ function AuthenticatedApp() {
     typeof navigator !== 'undefined' &&
     /mac|iphone|ipad|ipod/i.test(navigator.platform || navigator.userAgent || '');
 
+  const role: WorkspaceRole = me?.user?.role || 'customer';
   const navigateTo = useCallback((section: MainSectionId | string, subTab?: string) => {
     const resolved = resolveNavigationTarget(section, subTab);
+    if (!canAccessPbosRoute(role, resolved)) return;
+    if (route.section !== resolved.section || route.subTab !== resolved.subTab) {
+      setHistoryStack((h) => [...h.slice(-15), route]);
+      setRoute(resolved);
+    }
 
-    setRoute((prev) => {
-      if (prev.section === resolved.section && prev.subTab === resolved.subTab) return prev;
-      setHistoryStack((h) => [...h.slice(-15), prev]);
-      return resolved;
-    });
-
+    if (resolved.section === 'settings' && resolved.subTab === 'whatsapp_inbox') setWhatsappInitialTab('inbox');
     if (resolved.section === 'marketing' && resolved.subTab === 'meta_social') {
       const requestedToken = `${section}:${subTab || ''}`.toLowerCase();
       if (requestedToken.includes('campaign')) {
@@ -409,51 +396,40 @@ function AuthenticatedApp() {
       }
     }
     setMobileMenuOpen(false);
-  }, []);
+  }, [role, route]);
 
   const handleGoBack = useCallback(() => {
-    setHistoryStack((prev) => {
-      if (prev.length === 0) return prev;
-      const last = prev[prev.length - 1];
-      setRoute(last);
-      return prev.slice(0, -1);
-    });
-  }, []);
-
-  const role: WorkspaceRole = me?.user?.role || 'customer';
-
-  useEffect(() => {
-    if (!activeRestaurantId || !['owner', 'administrator', 'manager'].includes(role)) {
-      setComplianceUrgent30d({ total: 0, expired: 0 });
+    let index = historyStack.length - 1;
+    while (index >= 0 && !canAccessPbosRoute(role, historyStack[index])) index -= 1;
+    if (index < 0) {
+      setHistoryStack([]);
       return;
     }
-    let cancelled = false;
-    apiRequest<{ summary?: { totalUrgent30d?: number; expiredCount?: number } }>(
-      `/api/v1/restaurants/${activeRestaurantId}/facilities/compliance-alerts`
-    )
-      .then((res) => {
-        if (cancelled) return;
-        setComplianceUrgent30d({
-          total: Number(res?.summary?.totalUrgent30d || 0),
-          expired: Number(res?.summary?.expiredCount || 0),
-        });
-      })
-      .catch(() => {
-        if (!cancelled) setComplianceUrgent30d({ total: 0, expired: 0 });
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [activeRestaurantId, role, route.section]);
+    setRoute(historyStack[index]);
+    setHistoryStack(historyStack.slice(0, index));
+  }, [historyStack, role]);
+
   const visibleSections = useMemo(() => {
-    const workspaceMode = resolveDefaultWorkspaceForRole(role);
-    return workspaceMode === 'intelligence'
+    const sections = role === 'owner'
       ? INTELLIGENCE_SIDEBAR_ITEMS.map((item) => {
           const base = NAV_SECTIONS.find((s) => s.id === item.id);
           return base ? { ...base, label: item.label, shortLabel: item.label } : null;
         }).filter((s): s is (typeof NAV_SECTIONS)[number] => Boolean(s))
       : NAV_SECTIONS.filter((sec) => canAccessPbosSection(role, sec.id));
+    return sections.map((sec) => ({ ...sec, subTabs: sec.subTabs.filter(tab => canAccessPbosRoute(role, { section: sec.id, subTab: tab.id })) })).filter(sec => sec.subTabs.length > 0);
   }, [role]);
+
+  useEffect(() => {
+    if (!me || visibleSections.length === 0) return;
+    const section = visibleSections.find((item) => item.id === route.section);
+    if (!section) {
+      const first = visibleSections[0];
+      setRoute({ section: first.id, subTab: first.defaultSubTab });
+      setHistoryStack([]);
+    } else if (!section.subTabs.some((tab) => tab.id === route.subTab)) {
+      setRoute({ section: section.id, subTab: section.defaultSubTab });
+    }
+  }, [me, visibleSections, route]);
 
   // Authoritative compatibility bridge for module callbacks, dashboard shortcuts & Command Palette
   const handleLegacyOrPaletteNavigate = useCallback(
@@ -804,18 +780,7 @@ function AuthenticatedApp() {
                     {!sidebarCollapsed && (
                       <span className="truncate flex-1 text-left">{sec.shortLabel}</span>
                     )}
-                    {sec.id === 'facilities_utilities' && complianceUrgent30d.total > 0 && (
-                      <span
-                        title={`${complianceUrgent30d.total} compliance item(s) expiring within 30 days`}
-                        className={`inline-flex items-center justify-center rounded-full font-mono text-[10px] font-bold px-1.5 min-w-[18px] h-[18px] shrink-0 ${
-                          complianceUrgent30d.expired > 0
-                            ? 'bg-red-600 text-white'
-                            : 'bg-amber-500 text-[#17100C]'
-                        }`}
-                      >
-                        {complianceUrgent30d.total}
-                      </span>
-                    )}
+                    
                   </button>
                 );
               })}
@@ -849,6 +814,9 @@ function AuthenticatedApp() {
 
   const renderActiveRouteContent = () => {
     if (!workspace) return null;
+    if (!visibleSections.some((section) => section.id === route.section && section.subTabs.some((tab) => tab.id === route.subTab))) {
+      return <p role="status" className="text-sm">This module is not available for your assigned role.</p>;
+    }
     const restaurantId = workspace.restaurant.id;
     const legacyRole = toLegacyModuleRole(role);
     const canManage = role === 'owner' || role === 'administrator' || role === 'manager';
@@ -856,6 +824,7 @@ function AuthenticatedApp() {
     switch (activeRouteId) {
       // 1. EXECUTIVE DASHBOARD (4 sub-tabs)
       case 'ai_advisor:advisor_brief':
+        return <MasterDashboardModule restaurantId={restaurantId} workspace={workspace} subTab="daily_briefing" onNavigateTarget={(sec, sub) => navigateTo(sec, sub)} />;
       case 'executive_dashboard:business_summary':
         return (
           <MasterDashboardModule
@@ -865,6 +834,30 @@ function AuthenticatedApp() {
             onNavigateTarget={(sec, sub) => navigateTo(sec, sub)}
           />
         );
+      case 'business_intelligence:eb_electricity':
+        return <FacilitiesAndUtilitiesModule key={activeRouteId + ':' + restaurantId} standalone activeSubTab="eb_electricity" />;
+      case 'business_intelligence:smart_plugs_iot':
+        return <FacilitiesAndUtilitiesModule key={activeRouteId + ':' + restaurantId} standalone activeSubTab="smart_plugs_iot" />;
+      case 'business_intelligence:cctv_nvr':
+        return <FacilitiesAndUtilitiesModule key={activeRouteId + ':' + restaurantId} standalone activeSubTab="cctv_nvr" readOnly onCanonicalRegistration={() => navigateTo('business_intelligence', 'cctv_vision')} />;
+      case 'business_intelligence:gas_water_utilities':
+        return <FacilitiesAndUtilitiesModule key={activeRouteId + ':' + restaurantId} standalone activeSubTab="gas_water_utilities" />;
+      case 'reports_alerts:equipment_register':
+        return <FacilitiesAndUtilitiesModule key={activeRouteId + ':' + restaurantId} standalone activeSubTab="equipment_register" />;
+      case 'business_intelligence:cctv_vision':
+        return <ComplianceFacilitiesModule key={activeRouteId + ':' + restaurantId} restaurantId={restaurantId} mode="cctv_vision" canManage={role === 'owner' || role === 'administrator'} />;
+      case 'business_intelligence:workforce_intelligence':
+        return <ComplianceFacilitiesModule key={activeRouteId + ':' + restaurantId} restaurantId={restaurantId} mode="workforce_intelligence" canManage={role === 'owner' || role === 'administrator'} />;
+      case 'business_intelligence:energy_management':
+        return <ComplianceFacilitiesModule key={activeRouteId + ':' + restaurantId} restaurantId={restaurantId} mode="energy_management" canManage={role === 'owner' || role === 'administrator'} />;
+      case 'reports_alerts:compliance_licences':
+        return <div key={activeRouteId + ':' + restaurantId} className="space-y-4"><ComplianceFacilitiesModule restaurantId={restaurantId} mode="compliance_licences" canManage={role === 'owner' || role === 'administrator'} /><FacilitiesAndUtilitiesModule standalone activeSubTab="compliance_licences" readOnly /></div>;
+      case 'reports_alerts:compliance_audit':
+        return <ComplianceFacilitiesModule key={activeRouteId + ':' + restaurantId} restaurantId={restaurantId} mode="compliance_audit" canManage={role === 'owner' || role === 'administrator'} />;
+      case 'reports_alerts:equipment_maintenance':
+        return <ComplianceFacilitiesModule key={activeRouteId + ':' + restaurantId} restaurantId={restaurantId} mode="equipment_maintenance" canManage={role === 'owner' || role === 'administrator'} />;
+      case 'reports_alerts:housekeeping':
+        return <ComplianceFacilitiesModule key={activeRouteId + ':' + restaurantId} restaurantId={restaurantId} mode="housekeeping" canManage={role === 'owner' || role === 'administrator'} />;
       case 'business_intelligence:new_menu_lab':
         return (
           <NewMenuLabModule
@@ -874,20 +867,12 @@ function AuthenticatedApp() {
           />
         );
       case 'sales_intelligence:sales_analytics':
+        return <DataIntelligenceView key={activeRouteId} workspace={workspace} userRole={legacyRole} onRefresh={refreshWorkspace} onNavigate={handleLegacyOrPaletteNavigate} initialSources={['internal']} />;
       case 'reports_alerts:scheduled_reports':
+        return <MasterReportsModule restaurantId={restaurantId} periodTab="daily" />;
       case 'business_intelligence:data_intelligence':
       case 'executive_dashboard:data_intelligence':
-        return (
-          <div className="space-y-6">
-            <DataIntelligenceView
-              workspace={workspace}
-              userRole={legacyRole}
-              onRefresh={refreshWorkspace}
-              onNavigate={handleLegacyOrPaletteNavigate}
-            />
-            <MasterReportsModule restaurantId={restaurantId} periodTab="daily" />
-          </div>
-        );
+        return <DataIntelligenceView key={activeRouteId} workspace={workspace} userRole={legacyRole} onRefresh={refreshWorkspace} onNavigate={handleLegacyOrPaletteNavigate} />;
       case 'reports_alerts:priority_alerts':
       case 'executive_dashboard:priority_alerts':
         return (
@@ -898,14 +883,7 @@ function AuthenticatedApp() {
           />
         );
       case 'competitor_intelligence:competitor_radar':
-        return (
-          <MasterDashboardModule
-            restaurantId={restaurantId}
-            workspace={workspace}
-            subTab="overview"
-            onNavigateTarget={(sec, sub) => navigateTo(sec, sub)}
-          />
-        );
+        return <CompetitorInsightsModule workspace={workspace} userRole={legacyRole} onRefresh={refreshWorkspace} onNavigate={handleLegacyOrPaletteNavigate} />;
       case 'executive_dashboard:connection_health':
         return (
           <EcosystemConnectionsModule
@@ -916,26 +894,15 @@ function AuthenticatedApp() {
           />
         );
 
-      // 2. ORDERS (1 sub-tab)
-      case 'orders:live_queue':
-        return <PbosOperationsHubModule mode="orders_queue" userRole={role} />;
-
-      // 3. FINANCE (2 sub-tabs — strictly blocked on backend & UI for cashiers/customers)
-      case 'finance:gst_reconciliation':
-        return <PbosOperationsHubModule mode="finance_gst" userRole={role} />;
-      case 'finance:financial_economics':
-        return (
-          <FinancialPerformanceUnitEconomics
-            workspace={workspace}
-            userRole={legacyRole}
-            onRefresh={refreshWorkspace}
-            onNavigate={handleLegacyOrPaletteNavigate}
-          />
-        );
-
       // 4. WEBSITE MANAGEMENT (2 sub-tabs)
       case 'website_management:storefront_manager':
-        return <PbosOperationsHubModule mode="website_manager" userRole={role} />;
+        return <WebsiteAdminOverviewModule key={restaurantId} canOpen={(destination) => canAccessPbosRoute(role, destination === 'campaigns' ? {section:'marketing',subTab:'meta_social'} : {section:'settings',subTab:destination === 'setup' ? 'whatsapp_setup' : 'whatsapp_inbox'})} onOpen={(destination) => {
+          if (destination === 'campaigns') { navigateTo('marketing','campaigns'); return; }
+          if (destination === 'setup') { navigateTo('settings','whatsapp_setup'); return; }
+          if (!canAccessPbosRoute(role,{section:'settings',subTab:'whatsapp_inbox'})) return;
+          navigateTo('settings','whatsapp_inbox');
+          setWhatsappInitialTab(destination);
+        }} />;
       case 'website_management:public_preview':
         return <PublicValayapattyCafePage embedded />;
 
@@ -1012,43 +979,13 @@ function AuthenticatedApp() {
             />
           </div>
         );
-      case 'marketing:meta_connections':
+      case 'settings:meta_connections':
         return (
           <MetaConnectionsView
             workspace={workspace}
             userRole={legacyRole}
             onRefresh={refreshWorkspace}
             onNavigate={handleLegacyOrPaletteNavigate}
-          />
-        );
-
-      // 11. WHATSAPP AND COMMUNICATIONS (3 sub-tabs)
-      case 'whatsapp_communications:whatsapp_inbox':
-        return (
-          <WhatsAppInboxView
-            workspace={workspace}
-            userRole={legacyRole}
-            onNavigate={handleLegacyOrPaletteNavigate}
-          />
-        );
-      case 'whatsapp_communications:receipts':
-        return (
-          <EcosystemConnectionsModule
-            restaurantId={restaurantId}
-            mode="receipts"
-            onNavigate={(sec, sub) => navigateTo(sec, sub)}
-          />
-        );
-      case 'whatsapp_communications:whatsapp_setup':
-        return (
-          <ConnectionsHubView
-            workspace={workspace}
-            userRole={legacyRole}
-            onRefresh={refreshWorkspace}
-            onNavigate={handleLegacyOrPaletteNavigate}
-            gmbConnectionStatus={gmbConnectionStatus}
-            onGmbConnectionStatusChange={setGmbConnectionStatus}
-            providerScope="whatsapp"
           />
         );
 
@@ -1103,7 +1040,7 @@ function AuthenticatedApp() {
         );
       case 'seo_geo:geo':
         return <SearchAndAiVisibilityView restaurantId={restaurantId} subTab="geo_analysis" />;
-      case 'seo_geo:google_services':
+      case 'settings:google_services':
         return (
           <div className="space-y-6">
             <SmartGmbConnectionPanel
@@ -1117,9 +1054,9 @@ function AuthenticatedApp() {
               restaurantId={restaurantId}
               providerGroup="google"
               onOpenLegacyProviderSetup={(provider) => {
-                if (provider === 'meta') navigateTo('marketing', 'meta_connections');
-                else if (provider === 'whatsapp') navigateTo('whatsapp_communications', 'whatsapp_setup');
-                else navigateTo('seo_geo', 'google_services');
+                if (provider === 'meta') navigateTo('settings', 'meta_connections');
+                else if (provider === 'whatsapp') navigateTo('settings', 'whatsapp_setup');
+                else navigateTo('settings', 'google_services');
               }}
             />
           </div>
@@ -1149,64 +1086,10 @@ function AuthenticatedApp() {
           />
         );
 
-      // Compliance and Facilities (6 sub-tabs — migrated from paanagam-ai-pos)
-      case 'facilities_utilities:compliance_licences':
-        return (
-          <ComplianceFacilitiesModule
-            restaurantId={restaurantId}
-            mode="compliance_licences"
-            canManage={canManage}
-          />
-        );
-      case 'facilities_utilities:compliance_audit':
-        return (
-          <ComplianceFacilitiesModule
-            restaurantId={restaurantId}
-            mode="compliance_audit"
-            canManage={canManage}
-          />
-        );
-      case 'facilities_utilities:cctv_vision':
-        return (
-          <ComplianceFacilitiesModule
-            restaurantId={restaurantId}
-            mode="cctv_vision"
-            canManage={canManage}
-          />
-        );
-      case 'facilities_utilities:workforce_intelligence':
-        return (
-          <ComplianceFacilitiesModule
-            restaurantId={restaurantId}
-            mode="workforce_intelligence"
-            canManage={canManage}
-          />
-        );
-      case 'facilities_utilities:energy_management':
-        return (
-          <ComplianceFacilitiesModule
-            restaurantId={restaurantId}
-            mode="energy_management"
-            canManage={canManage}
-          />
-        );
-      case 'facilities_utilities:equipment_maintenance':
-        return (
-          <ComplianceFacilitiesModule
-            restaurantId={restaurantId}
-            mode="equipment_maintenance"
-            canManage={canManage}
-          />
-        );
-      case 'facilities_utilities:housekeeping':
-        return (
-          <ComplianceFacilitiesModule
-            restaurantId={restaurantId}
-            mode="housekeeping"
-            canManage={canManage}
-          />
-        );
-
+      case 'settings:whatsapp_inbox':
+        return <WhatsAppInboxView key={restaurantId + ':' + whatsappInitialTab} initialTab={whatsappInitialTab} workspace={workspace} userRole={legacyRole} onNavigate={handleLegacyOrPaletteNavigate} />;
+      case 'settings:whatsapp_setup':
+        return <ConnectionsHubView workspace={workspace} userRole={legacyRole} onRefresh={refreshWorkspace} onNavigate={handleLegacyOrPaletteNavigate} providerScope="whatsapp" />;
       // 14. SETTINGS (7 sub-tabs)
       case 'settings:business_profile':
         return (
@@ -1350,26 +1233,7 @@ function AuthenticatedApp() {
             </div>
 
             <div className="flex items-center gap-2 shrink-0">
-              {complianceUrgent30d.total > 0 && (
-                <button
-                  type="button"
-                  onClick={() => navigateTo('facilities_utilities', 'compliance_licences')}
-                  title={`${complianceUrgent30d.total} compliance item(s) expiring within 30 days`}
-                  className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 min-h-[34px] text-xs font-bold rounded-lg border-2 cursor-pointer whitespace-nowrap shrink-0 shadow-sm ${
-                    complianceUrgent30d.expired > 0
-                      ? 'bg-red-600 hover:bg-red-700 border-red-700 text-white'
-                      : 'bg-amber-100 hover:bg-amber-200 border-amber-500 text-amber-950 dark:bg-amber-950/75 dark:text-amber-200'
-                  }`}
-                >
-                  <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
-                  <span className="hidden sm:inline">
-                    {complianceUrgent30d.expired > 0
-                      ? `${complianceUrgent30d.total} Compliance Alert${complianceUrgent30d.total === 1 ? '' : 's'}`
-                      : `${complianceUrgent30d.total} Expiring ≤30d`}
-                  </span>
-                  <span className="sm:hidden">{complianceUrgent30d.total}</span>
-                </button>
-              )}
+              
               <PWAInstallButton compact />
 
               <button

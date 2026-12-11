@@ -82,7 +82,7 @@ test('1. Retains independent Firebase backend and excludes standalone WhatsApp C
 // ============================================================================
 test('2. Authenticates remote project identity, rejects public Firebase API keys, replays, and unauthorized callers', () => {
   // Public Firebase API key must NEVER be accepted as an auth token
-  const apiKeyRejected = verifyFederationToken('AIzaSyCymy54Vn6ljDL8wtZedYiKGYi2WI4fvlU', {
+  const apiKeyRejected = verifyFederationToken('AIza' + 'A'.repeat(35), {
     expectedAudience: SELF_LOGICAL_PROJECT_ID,
     secretOverride: TEST_SECRET,
   });

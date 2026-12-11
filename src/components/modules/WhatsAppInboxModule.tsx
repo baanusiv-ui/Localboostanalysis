@@ -33,7 +33,7 @@ import {
   Zap,
 } from 'lucide-react';
 import { apiRequest, getFreshAuthToken, type WorkspaceData } from '../../lib/api';
-import { resolveRestaurantWhatsAppNumber } from '../../lib/whatsapp-qr';
+import { resolvePbosWhatsAppNumber } from '../../lib/whatsapp-qr';
 import {
   deriveConversationMetadataTags,
   getWhatsappTagStyles,
@@ -260,7 +260,9 @@ export function WhatsAppInboxView({
   workspace,
   userRole,
   onNavigate,
+  initialTab = 'inbox',
 }: {
+  initialTab?: 'inbox' | 'insights' | 'analytics' | 'automations' | 'qr';
   workspace: WorkspaceData;
   userRole: 'owner' | 'manager' | 'operator';
   onNavigate: (moduleId: string) => void;
@@ -268,12 +270,12 @@ export function WhatsAppInboxView({
   const restaurantId = workspace.restaurant.id;
   const restaurantName = workspace.restaurant.name;
   const restaurantWhatsAppNumber = useMemo(
-    () => resolveRestaurantWhatsAppNumber(workspace),
+    () => resolvePbosWhatsAppNumber(workspace),
     [workspace]
   );
   const canManage = userRole === 'owner' || userRole === 'manager';
 
-  const [activeTab, setActiveTab] = useState<'inbox' | 'insights' | 'analytics' | 'automations' | 'qr'>('inbox');
+  const [activeTab, setActiveTab] = useState<'inbox' | 'insights' | 'analytics' | 'automations' | 'qr'>(initialTab);
   const [messages, setMessages] = useState<InboxMessage[]>([]);
   const [conversations, setConversations] = useState<ConversationSummary[]>([]);
   const [automations, setAutomations] = useState<AutomationConfig[]>([]);
@@ -1029,10 +1031,12 @@ export function WhatsAppInboxView({
       )}
 
       {activeTab === 'qr' ? (
-        <WhatsAppQrGenerator
+        restaurantWhatsAppNumber ? <WhatsAppQrGenerator
+          key={restaurantWhatsAppNumber}
           restaurantName={restaurantName}
           initialPhone={restaurantWhatsAppNumber}
-        />
+          lockPhone
+        /> : <div className="rounded-lg border p-4 space-y-2"><p>Configure the PBOS WhatsApp phone number before generating a QR.</p><button type="button" onClick={() => onNavigate('connectivity:whatsapp_services')} className="rounded border px-3 py-2">Open PBOS WhatsApp settings</button></div>
       ) : activeTab === 'insights' ? (
         <WhatsAppVisualInsightsTab
           restaurantId={restaurantId}

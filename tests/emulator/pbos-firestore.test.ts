@@ -55,6 +55,30 @@ test('rules reject anonymous, unverified, staff, email-only, and owner direct ca
   await assertFails(getDoc(doc(attackerDb, 'restaurants', '1')));
 });
 
+test('membership writes bind organisation identity to the parent path and deny foreign users', async () => {
+  const ownerUid = 'membership-rule-owner';
+  const memberUid = 'membership-rule-viewer';
+  const organisationId = 88101;
+  const path = `organisations/${organisationId}`;
+  await db.doc(path).set({ id: organisationId, ownerUid });
+  const owner = env.authenticatedContext(ownerUid, { email: 'owner@example.invalid', email_verified: true }).firestore();
+  const member = env.authenticatedContext(memberUid, { email: 'member@example.invalid', email_verified: true }).firestore();
+  const outsider = env.authenticatedContext('foreign-member', { email: 'member@example.invalid', email_verified: true }).firestore();
+  const memberPath = `${path}/members/88401`;
+  const record = {
+    id: 88401, organisationId, ownerUid, userUid: memberUid,
+    email: 'member@example.invalid', displayName: 'Member', role: 'viewer',
+    status: 'active', assignedOutletIds: ['outlet-one'], createdAt: '2026-01-01T00:00:00Z',
+  };
+  await assertFails(setDoc(doc(owner, memberPath), { ...record, organisationId: organisationId + 1 }));
+  await assertSucceeds(setDoc(doc(owner, memberPath), record));
+  await assertSucceeds(getDoc(doc(member, memberPath)));
+  await assertFails(getDoc(doc(outsider, memberPath)));
+  await assertFails(getDoc(doc(env.unauthenticatedContext().firestore(), memberPath)));
+  await assertFails(updateDoc(doc(member, memberPath), { role: 'owner' }));
+  await assertFails(updateDoc(doc(member, memberPath), { assignedOutletIds: ['foreign-outlet'] }));
+});
+
 test('actual Firestore billing commits inventory, bill, analytics and loyalty with reads before writes', async () => {
   const args = { adapter, outletId: 'valayapatty-main', paymentMode: 'cash' as const,
     paymentStatus: 'confirmed' as const, whatsappOptIn: false, customerPhone: '+919000000000',

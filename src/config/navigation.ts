@@ -16,7 +16,7 @@ import {
 import type { PbosNavSectionId, PbosRole } from '../lib/pbos-rbac';
 
 /**
- * Paanagam Business OS (PBOS) — Unified 14-Section Navigation Hierarchy
+ * Paanagam Business OS (PBOS) — Unified 12-Section Navigation Hierarchy
  *
  * Brand Palette:
  *   - Background: Warm Ivory (#FFF8E7)
@@ -132,6 +132,48 @@ export const NAV_SECTIONS: NavSectionConfig[] = [
         shortLabel: 'Menu Lab',
         description: 'Owner-gated menu engineering and item performance analytics',
       },
+      {
+        id: 'cctv_vision',
+        label: 'CCTV & Vision',
+        shortLabel: 'CCTV',
+        description: 'Privacy-conscious camera registration and operational insights',
+      },
+      {
+        id: 'workforce_intelligence',
+        label: 'Workforce Intelligence',
+        shortLabel: 'Workforce',
+        description: 'Read-only service and workforce indicators',
+      },
+      {
+        id: 'energy_management',
+        label: 'Energy Management',
+        shortLabel: 'Energy',
+        description: 'Energy devices, consumption and efficiency',
+      },
+      {
+        id: 'eb_electricity',
+        label: 'EB Electricity',
+        shortLabel: 'Electricity',
+        description: 'Meter readings and electricity cost estimates',
+      },
+      {
+        id: 'smart_plugs_iot',
+        label: 'Smart Plugs & IoT',
+        shortLabel: 'IoT',
+        description: 'Monitor registered devices and protected equipment',
+      },
+      {
+        id: 'cctv_nvr',
+        label: 'CCTV & NVR',
+        shortLabel: 'NVR',
+        description: 'Previously registered cameras and recorded gateway status',
+      },
+      {
+        id: 'gas_water_utilities',
+        label: 'Gas, Water & Utilities',
+        shortLabel: 'Utilities',
+        description: 'LPG cylinder readings and utility costs',
+      },
     ],
   },
   {
@@ -158,7 +200,7 @@ export const NAV_SECTIONS: NavSectionConfig[] = [
     group: 'growth',
     label: 'Website Management',
     shortLabel: 'Website',
-    subtitle: 'Live Bilingual Storefront & Menu',
+    subtitle: 'Digital Administration & Public Preview',
     accentHex: PAANAGAM_BRAND_COLORS.website,
     icon: Globe,
     defaultSubTab: 'storefront_manager',
@@ -167,8 +209,8 @@ export const NAV_SECTIONS: NavSectionConfig[] = [
       {
         id: 'storefront_manager',
         label: 'Storefront & Live Menu',
-        shortLabel: 'Storefront',
-        description: 'Manage Tamil/English public website (/web), live availability, and offers',
+        shortLabel: 'Digital Admin',
+        description: 'Native PBOS communication, QR tools, campaigns and independent connections',
       },
       {
         id: 'public_preview',
@@ -237,12 +279,6 @@ export const NAV_SECTIONS: NavSectionConfig[] = [
         label: 'AI Marketing OS',
         shortLabel: 'AI Marketing OS',
         description: '20-Skill Gemini Router, Brand Guardian, Transactional Outbox & 10 Make Scenarios',
-      },
-      {
-        id: 'meta_connections',
-        label: 'Meta Connections',
-        shortLabel: 'Setup',
-        description: 'Facebook Page and Instagram Business account configuration',
       },
     ],
   },
@@ -325,12 +361,6 @@ export const NAV_SECTIONS: NavSectionConfig[] = [
         shortLabel: 'Growth Hub',
         description: 'Unified 19-discipline Growth, Search, GEO/AEO, Voice, CRO, ORM & Retention Engine',
       },
-      {
-        id: 'google_services',
-        label: 'Google Connections',
-        shortLabel: 'Setup',
-        description: 'Google OAuth and verified Business Profile accounts',
-      },
     ],
   },
   {
@@ -399,6 +429,36 @@ export const NAV_SECTIONS: NavSectionConfig[] = [
         shortLabel: 'Reports',
         description: 'Daily, weekly, and monthly executive intelligence exports',
       },
+      {
+        id: 'compliance_licences',
+        label: 'Statutory Licences',
+        shortLabel: 'Licences',
+        description: 'Regulatory licence tracking and renewal deadlines',
+      },
+      {
+        id: 'compliance_audit',
+        label: 'Compliance Audit',
+        shortLabel: 'Audit',
+        description: 'Audit trail, inspections and compliance alerts',
+      },
+      {
+        id: 'equipment_maintenance',
+        label: 'Equipment Maintenance',
+        shortLabel: 'Maintenance',
+        description: 'Equipment maintenance schedules and tasks',
+      },
+      {
+        id: 'housekeeping',
+        label: 'Housekeeping & Hygiene',
+        shortLabel: 'Hygiene',
+        description: 'Hygiene checklists and housekeeping compliance',
+      },
+      {
+        id: 'equipment_register',
+        label: 'Equipment Register',
+        shortLabel: 'Equipment',
+        description: 'Registered equipment and identifying details',
+      },
     ],
   },
   {
@@ -417,6 +477,30 @@ export const NAV_SECTIONS: NavSectionConfig[] = [
         label: 'Business & Outlet Profile',
         shortLabel: 'Profile',
         description: 'Paanagam Café identity, outlets, opening hours, and brand colors',
+      },
+      {
+        id: 'meta_connections',
+        label: 'Meta Connections',
+        shortLabel: 'Meta',
+        description: 'Facebook and Instagram account configuration',
+      },
+      {
+        id: 'google_services',
+        label: 'Google Connections',
+        shortLabel: 'Google',
+        description: 'Google OAuth and verified Business Profile accounts',
+      },
+      {
+        id: 'whatsapp_setup',
+        label: 'PBOS WhatsApp',
+        shortLabel: 'WhatsApp',
+        description: 'Direct PBOS WhatsApp Cloud API credentials and diagnostics',
+      },
+      {
+        id: 'whatsapp_inbox',
+        label: 'PBOS WhatsApp Inbox',
+        shortLabel: 'Inbox',
+        description: 'PBOS-only customer conversations, analytics and approved automation',
       },
       {
         id: 'users_and_permissions',
@@ -491,5 +575,6 @@ export const MOBILE_PRIMARY_SECTIONS: readonly NavSectionId[] = [
 ] as const;
 
 export function resolveDefaultWorkspaceForRole(role: PbosRole | string | undefined): PbosWorkspaceId {
-  return role === 'owner' ? 'intelligence' : 'pos';
+  void role;
+  return 'intelligence';
 }

@@ -458,10 +458,10 @@ export function MasterDashboardModule({
               <div className="flex items-center gap-2 shrink-0">
                 <button
                   type="button"
-                  onClick={() => onNavigateTarget('finance', 'financial_economics')}
+                  onClick={() => onNavigateTarget('sales_intelligence', 'sales_analytics')}
                   className="px-3.5 py-2 rounded-lg bg-[#3B261C] hover:bg-[#4F3528] dark:bg-[#D6A437] dark:hover:bg-[#C6922B] text-[#FFF8E7] dark:text-[#17100C] text-xs font-medium transition-colors cursor-pointer"
                 >
-                  View Finance &amp; P&amp;L
+                  View Sales Analytics
                 </button>
               </div>
             </div>
@@ -480,7 +480,7 @@ export function MasterDashboardModule({
             <PlaceCard
               data={data.placeCard}
               onViewReviews={() => onNavigateTarget('seo_geo', 'gbp')}
-              onAnalyseCompetitors={() => onNavigateTarget('seo_geo', 'seo')}
+              onAnalyseCompetitors={() => onNavigateTarget('competitor_intelligence', 'competitor_radar')}
               onGenerateGrowthRecommendations={() => onNavigateTarget('executive_dashboard', 'data_intelligence')}
               onEditProfile={() => onNavigateTarget('settings', 'business_profile')}
             />
@@ -602,7 +602,7 @@ export function MasterDashboardModule({
                 )}
                 <button
                   type="button"
-                  onClick={() => onNavigateTarget('whatsapp_communications', 'whatsapp_inbox')}
+                  onClick={() => onNavigateTarget('settings', 'whatsapp_inbox')}
                   className="inline-flex items-center gap-1 text-xs font-medium text-[#C66A32] dark:text-[#D6A437] hover:underline cursor-pointer"
                 >
                   <span>Open WhatsApp Inbox</span>
@@ -982,11 +982,11 @@ export function MasterDashboardModule({
                   type="button"
                   onClick={() => {
                     if (s.provider.startsWith('google_')) {
-                      onNavigateTarget('seo_geo', 'google_services');
+                      onNavigateTarget('settings', 'google_services');
                     } else if (s.provider.startsWith('meta_')) {
-                      onNavigateTarget('marketing', 'meta_connections');
+                      onNavigateTarget('settings', 'meta_connections');
                     } else if (s.provider === 'whatsapp_cloud_api') {
-                      onNavigateTarget('whatsapp_communications', 'whatsapp_setup');
+                      onNavigateTarget('settings', 'whatsapp_setup');
                     } else {
                       onNavigateTarget('automations', 'active_workflows');
                     }

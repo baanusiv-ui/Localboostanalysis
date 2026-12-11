@@ -152,7 +152,8 @@ export async function fetchProject2Data(
  */
 export async function enrichProject2Payload(
   payload: Project2Payload,
-  config: Project1Config = {}
+  config: Project1Config = {},
+  generateContent?: (request: Parameters<GoogleGenAI['models']['generateContent']>[0]) => Promise<{ text?: string }>
 ): Promise<Project1EnrichedResponse> {
   const apiKey = config.apiKey || process.env.GEMINI_API_KEY;
   if (!apiKey) {
@@ -165,9 +166,12 @@ export async function enrichProject2Payload(
     process.env.GEMINI_MODEL ||
     'gemini-3.5-flash-lite';
 
-  const ai = new GoogleGenAI({
-    apiKey,
-    httpOptions: { headers: { 'User-Agent': 'LocalBoost-Project1-Consumer' } },
+  const generate = generateContent ?? ((request) => {
+    const ai = new GoogleGenAI({
+      apiKey,
+      httpOptions: { headers: { 'User-Agent': 'LocalBoost-Project1-Consumer' } },
+    });
+    return ai.models.generateContent(request);
   });
 
   const prompt = `${PROJECT_1_SYSTEM_INSTRUCTION}
@@ -203,7 +207,7 @@ Analyze the supplied data above. Return strictly valid JSON adhering to the spec
     required: ['executiveBrief', 'recommendedActions', 'enrichedItems'],
   };
 
-  const response = await ai.models.generateContent({
+  const response = await generate({
     model,
     contents: prompt,
     config: {

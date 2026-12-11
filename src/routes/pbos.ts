@@ -1,3 +1,4 @@
+import { getFacilitiesWorkspace, upsertFacilitiesEquipment, recordEbReading, upsertSmartPlug, recordGasWaterUtility } from '../services/pbos-facilities-service.ts';
 import { publicStorefrontRateLimiter } from '../middleware/rate-limit.ts';
 import { getReceiptEngagementOptions, recordReceiptEngagement, submitReceiptFeedback, getReceiptRetentionIntelligence } from '../services/pbos-receipt-engagement.ts';
 import {createWebsiteMonitoringAccess} from '../services/website-monitoring-access.ts';
@@ -143,6 +144,101 @@ pbosProtectedRouter.put('/growth/monitoring/:websiteId',requirePbosPermission('s
  try{const {service,actor,scope}=monitoringContext(req);res.json({config:await service.save(actor,scope,req.body.enabled)});}
  catch{res.status(403).json({error:'Monitoring configuration unavailable or access denied'});}
 });
+
+// Restore the original facilities intelligence API using the existing PBOS policy.
+function facilitiesScope(req: AuthRequest) {
+  if (!req.user?.uid || !req.organisationId || !req.outletId) {
+    throw new PbosPersistenceError('FACILITIES_SCOPE_REQUIRED', 'Verified facilities scope required', 403);
+  }
+  // Reject conflicting outlet values rather than selecting a different outlet in a handler.
+  for (const value of [req.headers['x-outlet-id'], req.query?.outletId, req.body?.outletId]) {
+    if (value !== undefined && String(value).trim().toLowerCase() !== req.outletId) {
+      throw new PbosPersistenceError('FACILITIES_SCOPE_MISMATCH', 'Conflicting outlet scope', 403);
+    }
+  }
+  return { organisationId: req.organisationId, outletId: req.outletId, ownerUid: req.ownerUid || req.user.uid, updatedBy: req.user.uid };
+}
+function facilitiesText(value: unknown, field: string, optional = false): string {
+  if (optional && (value === undefined || value === '')) return '';
+  if (typeof value !== 'string' || !value.trim() || value.length > 200) {
+    throw new PbosPersistenceError('FACILITIES_INVALID_INPUT', `Invalid ${field}`, 422);
+  }
+  return value.trim();
+}
+function facilitiesNumber(value: unknown, field: string, integer = false): number {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < 0 || value > Number.MAX_SAFE_INTEGER || (integer && !Number.isSafeInteger(value))) {
+    throw new PbosPersistenceError('FACILITIES_INVALID_INPUT', `Invalid ${field}`, 422);
+  }
+  return value;
+}
+function facilitiesDate(value: unknown, field: string): string {
+  const date = facilitiesText(value, field);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !Number.isFinite(Date.parse(date)) || new Date(date).toISOString().slice(0,10) !== date) {
+    throw new PbosPersistenceError('FACILITIES_INVALID_INPUT', `Invalid ${field}`, 422);
+  }
+  return date;
+}
+const facilitiesOwnerOnly = (req: AuthRequest, res: Response, next: NextFunction) => {
+  if (req.memberRole !== 'owner' && req.memberRole !== 'administrator') return res.status(403).json({error:'Owner or administrator required'});
+  next();
+};
+function facilitiesFailure(res: Response, err: unknown) {
+  const status = err instanceof PbosPersistenceError ? err.statusCode : 503;
+  return res.status(status).json({error: status === 422 || status === 403 ? (err as Error).message : 'Facilities data unavailable; retry or check persistence configuration.'});
+}
+pbosProtectedRouter.get('/facilities/workspace', requirePbosPermission('settings:read'), facilitiesOwnerOnly, async (req: AuthRequest, res: Response) => {
+  try {
+    const scope = facilitiesScope(req);
+    res.setHeader('Cache-Control','no-store');
+    res.json({ok:true, ...(await getFacilitiesWorkspace(scope.organisationId, scope.outletId, req.idToken))});
+  } catch (err) { facilitiesFailure(res,err); }
+});
+pbosProtectedRouter.post('/facilities/equipment', requirePbosPermission('settings:governance'), facilitiesOwnerOnly, async (req: AuthRequest,res:Response) => {
+  try {
+    const scope = facilitiesScope(req), body = req.body || {};
+    const record = await upsertFacilitiesEquipment({...scope,
+      name:facilitiesText(body.name,'equipment name'), category:facilitiesText(body.category,'category'),
+      brand:facilitiesText(body.brand,'brand',true), model:facilitiesText(body.model,'model',true),
+      serialNumber:facilitiesText(body.serialNumber,'serial number',true), qrCodeId:facilitiesText(body.qrCodeId,'QR ID',true),
+      maintenanceScheduleDays:facilitiesNumber(body.maintenanceScheduleDays ?? 30,'maintenance days',true),
+      repairExpensePaise:0, downtimeHours:0, condition:'good'
+    },req.idToken);
+    res.status(201).json({ok:true,record});
+  } catch(err) { facilitiesFailure(res,err); }
+});
+pbosProtectedRouter.post('/facilities/eb-readings', requirePbosPermission('settings:governance'), facilitiesOwnerOnly, async (req:AuthRequest,res:Response) => {
+  try {
+    const scope = facilitiesScope(req), body = req.body || {};
+    const previousReadingKwh = facilitiesNumber(body.previousReadingKwh,'previous reading');
+    const currentReadingKwh = facilitiesNumber(body.currentReadingKwh,'current reading');
+    const periodStart=facilitiesDate(body.periodStart,'period start'), periodEnd=facilitiesDate(body.periodEnd,'period end');
+    if(currentReadingKwh<previousReadingKwh || periodEnd<periodStart) throw new PbosPersistenceError('FACILITIES_INVALID_INPUT','Invalid meter reading or billing period',422);
+    const record=await recordEbReading({...scope,meterNumber:facilitiesText(body.meterNumber,'meter number'),readingDate:facilitiesDate(body.readingDate,'reading date'),
+      previousReadingKwh,currentReadingKwh,tariffPaisePerKwh:facilitiesNumber(body.tariffPaisePerKwh,'tariff',true),
+      fixedChargePaise:facilitiesNumber(body.fixedChargePaise ?? 0,'fixed charge',true),periodStart,periodEnd,paymentStatus:'pending'},req.idToken);
+    res.status(201).json({ok:true,record});
+  } catch(err){facilitiesFailure(res,err);}
+});
+pbosProtectedRouter.post('/facilities/smart-plugs',requirePbosPermission('settings:governance'),facilitiesOwnerOnly,async(req:AuthRequest,res:Response)=>{
+  try{
+    const scope=facilitiesScope(req),body=req.body||{};
+    const record=await upsertSmartPlug({...scope,deviceName:facilitiesText(body.deviceName,'device name'),equipmentCategory:facilitiesText(body.equipmentCategory,'equipment category'),status:'unverified',monitoringOnly:true},req.idToken);
+    res.status(201).json({ok:true,record});
+  }catch(err){facilitiesFailure(res,err);}
+});
+pbosProtectedRouter.post('/facilities/gas-water',requirePbosPermission('settings:governance'),facilitiesOwnerOnly,async(req:AuthRequest,res:Response)=>{
+  try{
+    const scope=facilitiesScope(req),body=req.body||{};
+    const utilityType=body.utilityType as 'lpg_cylinder'|'water'|'internet'|'purifier_filter'|'other';
+    if(!['lpg_cylinder','water','internet','purifier_filter','other'].includes(utilityType)) throw new PbosPersistenceError('FACILITIES_INVALID_INPUT','Invalid utility type',422);
+    const weights=utilityType==='lpg_cylinder'?{tareWeightKg:facilitiesNumber(body.tareWeightKg,'tare weight'),netWeightKg:facilitiesNumber(body.netWeightKg,'net weight'),currentWeightKg:facilitiesNumber(body.currentWeightKg,'current weight')}:undefined;
+    if(weights && (weights.netWeightKg<=0 || weights.currentWeightKg<weights.tareWeightKg || weights.currentWeightKg>weights.tareWeightKg+weights.netWeightKg)) throw new PbosPersistenceError('FACILITIES_INVALID_INPUT','Invalid cylinder weights',422);
+    const record=await recordGasWaterUtility({...scope,utilityType,label:facilitiesText(body.label,'utility label'),pricePaise:facilitiesNumber(body.pricePaise,'price',true),recordedDate:facilitiesDate(body.recordedDate,'record date'),...weights},req.idToken);
+    res.status(201).json({ok:true,record});
+  }catch(err){facilitiesFailure(res,err);}
+});
+// Legacy CCTV and licence records are included read-only in the workspace.
+// Registration remains in the already restored ComplianceFacilitiesModule.
 
 // 1. Unified PBOS Operational Overview (role-filtered: strips financial balances for non-finance roles!)
 pbosProtectedRouter.get('/overview', async (req: AuthRequest, res: Response) => {

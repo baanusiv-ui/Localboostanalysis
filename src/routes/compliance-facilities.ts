@@ -35,6 +35,7 @@ import {
 } from '../services/compliance-deadline-monitor.ts';
 import {
   computeNextRenewalExpiry,
+  belongsToFacilitiesScope as belongsToTenant,
   DEFAULT_CLOSING_CHECKLIST_ITEMS,
   DEFAULT_OPENING_CHECKLIST_ITEMS,
   evaluateComplianceLicence,
@@ -109,19 +110,6 @@ function getOutletId(req: AuthRequest): string {
   return /^[a-z0-9_-]{2,64}$/.test(raw) ? raw : 'valayapatty-main';
 }
 
-function belongsToTenant(
-  doc: Record<string, any> | null,
-  ownerUid: string,
-  organisationId: number,
-  restaurantId: number
-): boolean {
-  if (!doc) return false;
-  if (doc.ownerUid !== ownerUid) return false;
-  if (Number(doc.organisationId) !== organisationId) return false;
-  if (doc.restaurantId !== undefined && Number(doc.restaurantId) !== restaurantId) return false;
-  return true;
-}
-
 async function listTenantFacilitiesDocs<T extends Record<string, any>>(
   collection: string,
   req: AuthRequest,
@@ -134,8 +122,8 @@ async function listTenantFacilitiesDocs<T extends Record<string, any>>(
     collection,
     [{ field: 'ownerUid', op: 'EQUAL', value: uid }],
     req.idToken!
-  ).catch(() => []);
-  return rows.filter((row) => belongsToTenant(row, uid, orgId, restaurantId));
+  );
+  return rows.filter((row) => belongsToTenant(row, uid, orgId, restaurantId, getOutletId(req)));
 }
 
 async function safeRecordAudit(
@@ -201,6 +189,7 @@ complianceFacilitiesRouter.get(
   '/restaurants/:restaurantId/facilities/compliance',
   requireAuth,
   requireRestaurantTenant,
+  requireRole(['owner', 'administrator', 'manager']),
   async (req: AuthRequest, res) => {
     try {
       const restaurantId = Number(req.params.restaurantId);
@@ -327,7 +316,7 @@ complianceFacilitiesRouter.patch(
         req.idToken!
       );
       if (
-        !belongsToTenant(existing, req.user!.uid, req.organisationId!, restaurantId) ||
+        !belongsToTenant(existing, req.user!.uid, req.organisationId!, restaurantId, getOutletId(req)) ||
         (existing?.recordKind && existing.recordKind !== 'licence')
       ) {
         return res.status(404).json({ error: 'Licence record not found.' });
@@ -433,7 +422,7 @@ complianceFacilitiesRouter.post(
         req.idToken!
       );
       if (
-        !belongsToTenant(existing, req.user!.uid, req.organisationId!, restaurantId) ||
+        !belongsToTenant(existing, req.user!.uid, req.organisationId!, restaurantId, getOutletId(req)) ||
         (existing?.recordKind && existing.recordKind !== 'licence')
       ) {
         return res.status(404).json({ error: 'Licence record not found.' });
@@ -506,7 +495,7 @@ complianceFacilitiesRouter.delete(
         req.idToken!
       );
       if (
-        !belongsToTenant(existing, req.user!.uid, req.organisationId!, restaurantId) ||
+        !belongsToTenant(existing, req.user!.uid, req.organisationId!, restaurantId, getOutletId(req)) ||
         (existing?.recordKind && existing.recordKind !== 'licence')
       ) {
         return res.status(404).json({ error: 'Licence record not found.' });
@@ -545,6 +534,7 @@ complianceFacilitiesRouter.get(
   '/restaurants/:restaurantId/facilities/inspections',
   requireAuth,
   requireRestaurantTenant,
+  requireRole(['owner', 'administrator', 'manager']),
   async (req: AuthRequest, res) => {
     try {
       const restaurantId = Number(req.params.restaurantId);
@@ -678,7 +668,7 @@ complianceFacilitiesRouter.patch(
         req.idToken!
       );
       if (
-        !belongsToTenant(existing, req.user!.uid, req.organisationId!, restaurantId) ||
+        !belongsToTenant(existing, req.user!.uid, req.organisationId!, restaurantId, getOutletId(req)) ||
         existing?.recordKind !== 'inspection'
       ) {
         return res.status(404).json({ error: 'Facility inspection not found.' });
@@ -766,6 +756,7 @@ complianceFacilitiesRouter.get(
   '/restaurants/:restaurantId/facilities/cctv-workforce',
   requireAuth,
   requireRestaurantTenant,
+  requireRole(['owner', 'administrator', 'manager']),
   async (req: AuthRequest, res) => {
     try {
       const restaurantId = Number(req.params.restaurantId);
@@ -776,11 +767,11 @@ complianceFacilitiesRouter.get(
           'pbosOrders',
           [{ field: 'ownerUid', op: 'EQUAL', value: req.user!.uid }],
           req.idToken!
-        ).catch(() => []),
+        ),
       ]);
 
       const scopedOrders = orders
-        .filter((o) => Number(o.organisationId) === req.organisationId)
+        .filter((o) => Number(o.organisationId) === req.organisationId && o.outletId === getOutletId(req) && (o.restaurantId === undefined || Number(o.restaurantId) === restaurantId))
         .sort((a, b) => Date.parse(String(b.createdAt || 0)) - Date.parse(String(a.createdAt || 0)));
 
       const activeOrders = scopedOrders.filter((o) => o.status !== 'cancelled');
@@ -804,7 +795,7 @@ complianceFacilitiesRouter.get(
           recordedOrdersCount: activeOrders.length,
           completedOrdersCount: completedOrders.length,
           inQueueCount: activeOrders.filter((o) => o.status !== 'completed').length,
-          kdsStatus: activeOrders.length > 0 ? 'Live KDS Active' : 'Awaiting live order flow',
+          kdsStatus: activeOrders.length > 0 ? 'Recorded order activity' : 'No recorded orders in scope',
         },
       });
     } catch (err: any) {
@@ -897,7 +888,7 @@ complianceFacilitiesRouter.delete(
         return res.status(400).json({ error: 'Invalid camera identifier.' });
       }
       const existing = await getDoc<CctvCameraRecord>(`${COL_CCTV}/${cameraId}`, req.idToken!);
-      if (!belongsToTenant(existing, req.user!.uid, req.organisationId!, restaurantId)) {
+      if (!belongsToTenant(existing, req.user!.uid, req.organisationId!, restaurantId, getOutletId(req))) {
         return res.status(404).json({ error: 'Camera record not found.' });
       }
       await deleteDoc(`${COL_CCTV}/${cameraId}`, req.idToken!);
@@ -924,6 +915,7 @@ complianceFacilitiesRouter.get(
   '/restaurants/:restaurantId/facilities/energy-equipment',
   requireAuth,
   requireRestaurantTenant,
+  requireRole(['owner', 'administrator', 'manager']),
   async (req: AuthRequest, res) => {
     try {
       const restaurantId = Number(req.params.restaurantId);
@@ -1104,7 +1096,7 @@ complianceFacilitiesRouter.post(
         `${COL_EQUIPMENT}/${taskId}`,
         req.idToken!
       );
-      if (!belongsToTenant(existing, req.user!.uid, req.organisationId!, restaurantId)) {
+      if (!belongsToTenant(existing, req.user!.uid, req.organisationId!, restaurantId, getOutletId(req))) {
         return res.status(404).json({ error: 'Maintenance task not found.' });
       }
 
@@ -1147,6 +1139,7 @@ complianceFacilitiesRouter.get(
   '/restaurants/:restaurantId/facilities/housekeeping',
   requireAuth,
   requireRestaurantTenant,
+  requireRole(['owner', 'administrator', 'manager']),
   async (req: AuthRequest, res) => {
     try {
       const restaurantId = Number(req.params.restaurantId);
@@ -1254,7 +1247,7 @@ complianceFacilitiesRouter.post(
         req.idToken!
       );
       if (
-        !belongsToTenant(existing, req.user!.uid, req.organisationId!, restaurantId) ||
+        !belongsToTenant(existing, req.user!.uid, req.organisationId!, restaurantId, getOutletId(req)) ||
         existing?.recordKind !== 'task'
       ) {
         return res.status(404).json({ error: 'Housekeeping task not found.' });
@@ -1370,7 +1363,7 @@ complianceFacilitiesRouter.post(
         req.idToken!
       );
       if (
-        !belongsToTenant(existing, req.user!.uid, req.organisationId!, restaurantId) ||
+        !belongsToTenant(existing, req.user!.uid, req.organisationId!, restaurantId, getOutletId(req)) ||
         existing?.recordKind !== 'checklist'
       ) {
         return res.status(404).json({ error: 'Checklist not found.' });
@@ -1645,7 +1638,7 @@ complianceFacilitiesRouter.put(
       ).catch(() => null);
 
       const base =
-        existing && belongsToTenant(existing, req.user!.uid, req.organisationId!, restaurantId)
+        existing && belongsToTenant(existing, req.user!.uid, req.organisationId!, restaurantId, getOutletId(req))
           ? existing
           : buildDefaultAuditSchedule({
               restaurantId,
@@ -1779,7 +1772,7 @@ complianceFacilitiesRouter.post(
         req.idToken!
       );
       if (
-        !belongsToTenant(existing, req.user!.uid, req.organisationId!, restaurantId) ||
+        !belongsToTenant(existing, req.user!.uid, req.organisationId!, restaurantId, getOutletId(req)) ||
         existing?.recordKind !== 'manager_alert'
       ) {
         return res.status(404).json({ error: 'Compliance alert not found.' });

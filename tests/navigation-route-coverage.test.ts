@@ -8,6 +8,8 @@ import {
 } from '../src/config/navigation';
 import {
   ROUTE_REGISTRY,
+  LEGACY_ROUTE_REDIRECTS,
+  canAccessPbosRoute,
   getAllConfiguredRoutes,
   resolveNavigationTarget,
 } from '../src/config/routeRegistry';
@@ -127,6 +129,66 @@ function runNavigationRouteCoverageTests() {
     assert.ok(configuredIds.has(regId), `Orphan ROUTE_REGISTRY entry not in NAV_SECTIONS: ${regId}`);
   }
 
+  // No unregistered render handlers; connection setup is centralized.
+  const renderedIds = [...appSource.matchAll(/case '([a-z_]+:[a-z_]+)':/g)].map(match => match[1]);
+  for (const routeId of renderedIds) assert.ok(configuredIds.has(routeId), `Unregistered rendering route: ${routeId}`);
+  for (const routeId of ['settings:google_services', 'settings:meta_connections', 'settings:whatsapp_setup']) {
+    assert.ok(configuredIds.has(routeId), `Missing centralized connection route: ${routeId}`);
+  }
+  assert.equal(resolveNavigationTarget('marketing', 'meta_connections').section, 'settings');
+  assert.equal(resolveNavigationTarget('analysis', 'new_menu_lab').subTab, 'new_menu_lab');
+  for (const [alias, expected] of Object.entries(LEGACY_ROUTE_REDIRECTS)) {
+    assert.ok(configuredIds.has(`${expected.section}:${expected.subTab}`), `Invalid alias target ${alias}`);
+    assert.deepEqual(resolveNavigationTarget(alias), expected, `Incorrect legacy redirect ${alias}`);
+  }
+  assert.deepEqual(resolveNavigationTarget('constructor'), { section: 'executive_dashboard', subTab: 'business_summary' });
+  assert.deepEqual(resolveNavigationTarget('whatsapp_communications', 'whatsapp_inbox'), { section: 'settings', subTab: 'whatsapp_inbox' });
+  assert.deepEqual(resolveNavigationTarget('finance', 'financial_economics'), { section: 'sales_intelligence', subTab: 'sales_analytics' });
+  // Restored facilities tabs retain the original restricted settings permission.
+  const facilitiesRoutes = [
+    ['business_intelligence', 'cctv_vision'],
+    ['business_intelligence', 'workforce_intelligence'],
+    ['business_intelligence', 'energy_management'],
+    ['reports_alerts', 'compliance_licences'],
+    ['reports_alerts', 'compliance_audit'],
+    ['reports_alerts', 'equipment_maintenance'],
+    ['reports_alerts', 'housekeeping'],
+  ] as const;
+  for (const [section, subTab] of facilitiesRoutes) {
+    const routeId = `${section}:${subTab}`;
+    const target = { section, subTab };
+    assert.ok(configuredIds.has(routeId));
+    assert.deepEqual(ROUTE_REGISTRY[routeId].mappedComponents, subTab === 'compliance_licences' ? ['ComplianceFacilitiesModule', 'FacilitiesAndUtilitiesModule'] : ['ComplianceFacilitiesModule']);
+    assert.deepEqual(resolveNavigationTarget('facilities_utilities', subTab), target);
+    assert.ok(appSource.includes(`mode="${subTab}"`));
+    for (const role of ['owner', 'administrator']) assert.equal(canAccessPbosRoute(role, target), true);
+    for (const role of ['manager', 'viewer', 'marketing_staff', 'cashier', 'operator', 'customer']) {
+      assert.equal(canAccessPbosRoute(role, target), false, `Unauthorized facilities route: ${role} ${routeId}`);
+    }
+  }
+  const recoveredFacilitiesRoutes = [
+    ['business_intelligence', 'eb_electricity'],
+    ['business_intelligence', 'smart_plugs_iot'],
+    ['business_intelligence', 'cctv_nvr'],
+    ['business_intelligence', 'gas_water_utilities'],
+    ['reports_alerts', 'equipment_register'],
+  ] as const;
+  for (const [section, subTab] of recoveredFacilitiesRoutes) {
+    const target = { section, subTab };
+    assert.deepEqual(resolveNavigationTarget('facilities_utilities', subTab), target);
+    assert.deepEqual(ROUTE_REGISTRY[`${section}:${subTab}`].mappedComponents, ['FacilitiesAndUtilitiesModule']);
+    assert.ok(appSource.includes(`activeSubTab="${subTab}"`));
+    for (const role of ['owner','administrator']) assert.equal(canAccessPbosRoute(role,target),true);
+    for (const role of ['manager','viewer','marketing_staff','cashier','operator','customer']) assert.equal(canAccessPbosRoute(role,target),false);
+  }
+  const restoredApi = fs.readFileSync(path.resolve(process.cwd(), 'src/routes/pbos.ts'), 'utf-8');
+  assert.ok(restoredApi.includes("get('/facilities/workspace', requirePbosPermission('settings:read'), facilitiesOwnerOnly"));
+  for (const endpoint of ['equipment','eb-readings','smart-plugs','gas-water']) {
+    assert.ok(restoredApi.replace(/\s+/g,'').includes(`post('/facilities/${endpoint}',requirePbosPermission('settings:governance'),facilitiesOwnerOnly`));
+  }
+  const facilitiesApi = fs.readFileSync(path.resolve(process.cwd(), 'src/routes/compliance-facilities.ts'), 'utf-8');
+  const facilitiesHandlers = [...facilitiesApi.matchAll(/complianceFacilitiesRouter\.(?:get|post|patch|delete|put)\(\s*'[^']+',\s*requireAuth,\s*requireRestaurantTenant,\s*requireRole\(/g)];
+  assert.equal(facilitiesHandlers.length, [...facilitiesApi.matchAll(/complianceFacilitiesRouter\.(?:get|post|patch|delete|put)\(/g)].length, 'Every facilities endpoint must check authentication, tenant and role');
   // 4. Verify ModuleErrorBoundary, non-blank default fallback, and Warm Ivory / Dark Walnut palette in App.tsx
   assert.ok(
     appSource.includes('<ModuleErrorBoundary'),
@@ -154,19 +216,19 @@ function runNavigationRouteCoverageTests() {
     ['business_analysis', 'data_intelligence', 'executive_dashboard:data_intelligence'],
     ['business_analysis', 'financial_economics', 'business_intelligence:data_intelligence'],
     ['business_analysis', 'menu_engineering', 'executive_dashboard:data_intelligence'],
-    ['business_analysis', 'new_menu_lab', 'executive_dashboard:data_intelligence'],
-    ['communication', 'whatsapp_inbox', 'executive_dashboard:business_summary'],
+    ['business_analysis', 'new_menu_lab', 'business_intelligence:new_menu_lab'],
+    ['communication', 'whatsapp_inbox', 'settings:whatsapp_inbox'],
     ['communication', 'receipts', 'executive_dashboard:business_summary'],
-    ['communication', 'whatsapp_setup', 'executive_dashboard:business_summary'],
+    ['communication', 'whatsapp_setup', 'settings:whatsapp_setup'],
     ['local_visibility', 'gbp', 'seo_geo:gbp'],
     ['local_visibility', 'seo', 'seo_geo:seo'],
     ['local_visibility', 'geo', 'seo_geo:geo'],
-    ['local_visibility', 'google_services', 'seo_geo:google_services'],
+    ['local_visibility', 'google_services', 'settings:google_services'],
     ['marketing', 'geo', 'seo_geo:geo'],
     ['marketing', 'seo', 'seo_geo:seo'],
     ['marketing', 'gmb', 'seo_geo:gbp'],
     ['marketing', 'meta', 'marketing:meta_social'],
-    ['marketing', 'whatsapp_marketing', 'executive_dashboard:business_summary'],
+    ['marketing', 'whatsapp_marketing', 'settings:whatsapp_inbox'],
     ['marketing', 'loyalty_crm', 'customers_loyalty:crm'],
     ['analysis', 'financial_economics', 'business_intelligence:data_intelligence'],
     ['connectivity', 'ecosystem', 'automations:active_workflows'],
