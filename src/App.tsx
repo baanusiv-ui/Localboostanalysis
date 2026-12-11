@@ -46,7 +46,6 @@ import {
   MOBILE_PRIMARY_SECTIONS,
   NAV_GROUPS,
   NAV_SECTIONS,
-  resolveDefaultWorkspaceForRole,
   type MainSectionId,
 } from './config/navigation';
 import { resolveNavigationTarget, type PrimarySectionId } from './config/routeRegistry';
@@ -364,10 +363,6 @@ function AuthenticatedApp() {
   const [studioDraftCampaignId, setStudioDraftCampaignId] = useState<number | null>(null);
   const [gmbConnectionStatus, setGmbConnectionStatus] =
     useState<GmbConnectionStatusResponse | null>(null);
-  const [complianceUrgent30d, setComplianceUrgent30d] = useState<{
-    total: number;
-    expired: number;
-  }>({ total: 0, expired: 0 });
 
   const activeRestaurantIdRef = useRef<number | null>(null);
   activeRestaurantIdRef.current = activeRestaurantId;
@@ -408,32 +403,8 @@ function AuthenticatedApp() {
 
   const role: WorkspaceRole = me?.user?.role || 'customer';
 
-  useEffect(() => {
-    if (!activeRestaurantId || !['owner', 'administrator', 'manager'].includes(role)) {
-      setComplianceUrgent30d({ total: 0, expired: 0 });
-      return;
-    }
-    let cancelled = false;
-    apiRequest<{ summary?: { totalUrgent30d?: number; expiredCount?: number } }>(
-      `/api/v1/restaurants/${activeRestaurantId}/facilities/compliance-alerts`
-    )
-      .then((res) => {
-        if (cancelled) return;
-        setComplianceUrgent30d({
-          total: Number(res?.summary?.totalUrgent30d || 0),
-          expired: Number(res?.summary?.expiredCount || 0),
-        });
-      })
-      .catch(() => {
-        if (!cancelled) setComplianceUrgent30d({ total: 0, expired: 0 });
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [activeRestaurantId, role, route.section]);
   const visibleSections = useMemo(() => {
-    const workspaceMode = resolveDefaultWorkspaceForRole(role);
-    return workspaceMode === 'intelligence'
+    return role === 'owner'
       ? INTELLIGENCE_SIDEBAR_ITEMS.map((item) => {
           const base = NAV_SECTIONS.find((s) => s.id === item.id);
           return base ? { ...base, label: item.label, shortLabel: item.label } : null;
@@ -790,18 +761,7 @@ function AuthenticatedApp() {
                     {!sidebarCollapsed && (
                       <span className="truncate flex-1 text-left">{sec.shortLabel}</span>
                     )}
-                    {sec.id === 'facilities_utilities' && complianceUrgent30d.total > 0 && (
-                      <span
-                        title={`${complianceUrgent30d.total} compliance item(s) expiring within 30 days`}
-                        className={`inline-flex items-center justify-center rounded-full font-mono text-[10px] font-bold px-1.5 min-w-[18px] h-[18px] shrink-0 ${
-                          complianceUrgent30d.expired > 0
-                            ? 'bg-red-600 text-white'
-                            : 'bg-amber-500 text-[#17100C]'
-                        }`}
-                      >
-                        {complianceUrgent30d.total}
-                      </span>
-                    )}
+                    
                   </button>
                 );
               })}
@@ -1219,26 +1179,7 @@ function AuthenticatedApp() {
             </div>
 
             <div className="flex items-center gap-2 shrink-0">
-              {complianceUrgent30d.total > 0 && (
-                <button
-                  type="button"
-                  onClick={() => navigateTo('facilities_utilities', 'compliance_licences')}
-                  title={`${complianceUrgent30d.total} compliance item(s) expiring within 30 days`}
-                  className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 min-h-[34px] text-xs font-bold rounded-lg border-2 cursor-pointer whitespace-nowrap shrink-0 shadow-sm ${
-                    complianceUrgent30d.expired > 0
-                      ? 'bg-red-600 hover:bg-red-700 border-red-700 text-white'
-                      : 'bg-amber-100 hover:bg-amber-200 border-amber-500 text-amber-950 dark:bg-amber-950/75 dark:text-amber-200'
-                  }`}
-                >
-                  <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
-                  <span className="hidden sm:inline">
-                    {complianceUrgent30d.expired > 0
-                      ? `${complianceUrgent30d.total} Compliance Alert${complianceUrgent30d.total === 1 ? '' : 's'}`
-                      : `${complianceUrgent30d.total} Expiring ≤30d`}
-                  </span>
-                  <span className="sm:hidden">{complianceUrgent30d.total}</span>
-                </button>
-              )}
+              
               <PWAInstallButton compact />
 
               <button
