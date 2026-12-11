@@ -48,7 +48,7 @@ import {
   NAV_SECTIONS,
   type MainSectionId,
 } from './config/navigation';
-import { resolveNavigationTarget, type PrimarySectionId } from './config/routeRegistry';
+import { canAccessPbosRoute, resolveNavigationTarget, type PrimarySectionId } from './config/routeRegistry';
 
 const MakeAutomationModule = lazy(() =>
   import('./components/modules/MakeAutomationModule').then((m) => ({
@@ -172,6 +172,7 @@ const GovernanceAndAuditView = lazy(() =>
     default: m.GovernanceAndAuditView,
   }))
 );
+const ComplianceFacilitiesModule = lazy(() => import('./components/modules/ComplianceFacilitiesModule').then(m => ({ default: m.ComplianceFacilitiesModule })));
 const WhatsAppInboxView = lazy(() => import('./components/modules/WhatsAppInboxModule').then(m => ({ default: m.WhatsAppInboxView })));
 const SocialIntelligenceView = lazy(() =>
   import('./components/modules/SocialIntelligenceModule').then((m) => ({
@@ -376,7 +377,7 @@ function AuthenticatedApp() {
   const role: WorkspaceRole = me?.user?.role || 'customer';
   const navigateTo = useCallback((section: MainSectionId | string, subTab?: string) => {
     const resolved = resolveNavigationTarget(section, subTab);
-    if (!canAccessPbosSection(role, resolved.section)) return;
+    if (!canAccessPbosRoute(role, resolved)) return;
     if (route.section !== resolved.section || route.subTab !== resolved.subTab) {
       setHistoryStack((h) => [...h.slice(-15), route]);
       setRoute(resolved);
@@ -395,7 +396,7 @@ function AuthenticatedApp() {
 
   const handleGoBack = useCallback(() => {
     let index = historyStack.length - 1;
-    while (index >= 0 && !canAccessPbosSection(role, historyStack[index].section)) index -= 1;
+    while (index >= 0 && !canAccessPbosRoute(role, historyStack[index])) index -= 1;
     if (index < 0) {
       setHistoryStack([]);
       return;
@@ -405,12 +406,13 @@ function AuthenticatedApp() {
   }, [historyStack, role]);
 
   const visibleSections = useMemo(() => {
-    return role === 'owner'
+    const sections = role === 'owner'
       ? INTELLIGENCE_SIDEBAR_ITEMS.map((item) => {
           const base = NAV_SECTIONS.find((s) => s.id === item.id);
           return base ? { ...base, label: item.label, shortLabel: item.label } : null;
         }).filter((s): s is (typeof NAV_SECTIONS)[number] => Boolean(s))
       : NAV_SECTIONS.filter((sec) => canAccessPbosSection(role, sec.id));
+    return sections.map((sec) => ({ ...sec, subTabs: sec.subTabs.filter(tab => canAccessPbosRoute(role, { section: sec.id, subTab: tab.id })) })).filter(sec => sec.subTabs.length > 0);
   }, [role]);
 
   useEffect(() => {
@@ -828,6 +830,20 @@ function AuthenticatedApp() {
             onNavigateTarget={(sec, sub) => navigateTo(sec, sub)}
           />
         );
+      case 'business_intelligence:cctv_vision':
+        return <ComplianceFacilitiesModule key={activeRouteId + ':' + restaurantId} restaurantId={restaurantId} mode="cctv_vision" canManage={role === 'owner' || role === 'administrator'} />;
+      case 'business_intelligence:workforce_intelligence':
+        return <ComplianceFacilitiesModule key={activeRouteId + ':' + restaurantId} restaurantId={restaurantId} mode="workforce_intelligence" canManage={role === 'owner' || role === 'administrator'} />;
+      case 'business_intelligence:energy_management':
+        return <ComplianceFacilitiesModule key={activeRouteId + ':' + restaurantId} restaurantId={restaurantId} mode="energy_management" canManage={role === 'owner' || role === 'administrator'} />;
+      case 'reports_alerts:compliance_licences':
+        return <ComplianceFacilitiesModule key={activeRouteId + ':' + restaurantId} restaurantId={restaurantId} mode="compliance_licences" canManage={role === 'owner' || role === 'administrator'} />;
+      case 'reports_alerts:compliance_audit':
+        return <ComplianceFacilitiesModule key={activeRouteId + ':' + restaurantId} restaurantId={restaurantId} mode="compliance_audit" canManage={role === 'owner' || role === 'administrator'} />;
+      case 'reports_alerts:equipment_maintenance':
+        return <ComplianceFacilitiesModule key={activeRouteId + ':' + restaurantId} restaurantId={restaurantId} mode="equipment_maintenance" canManage={role === 'owner' || role === 'administrator'} />;
+      case 'reports_alerts:housekeeping':
+        return <ComplianceFacilitiesModule key={activeRouteId + ':' + restaurantId} restaurantId={restaurantId} mode="housekeeping" canManage={role === 'owner' || role === 'administrator'} />;
       case 'business_intelligence:new_menu_lab':
         return (
           <NewMenuLabModule
