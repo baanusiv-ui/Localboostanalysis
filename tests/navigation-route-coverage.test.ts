@@ -127,6 +127,14 @@ function runNavigationRouteCoverageTests() {
     assert.ok(configuredIds.has(regId), `Orphan ROUTE_REGISTRY entry not in NAV_SECTIONS: ${regId}`);
   }
 
+  // No unregistered render handlers; connection setup is centralized.
+  const renderedIds = [...appSource.matchAll(/case '([a-z_]+:[a-z_]+)':/g)].map(match => match[1]);
+  for (const routeId of renderedIds) assert.ok(configuredIds.has(routeId), `Unregistered rendering route: ${routeId}`);
+  for (const routeId of ['settings:google_services', 'settings:meta_connections', 'settings:whatsapp_setup']) {
+    assert.ok(configuredIds.has(routeId), `Missing centralized connection route: ${routeId}`);
+  }
+  assert.equal(resolveNavigationTarget('marketing', 'meta_connections').section, 'settings');
+  assert.equal(resolveNavigationTarget('analysis', 'new_menu_lab').subTab, 'new_menu_lab');
   // 4. Verify ModuleErrorBoundary, non-blank default fallback, and Warm Ivory / Dark Walnut palette in App.tsx
   assert.ok(
     appSource.includes('<ModuleErrorBoundary'),
@@ -154,14 +162,14 @@ function runNavigationRouteCoverageTests() {
     ['business_analysis', 'data_intelligence', 'executive_dashboard:data_intelligence'],
     ['business_analysis', 'financial_economics', 'business_intelligence:data_intelligence'],
     ['business_analysis', 'menu_engineering', 'executive_dashboard:data_intelligence'],
-    ['business_analysis', 'new_menu_lab', 'executive_dashboard:data_intelligence'],
+    ['business_analysis', 'new_menu_lab', 'business_intelligence:new_menu_lab'],
     ['communication', 'whatsapp_inbox', 'executive_dashboard:business_summary'],
     ['communication', 'receipts', 'executive_dashboard:business_summary'],
-    ['communication', 'whatsapp_setup', 'executive_dashboard:business_summary'],
+    ['communication', 'whatsapp_setup', 'settings:whatsapp_setup'],
     ['local_visibility', 'gbp', 'seo_geo:gbp'],
     ['local_visibility', 'seo', 'seo_geo:seo'],
     ['local_visibility', 'geo', 'seo_geo:geo'],
-    ['local_visibility', 'google_services', 'seo_geo:google_services'],
+    ['local_visibility', 'google_services', 'settings:google_services'],
     ['marketing', 'geo', 'seo_geo:geo'],
     ['marketing', 'seo', 'seo_geo:seo'],
     ['marketing', 'gmb', 'seo_geo:gbp'],
