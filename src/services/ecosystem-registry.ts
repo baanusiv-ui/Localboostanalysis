@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import { probePosExportHandshake } from './pos-export-handshake.ts';
 import fs from 'node:fs';
 import path from 'node:path';
 import { getApps, initializeApp, type App as FirebaseAdminApp } from 'firebase-admin/app';
@@ -923,6 +924,19 @@ export async function probeEcosystemAppConnection(
         probeMethod = 'firebase_admin';
         rec.lastHeartbeatAt = checkedAt;
       }
+    } else if (appKey === 'pos') {
+      const result = await probePosExportHandshake({
+        registeredUrl: rec.deploymentUrl,
+        trustedUrl: process.env.PAANAGAM_POS_URL || process.env.POS_ENDPOINT_URL || '',
+        secret: process.env.INTELLIGENCE_HMAC_SECRET || '',
+        keyId: process.env.INTELLIGENCE_HMAC_KEY_ID,
+        timeoutMs,
+      });
+      status = result.status;
+      errorCode = result.errorCode;
+      errorMessage = result.errorMessage;
+      probeMethod = status === 'Configuration required' ? 'none' : 'https_endpoint';
+      if (status === 'Verified connected') rec.lastHeartbeatAt = checkedAt;
     } else {
       const targetUrl = String(rec.deploymentUrl || '').trim();
       if (!targetUrl) {
