@@ -771,7 +771,9 @@ export function deriveEcosystemDisplayStatusAndDimensions(params: {
 } {
   const isHub = params.appKey === 'intelligence';
   const hasEndpoint = isHub || Boolean(params.deploymentUrl);
-  const hasSync = isHub || (params.appKey !== 'pos' && Boolean(params.lastSuccessfulTransferAt));
+  // Legacy POS transfer acknowledgements do not prove an authoritative sales export.
+  const verifiedTransferAt = params.appKey === 'pos' ? null : params.lastSuccessfulTransferAt;
+  const hasSync = isHub || Boolean(verifiedTransferAt);
 
   let displayStatus: ExplicitConnectionDisplayStatus;
   switch (params.status) {
@@ -832,7 +834,7 @@ export function deriveEcosystemDisplayStatusAndDimensions(params: {
           ? 'permission_missing'
           : 'unconfigured'
       : 'not_applicable', // Remote apps independently verify their own Firebase databases
-    lastSuccessfulSync: params.lastSuccessfulTransferAt || (isHub ? params.lastHeartbeatAt : null),
+    lastSuccessfulSync: verifiedTransferAt || (isHub ? params.lastHeartbeatAt : null),
     lastAcknowledgedEvent: params.lastSuccessfulTransferAt || null,
     tokenValidity: hasEndpoint ? 'valid' : 'missing',
     currentError: params.errorMessage || null,
