@@ -172,6 +172,7 @@ const GovernanceAndAuditView = lazy(() =>
     default: m.GovernanceAndAuditView,
   }))
 );
+const WebsiteAdminOverviewModule = lazy(() => import('./components/modules/WebsiteAdminOverviewModule').then(m => ({ default: m.WebsiteAdminOverviewModule })));
 const FacilitiesAndUtilitiesModule = lazy(() => import('./components/modules/FacilitiesAndUtilitiesModule').then(m => ({ default: m.FacilitiesAndUtilitiesModule })));
 const ComplianceFacilitiesModule = lazy(() => import('./components/modules/ComplianceFacilitiesModule').then(m => ({ default: m.ComplianceFacilitiesModule })));
 const WhatsAppInboxView = lazy(() => import('./components/modules/WhatsAppInboxModule').then(m => ({ default: m.WhatsAppInboxView })));
@@ -893,7 +894,7 @@ function AuthenticatedApp() {
 
       // 4. WEBSITE MANAGEMENT (2 sub-tabs)
       case 'website_management:storefront_manager':
-        return <PbosOperationsHubModule mode="website_manager" userRole={role} />;
+        return <WebsiteAdminOverviewModule key={restaurantId} owner={role === 'owner'} />;
       case 'website_management:public_preview':
         return <PublicValayapattyCafePage embedded />;
 
