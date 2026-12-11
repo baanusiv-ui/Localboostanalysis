@@ -1,4 +1,6 @@
 import test from 'node:test';
+import crypto from 'node:crypto';
+import { probePosExportHandshake } from '../src/services/pos-export-handshake.ts';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -428,4 +430,33 @@ test('Connection diagnostics redact webhook verification query values', () => {
     assert.ok(!cleaned.includes(value));
     assert.ok(cleaned.includes('status=ok'));
   }
+});
+
+
+test('POS handshake requires approved HTTPS origin, signed tenant identity, and truthful response', async () => {
+  const origin = 'https://pos.example.test';
+  const secret = 'synthetic-handshake-secret-for-test';
+  const identity = {status:'ok',service:'paanagam-ai-pos',orgId:'paanagam-cafe',outletId:'valayapatty-namakkal',currency:'INR',timezone:'Asia/Kolkata',monetaryUnit:'integer_paise'};
+  let calls = 0;
+  const fetchImpl: typeof fetch = async (url, init) => {
+    calls++;
+    assert.equal(String(url), origin + '/api/v1/intelligence-export/handshake');
+    assert.equal(init?.method, 'GET');
+    assert.equal(init?.redirect, 'error');
+    const headers = new Headers(init?.headers);
+    const bodyHash = crypto.createHash('sha256').update('').digest('hex');
+    const canonical = [headers.get('x-timestamp'), headers.get('x-nonce'), headers.get('x-key-id'), headers.get('x-tenant-scope'), 'GET', '/api/v1/intelligence-export/handshake', bodyHash].join('.');
+    assert.equal(headers.get('x-signature'), crypto.createHmac('sha256', secret).update(canonical).digest('hex'));
+    assert.equal(headers.get('x-tenant-scope'), 'paanagam-cafe:valayapatty-namakkal');
+    return Response.json(identity);
+  };
+  const params = {registeredUrl:origin,trustedUrl:origin,secret,fetchImpl};
+  assert.equal((await probePosExportHandshake({...params,registeredUrl:'https://other.example.test'})).status,'Configuration required');
+  assert.equal((await probePosExportHandshake({...params,secret:''})).status,'Configuration required');
+  assert.equal(calls,0);
+  assert.equal((await probePosExportHandshake(params)).status,'Verified connected');
+  assert.equal(calls,1);
+  assert.equal((await probePosExportHandshake({...params,fetchImpl:async()=>Response.json({status:'ok'})})).errorCode,'POS_IDENTITY_MISMATCH');
+  assert.equal((await probePosExportHandshake({...params,fetchImpl:async()=>new Response('',{status:401})})).status,'Permission required');
+  assert.equal((await probePosExportHandshake({...params,fetchImpl:async()=>new Response('',{status:503})})).status,'Error');
 });
