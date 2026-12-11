@@ -141,7 +141,9 @@ async function testConnection() {
     }
   }
 }
-testConnection();
+if (typeof window !== 'undefined') {
+  void testConnection();
+}
 
 // Ephemeral handoff-only references cleared immediately on sign-out or after use
 let ephemeralGoogleAccessToken: string | null = null;

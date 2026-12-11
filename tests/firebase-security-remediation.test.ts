@@ -11,6 +11,22 @@ import {
   parseAndValidateServiceAccountJson,
 } from '../src/lib/firebase-admin.ts';
 
+test('Firebase CLI targets the SDK project and named database while emulators stay on loopback', () => {
+  const read = (file: string) => JSON.parse(fs.readFileSync(path.resolve(process.cwd(), file), 'utf8'));
+  const client = resolveFirebaseClientConfig({});
+  assert.equal(read('.firebaserc').projects.default, client.sdkConfig.projectId);
+  assert.deepEqual(read('firebase.json').firestore, [
+    { database: client.firestoreDatabaseId, rules: 'firestore.rules' },
+  ]);
+  const local = read('firebase.emulator.json');
+  assert.equal(local.firestore.rules, 'firestore.rules');
+  assert.deepEqual(local.emulators.firestore, { host: '127.0.0.1', port: 8085 });
+  assert.deepEqual(local.emulators.auth, { host: '127.0.0.1', port: 9099 });
+  const namedEmulator = read('firebase.named-emulator.json');
+  assert.deepEqual(namedEmulator.firestore, read('firebase.json').firestore);
+  assert.deepEqual(namedEmulator.emulators.firestore, { host: '127.0.0.1', port: 8186 });
+});
+
 test('Firebase client config passes only required public SDK fields and supports VITE_FIREBASE_* overrides', () => {
   const defaultResolved = resolveFirebaseClientConfig({});
   assert.equal(defaultResolved.sdkConfig.projectId, 'gen-lang-client-0958063085');
@@ -100,7 +116,7 @@ test('Historical Gitleaks test remediation: active Firebase API key is absent fr
 });
 
 test('Firestore security rules enforce verified email on credentials/integrations list, org ownership on restaurant creation, and zero public allow-all rules', () => {
-  const rules = fs.readFileSync(path.resolve(process.cwd(), 'firestore.rules'), 'utf8');
+  const rules = fs.readFileSync(path.resolve(process.cwd(), 'firestore.rules'), 'utf8').replace(/\r\n/g, '\n');
 
   // Zero public read/write rules
   assert.ok(!/allow\s+(?:read|write|get|list|create|update|delete)\s*:\s*if\s+true\b/.test(rules));
