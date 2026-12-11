@@ -3,7 +3,6 @@ import http from 'node:http';
 import test from 'node:test';
 import express from 'express';
 import {
-  analyzeAndRouteIncomingWhatsappMessage,
   buildDefaultRemoteConnection,
   createHandshakeProof,
   discoverAndValidateDeploymentUri,
@@ -55,6 +54,8 @@ test('1. Retains independent Firebase backend and excludes standalone WhatsApp C
     false
   );
   assert.equal(REMOTE_PARTICIPATING_IDS.length, 4);
+  assert.equal(PARTICIPATING_APPLICATIONS['paanagam-ai-pos'].whatsappRoutingMode,'independent_direct');
+  assert.equal(PARTICIPATING_APPLICATIONS['paanagam-intelligence'].whatsappRoutingMode,'independent_direct');
 
   // Rejects service account private keys pasted into public web config
   const badPrivateKey = parseAndValidateFirebaseWebConfigJson({
@@ -163,7 +164,7 @@ test('2. Authenticates remote project identity, rejects public Firebase API keys
 // ============================================================================
 // 3. Live Isolated HTTP Test: Handshake, 405 Write Block, Gateway & Unauthorized Reject
 // ============================================================================
-test('3. Isolated Express HTTP federation endpoints enforce auth, 405 read-only dataset protection, and exclusive WhatsApp receipt gateway', async () => {
+test('3. Isolated Express HTTP federation endpoints enforce auth, 405 read-only dataset protection, and retired WhatsApp receipt gateway', async () => {
   const prevNodeEnv = process.env.NODE_ENV;
   const prevSecret = process.env.PAANAGAM_FEDERATION_SECRET;
   process.env.NODE_ENV = 'test';
@@ -200,7 +201,7 @@ test('3. Isolated Express HTTP federation endpoints enforce auth, 405 read-only 
         sourceFirestoreDatabaseId: 'pos-prod-db',
         sourceDeploymentUri: 'https://paanagam-pos.example.run.app',
         apiContractVersion: ECOSYSTEM_CONTRACT_VERSION,
-        requestedScopes: ['gateway:whatsapp.receipt_request'],
+        requestedScopes: ['dataset:pos_sales_summaries:read'],
       },
       TEST_SECRET
     );
@@ -221,7 +222,7 @@ test('3. Isolated Express HTTP federation endpoints enforce auth, 405 read-only 
         issuer: 'paanagam-ai-pos',
         audience: SELF_LOGICAL_PROJECT_ID,
         subject: 'pos-receipt-submitter',
-        scopes: ['gateway:whatsapp.receipt_request'],
+        scopes: ['events:submit'],
         firebaseProjectId: 'paanagam-ai-pos-db-project',
       },
       TEST_SECRET
@@ -241,11 +242,10 @@ test('3. Isolated Express HTTP federation endpoints enforce auth, 405 read-only 
         payload: { orderNumber: 'POS-9001', totalInr: 240, customerPhoneMasked: '+91-******7171' },
       }),
     });
-    assert.equal(receiptResp.status, 202);
+    assert.equal(receiptResp.status, 410);
     const receiptBody = (await receiptResp.json()) as Record<string, any>;
-    assert.equal(receiptBody.accepted, true);
-    assert.equal(receiptBody.gatewayResult.mode, 'dry_run_safe');
-    assert.equal(receiptBody.gatewayResult.gatewayChannel, 'whatsapp_cloud_api');
+    assert.equal(receiptBody.accepted, false);
+    assert.match(receiptBody.error, /retired/i);
 
     // 3e. Duplicate submission with same idempotencyKey returns duplicate: true without double-processing
     const dupResp = await fetch(`${baseUrl}/api/v1/ecosystem/events`, {
@@ -263,9 +263,9 @@ test('3. Isolated Express HTTP federation endpoints enforce auth, 405 read-only 
         payload: { orderNumber: 'POS-9001' },
       }),
     });
-    assert.equal(dupResp.status, 200);
+    assert.equal(dupResp.status, 410);
     const dupBody = (await dupResp.json()) as Record<string, any>;
-    assert.equal(dupBody.duplicate, true);
+    assert.equal(dupBody.accepted, false);
 
     // 3f. Discovery endpoint returns current URI & independent Firebase identity
     const discResp = await fetch(`${baseUrl}/api/v1/ecosystem/discovery`);
@@ -503,13 +503,13 @@ test('6. Blocks private/metadata/unverified deployment URLs and verifies safe ho
 // ============================================================================
 // 7. Offline Durable Event Recovery, Loop Prevention & Gateway Routing
 // ============================================================================
-test('7. Offline events retain safely and recover on reconnect; loops prevented; WhatsApp intents route accurately', async () => {
+test('7. Non-WhatsApp events recover on reconnect; loops prevented; central WhatsApp events quarantined', async () => {
   // Event loop protection rejects events already containing paanagam-intelligence in hopChain
   const loopCheck = validateIncomingEcosystemEvent({
     event: {
       eventId: 'evt_loop_1',
       idempotencyKey: 'idem_loop_1',
-      eventType: 'whatsapp.receipt_request',
+      eventType: 'recipe.image_approved',
       sourceProjectId: 'paanagam-ai-pos',
       destinationProjectId: SELF_LOGICAL_PROJECT_ID,
       hopChain: ['paanagam-ai-pos', SELF_LOGICAL_PROJECT_ID],
@@ -534,7 +534,7 @@ test('7. Offline events retain safely and recover on reconnect; loops prevented;
     recordType: 'outbox_event',
     eventId: 'evt_1',
     idempotencyKey: 'idem_evt_1',
-    eventType: 'whatsapp.incoming_routed_intent',
+    eventType: 'recipe.image_approved',
     sourceProjectId: SELF_LOGICAL_PROJECT_ID,
     destinationProjectId: 'paanagam-ai-pos',
     hopChain: [SELF_LOGICAL_PROJECT_ID],
@@ -571,18 +571,19 @@ test('7. Offline events retain safely and recover on reconnect; loops prevented;
   assert.equal(onlinePass.delivered.length, 1);
   assert.equal(onlinePass.delivered[0].status, 'acknowledged');
 
-  // Incoming WhatsApp intent routing (deterministic offline-safe mode; zero WhatsApp CRM)
-  const billRoute = await analyzeAndRouteIncomingWhatsappMessage({
-    messageText: 'Please resend my UPI bill receipt for order #44',
-    disableLiveGeminiForTests: true,
+  // Legacy WhatsApp outbox traffic is dead-lettered without a network attempt.
+  let attempts = 0;
+  const retired = await drainPendingOutboxEvents({
+    events: [{...pendingEvent,eventType:'whatsapp.incoming_routed_intent'}],
+    connections: [posConn],
+    fetchImpl: async () => { attempts++; throw Error('must not dispatch'); },
+    secretOverride: TEST_SECRET,
   });
-  assert.equal(billRoute.targetProjectId, 'paanagam-ai-pos');
-
-  const allergenRoute = await analyzeAndRouteIncomingWhatsappMessage({
-    messageText: 'Does the jaggery paanagam recipe have milk allergens?',
-    disableLiveGeminiForTests: true,
-  });
-  assert.equal(allergenRoute.targetProjectId, 'paanagam-sop');
+  assert.equal(attempts,0);
+  assert.equal(retired.deadLettered.length,1);
+  assert.equal(retired.deadLettered[0].status,'failed_dlq');
+  assert.equal(retired.deadLettered[0].nextRetryAt,null);
+  assert.equal(retired.delivered.length,0);
 
   // Handshake client verifies remote response
   const hsOk = await executeDistributedHandshake({
@@ -620,7 +621,7 @@ test('7. Offline events retain safely and recover on reconnect; loops prevented;
           destinationProjectId: SELF_LOGICAL_PROJECT_ID,
         },
       }),
-    /Only paanagam-ai-pos/i
+    /retired/i
   );
 });
 
