@@ -548,3 +548,21 @@ export const MOBILE_TAB_LABELS: Partial<Record<NavSectionId, string>> = {
 export function resolveDefaultWorkspaceForRole(role: PbosRole | string | undefined): PbosWorkspaceId {
   return role === 'owner' ? 'intelligence' : 'pos';
 }
+
+/** Presentational groups; only tabs already visible to the current role can be displayed. */
+export const SUBTAB_GROUPS: Partial<Record<NavSectionId, ReadonlyArray<{ label: string; ids: readonly string[] }>>> = {
+  business_intelligence: [
+    { label: 'Business analytics', ids: ['data_intelligence', 'new_menu_lab'] },
+    { label: 'Facilities monitoring', ids: ['cctv_vision', 'workforce_intelligence', 'energy_management'] },
+  ],
+  reports_alerts: [
+    { label: 'Intelligence', ids: ['priority_alerts', 'scheduled_reports'] },
+    { label: 'Facilities and compliance', ids: ['equipment_maintenance', 'compliance_licences', 'compliance_audit', 'housekeeping'] },
+  ],
+  settings: [
+    { label: 'Business', ids: ['business_profile'] },
+    { label: 'Connections', ids: ['meta_connections', 'google_services', 'whatsapp_setup'] },
+    { label: 'Team and AI', ids: ['users_and_permissions', 'ai_preferences'] },
+    { label: 'Security and data', ids: ['firebase_and_security', 'backup_and_restore', 'audit_logs', 'firebase_migration'] },
+  ],
+};
