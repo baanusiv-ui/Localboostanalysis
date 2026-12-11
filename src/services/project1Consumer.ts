@@ -212,6 +212,8 @@ Analyze the supplied data above. Return strictly valid JSON adhering to the spec
       responseMimeType: 'application/json',
       responseSchema: responseSchema as any,
     },
+  }).catch(() => {
+    throw new Error('Project 1 AI API enrichment request failed.');
   });
 
   const rawText = String(response.text || '').trim();
@@ -221,7 +223,7 @@ Analyze the supplied data above. Return strictly valid JSON adhering to the spec
   try {
     parsed = JSON.parse(cleaned);
   } catch (parseErr: any) {
-    throw new Error(`Failed to parse Project 1 AI enrichment JSON response: ${parseErr?.message || parseErr}\nRaw text: ${rawText}`);
+    throw new Error('Failed to parse Project 1 AI enrichment JSON response.');
   }
 
   // Ensure every incoming item's id and title are strictly preserved/mapped back
