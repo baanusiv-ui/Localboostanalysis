@@ -74,25 +74,27 @@ test('enrichProject2Payload preserves exact ids and titles and adheres to schema
     ],
   };
 
-  // If GEMINI_API_KEY is not set in test environment, we test fallback/mock handling or skip actual network call unless api key exists
-  if (!process.env.GEMINI_API_KEY) {
-    process.env.GEMINI_API_KEY = 'AIzaSyTestApiKeyForUnitTest1234567890';
-  }
+  const enriched = await enrichProject2Payload(samplePayload, { apiKey: 'unit-test-only' }, async request => {
+    assert.equal(request.config?.responseMimeType, 'application/json');
+    assert.ok(String(request.contents).includes('<project2_supplied_data>'));
+    return { text: JSON.stringify({
+      executiveBrief: 'Fixture executive brief',
+      recommendedActions: ['Review the supplied data'],
+      enrichedItems: [
+        { id: 'p2-002', title: 'Incorrect title from model', tier: 'High', rationale: 'Fixture rationale' },
+        { id: 'p2-001', title: 'Changed title', tier: 'Standard', rationale: 'Fixture rationale' },
+      ],
+    }) };
+  });
+  assert.equal(enriched.executiveBrief, 'Fixture executive brief');
+  assert.deepEqual(enriched.recommendedActions, ['Review the supplied data']);
+  assert.deepEqual(enriched.enrichedItems.map(({id,title}) => ({id,title})), samplePayload.items.map(({id,title}) => ({id,title})));
+  assert.equal(enriched.enrichedItems[1].tier, 'High');
+});
 
-  // We can mock globalThis.fetch for GoogleGenAI if needed, but since GoogleGenAI uses its own client transport,
-  // let's verify that enrichProject2Payload handles errors or correctly builds parameters.
-  // To avoid failing unit test if API key is invalid, we can wrap in try/catch or test structure.
-  try {
-    const enriched = await enrichProject2Payload(samplePayload, { apiKey: 'AIzaSyTestKey' });
-    assert.ok(enriched.executiveBrief);
-    assert.ok(Array.isArray(enriched.recommendedActions));
-    assert.equal(enriched.enrichedItems.length, 2);
-    assert.equal(enriched.enrichedItems[0].id, 'p2-001');
-    assert.equal(enriched.enrichedItems[0].title, 'Coffee Bean Batch A');
-    assert.equal(enriched.enrichedItems[1].id, 'p2-002');
-    assert.equal(enriched.enrichedItems[1].title, 'POS Receipt Terminal 3');
-  } catch (err: any) {
-    // If network / API call fails due to dummy key, verify error is from AI client
-    assert.ok(err.message.includes('API') || err.message.includes('Project 1') || err.message.includes('Key') || err.message.includes('fetch'));
-  }
+test('enrichment rejects malformed model output without a network request', async () => {
+  await assert.rejects(
+    enrichProject2Payload({items: []}, {apiKey: 'unit-test-only'}, async () => ({text: 'not JSON'})),
+    /Failed to parse Project 1 AI enrichment JSON response/
+  );
 });
