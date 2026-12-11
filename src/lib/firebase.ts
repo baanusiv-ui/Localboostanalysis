@@ -17,25 +17,68 @@ export const SCOPES = [
   'https://www.googleapis.com/auth/business.manage',
 ];
 
-const app = initializeApp(firebaseConfig);
+const viteEnv =
+  (typeof import.meta !== 'undefined' && (import.meta as { env?: Record<string, string | undefined> }).env) ||
+  {};
+
+export interface ResolvedFirebaseClientConfig {
+  sdkConfig: {
+    apiKey: string;
+    authDomain: string;
+    projectId: string;
+    storageBucket: string;
+    messagingSenderId: string;
+    appId: string;
+  };
+  firestoreDatabaseId: string;
+}
+
+export function resolveFirebaseClientConfig(
+  env: Record<string, string | undefined> = viteEnv
+): ResolvedFirebaseClientConfig {
+  const pick = (envKey: string, fallback: string | undefined): string => {
+    const override = String(env[envKey] || '').trim();
+    return override || String(fallback || '').trim();
+  };
+
+  // Pass ONLY required public Firebase Web SDK fields (omit unused oAuthClientId, recaptchaSiteKey, measurementId)
+  return {
+    sdkConfig: {
+      apiKey: pick('VITE_FIREBASE_API_KEY', firebaseConfig.apiKey),
+      authDomain: pick('VITE_FIREBASE_AUTH_DOMAIN', firebaseConfig.authDomain),
+      projectId: pick('VITE_FIREBASE_PROJECT_ID', firebaseConfig.projectId),
+      storageBucket: pick('VITE_FIREBASE_STORAGE_BUCKET', firebaseConfig.storageBucket),
+      messagingSenderId: pick('VITE_FIREBASE_MESSAGING_SENDER_ID', firebaseConfig.messagingSenderId),
+      appId: pick('VITE_FIREBASE_APP_ID', firebaseConfig.appId),
+    },
+    firestoreDatabaseId: pick('VITE_FIREBASE_DATABASE_ID', firebaseConfig.firestoreDatabaseId) || '(default)',
+  };
+}
+
+const resolvedFirebaseConfig = resolveFirebaseClientConfig();
+const app = initializeApp(resolvedFirebaseConfig.sdkConfig);
 export const auth = getAuth(app);
 function createFirestoreInstance() {
   try {
     return initializeFirestore(
       app,
       { experimentalForceLongPolling: true },
-      firebaseConfig.firestoreDatabaseId
+      resolvedFirebaseConfig.firestoreDatabaseId
     );
   } catch {
-    return getFirestore(app, firebaseConfig.firestoreDatabaseId);
+    return getFirestore(app, resolvedFirebaseConfig.firestoreDatabaseId);
   }
 }
 export const firestoreDb = createFirestoreInstance();
 export const googleAuthProvider = new GoogleAuthProvider();
-googleAuthProvider.setCustomParameters({
-  login_hint: 'psivakumar1974@gmail.com',
+const googleAuthParams: Record<string, string> = {
   prompt: 'select_account',
-});
+};
+const configuredLoginHint = String(viteEnv.VITE_FIREBASE_LOGIN_HINT || '').trim();
+if (configuredLoginHint) {
+  googleAuthParams.login_hint = configuredLoginHint;
+}
+googleAuthProvider.setCustomParameters(googleAuthParams);
 
 export enum OperationType {
   CREATE = 'create',

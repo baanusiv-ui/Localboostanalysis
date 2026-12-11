@@ -1589,7 +1589,8 @@ service cloud.firestore {
     match /organisations/{orgId} {
       allow get: if isValidId(orgId) && isVerifiedUser() && existing().ownerUid == request.auth.uid;
       allow list: if isVerifiedUser() && resource.data.ownerUid == request.auth.uid;
-      allow create: if isValidId(orgId) && isVerifiedUser() && isValidOrganisation(incoming());
+      allow create: if isValidId(orgId) && isVerifiedUser() && isValidOrganisation(incoming())
+        && string(incoming().id) == orgId;
       allow update: if isValidId(orgId) && isVerifiedUser() && existing().ownerUid == request.auth.uid
         && isValidOrganisation(incoming())
         && incoming().id == existing().id
@@ -1665,7 +1666,9 @@ service cloud.firestore {
     match /restaurants/{restaurantId} {
       allow get: if isValidId(restaurantId) && isVerifiedUser() && (existing().ownerUid == request.auth.uid || (request.auth.token.pbos_org_id != null && existing().organisationId == request.auth.token.pbos_org_id));
       allow list: if isVerifiedUser() && (resource.data.ownerUid == request.auth.uid || (request.auth.token.pbos_org_id != null && resource.data.organisationId == request.auth.token.pbos_org_id));
-      allow create: if isValidId(restaurantId) && isVerifiedUser() && isValidRestaurant(incoming());
+      allow create: if isValidId(restaurantId) && isVerifiedUser() && isValidRestaurant(incoming())
+        && string(incoming().id) == restaurantId
+        && isOrgOwner(string(incoming().organisationId));
       allow update: if isValidId(restaurantId) && isVerifiedUser() && existing().ownerUid == request.auth.uid
         && isValidRestaurant(incoming())
         && incoming().id == existing().id
@@ -1681,7 +1684,7 @@ service cloud.firestore {
 
       match /credentials/{credentialId} {
         allow get: if isValidId(restaurantId) && isValidId(credentialId) && isAuthenticatedRestaurantOwner(restaurantId);
-        allow list: if isSignedIn() && resource.data.ownerUid == request.auth.uid;
+        allow list: if isVerifiedUser() && resource.data.ownerUid == request.auth.uid;
         allow create: if isValidId(restaurantId) && isValidId(credentialId) && isAuthenticatedRestaurantOwner(restaurantId)
           && isValidCredentialDoc(incoming());
         allow update: if isValidId(restaurantId) && isValidId(credentialId) && isAuthenticatedRestaurantOwner(restaurantId)
@@ -1718,7 +1721,7 @@ service cloud.firestore {
 
       match /integrations/{integrationId} {
         allow get: if isValidId(restaurantId) && isValidId(integrationId) && isAuthenticatedRestaurantOwner(restaurantId);
-        allow list: if isSignedIn() && resource.data.ownerUid == request.auth.uid;
+        allow list: if isVerifiedUser() && resource.data.ownerUid == request.auth.uid;
         allow create: if isValidId(restaurantId) && isValidId(integrationId) && isAuthenticatedRestaurantOwner(restaurantId) && isValidIntegration(incoming());
         allow update: if isValidId(restaurantId) && isValidId(integrationId) && isAuthenticatedRestaurantOwner(restaurantId) && isValidIntegration(incoming())
           && hasTenantImm() && incoming().provider == existing().provider
@@ -2428,7 +2431,8 @@ service cloud.firestore {
       match /syncConflicts/{docId} {
         allow get: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
         allow list: if isVerifiedUser() && resource.data.ownerUid == request.auth.uid;
-        allow create, update: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidStudioEntity(incoming());
+        allow create: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidStudioEntity(incoming());
+        allow update: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidStudioEntity(incoming()) && hasTenantImm();
         allow delete: if false;
       }
 
@@ -2534,7 +2538,11 @@ service cloud.firestore {
       match /{masterCol}/{docId} {
         allow get: if isMasterCol(masterCol) && isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
         allow list: if isMasterCol(masterCol) && isVerifiedUser() && resource.data.ownerUid == request.auth.uid;
-        allow create, update: if isMasterCol(masterCol) && isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidMasterSubdoc(masterCol, incoming());
+        allow create: if isMasterCol(masterCol) && isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidMasterSubdoc(masterCol, incoming());
+        allow update: if isMasterCol(masterCol) && isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidMasterSubdoc(masterCol, incoming())
+          && existing().ownerUid == request.auth.uid
+          && incoming().ownerUid == existing().ownerUid
+          && incoming().restaurantId == existing().restaurantId;
         allow delete: if (masterCol in ['backupManifests', 'publishingJobs', 'ecosystemRecords', 'customer_feedback_unified'] || isStudioEntityCol(masterCol)) && isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
       }
     }

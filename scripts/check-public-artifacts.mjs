@@ -11,6 +11,8 @@ const patterns = [
   ['stripe-live-secret', /\b(?:sk_live|rk_live)_[A-Za-z0-9]{20,}\b/],
   ['openai-or-openrouter-secret', /\bsk-(?:proj-|svcacct-|or-v1-)[A-Za-z0-9_-]{30,}\b/],
   ['credential-bearing-database-url', /(?:postgres(?:ql)?|mysql|mongodb(?:\+srv)?):\/\/[^\s"'<>:@/]+:[^\s"'<>@/]+@/i],
+  ['firebase-service-account-json', /"type"\s*:\s*"service_account"|"private_key_id"\s*:\s*"[0-9a-f]{32,}"/i],
+  ['firebase-admin-server-secret-ref', /\bFIREBASE_SERVICE_ACCOUNT_JSON\b/],
 ];
 const roots = process.argv.slice(2);
 if (!roots.length) throw new Error('Explicit public asset roots required.');

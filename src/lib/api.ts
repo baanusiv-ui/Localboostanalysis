@@ -4240,20 +4240,23 @@ export async function apiRequest<T>(
   const isProxyAuthRedirect = (response: Response): boolean =>
     Boolean(response.redirected && /\/__cookie_check\.html|\/_aistudio/i.test(response.url || ''));
 
-  const parseResponseBody = async (response: Response): Promise<{ data: any; nonJson: boolean }> => {
-    if (response.status === 204) return { data: {}, nonJson: false };
+  const parseResponseBody = async (
+    response: Response
+  ): Promise<{ data: any; nonJson: boolean; proxyWarmupIntercept: boolean }> => {
+    if (response.status === 204) return { data: {}, nonJson: false, proxyWarmupIntercept: false };
     const contentType = (response.headers.get('content-type') || '').toLowerCase();
     const text = await response.text().catch(() => '');
+    const proxyWarmupIntercept = /<title>\s*Starting Server\.\.\.\s*<\/title>/i.test(text);
     if (!text.trim()) {
-      return { data: {}, nonJson: contentType.includes('text/html') };
+      return { data: {}, nonJson: contentType.includes('text/html'), proxyWarmupIntercept: false };
     }
     if (contentType.includes('text/html') || /^\s*<!doctype\s+html|^\s*<html/i.test(text)) {
-      return { data: {}, nonJson: true };
+      return { data: {}, nonJson: true, proxyWarmupIntercept };
     }
     try {
-      return { data: JSON.parse(text), nonJson: false };
+      return { data: JSON.parse(text), nonJson: false, proxyWarmupIntercept: false };
     } catch {
-      return { data: {}, nonJson: true };
+      return { data: {}, nonJson: true, proxyWarmupIntercept };
     }
   };
 
@@ -4315,6 +4318,13 @@ export async function apiRequest<T>(
         'Preview session cookie expired or was blocked by the browser. Reload the page (or open in a new tab) to reconnect.',
         503,
         'PROXY_SESSION_EXPIRED'
+      );
+    }
+    if (parsed.proxyWarmupIntercept) {
+      throw new ApiRequestError(
+        'Backend session verification is temporarily unavailable (HTTP 503). Verify server-side Firebase Admin IAM permissions for this project and retry.',
+        503,
+        'PREVIEW_BACKEND_503'
       );
     }
     throw new ApiRequestError(

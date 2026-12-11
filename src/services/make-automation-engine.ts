@@ -2356,27 +2356,16 @@ export async function generateSocialPostWriterPackage(params: {
     throw new Error('AIROUTER_API_KEY / GEMINI_API_KEY is not configured on the server.');
   }
 
-  const ai = params.aiClientOverride
-    ? params.aiClientOverride
-    : useAIRouter
-      ? {
-          models: {
-            generateContent: async (args: any) => {
-              const res = await executeAIRouterJson<any>({
-                systemPrompt:
-                  'You are a bilingual Tamil/English South Indian café social media copywriter. Return ONLY valid JSON with keys: title, hook, alternativeHooks (array of 3 strings), captionOrBody, cta, hashtags (array of strings), imagePrompt, videoScript.',
-                userPrompt: typeof args?.contents === 'string' ? args.contents : JSON.stringify(args?.contents),
-                temperature: 0.5,
-                maxTokens: 1500,
-              });
-              return { text: res.rawText || JSON.stringify(res.parsed) };
-            },
-          },
-        }
-      : new GoogleGenAI({
-          apiKey,
-          httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
-        });
+  const candidateGeminiModels = Array.from(
+    new Set(
+      [
+        String(process.env.GEMINI_MODEL || '').trim(),
+        MAKE_GEMINI_MODEL,
+        String(process.env.GEMINI_DATA_ANALYST_FALLBACK_MODEL || 'gemini-3.1-flash-lite').trim(),
+        'gemini-2.5-flash',
+      ].filter(Boolean)
+    )
+  );
 
   const analyticsContextBlock = insightsUsed.hasObservedData
     ? `Observed Performance Insights (adapt tone, hooks, and CTAs from real past posts):
@@ -2411,44 +2400,99 @@ Social Media Post Writer Skill Requirements:
 6. "imagePrompt": Detailed photography/creative prompt (warm brass davara aesthetic, natural lighting, authentic South Indian café setting).
 7. "videoScript": Concise 15–30 second Reels/Shorts script with scene visual cues and voiceover line.`;
 
-  const response = await ai.models.generateContent({
-    model: MAKE_GEMINI_MODEL,
-    contents: prompt,
-    config: {
-      responseMimeType: 'application/json',
-      responseSchema: {
-        type: Type.OBJECT,
-        properties: {
-          title: { type: Type.STRING },
-          hook: { type: Type.STRING },
-          alternativeHooks: {
-            type: Type.ARRAY,
-            items: { type: Type.STRING },
-          },
-          captionOrBody: { type: Type.STRING },
-          cta: { type: Type.STRING },
-          hashtags: {
-            type: Type.ARRAY,
-            items: { type: Type.STRING },
-          },
-          imagePrompt: { type: Type.STRING },
-          videoScript: { type: Type.STRING },
+  const generationConfig = {
+    responseMimeType: 'application/json',
+    responseSchema: {
+      type: Type.OBJECT,
+      properties: {
+        title: { type: Type.STRING },
+        hook: { type: Type.STRING },
+        alternativeHooks: {
+          type: Type.ARRAY,
+          items: { type: Type.STRING },
         },
-        required: [
-          'title',
-          'hook',
-          'alternativeHooks',
-          'captionOrBody',
-          'cta',
-          'hashtags',
-          'imagePrompt',
-          'videoScript',
-        ],
+        captionOrBody: { type: Type.STRING },
+        cta: { type: Type.STRING },
+        hashtags: {
+          type: Type.ARRAY,
+          items: { type: Type.STRING },
+        },
+        imagePrompt: { type: Type.STRING },
+        videoScript: { type: Type.STRING },
       },
+      required: [
+        'title',
+        'hook',
+        'alternativeHooks',
+        'captionOrBody',
+        'cta',
+        'hashtags',
+        'imagePrompt',
+        'videoScript',
+      ],
     },
-  });
+  };
 
-  const parsed = JSON.parse(String(response.text || '{}').trim());
+  let response: { text?: string } | null = null;
+  let modelUsed = MAKE_GEMINI_MODEL;
+
+  if (params.aiClientOverride) {
+    response = await params.aiClientOverride.models.generateContent({
+      model: MAKE_GEMINI_MODEL,
+      contents: prompt,
+      config: generationConfig,
+    });
+  } else {
+    let lastGenerationError: unknown = null;
+    if (useAIRouter) {
+      try {
+        const res = await executeAIRouterJson<any>({
+          systemPrompt:
+            'You are a bilingual Tamil/English South Indian café social media copywriter. Return ONLY valid JSON with keys: title, hook, alternativeHooks (array of 3 strings), captionOrBody, cta, hashtags (array of strings), imagePrompt, videoScript.',
+          userPrompt: prompt,
+          temperature: 0.5,
+          maxTokens: 1500,
+        });
+        response = { text: res.rawText || JSON.stringify(res.parsed) };
+        modelUsed = 'airouter';
+      } catch (err) {
+        lastGenerationError = err;
+      }
+    }
+
+    if (!response && apiKey) {
+      const geminiClient = new GoogleGenAI({
+        apiKey,
+        httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
+      });
+      for (const candidateModel of candidateGeminiModels) {
+        try {
+          response = await geminiClient.models.generateContent({
+            model: candidateModel,
+            contents: prompt,
+            config: generationConfig,
+          });
+          modelUsed = candidateModel;
+          break;
+        } catch (err) {
+          lastGenerationError = err;
+        }
+      }
+    }
+
+    if (!response) {
+      throw lastGenerationError instanceof Error
+        ? lastGenerationError
+        : new Error('Unable to generate Make social post draft.');
+    }
+  }
+
+  const rawText = String(response.text || '{}')
+    .trim()
+    .replace(/^```(?:json)?\s*/i, '')
+    .replace(/\s*```$/i, '')
+    .trim();
+  const parsed = JSON.parse(rawText || '{}');
   const nowIso = new Date().toISOString();
   const id = `gc_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`;
 
@@ -2488,7 +2532,7 @@ Social Media Post Writer Skill Requirements:
     approvedByUid: null,
     approvedAt: null,
     rejectionReason: null,
-    generatedByModel: MAKE_GEMINI_MODEL,
+    generatedByModel: modelUsed,
     createdAt: nowIso,
     updatedAt: nowIso,
   };
@@ -2604,12 +2648,19 @@ export async function runDaily6AmIstContentCheck(params: {
   return { executed: true, istDate, item: result.item };
   } catch (error) {
     if (!params.forceManual) {
-      await adapter.runTransaction(async tx => {
-        const lease = await tx.get(C.idempotency, idemDocId);
-        if (lease?.leaseToken === leaseToken && lease?.status === 'running') {
-          tx.set(C.idempotency, idemDocId, { ...lease, status: 'failed', leaseUntil: 0, failedAt: new Date().toISOString() });
-        }
-      });
+      await adapter
+        .runTransaction(async tx => {
+          const lease = await tx.get(C.idempotency, idemDocId);
+          if (lease?.leaseToken === leaseToken && lease?.status === 'running') {
+            tx.set(C.idempotency, idemDocId, {
+              ...lease,
+              status: 'failed',
+              leaseUntil: 0,
+              failedAt: new Date().toISOString(),
+            });
+          }
+        })
+        .catch(() => undefined);
     }
     throw error;
   }
@@ -3952,6 +4003,17 @@ class MakeDaily6AmScheduler {
     const runTick = async () => {
       if (this.running) return;
       this.running = true;
+      const isIamUnavailableError = (err: any): boolean => {
+        const msg = String(err?.message || '').toLowerCase();
+        const code = String(err?.code || '').toLowerCase();
+        return (
+          code === '7' ||
+          code.includes('permission_denied') ||
+          msg.includes('permission_denied') ||
+          msg.includes('missing or insufficient permissions') ||
+          msg.includes('could not load the default credentials')
+        );
+      };
       try {
         const adapter = resolvePbosPersistenceAdapter();
         const configs = await adapter.queryDocs<MakeAutomationConfigRecord>(C.makeConfig);
@@ -3969,20 +4031,17 @@ class MakeDaily6AmScheduler {
               ...(outletId === DEFAULT_PBOS_OUTLET_ID ? { restaurantId: 1 } : {}),
               adapter,
             });
-          } catch {
-            console.error('[make-scheduler] Outlet content check failed; retry on next tick.');
+          } catch (outletErr: any) {
+            if (isIamUnavailableError(outletErr)) {
+              // Background Admin SDK writes require Firestore write IAM; skip quietly until configured.
+              break;
+            }
+            // Avoid logging credentials or provider response bodies.
+            console.warn('[make-scheduler] Outlet content check deferred; retry on next tick.');
           }
         }
       } catch (err: any) {
-        const msg = String(err?.message || '').toLowerCase();
-        const code = String(err?.code || '').toLowerCase();
-        const isIamUnavailable =
-          code === '7' ||
-          code.includes('permission_denied') ||
-          msg.includes('permission_denied') ||
-          msg.includes('missing or insufficient permissions') ||
-          msg.includes('could not load the default credentials');
-        if (isIamUnavailable) {
+        if (isIamUnavailableError(err)) {
           // Background Admin SDK queries require Firestore IAM; skip quietly until configured.
           return;
         }
