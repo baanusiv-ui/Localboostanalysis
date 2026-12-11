@@ -53,33 +53,22 @@ export default defineConfig(() => {
           ],
         },
         workbox: {
+          skipWaiting: true,
+          clientsClaim: true,
+          cleanupOutdatedCaches: true,
           maximumFileSizeToCacheInBytes: 6 * 1024 * 1024,
           globPatterns: ['**/*.{js,css,html,ico,png,svg,woff2}'],
+          globIgnores: ['**/assets/aistudio/**', '**/*.map'],
           navigateFallbackDenylist: [
             /^\/api\//,
+            /^\/assets\//,
+            /^\/auth\//,
+            /^\/__cookie_check\.html/,
+            /^\/_aistudio/,
+            /^\/webhook(?:\/|$)/,
             /^\/valayapatty-cafe(?:\/|$)/,
             /^\/robots\.txt$/,
             /^\/sitemap\.xml$/,
-          ],
-          runtimeCaching: [
-            {
-              urlPattern: ({url}) =>
-                url.pathname.startsWith('/api/v1/') &&
-                !url.pathname.includes('/backups') &&
-                !url.pathname.includes('/auth'),
-              handler: 'NetworkFirst',
-              options: {
-                cacheName: 'paanagam-api-cache',
-                networkTimeoutSeconds: 8,
-                expiration: {
-                  maxEntries: 60,
-                  maxAgeSeconds: 60 * 15,
-                },
-                cacheableResponse: {
-                  statuses: [0, 200],
-                },
-              },
-            },
           ],
         },
         devOptions: {
@@ -134,9 +123,34 @@ export default defineConfig(() => {
       },
     ],
     resolve: {
+      dedupe: ['react', 'react-dom'],
       alias: {
         '@': path.resolve(__dirname, '.'),
       },
+    },
+    optimizeDeps: {
+      holdUntilCrawlEnd: true,
+      entries: [
+        'index.html',
+        'src/main.tsx',
+        'src/App.tsx',
+        'src/components/**/*.{ts,tsx}',
+      ],
+      include: [
+        'react',
+        'react/jsx-runtime',
+        'react/jsx-dev-runtime',
+        'react-dom',
+        'react-dom/client',
+        'lucide-react',
+        'recharts',
+        'd3',
+        'jspdf',
+        'qrcode',
+        'firebase/app',
+        'firebase/auth',
+        'firebase/firestore',
+      ],
     },
     server: {
       allowedHosts: true as const,

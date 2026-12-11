@@ -489,25 +489,23 @@ test('4. Firebase consolidation migration engine backs up, migrates idempotently
   }
 });
 
-test('5. PBOS 14-section navigation, Warm Ivory / Dark Walnut palette, and public storefront route are wired', () => {
-  assert.equal(NAV_SECTIONS.length, 14);
+test('5. PBOS 12-section Intelligence & Growth navigation, Warm Ivory / Dark Walnut palette, and public storefront route are wired', () => {
+  assert.equal(NAV_SECTIONS.length, 12);
   assert.deepEqual(
     NAV_SECTIONS.map((s) => s.label),
     [
       'Executive Dashboard',
-      'Billing',
-      'Orders',
-      'Inventory and Purchases',
-      'Finance',
-      'Recipes and SOP',
-      'Staff and Operations',
+      'Business Intelligence',
+      'Sales Intelligence',
       'Website Management',
-      'Customers and Loyalty',
-      'Marketing',
-      'WhatsApp and Communications',
-      'Digital Growth',
-      'Automations',
-      'Settings',
+      'Customers & Loyalty',
+      'Marketing Intelligence',
+      'Competitor Intelligence',
+      'AI Business Advisor',
+      'Digital Growth Intelligence',
+      'Automation Centre',
+      'Reports & Alerts',
+      'Settings & Connections',
     ]
   );
 

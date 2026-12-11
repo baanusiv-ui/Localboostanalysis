@@ -83,7 +83,7 @@ syncRouter.post(
       const platform: StandalonePlatform = body.platform === 'windows' ? 'windows' : 'android';
       const deviceName = String(
         body.deviceName ||
-          (platform === 'android' ? 'LocalBoost Android Tablet' : 'LocalBoost Windows Desktop PC')
+          (platform === 'android' ? 'Paanagam Android Tablet' : 'Paanagam Windows Desktop PC')
       ).trim();
       const osVersion = String(
         body.osVersion || (platform === 'android' ? 'Android 14 (API 34)' : 'Windows 11 Pro 23H2')

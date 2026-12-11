@@ -1,0 +1,37 @@
+name: PBOS integration conflict audit
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, pbos-certified-059e3e8]
+    paths: ['.github/workflows/pbos-conflict-audit.yml']
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Inspect pinned integration merge
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/conflict-report"
+          report="$RUNNER_TEMP/conflict-report"
+          git checkout --detach fac2fd497df6e1e181dc2ca513acc0a524082121
+          git -c user.name=PBOS-Audit -c user.email=audit@example.invalid merge --no-commit --no-ff 059e3e88c9f9bf0c6d2eefa22260afce4aca7e52 > "$report/merge.log" 2>&1 || true
+          git diff --name-only --diff-filter=U > "$report/conflicting-files.txt"
+          git ls-files -u > "$report/conflict-stages.txt"
+          git status --short > "$report/status.txt"
+          git diff --cc > "$report/conflicts.diff"
+          git diff --stat 059e3e88c9f9bf0c6d2eefa22260afce4aca7e52 fac2fd497df6e1e181dc2ca513acc0a524082121 > "$report/tree-differences.txt"
+          cat "$report/merge.log" "$report/conflicting-files.txt"
+          cat "$report/merge.log" "$report/conflicting-files.txt" >> "$GITHUB_STEP_SUMMARY"
+          if git rev-parse -q --verify MERGE_HEAD >/dev/null; then git merge --abort; fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pbos-conflict-report
+          path: ${{ runner.temp }}/conflict-report/
+          retention-days: 7

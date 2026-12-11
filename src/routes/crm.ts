@@ -2362,7 +2362,7 @@ crmRouter.patch(
             ownerUid: uid,
             authorName: existing.guestName,
             rating: existing.rating,
-            source: 'LocalBoost QR Feedback',
+            source: 'Paanagam QR Feedback',
             sourceReviewId: `crm_fb_${existing.id}`,
             locationName: null,
             comment: existing.comment,
@@ -2814,8 +2814,12 @@ crmRouter.post(
 
         if (campaign.channel === 'whatsapp' && waPhoneNumberId && waAccessToken && c.normalizedPhone) {
           const recipient = c.normalizedPhone.replace(/\D/g, '');
+          const waApiVersion =
+            /^v\d+\.\d+$/.test((process.env.WHATSAPP_GRAPH_API_VERSION || process.env.WHATSAPP_API_VERSION || '').trim())
+              ? (process.env.WHATSAPP_GRAPH_API_VERSION || process.env.WHATSAPP_API_VERSION || '').trim()
+              : 'v27.0';
           const sendRes = await fetch(
-            `https://graph.facebook.com/v21.0/${encodeURIComponent(waPhoneNumberId)}/messages`,
+            `https://graph.facebook.com/${waApiVersion}/${encodeURIComponent(waPhoneNumberId)}/messages`,
             {
               method: 'POST',
               headers: {
@@ -3157,7 +3161,7 @@ crmRouter.post(
         agentName: 'CRM Intelligence Agent',
         promptId: 'crm_customer_insights',
         taskType: 'business_intelligence',
-        systemPrompt: `You are the LocalBoost Restaurant CRM Intelligence Analyst.
+        systemPrompt: `You are the Paanagam Intelligence CRM Analyst.
 Analyse strictly anonymized aggregate customer metrics, loyalty stats, segment counts, and scrubbed feedback themes.
 Never invent metrics not present in the verified aggregate snapshot.
 All recommended outbound campaigns are drafts requiring explicit owner approval (approvalRequired: true) and consent verification.

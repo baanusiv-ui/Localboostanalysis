@@ -1,6 +1,7 @@
-// LocalBoost Native — PostgreSQL / Prisma Production Schema
-// Permanently scoped to: Launch Planner, Growth Goals, Growth Intelligence,
-// Growth Consultant (Tamil & English), and Read-Only POS Integrations.
+// LocalBoost Platform — PostgreSQL / Prisma Multi-Tenant Schema
+// Enforces strict organisation-level and restaurant-level tenant isolation across
+// identity, sessions, restaurant profiles, integrations, campaigns, content,
+// approval engine, audit logs, and read-only POS analytics.
 
 generator client {
   provider = "prisma-client-js"
@@ -11,531 +12,1025 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
-model Organisation {
-  id          Int          @id @default(autoincrement())
-  name        String       @db.VarChar(160)
-  ownerUid    String       @unique @db.VarChar(128)
-  ownerEmail  String       @db.VarChar(200)
-  plan        String       @default("native_pro") @db.VarChar(40)
-  createdAt   DateTime     @default(now())
-  restaurants Restaurant[]
-  auditLogs   AuditLog[]
+// =============================================================================
+// ENUMS
+// =============================================================================
+
+enum WorkspaceRole {
+  OWNER
+  MANAGER
+  OPERATOR
+  VIEWER
 }
 
-model Restaurant {
-  id                      Int                      @id @default(autoincrement())
-  organisationId          Int
-  ownerUid                String                   @db.VarChar(128)
-  name                    String                   @db.VarChar(160)
-  cuisineCategories       String[]
-  services                String[]
-  brandDescription        String                   @default("")
-  serviceArea             String                   @default("")
-  languages               String[]                 @default(["English", "Tamil"])
-  website                 String                   @default("")
-  createdAt               DateTime                 @default(now())
-  updatedAt               DateTime                 @updatedAt
+enum MembershipStatus {
+  ACTIVE
+  INVITED
+  SUSPENDED
+}
 
-  organisation            Organisation             @relation(fields: [organisationId], references: [id])
+enum PermissionEffect {
+  ALLOW
+  DENY
+}
+
+enum IntegrationProvider {
+  GOOGLE_BUSINESS
+  INSTAGRAM
+  FACEBOOK
+  WHATSAPP
+  POS
+  WEBSITE
+  MAKE
+}
+
+enum IntegrationStatus {
+  CONNECTED
+  DISCONNECTED
+  EXPIRED
+  ERROR
+}
+
+enum ApprovalStatus {
+  DRAFT
+  READY_FOR_REVIEW
+  PENDING
+  APPROVED
+  REJECTED
+  PUBLISHING
+  PUBLISHED
+}
+
+enum CampaignStatus {
+  PLANNED
+  ACTIVE
+  PAUSED
+  COMPLETED
+  ARCHIVED
+}
+
+// =============================================================================
+// IDENTITY, SESSIONS & MULTI-TENANT ORGANISATIONS
+// =============================================================================
+
+model User {
+  id            Int       @id @default(autoincrement())
+  uid           String    @unique @db.VarChar(128)
+  email         String    @unique @db.VarChar(254)
+  passwordHash  String?   @map("password_hash") @db.VarChar(512)
+  name          String    @default("Restaurant Owner") @db.VarChar(160)
+  emailVerified Boolean   @default(false) @map("email_verified")
+  isActive      Boolean   @default(true) @map("is_active")
+  lastLoginAt   DateTime? @map("last_login_at") @db.Timestamptz(6)
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt     DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  sessions               AuthSession[]
+  ownedOrganisations     Organisation[]                 @relation("OrganisationOwner")
+  memberships            OrganisationMember[]
+  invitedMembers         OrganisationMember[]           @relation("MemberInviter")
+  grantedPermissions     OrganisationMemberPermission[] @relation("PermissionGranter")
+  sentInvitations        OrganisationInvitation[]       @relation("InvitationSender")
+  acceptedInvitations    OrganisationInvitation[]       @relation("InvitationAcceptor")
+  approvedContentItems   ContentItem[]                  @relation("ContentItemApprover")
+  submittedApprovals     ApprovalRequest[]              @relation("ApprovalSubmitter")
+  decidedApprovals       ApprovalRequest[]              @relation("ApprovalDecider")
+  approvalEvents         ApprovalEvent[]
+  auditLogs              AuditLog[]                     @relation("AuditActor")
+
+  @@index([email, isActive])
+  @@map("users")
+}
+
+model AuthSession {
+  id                  String    @id @db.VarChar(64)
+  userId              Int       @map("user_id")
+  organisationId      Int?      @map("organisation_id")
+  familyId            String    @map("family_id") @db.VarChar(64)
+  refreshTokenHash    String    @unique @map("refresh_token_hash") @db.VarChar(128)
+  userAgent           String?   @map("user_agent") @db.VarChar(400)
+  ipAddress           String?   @map("ip_address") @db.VarChar(64)
+  expiresAt           DateTime  @map("expires_at") @db.Timestamptz(6)
+  revokedAt           DateTime? @map("revoked_at") @db.Timestamptz(6)
+  replacedBySessionId String?   @map("replaced_by_session_id") @db.VarChar(64)
+  createdAt           DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  user              User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  organisation      Organisation? @relation(fields: [organisationId], references: [id], onDelete: SetNull)
+  replacedBySession AuthSession?  @relation("SessionRotation", fields: [replacedBySessionId], references: [id], onDelete: SetNull)
+  replacesSessions  AuthSession[] @relation("SessionRotation")
+
+  @@index([userId, revokedAt, expiresAt])
+  @@index([familyId])
+  @@index([organisationId])
+  @@map("auth_sessions")
+}
+
+model Organisation {
+  id          Int      @id @default(autoincrement())
+  slug        String   @unique @db.VarChar(120)
+  name        String   @db.VarChar(160)
+  ownerUserId Int?     @map("owner_user_id")
+  ownerUid    String   @map("owner_uid") @db.VarChar(128)
+  ownerEmail  String   @map("owner_email") @db.VarChar(254)
+  plan        String   @default("growth_pro") @db.VarChar(40)
+  status      String   @default("active") @db.VarChar(32)
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  owner         User?                    @relation("OrganisationOwner", fields: [ownerUserId], references: [id], onDelete: SetNull)
+  members       OrganisationMember[]
+  invitations   OrganisationInvitation[]
+  sessions      AuthSession[]
+  restaurants   Restaurant[]
+  auditLogs     AuditLog[]
+
+  @@index([ownerUid])
+  @@index([ownerUserId])
+  @@map("organisations")
+}
+
+model OrganisationMember {
+  id                Int              @id @default(autoincrement())
+  organisationId    Int              @map("organisation_id")
+  userId            Int              @map("user_id")
+  userUid           String           @map("user_uid") @db.VarChar(128)
+  email             String           @db.VarChar(254)
+  displayName       String           @map("display_name") @db.VarChar(160)
+  role              WorkspaceRole    @default(OPERATOR)
+  status            MembershipStatus @default(ACTIVE)
+  assignedOutletIds String[]         @default([]) @map("assigned_outlet_ids")
+  invitedByUserId   Int?             @map("invited_by_user_id")
+  createdAt         DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime         @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  organisation        Organisation                   @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+  user                User                           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  invitedBy           User?                          @relation("MemberInviter", fields: [invitedByUserId], references: [id], onDelete: SetNull)
+  permissionOverrides OrganisationMemberPermission[]
+
+  @@unique([organisationId, id])
+  @@unique([organisationId, userId])
+  @@unique([organisationId, email])
+  @@index([userId, status])
+  @@index([organisationId, role, status])
+  @@map("organisation_members")
+}
+
+model OrganisationMemberPermission {
+  id              Int              @id @default(autoincrement())
+  organisationId  Int              @map("organisation_id")
+  memberId        Int              @map("member_id")
+  permission      String           @db.VarChar(80)
+  effect          PermissionEffect @default(ALLOW)
+  grantedByUserId Int?             @map("granted_by_user_id")
+  reason          String?          @db.VarChar(300)
+  createdAt       DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime         @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  member        OrganisationMember @relation(fields: [organisationId, memberId], references: [organisationId, id], onDelete: Cascade)
+  grantedByUser User?              @relation("PermissionGranter", fields: [grantedByUserId], references: [id], onDelete: SetNull)
+
+  @@unique([organisationId, memberId, permission])
+  @@index([organisationId, memberId])
+  @@map("organisation_member_permissions")
+}
+
+model OrganisationInvitation {
+  id                String        @id @db.VarChar(64)
+  organisationId    Int           @map("organisation_id")
+  email             String        @db.VarChar(254)
+  role              WorkspaceRole @default(OPERATOR)
+  tokenHash         String        @unique @map("token_hash") @db.VarChar(128)
+  assignedOutletIds String[]      @default([]) @map("assigned_outlet_ids")
+  invitedByUserId   Int?          @map("invited_by_user_id")
+  acceptedByUserId  Int?          @map("accepted_by_user_id")
+  expiresAt         DateTime      @map("expires_at") @db.Timestamptz(6)
+  acceptedAt        DateTime?     @map("accepted_at") @db.Timestamptz(6)
+  revokedAt         DateTime?     @map("revoked_at") @db.Timestamptz(6)
+  createdAt         DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  organisation Organisation @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+  invitedBy    User?        @relation("InvitationSender", fields: [invitedByUserId], references: [id], onDelete: SetNull)
+  acceptedBy   User?        @relation("InvitationAcceptor", fields: [acceptedByUserId], references: [id], onDelete: SetNull)
+
+  @@index([organisationId, email, expiresAt])
+  @@map("organisation_invitations")
+}
+
+// =============================================================================
+// RESTAURANT PROFILES (TENANT-BOUNDED TO ORGANISATION)
+// =============================================================================
+
+model Restaurant {
+  id                Int      @id @default(autoincrement())
+  organisationId    Int      @map("organisation_id")
+  ownerUid          String   @map("owner_uid") @db.VarChar(128)
+  slug              String   @db.VarChar(120)
+  name              String   @db.VarChar(160)
+  cuisineCategories String[] @default([]) @map("cuisine_categories")
+  services          String[] @default([])
+  brandDescription  String   @default("") @map("brand_description")
+  brandVoice        String   @default("Warm, authentic hospitality") @map("brand_voice") @db.VarChar(240)
+  targetCustomers   String   @default("") @map("target_customers") @db.VarChar(240)
+  serviceArea       String   @default("") @map("service_area") @db.VarChar(200)
+  languages         String[] @default(["English", "Tamil"])
+  brandColors       Json     @default("{\"primary\":\"#1E293B\",\"secondary\":\"#F8FAFC\",\"accent\":\"#1D4ED8\"}") @map("brand_colors")
+  website           String   @default("") @db.VarChar(300)
+  logoUrl           String   @default("") @map("logo_url") @db.VarChar(500)
+  coverImageUrl     String   @default("") @map("cover_image_url") @db.VarChar(500)
+  isActive          Boolean  @default(true) @map("is_active")
+  createdAt         DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  organisation            Organisation             @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+  locations               RestaurantLocation[]
   menuItems               MenuItem[]
   integrations            Integration[]
   credentials             EncryptedCredential[]
+  campaigns               Campaign[]
+  contentItems            ContentItem[]
+  assets                  Asset[]
+  approvalRequests        ApprovalRequest[]
+  approvalEvents          ApprovalEvent[]
+  externalActionApprovals ExternalActionApproval[]
   launchPlan              LaunchPlan?
   launchTasks             LaunchTask[]
   launchActivities        LaunchActivity[]
   launchBudgetItems       LaunchBudgetItem[]
   growthGoals             GrowthGoal[]
+  recommendations         Recommendation[]
+  competitors             CompetitorBenchmark[]
+  consultantThreads       ConsultantThread[]
+  consultantMessages      ConsultantMessage[]
   posSalesSummaries       PosSalesSummary[]
   posProductStats         PosProductStat[]
+  posSyncLogs             PosSyncLog[]
   posPaymentSummaries     PosPaymentSummary[]
   posRecipesBom           PosRecipeBom[]
   posPurchaseLots         PosPurchaseLot[]
   posStockMovements       PosStockMovement[]
   posOperatingExpenses    PosOperatingExpense[]
   intelligenceReports     IntelligenceReport[]
-  posSyncLogs             PosSyncLog[]
-  recommendations         Recommendation[]
-  competitors             CompetitorBenchmark[]
-  consultantThreads       ConsultantThread[]
-  consultantMessages      ConsultantMessage[]
-  externalActionApprovals ExternalActionApproval[]
+  auditLogs               AuditLog[]
 
+  // Composite unique key enables same-tenant composite FKs across all child tables
+  @@unique([organisationId, id])
+  @@unique([organisationId, slug])
   @@index([organisationId, ownerUid])
+  @@map("restaurants")
+}
+
+model RestaurantLocation {
+  id             Int      @id @default(autoincrement())
+  organisationId Int      @map("organisation_id")
+  restaurantId   Int      @map("restaurant_id")
+  ownerUid       String   @map("owner_uid") @db.VarChar(128)
+  name           String   @db.VarChar(160)
+  address        String   @db.VarChar(400)
+  city           String   @db.VarChar(120)
+  phone          String   @db.VarChar(40)
+  email          String   @default("") @db.VarChar(254)
+  openingHours   Json     @default("{}") @map("opening_hours")
+  isPrimary      Boolean  @default(false) @map("is_primary")
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  restaurant Restaurant @relation(fields: [organisationId, restaurantId], references: [organisationId, id], onDelete: Cascade)
+
+  @@index([organisationId, restaurantId])
+  @@map("restaurant_locations")
 }
 
 model MenuItem {
-  id           Int        @id @default(autoincrement())
-  restaurantId Int
-  ownerUid     String     @db.VarChar(128)
-  name         String     @db.VarChar(160)
-  tamilName    String     @default("") @db.VarChar(160)
-  category     String     @db.VarChar(100)
-  price        String     @db.VarChar(40)
-  description  String     @default("")
-  isSignature  Boolean    @default(false)
-  createdAt    DateTime   @default(now())
+  id             Int      @id @default(autoincrement())
+  organisationId Int      @map("organisation_id")
+  restaurantId   Int      @map("restaurant_id")
+  ownerUid       String   @map("owner_uid") @db.VarChar(128)
+  sku            String   @default("") @db.VarChar(80)
+  name           String   @db.VarChar(160)
+  tamilName      String   @default("") @map("tamil_name") @db.VarChar(160)
+  category       String   @db.VarChar(100)
+  price          String   @db.VarChar(40)
+  description    String   @default("")
+  isSignature    Boolean  @default(false) @map("is_signature")
+  isAvailable    Boolean  @default(true) @map("is_available")
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  restaurant   Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  restaurant    Restaurant     @relation(fields: [organisationId, restaurantId], references: [organisationId, id], onDelete: Cascade)
+  posRecipesBom PosRecipeBom[]
 
-  @@index([restaurantId])
+  @@unique([organisationId, restaurantId, id])
+  @@index([organisationId, restaurantId, category])
+  @@map("menu_items")
 }
 
+// =============================================================================
+// INTEGRATIONS & ENCRYPTED CREDENTIALS (SERVER-SIDE ONLY)
+// =============================================================================
+
 model Integration {
-  id                   Int        @id @default(autoincrement())
-  restaurantId         Int
-  ownerUid             String     @db.VarChar(128)
-  provider             String     @db.VarChar(60)
-  accountIdentity      String     @db.VarChar(240)
-  status               String     @db.VarChar(32) // connected | disconnected | error
-  readOnlyMode         Boolean    @default(true)
-  autoSyncEnabled      Boolean    @default(false)
-  lastSyncAt           DateTime?
-  lastTransmissionAt   DateTime?
-  metadata             Json       @default("{}")
-  updatedAt            DateTime   @updatedAt
+  id                 Int                 @id @default(autoincrement())
+  organisationId     Int                 @map("organisation_id")
+  restaurantId       Int                 @map("restaurant_id")
+  ownerUid           String              @map("owner_uid") @db.VarChar(128)
+  provider           IntegrationProvider
+  accountIdentity    String              @default("") @map("account_identity") @db.VarChar(240)
+  status             IntegrationStatus   @default(DISCONNECTED)
+  readOnlyMode       Boolean             @default(true) @map("read_only_mode")
+  autoSyncEnabled    Boolean             @default(false) @map("auto_sync_enabled")
+  permissions        String[]            @default([])
+  lastSyncAt         DateTime?           @map("last_sync_at") @db.Timestamptz(6)
+  lastTransmissionAt DateTime?           @map("last_transmission_at") @db.Timestamptz(6)
+  tokenExpiresAt     DateTime?           @map("token_expires_at") @db.Timestamptz(6)
+  metadata           Json                @default("{}")
+  createdAt          DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt          DateTime            @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  restaurant           Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  restaurant Restaurant @relation(fields: [organisationId, restaurantId], references: [organisationId, id], onDelete: Cascade)
 
-  @@unique([restaurantId, provider])
+  @@unique([organisationId, restaurantId, provider])
+  @@index([organisationId, status])
+  @@map("integrations")
 }
 
 model EncryptedCredential {
-  id               Int        @id @default(autoincrement())
-  restaurantId     Int
-  ownerUid         String     @db.VarChar(128)
-  provider         String     @db.VarChar(60)
-  encryptedPayload String
-  iv               String     @db.VarChar(64)
-  authTag          String     @db.VarChar(64)
-  tokenScope       String     @db.VarChar(120)
-  expiresAt        DateTime
-  updatedAt        DateTime   @updatedAt
+  id               Int                 @id @default(autoincrement())
+  organisationId   Int                 @map("organisation_id")
+  restaurantId     Int                 @map("restaurant_id")
+  ownerUid         String              @map("owner_uid") @db.VarChar(128)
+  provider         IntegrationProvider
+  encryptedPayload String              @map("encrypted_payload")
+  iv               String              @db.VarChar(64)
+  authTag          String              @map("auth_tag") @db.VarChar(64)
+  keyVersion       Int                 @default(1) @map("key_version")
+  tokenScope       String              @default("") @map("token_scope") @db.VarChar(240)
+  expiresAt        DateTime            @map("expires_at") @db.Timestamptz(6)
+  createdAt        DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime            @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  restaurant       Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  restaurant Restaurant @relation(fields: [organisationId, restaurantId], references: [organisationId, id], onDelete: Cascade)
 
-  @@unique([restaurantId, provider])
+  @@unique([organisationId, restaurantId, provider])
+  @@index([organisationId, expiresAt])
+  @@map("encrypted_credentials")
 }
 
-// Module 1: Launch Planner
-model LaunchPlan {
-  id                      Int        @id @default(autoincrement())
-  restaurantId            Int        @unique
-  ownerUid                String     @db.VarChar(128)
-  openingDate             String     @db.VarChar(40)
-  softLaunchDate          String     @db.VarChar(40)
-  grandOpeningDate        String     @db.VarChar(40)
-  totalBudget             Decimal    @db.Decimal(12, 2)
-  targetDailyCovers       Int        @default(0)
-  targetLaunchRevenue     Decimal    @db.Decimal(12, 2)
-  postLaunchActualRevenue Decimal?   @db.Decimal(12, 2)
-  postLaunchActualCovers  Int?
-  postLaunchAvgRating     Decimal?   @db.Decimal(3, 2)
-  postLaunchNotes         String     @default("")
-  createdAt               DateTime   @default(now())
-  updatedAt               DateTime   @updatedAt
+// =============================================================================
+// CAMPAIGNS, CONTENT STUDIO & APPROVAL ENGINE
+// =============================================================================
 
-  restaurant              Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+model Campaign {
+  id             Int            @id @default(autoincrement())
+  organisationId Int            @map("organisation_id")
+  restaurantId   Int            @map("restaurant_id")
+  ownerUid       String         @map("owner_uid") @db.VarChar(128)
+  title          String         @db.VarChar(240)
+  objective      String         @db.VarChar(240)
+  menuItem       String         @default("") @map("menu_item") @db.VarChar(160)
+  offerDetails   String         @default("") @map("offer_details")
+  targetAudience String         @default("Local families & foodies") @map("target_audience") @db.VarChar(240)
+  language       String         @default("bilingual") @db.VarChar(24)
+  tone           String         @default("Warm & Inviting") @db.VarChar(80)
+  platform       String         @default("Instagram") @db.VarChar(40)
+  campaignDate   String         @map("campaign_date") @db.VarChar(40)
+  status         CampaignStatus @default(PLANNED)
+  createdAt      DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime       @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  restaurant   Restaurant    @relation(fields: [organisationId, restaurantId], references: [organisationId, id], onDelete: Cascade)
+  contentItems ContentItem[]
+  assets       Asset[]
+
+  @@unique([organisationId, id])
+  @@unique([organisationId, restaurantId, id])
+  @@index([organisationId, restaurantId, status])
+  @@map("campaigns")
 }
 
-model LaunchTask {
-  id           Int        @id @default(autoincrement())
-  restaurantId Int
-  ownerUid     String     @db.VarChar(128)
-  title        String     @db.VarChar(240)
-  phase        String     @db.VarChar(32) // pre_launch | soft_launch | grand_opening | post_launch
-  category     String     @db.VarChar(100)
-  ownerName    String     @db.VarChar(120)
-  priority     String     @db.VarChar(16) // high | medium | low
-  status       String     @db.VarChar(24) // todo | in_progress | completed | blocked
-  dueDate      String     @db.VarChar(40)
-  reminderAt   String?    @db.VarChar(64)
-  isDailyTask  Boolean    @default(false)
-  notes        String     @default("")
-  sourceModule String     @default("launch_planner") @db.VarChar(80)
-  createdAt    DateTime   @default(now())
-  updatedAt    DateTime   @updatedAt
+model ContentItem {
+  id                    Int            @id @default(autoincrement())
+  organisationId        Int            @map("organisation_id")
+  restaurantId          Int            @map("restaurant_id")
+  campaignId            Int?           @map("campaign_id")
+  ownerUid              String         @map("owner_uid") @db.VarChar(128)
+  title                 String         @db.VarChar(240)
+  platform              String         @default("Instagram") @db.VarChar(40)
+  language              String         @default("bilingual") @db.VarChar(24)
+  caption               String         @default("")
+  body                  String         @default("")
+  hashtags              String[]       @default([])
+  cta                   String         @default("") @db.VarChar(240)
+  mediaUrl              String?        @map("media_url") @db.VarChar(500)
+  imageConcept          String         @default("") @map("image_concept")
+  imagePrompt           String         @default("") @map("image_prompt")
+  videoBrief            Json           @default("{}") @map("video_brief")
+  selectedAssetId       Int?           @map("selected_asset_id")
+  version               Int            @default(1)
+  approvalStatus        ApprovalStatus @default(DRAFT) @map("approval_status")
+  approvalInvalidated   Boolean        @default(false) @map("approval_invalidated")
+  approvedVersion       Int?           @map("approved_version")
+  approvedByUserId      Int?           @map("approved_by_user_id")
+  approvedByUid         String?        @map("approved_by_uid") @db.VarChar(128)
+  approvedByEmail       String?        @map("approved_by_email") @db.VarChar(254)
+  approvedAt            DateTime?      @map("approved_at") @db.Timestamptz(6)
+  rejectionReason       String?        @map("rejection_reason")
+  destinationAccount    String         @default("") @map("destination_account") @db.VarChar(200)
+  publishIdempotencyKey String?        @map("publish_idempotency_key") @db.VarChar(128)
+  publishedPostUrl      String?        @map("published_post_url") @db.VarChar(500)
+  publishResult         String?        @map("publish_result")
+  publishedAt           DateTime?      @map("published_at") @db.Timestamptz(6)
+  createdAt             DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt             DateTime       @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  restaurant   Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  restaurant       Restaurant        @relation(fields: [organisationId, restaurantId], references: [organisationId, id], onDelete: Cascade)
+  campaign         Campaign?         @relation(fields: [organisationId, restaurantId, campaignId], references: [organisationId, restaurantId, id], onDelete: Restrict)
+  selectedAsset    Asset?            @relation("SelectedContentAsset", fields: [organisationId, restaurantId, selectedAssetId], references: [organisationId, restaurantId, id], onDelete: Restrict)
+  approvedByUser   User?             @relation("ContentItemApprover", fields: [approvedByUserId], references: [id], onDelete: SetNull)
+  assets           Asset[]           @relation("ContentItemAssets")
+  approvalRequests ApprovalRequest[]
+  approvalEvents   ApprovalEvent[]
 
-  @@index([restaurantId, phase, status])
+  @@unique([organisationId, id])
+  @@unique([organisationId, restaurantId, id])
+  @@unique([organisationId, restaurantId, publishIdempotencyKey])
+  @@index([organisationId, restaurantId, approvalStatus])
+  @@map("content_items")
 }
 
-model LaunchActivity {
-  id                    Int        @id @default(autoincrement())
-  restaurantId          Int
-  ownerUid              String     @db.VarChar(128)
-  title                 String     @db.VarChar(240)
-  channel               String     @db.VarChar(100)
-  activityDate          String     @db.VarChar(40)
-  phase                 String     @db.VarChar(32)
-  status                String     @db.VarChar(24) // scheduled | in_progress | approved | completed
-  estimatedCost         Decimal    @db.Decimal(12, 2)
-  actualCost            Decimal    @default(0) @db.Decimal(12, 2)
-  notes                 String     @default("")
-  requiresOwnerApproval Boolean    @default(true)
-  ownerApprovedAt       DateTime?
-  createdAt             DateTime   @default(now())
-  updatedAt             DateTime   @updatedAt
+model Asset {
+  id               Int      @id @default(autoincrement())
+  organisationId   Int      @map("organisation_id")
+  restaurantId     Int      @map("restaurant_id")
+  campaignId       Int?     @map("campaign_id")
+  contentItemId    Int?     @map("content_item_id")
+  ownerUid         String   @map("owner_uid") @db.VarChar(128)
+  type             String   @default("image") @db.VarChar(32)
+  promptUsed       String   @map("prompt_used")
+  provider         String   @default("gemini") @db.VarChar(80)
+  dataUrl          String   @map("data_url")
+  acceptanceStatus String   @default("pending") @map("acceptance_status") @db.VarChar(32)
+  createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
 
-  restaurant            Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  restaurant           Restaurant    @relation(fields: [organisationId, restaurantId], references: [organisationId, id], onDelete: Cascade)
+  campaign             Campaign?     @relation(fields: [organisationId, restaurantId, campaignId], references: [organisationId, restaurantId, id], onDelete: Restrict)
+  contentItem          ContentItem?  @relation("ContentItemAssets", fields: [organisationId, restaurantId, contentItemId], references: [organisationId, restaurantId, id], onDelete: Restrict)
+  selectedByContentSet ContentItem[] @relation("SelectedContentAsset")
 
-  @@index([restaurantId, activityDate])
+  @@unique([organisationId, restaurantId, id])
+  @@index([organisationId, restaurantId, contentItemId])
+  @@map("assets")
 }
 
-model LaunchBudgetItem {
-  id            Int        @id @default(autoincrement())
-  restaurantId  Int
-  ownerUid      String     @db.VarChar(128)
-  category      String     @db.VarChar(100)
-  itemName      String     @db.VarChar(200)
-  plannedAmount Decimal    @db.Decimal(12, 2)
-  actualAmount  Decimal    @default(0) @db.Decimal(12, 2)
-  vendor        String     @default("") @db.VarChar(160)
-  paymentStatus String     @db.VarChar(24) // planned | committed | paid
-  dueDate       String     @default("") @db.VarChar(40)
-  createdAt     DateTime   @default(now())
-  updatedAt     DateTime   @updatedAt
+model ApprovalRequest {
+  id                   Int            @id @default(autoincrement())
+  organisationId       Int            @map("organisation_id")
+  restaurantId         Int            @map("restaurant_id")
+  contentItemId        Int?           @map("content_item_id")
+  entityType           String         @default("content_item") @map("entity_type") @db.VarChar(80)
+  entityId             String         @map("entity_id") @db.VarChar(128)
+  status               ApprovalStatus @default(DRAFT)
+  currentVersion       Int            @default(1) @map("current_version")
+  approvedVersion      Int?           @map("approved_version")
+  approvalInvalidated  Boolean        @default(false) @map("approval_invalidated")
+  materialSnapshotHash String         @default("") @map("material_snapshot_hash") @db.VarChar(128)
+  submittedByUserId    Int?           @map("submitted_by_user_id")
+  submittedByUid       String?        @map("submitted_by_uid") @db.VarChar(128)
+  decidedByUserId      Int?           @map("decided_by_user_id")
+  decidedByUid         String?        @map("decided_by_uid") @db.VarChar(128)
+  decidedByEmail       String?        @map("decided_by_email") @db.VarChar(254)
+  decidedAt            DateTime?      @map("decided_at") @db.Timestamptz(6)
+  rejectionReason      String?        @map("rejection_reason")
+  createdAt            DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt            DateTime       @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  restaurant    Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  restaurant      Restaurant      @relation(fields: [organisationId, restaurantId], references: [organisationId, id], onDelete: Cascade)
+  contentItem     ContentItem?    @relation(fields: [organisationId, restaurantId, contentItemId], references: [organisationId, restaurantId, id], onDelete: Restrict)
+  submittedByUser User?           @relation("ApprovalSubmitter", fields: [submittedByUserId], references: [id], onDelete: SetNull)
+  decidedByUser   User?           @relation("ApprovalDecider", fields: [decidedByUserId], references: [id], onDelete: SetNull)
+  events          ApprovalEvent[]
+
+  @@unique([organisationId, id])
+  @@unique([organisationId, restaurantId, id])
+  @@unique([organisationId, restaurantId, entityType, entityId])
+  @@index([organisationId, restaurantId, status])
+  @@map("approval_requests")
 }
 
-// Module 2: Growth Goals
-model GrowthGoal {
-  id               Int        @id @default(autoincrement())
-  restaurantId     Int
-  ownerUid         String     @db.VarChar(128)
-  metricType       String     @db.VarChar(60)
-  title            String     @db.VarChar(240)
-  horizon          String     @db.VarChar(20) // monthly | quarterly
-  periodLabel      String     @db.VarChar(40)
-  baselineValue    Decimal    @db.Decimal(12, 2)
-  targetValue      Decimal    @db.Decimal(12, 2)
-  currentValue     Decimal    @db.Decimal(12, 2)
-  unit             String     @db.VarChar(24)
-  deadline         String     @db.VarChar(40)
-  status           String     @db.VarChar(24) // on_track | at_risk | achieved | off_track
-  correctiveAction String     @default("")
-  notes            String     @default("")
-  createdAt        DateTime   @default(now())
-  updatedAt        DateTime   @updatedAt
+model ApprovalEvent {
+  id                Int             @id @default(autoincrement())
+  organisationId    Int             @map("organisation_id")
+  restaurantId      Int             @map("restaurant_id")
+  approvalRequestId Int?            @map("approval_request_id")
+  contentItemId     Int?            @map("content_item_id")
+  contentVersion    Int             @default(1) @map("content_version")
+  fromStatus        ApprovalStatus? @map("from_status")
+  toStatus          ApprovalStatus  @map("to_status")
+  action            String          @db.VarChar(80)
+  actorUserId       Int?            @map("actor_user_id")
+  actorUid          String          @map("actor_uid") @db.VarChar(128)
+  actorEmail        String          @default("") @map("actor_email") @db.VarChar(254)
+  actorRole         WorkspaceRole?  @map("actor_role")
+  reason            String?
+  metadata          Json            @default("{}")
+  createdAt         DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
 
-  restaurant       Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  restaurant      Restaurant       @relation(fields: [organisationId, restaurantId], references: [organisationId, id], onDelete: Cascade)
+  approvalRequest ApprovalRequest? @relation(fields: [organisationId, restaurantId, approvalRequestId], references: [organisationId, restaurantId, id], onDelete: Restrict)
+  contentItem     ContentItem?     @relation(fields: [organisationId, restaurantId, contentItemId], references: [organisationId, restaurantId, id], onDelete: Restrict)
+  actorUser       User?            @relation(fields: [actorUserId], references: [id], onDelete: SetNull)
 
-  @@index([restaurantId, horizon])
-}
-
-// Module 3: Growth Intelligence & Competitor Benchmarks
-model Recommendation {
-  id                  Int        @id @default(autoincrement())
-  restaurantId        Int
-  ownerUid            String     @db.VarChar(128)
-  priority            String     @default("P2") @db.VarChar(8)
-  weaknessFlag        Boolean    @default(false)
-  category            String     @db.VarChar(100)
-  opportunity         String
-  evidence            String
-  expectedBenefit     String
-  confidence          String     @db.VarChar(16)
-  recommendedAction   String
-  requiredOwnerAction String
-  status              String     @default("open") @db.VarChar(24)
-  createdAt           DateTime   @default(now())
-
-  restaurant          Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
-}
-
-model CompetitorBenchmark {
-  id               Int        @id @default(autoincrement())
-  restaurantId     Int
-  ownerUid         String     @db.VarChar(128)
-  name             String     @db.VarChar(160)
-  location         String     @db.VarChar(160)
-  category         String     @db.VarChar(120)
-  rating           String     @db.VarChar(24)
-  reviewCount      Int?
-  sentimentSummary String     @default("")
-  lastSnapshotAt   DateTime   @default(now())
-
-  restaurant       Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
-}
-
-// Module 4: Growth Consultant & Owner External Action Approval
-model ConsultantThread {
-  id           Int                 @id @default(autoincrement())
-  restaurantId Int
-  ownerUid     String              @db.VarChar(128)
-  title        String              @db.VarChar(240)
-  language     String              @default("bilingual") @db.VarChar(20)
-  focusArea    String              @db.VarChar(80)
-  messageCount Int                 @default(0)
-  createdAt    DateTime            @default(now())
-  updatedAt    DateTime            @updatedAt
-
-  restaurant   Restaurant          @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
-  messages     ConsultantMessage[]
-}
-
-model ConsultantMessage {
-  id                      Int              @id @default(autoincrement())
-  restaurantId            Int
-  threadId                Int
-  ownerUid                String           @db.VarChar(128)
-  role                    String           @db.VarChar(16) // user | assistant
-  language                String           @db.VarChar(20)
-  content                 String
-  suggestedTasks          Json             @default("[]")
-  proposedExternalActions Json             @default("[]")
-  providerUsed            String           @default("") @db.VarChar(80)
-  createdAt               DateTime         @default(now())
-
-  restaurant              Restaurant       @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
-  thread                  ConsultantThread @relation(fields: [threadId], references: [id], onDelete: Cascade)
-
-  @@index([threadId, createdAt])
+  @@index([organisationId, restaurantId, createdAt])
+  @@index([organisationId, approvalRequestId, createdAt])
+  @@map("approval_events")
 }
 
 model ExternalActionApproval {
-  id                Int        @id @default(autoincrement())
-  restaurantId      Int
-  ownerUid          String     @db.VarChar(128)
-  actionType        String     @db.VarChar(100)
-  targetSystem      String     @db.VarChar(100)
-  summary           String     @db.VarChar(500)
-  payloadPreview    String
-  status            String     @default("pending_owner_approval") @db.VarChar(32)
-  requestedByModule String     @db.VarChar(80)
-  approvedByEmail   String?    @db.VarChar(200)
-  decidedAt         DateTime?
-  executionNote     String?
-  createdAt         DateTime   @default(now())
-  updatedAt         DateTime   @updatedAt
+  id                Int            @id @default(autoincrement())
+  organisationId    Int            @map("organisation_id")
+  restaurantId      Int            @map("restaurant_id")
+  ownerUid          String         @map("owner_uid") @db.VarChar(128)
+  actionType        String         @map("action_type") @db.VarChar(100)
+  targetSystem      String         @map("target_system") @db.VarChar(100)
+  summary           String         @db.VarChar(500)
+  payloadPreview    String         @map("payload_preview")
+  status            ApprovalStatus @default(PENDING)
+  requestedByModule String         @map("requested_by_module") @db.VarChar(80)
+  approvedByEmail   String?        @map("approved_by_email") @db.VarChar(254)
+  decidedAt         DateTime?      @map("decided_at") @db.Timestamptz(6)
+  executionNote     String?        @map("execution_note")
+  createdAt         DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime       @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  restaurant        Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  restaurant Restaurant @relation(fields: [organisationId, restaurantId], references: [organisationId, id], onDelete: Cascade)
 
-  @@index([restaurantId, status])
+  @@index([organisationId, restaurantId, status])
+  @@map("external_action_approvals")
 }
 
-// Module 5: Read-Only POS Sales, Product Stats & Sync Logs
+// =============================================================================
+// LAUNCH PLANNER, GROWTH GOALS & INTELLIGENCE (TENANT-BOUNDED)
+// =============================================================================
+
+model LaunchPlan {
+  id                      Int      @id @default(autoincrement())
+  organisationId          Int      @map("organisation_id")
+  restaurantId            Int      @unique @map("restaurant_id")
+  ownerUid                String   @map("owner_uid") @db.VarChar(128)
+  openingDate             String   @map("opening_date") @db.VarChar(40)
+  softLaunchDate          String   @map("soft_launch_date") @db.VarChar(40)
+  grandOpeningDate        String   @map("grand_opening_date") @db.VarChar(40)
+  totalBudget             Decimal  @map("total_budget") @db.Decimal(12, 2)
+  targetDailyCovers       Int      @default(0) @map("target_daily_covers")
+  targetLaunchRevenue     Decimal  @map("target_launch_revenue") @db.Decimal(12, 2)
+  postLaunchActualRevenue Decimal? @map("post_launch_actual_revenue") @db.Decimal(12, 2)
+  postLaunchActualCovers  Int?     @map("post_launch_actual_covers")
+  postLaunchAvgRating     Decimal? @map("post_launch_avg_rating") @db.Decimal(3, 2)
+  postLaunchNotes         String   @default("") @map("post_launch_notes")
+  createdAt               DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt               DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  restaurant Restaurant @relation(fields: [organisationId, restaurantId], references: [organisationId, id], onDelete: Cascade)
+
+  @@unique([organisationId, restaurantId])
+  @@map("launch_plans")
+}
+
+model LaunchTask {
+  id             Int      @id @default(autoincrement())
+  organisationId Int      @map("organisation_id")
+  restaurantId   Int      @map("restaurant_id")
+  ownerUid       String   @map("owner_uid") @db.VarChar(128)
+  title          String   @db.VarChar(240)
+  phase          String   @db.VarChar(32)
+  category       String   @db.VarChar(100)
+  ownerName      String   @map("owner_name") @db.VarChar(120)
+  priority       String   @db.VarChar(16)
+  status         String   @db.VarChar(24)
+  dueDate        String   @map("due_date") @db.VarChar(40)
+  reminderAt     String?  @map("reminder_at") @db.VarChar(64)
+  isDailyTask    Boolean  @default(false) @map("is_daily_task")
+  notes          String   @default("")
+  sourceModule   String   @default("launch_planner") @map("source_module") @db.VarChar(80)
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  restaurant Restaurant @relation(fields: [organisationId, restaurantId], references: [organisationId, id], onDelete: Cascade)
+
+  @@index([organisationId, restaurantId, phase, status])
+  @@map("launch_tasks")
+}
+
+model LaunchActivity {
+  id                    Int       @id @default(autoincrement())
+  organisationId        Int       @map("organisation_id")
+  restaurantId          Int       @map("restaurant_id")
+  ownerUid              String    @map("owner_uid") @db.VarChar(128)
+  title                 String    @db.VarChar(240)
+  channel               String    @db.VarChar(100)
+  activityDate          String    @map("activity_date") @db.VarChar(40)
+  phase                 String    @db.VarChar(32)
+  status                String    @db.VarChar(24)
+  estimatedCost         Decimal   @map("estimated_cost") @db.Decimal(12, 2)
+  actualCost            Decimal   @default(0) @map("actual_cost") @db.Decimal(12, 2)
+  notes                 String    @default("")
+  requiresOwnerApproval Boolean   @default(true) @map("requires_owner_approval")
+  ownerApprovedAt       DateTime? @map("owner_approved_at") @db.Timestamptz(6)
+  createdAt             DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt             DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  restaurant Restaurant @relation(fields: [organisationId, restaurantId], references: [organisationId, id], onDelete: Cascade)
+
+  @@index([organisationId, restaurantId, activityDate])
+  @@map("launch_activities")
+}
+
+model LaunchBudgetItem {
+  id             Int      @id @default(autoincrement())
+  organisationId Int      @map("organisation_id")
+  restaurantId   Int      @map("restaurant_id")
+  ownerUid       String   @map("owner_uid") @db.VarChar(128)
+  category       String   @db.VarChar(100)
+  itemName       String   @map("item_name") @db.VarChar(200)
+  plannedAmount  Decimal  @map("planned_amount") @db.Decimal(12, 2)
+  actualAmount   Decimal  @default(0) @map("actual_amount") @db.Decimal(12, 2)
+  vendor         String   @default("") @db.VarChar(160)
+  paymentStatus  String   @map("payment_status") @db.VarChar(24)
+  dueDate        String   @default("") @map("due_date") @db.VarChar(40)
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  restaurant Restaurant @relation(fields: [organisationId, restaurantId], references: [organisationId, id], onDelete: Cascade)
+
+  @@index([organisationId, restaurantId])
+  @@map("launch_budget_items")
+}
+
+model GrowthGoal {
+  id               Int      @id @default(autoincrement())
+  organisationId   Int      @map("organisation_id")
+  restaurantId     Int      @map("restaurant_id")
+  ownerUid         String   @map("owner_uid") @db.VarChar(128)
+  metricType       String   @map("metric_type") @db.VarChar(60)
+  title            String   @db.VarChar(240)
+  horizon          String   @db.VarChar(20)
+  periodLabel      String   @map("period_label") @db.VarChar(40)
+  baselineValue    Decimal  @map("baseline_value") @db.Decimal(12, 2)
+  targetValue      Decimal  @map("target_value") @db.Decimal(12, 2)
+  currentValue     Decimal  @map("current_value") @db.Decimal(12, 2)
+  unit             String   @db.VarChar(24)
+  deadline         String   @db.VarChar(40)
+  status           String   @db.VarChar(24)
+  correctiveAction String   @default("") @map("corrective_action")
+  notes            String   @default("")
+  createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  restaurant Restaurant @relation(fields: [organisationId, restaurantId], references: [organisationId, id], onDelete: Cascade)
+
+  @@index([organisationId, restaurantId, horizon])
+  @@map("growth_goals")
+}
+
+model Recommendation {
+  id                  Int      @id @default(autoincrement())
+  organisationId      Int      @map("organisation_id")
+  restaurantId        Int      @map("restaurant_id")
+  ownerUid            String   @map("owner_uid") @db.VarChar(128)
+  priority            String   @default("P2") @db.VarChar(8)
+  weaknessFlag        Boolean  @default(false) @map("weakness_flag")
+  category            String   @db.VarChar(100)
+  opportunity         String
+  evidence            String
+  expectedBenefit     String   @map("expected_benefit")
+  confidence          String   @db.VarChar(16)
+  recommendedAction   String   @map("recommended_action")
+  requiredOwnerAction String   @map("required_owner_action")
+  status              String   @default("open") @db.VarChar(24)
+  createdAt           DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  restaurant Restaurant @relation(fields: [organisationId, restaurantId], references: [organisationId, id], onDelete: Cascade)
+
+  @@index([organisationId, restaurantId, status])
+  @@map("recommendations")
+}
+
+model CompetitorBenchmark {
+  id               Int      @id @default(autoincrement())
+  organisationId   Int      @map("organisation_id")
+  restaurantId     Int      @map("restaurant_id")
+  ownerUid         String   @map("owner_uid") @db.VarChar(128)
+  name             String   @db.VarChar(160)
+  location         String   @db.VarChar(160)
+  category         String   @db.VarChar(120)
+  rating           String   @db.VarChar(24)
+  reviewCount      Int?     @map("review_count")
+  sentimentSummary String   @default("") @map("sentiment_summary")
+  lastSnapshotAt   DateTime @default(now()) @map("last_snapshot_at") @db.Timestamptz(6)
+
+  restaurant Restaurant @relation(fields: [organisationId, restaurantId], references: [organisationId, id], onDelete: Cascade)
+
+  @@index([organisationId, restaurantId])
+  @@map("competitor_benchmarks")
+}
+
+model ConsultantThread {
+  id             Int      @id @default(autoincrement())
+  organisationId Int      @map("organisation_id")
+  restaurantId   Int      @map("restaurant_id")
+  ownerUid       String   @map("owner_uid") @db.VarChar(128)
+  title          String   @db.VarChar(240)
+  language       String   @default("bilingual") @db.VarChar(20)
+  focusArea      String   @map("focus_area") @db.VarChar(80)
+  messageCount   Int      @default(0) @map("message_count")
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  restaurant Restaurant          @relation(fields: [organisationId, restaurantId], references: [organisationId, id], onDelete: Cascade)
+  messages   ConsultantMessage[]
+
+  @@unique([organisationId, id])
+  @@unique([organisationId, restaurantId, id])
+  @@index([organisationId, restaurantId])
+  @@map("consultant_threads")
+}
+
+model ConsultantMessage {
+  id                      Int      @id @default(autoincrement())
+  organisationId          Int      @map("organisation_id")
+  restaurantId            Int      @map("restaurant_id")
+  threadId                Int      @map("thread_id")
+  ownerUid                String   @map("owner_uid") @db.VarChar(128)
+  role                    String   @db.VarChar(16)
+  language                String   @db.VarChar(20)
+  content                 String
+  suggestedTasks          Json     @default("[]") @map("suggested_tasks")
+  proposedExternalActions Json     @default("[]") @map("proposed_external_actions")
+  providerUsed            String   @default("") @map("provider_used") @db.VarChar(80)
+  createdAt               DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  restaurant Restaurant       @relation(fields: [organisationId, restaurantId], references: [organisationId, id], onDelete: Cascade)
+  thread     ConsultantThread @relation(fields: [organisationId, restaurantId, threadId], references: [organisationId, restaurantId, id], onDelete: Cascade)
+
+  @@index([organisationId, threadId, createdAt])
+  @@map("consultant_messages")
+}
+
+// =============================================================================
+// READ-ONLY POS ANALYTICS SNAPSHOTS & INTELLIGENCE REPORTS (TENANT-BOUNDED)
+// =============================================================================
+
 model PosSalesSummary {
-  id              Int        @id @default(autoincrement())
-  restaurantId    Int
-  ownerUid        String     @db.VarChar(128)
-  periodDate      String     @db.VarChar(40)
-  periodType      String     @db.VarChar(16) // daily | weekly | monthly
-  grossSales      Decimal    @db.Decimal(12, 2)
-  netSales        Decimal    @db.Decimal(12, 2)
-  taxAmount       Decimal    @default(0) @db.Decimal(12, 2)
-  discountAmount  Decimal    @default(0) @db.Decimal(12, 2)
-  orderCount      Int
-  avgOrderValue   Decimal    @db.Decimal(12, 2)
-  dineInOrders    Int?
-  takeawayOrders  Int?
-  uniqueCustomers Int?
-  repeatCustomers Int?
-  peakHour        String?    @db.VarChar(40)
-  hourlyOrders    Json       @default("{}")
-  dedupeKey       String     @db.VarChar(64)
-  sourceProvider  String     @db.VarChar(80)
-  syncedAt        DateTime   @default(now())
+  id              Int      @id @default(autoincrement())
+  organisationId  Int      @map("organisation_id")
+  restaurantId    Int      @map("restaurant_id")
+  ownerUid        String   @map("owner_uid") @db.VarChar(128)
+  periodDate      String   @map("period_date") @db.VarChar(40)
+  periodType      String   @map("period_type") @db.VarChar(16)
+  grossSales      Decimal  @map("gross_sales") @db.Decimal(12, 2)
+  netSales        Decimal  @map("net_sales") @db.Decimal(12, 2)
+  taxAmount       Decimal  @default(0) @map("tax_amount") @db.Decimal(12, 2)
+  discountAmount  Decimal  @default(0) @map("discount_amount") @db.Decimal(12, 2)
+  orderCount      Int      @map("order_count")
+  avgOrderValue   Decimal  @map("avg_order_value") @db.Decimal(12, 2)
+  dineInOrders    Int?     @map("dine_in_orders")
+  takeawayOrders  Int?     @map("takeaway_orders")
+  uniqueCustomers Int?     @map("unique_customers")
+  repeatCustomers Int?     @map("repeat_customers")
+  peakHour        String?  @map("peak_hour") @db.VarChar(40)
+  hourlyOrders    Json     @default("{}") @map("hourly_orders")
+  dedupeKey       String   @map("dedupe_key") @db.VarChar(64)
+  sourceProvider  String   @map("source_provider") @db.VarChar(80)
+  syncedAt        DateTime @default(now()) @map("synced_at") @db.Timestamptz(6)
 
-  restaurant      Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  restaurant Restaurant @relation(fields: [organisationId, restaurantId], references: [organisationId, id], onDelete: Cascade)
 
-  @@unique([restaurantId, dedupeKey])
-  @@index([restaurantId, periodDate])
+  @@unique([organisationId, restaurantId, dedupeKey])
+  @@index([organisationId, restaurantId, periodDate])
+  @@map("pos_sales_summaries")
 }
 
 model PosProductStat {
-  id           Int        @id @default(autoincrement())
-  restaurantId Int
-  ownerUid     String     @db.VarChar(128)
-  externalId   String     @db.VarChar(120)
-  itemName     String     @db.VarChar(160)
-  category     String     @db.VarChar(100)
-  unitsSold    Int
-  revenue      Decimal    @db.Decimal(12, 2)
-  avgUnitPrice Decimal    @db.Decimal(12, 2)
-  periodDate   String     @db.VarChar(40)
-  dedupeKey    String     @db.VarChar(64)
-  syncedAt     DateTime   @default(now())
+  id             Int      @id @default(autoincrement())
+  organisationId Int      @map("organisation_id")
+  restaurantId   Int      @map("restaurant_id")
+  ownerUid       String   @map("owner_uid") @db.VarChar(128)
+  externalId     String   @map("external_id") @db.VarChar(120)
+  itemName       String   @map("item_name") @db.VarChar(160)
+  category       String   @db.VarChar(100)
+  unitsSold      Int      @map("units_sold")
+  revenue        Decimal  @db.Decimal(12, 2)
+  avgUnitPrice   Decimal  @map("avg_unit_price") @db.Decimal(12, 2)
+  periodDate     String   @map("period_date") @db.VarChar(40)
+  dedupeKey      String   @map("dedupe_key") @db.VarChar(64)
+  syncedAt       DateTime @default(now()) @map("synced_at") @db.Timestamptz(6)
 
-  restaurant   Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  restaurant Restaurant @relation(fields: [organisationId, restaurantId], references: [organisationId, id], onDelete: Cascade)
 
-  @@unique([restaurantId, dedupeKey])
+  @@unique([organisationId, restaurantId, dedupeKey])
+  @@map("pos_product_stats")
 }
 
 model PosSyncLog {
-  id                Int        @id @default(autoincrement())
-  restaurantId      Int
-  ownerUid          String     @db.VarChar(128)
-  provider          String     @db.VarChar(80)
-  mode              String     @db.VarChar(40) // read_only_api | read_only_import | connection_probe
-  status            String     @db.VarChar(24)
-  httpStatus        Int?
-  latencyMs         Int        @default(0)
-  recordsFetched    Int        @default(0)
-  recordsImported   Int        @default(0)
-  duplicatesSkipped Int        @default(0)
-  errorMessage      String?
-  createdAt         DateTime   @default(now())
+  id                Int      @id @default(autoincrement())
+  organisationId    Int      @map("organisation_id")
+  restaurantId      Int      @map("restaurant_id")
+  ownerUid          String   @map("owner_uid") @db.VarChar(128)
+  provider          String   @db.VarChar(80)
+  mode              String   @db.VarChar(40)
+  status            String   @db.VarChar(24)
+  httpStatus        Int?     @map("http_status")
+  latencyMs         Int      @default(0) @map("latency_ms")
+  recordsFetched    Int      @default(0) @map("records_fetched")
+  recordsImported   Int      @default(0) @map("records_imported")
+  duplicatesSkipped Int      @default(0) @map("duplicates_skipped")
+  errorMessage      String?  @map("error_message")
+  createdAt         DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
 
-  restaurant        Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  restaurant Restaurant @relation(fields: [organisationId, restaurantId], references: [organisationId, id], onDelete: Cascade)
 
-  @@index([restaurantId, createdAt])
-}
-
-model AuditLog {
-  id             Int          @id @default(autoincrement())
-  organisationId Int
-  restaurantId   Int?
-  ownerUid       String       @db.VarChar(128)
-  actorUid       String       @db.VarChar(128)
-  action         String       @db.VarChar(120)
-  entityType     String       @db.VarChar(80)
-  entityId       String       @db.VarChar(128)
-  metadata       Json         @default("{}")
-  createdAt      DateTime     @default(now())
-
-  organisation   Organisation @relation(fields: [organisationId], references: [id], onDelete: Cascade)
-
-  @@index([organisationId, createdAt])
+  @@index([organisationId, restaurantId, createdAt])
+  @@map("pos_sync_logs")
 }
 
 model PosPaymentSummary {
-  id                    Int        @id @default(autoincrement())
-  restaurantId          Int
-  ownerUid              String     @db.VarChar(128)
-  periodDate            String     @db.VarChar(40)
-  branchName            String?    @db.VarChar(120)
-  cashCollected         Decimal    @db.Decimal(12, 2)
-  upiCollected          Decimal    @db.Decimal(12, 2)
-  cardCollected         Decimal    @db.Decimal(12, 2)
-  otherCollected        Decimal?   @db.Decimal(12, 2)
-  refundsCash           Decimal    @default(0) @db.Decimal(12, 2)
-  refundsUpi            Decimal    @default(0) @db.Decimal(12, 2)
-  refundsCard           Decimal?   @db.Decimal(12, 2)
-  cashDrawerExpected    Decimal?   @db.Decimal(12, 2)
-  cashDrawerActual      Decimal?   @db.Decimal(12, 2)
-  upiSettlementExpected Decimal?   @db.Decimal(12, 2)
-  upiSettlementActual   Decimal?   @db.Decimal(12, 2)
-  dedupeKey             String     @db.VarChar(160)
-  syncedAt              DateTime   @default(now())
+  id                    Int      @id @default(autoincrement())
+  organisationId        Int      @map("organisation_id")
+  restaurantId          Int      @map("restaurant_id")
+  ownerUid              String   @map("owner_uid") @db.VarChar(128)
+  periodDate            String   @map("period_date") @db.VarChar(40)
+  branchName            String?  @map("branch_name") @db.VarChar(120)
+  cashCollected         Decimal  @map("cash_collected") @db.Decimal(12, 2)
+  upiCollected          Decimal  @map("upi_collected") @db.Decimal(12, 2)
+  cardCollected         Decimal  @map("card_collected") @db.Decimal(12, 2)
+  otherCollected        Decimal? @map("other_collected") @db.Decimal(12, 2)
+  refundsCash           Decimal  @default(0) @map("refunds_cash") @db.Decimal(12, 2)
+  refundsUpi            Decimal  @default(0) @map("refunds_upi") @db.Decimal(12, 2)
+  refundsCard           Decimal? @map("refunds_card") @db.Decimal(12, 2)
+  cashDrawerExpected    Decimal? @map("cash_drawer_expected") @db.Decimal(12, 2)
+  cashDrawerActual      Decimal? @map("cash_drawer_actual") @db.Decimal(12, 2)
+  upiSettlementExpected Decimal? @map("upi_settlement_expected") @db.Decimal(12, 2)
+  upiSettlementActual   Decimal? @map("upi_settlement_actual") @db.Decimal(12, 2)
+  dedupeKey             String   @map("dedupe_key") @db.VarChar(160)
+  syncedAt              DateTime @default(now()) @map("synced_at") @db.Timestamptz(6)
 
-  restaurant            Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  restaurant Restaurant @relation(fields: [organisationId, restaurantId], references: [organisationId, id], onDelete: Cascade)
 
-  @@unique([restaurantId, dedupeKey])
-  @@index([restaurantId, periodDate])
+  @@unique([organisationId, restaurantId, dedupeKey])
+  @@index([organisationId, restaurantId, periodDate])
+  @@map("pos_payment_summaries")
 }
 
 model PosRecipeBom {
-  id                Int        @id @default(autoincrement())
-  restaurantId      Int
-  ownerUid          String     @db.VarChar(128)
-  externalRecipeId  String     @db.VarChar(120)
-  menuItemId        Int?
-  itemName          String     @db.VarChar(160)
-  isSubRecipe       Boolean    @default(false)
-  yieldPct          Decimal    @default(100) @db.Decimal(6, 2)
-  portionYieldCount Int?
-  ingredients       Json       @default("[]")
-  dedupeKey         String     @db.VarChar(160)
-  syncedAt          DateTime   @default(now())
+  id                Int      @id @default(autoincrement())
+  organisationId    Int      @map("organisation_id")
+  restaurantId      Int      @map("restaurant_id")
+  ownerUid          String   @map("owner_uid") @db.VarChar(128)
+  externalRecipeId  String   @map("external_recipe_id") @db.VarChar(120)
+  menuItemId        Int?     @map("menu_item_id")
+  itemName          String   @map("item_name") @db.VarChar(160)
+  isSubRecipe       Boolean  @default(false) @map("is_sub_recipe")
+  yieldPct          Decimal  @default(100) @map("yield_pct") @db.Decimal(6, 2)
+  portionYieldCount Int?     @map("portion_yield_count")
+  ingredients       Json     @default("[]")
+  dedupeKey         String   @map("dedupe_key") @db.VarChar(160)
+  syncedAt          DateTime @default(now()) @map("synced_at") @db.Timestamptz(6)
 
-  restaurant        Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  restaurant Restaurant @relation(fields: [organisationId, restaurantId], references: [organisationId, id], onDelete: Cascade)
+  menuItem   MenuItem?  @relation(fields: [organisationId, restaurantId, menuItemId], references: [organisationId, restaurantId, id], onDelete: Restrict)
 
-  @@unique([restaurantId, dedupeKey])
+  @@unique([organisationId, restaurantId, dedupeKey])
+  @@map("pos_recipes_bom")
 }
 
 model PosPurchaseLot {
-  id                Int        @id @default(autoincrement())
-  restaurantId      Int
-  ownerUid          String     @db.VarChar(128)
-  lotId             String     @db.VarChar(120)
-  ingredientId      String     @db.VarChar(120)
-  ingredientName    String     @db.VarChar(160)
-  branchName        String?    @db.VarChar(120)
-  purchasedAt       String     @db.VarChar(40)
-  quantityPurchased Decimal    @db.Decimal(12, 3)
-  remainingQty      Decimal    @db.Decimal(12, 3)
-  unit              String     @db.VarChar(40)
-  unitCost          Decimal    @db.Decimal(12, 4)
-  totalCost         Decimal    @db.Decimal(12, 2)
-  supplierName      String?    @db.VarChar(160)
-  expiryDate        String?    @db.VarChar(40)
-  dedupeKey         String     @db.VarChar(160)
-  syncedAt          DateTime   @default(now())
+  id                Int      @id @default(autoincrement())
+  organisationId    Int      @map("organisation_id")
+  restaurantId      Int      @map("restaurant_id")
+  ownerUid          String   @map("owner_uid") @db.VarChar(128)
+  lotId             String   @map("lot_id") @db.VarChar(120)
+  ingredientId      String   @map("ingredient_id") @db.VarChar(120)
+  ingredientName    String   @map("ingredient_name") @db.VarChar(160)
+  branchName        String?  @map("branch_name") @db.VarChar(120)
+  purchasedAt       String   @map("purchased_at") @db.VarChar(40)
+  quantityPurchased Decimal  @map("quantity_purchased") @db.Decimal(12, 3)
+  remainingQty      Decimal  @map("remaining_qty") @db.Decimal(12, 3)
+  unit              String   @db.VarChar(40)
+  unitCost          Decimal  @map("unit_cost") @db.Decimal(12, 4)
+  totalCost         Decimal  @map("total_cost") @db.Decimal(12, 2)
+  supplierName      String?  @map("supplier_name") @db.VarChar(160)
+  expiryDate        String?  @map("expiry_date") @db.VarChar(40)
+  dedupeKey         String   @map("dedupe_key") @db.VarChar(160)
+  syncedAt          DateTime @default(now()) @map("synced_at") @db.Timestamptz(6)
 
-  restaurant        Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  restaurant Restaurant @relation(fields: [organisationId, restaurantId], references: [organisationId, id], onDelete: Cascade)
 
-  @@unique([restaurantId, dedupeKey])
-  @@index([restaurantId, ingredientId, purchasedAt])
+  @@unique([organisationId, restaurantId, dedupeKey])
+  @@index([organisationId, restaurantId, ingredientId, purchasedAt])
+  @@map("pos_purchase_lots")
 }
 
 model PosStockMovement {
-  id             Int        @id @default(autoincrement())
-  restaurantId   Int
-  ownerUid       String     @db.VarChar(128)
-  movementDate   String     @db.VarChar(40)
-  branchName     String?    @db.VarChar(120)
-  movementType   String     @db.VarChar(32)
-  ingredientId   String     @db.VarChar(120)
-  ingredientName String     @db.VarChar(160)
-  quantity       Decimal    @db.Decimal(12, 3)
-  unit           String     @db.VarChar(40)
-  fromLocation   String?    @db.VarChar(120)
-  toLocation     String?    @db.VarChar(120)
-  expiryDate     String?    @db.VarChar(40)
-  reason         String?    @db.VarChar(300)
-  dedupeKey      String     @db.VarChar(160)
-  syncedAt       DateTime   @default(now())
+  id             Int      @id @default(autoincrement())
+  organisationId Int      @map("organisation_id")
+  restaurantId   Int      @map("restaurant_id")
+  ownerUid       String   @map("owner_uid") @db.VarChar(128)
+  movementDate   String   @map("movement_date") @db.VarChar(40)
+  branchName     String?  @map("branch_name") @db.VarChar(120)
+  movementType   String   @map("movement_type") @db.VarChar(32)
+  ingredientId   String   @map("ingredient_id") @db.VarChar(120)
+  ingredientName String   @map("ingredient_name") @db.VarChar(160)
+  quantity       Decimal  @db.Decimal(12, 3)
+  unit           String   @db.VarChar(40)
+  fromLocation   String?  @map("from_location") @db.VarChar(120)
+  toLocation     String?  @map("to_location") @db.VarChar(120)
+  expiryDate     String?  @map("expiry_date") @db.VarChar(40)
+  reason         String?  @db.VarChar(300)
+  dedupeKey      String   @map("dedupe_key") @db.VarChar(160)
+  syncedAt       DateTime @default(now()) @map("synced_at") @db.Timestamptz(6)
 
-  restaurant     Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  restaurant Restaurant @relation(fields: [organisationId, restaurantId], references: [organisationId, id], onDelete: Cascade)
 
-  @@unique([restaurantId, dedupeKey])
-  @@index([restaurantId, movementDate, movementType])
+  @@unique([organisationId, restaurantId, dedupeKey])
+  @@index([organisationId, restaurantId, movementDate, movementType])
+  @@map("pos_stock_movements")
 }
 
 model PosOperatingExpense {
-  id           Int        @id @default(autoincrement())
-  restaurantId Int
-  ownerUid     String     @db.VarChar(128)
-  expenseDate  String     @db.VarChar(40)
-  branchName   String?    @db.VarChar(120)
-  category     String     @db.VarChar(40)
-  recurrence   String     @db.VarChar(32)
-  amount       Decimal    @db.Decimal(12, 2)
-  description  String     @db.VarChar(400)
-  vendor       String?    @db.VarChar(160)
-  dedupeKey    String     @db.VarChar(160)
-  syncedAt     DateTime   @default(now())
+  id             Int      @id @default(autoincrement())
+  organisationId Int      @map("organisation_id")
+  restaurantId   Int      @map("restaurant_id")
+  ownerUid       String   @map("owner_uid") @db.VarChar(128)
+  expenseDate    String   @map("expense_date") @db.VarChar(40)
+  branchName     String?  @map("branch_name") @db.VarChar(120)
+  category       String   @db.VarChar(40)
+  recurrence     String   @db.VarChar(32)
+  amount         Decimal  @db.Decimal(12, 2)
+  description    String   @db.VarChar(400)
+  vendor         String?  @db.VarChar(160)
+  dedupeKey      String   @map("dedupe_key") @db.VarChar(160)
+  syncedAt       DateTime @default(now()) @map("synced_at") @db.Timestamptz(6)
 
-  restaurant   Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  restaurant Restaurant @relation(fields: [organisationId, restaurantId], references: [organisationId, id], onDelete: Cascade)
 
-  @@unique([restaurantId, dedupeKey])
-  @@index([restaurantId, expenseDate, category])
+  @@unique([organisationId, restaurantId, dedupeKey])
+  @@index([organisationId, restaurantId, expenseDate, category])
+  @@map("pos_operating_expenses")
 }
 
 model IntelligenceReport {
-  id                       Int        @id @default(autoincrement())
-  restaurantId             Int
-  ownerUid                 String     @db.VarChar(128)
-  language                 String     @db.VarChar(20)
-  providerName             String     @db.VarChar(80)
-  modelName                String     @db.VarChar(120)
-  reportingPeriod          String     @db.VarChar(80)
-  dataHealthStatus         String     @db.VarChar(24)
-  dataHealthScore          Int
-  confidence               String     @db.VarChar(16)
-  hallucinationGuardPassed Boolean    @default(true)
-  hallucinationGuardNotes  Json       @default("[]")
-  agentOutputs             Json       @default("[]")
-  problems                 Json       @default("[]")
-  opportunities            Json       @default("[]")
-  structuredReport         Json
-  markdownReport           String
-  generatedAt              DateTime   @default(now())
+  id                       Int      @id @default(autoincrement())
+  organisationId           Int      @map("organisation_id")
+  restaurantId             Int      @map("restaurant_id")
+  ownerUid                 String   @map("owner_uid") @db.VarChar(128)
+  language                 String   @db.VarChar(20)
+  providerName             String   @map("provider_name") @db.VarChar(80)
+  modelName                String   @map("model_name") @db.VarChar(120)
+  reportingPeriod          String   @map("reporting_period") @db.VarChar(80)
+  dataHealthStatus         String   @map("data_health_status") @db.VarChar(24)
+  dataHealthScore          Int      @map("data_health_score")
+  confidence               String   @db.VarChar(16)
+  hallucinationGuardPassed Boolean  @default(true) @map("hallucination_guard_passed")
+  hallucinationGuardNotes  Json     @default("[]") @map("hallucination_guard_notes")
+  agentOutputs             Json     @default("[]") @map("agent_outputs")
+  problems                 Json     @default("[]")
+  opportunities            Json     @default("[]")
+  structuredReport         Json     @map("structured_report")
+  markdownReport           String   @map("markdown_report")
+  generatedAt              DateTime @default(now()) @map("generated_at") @db.Timestamptz(6)
 
-  restaurant               Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  restaurant Restaurant @relation(fields: [organisationId, restaurantId], references: [organisationId, id], onDelete: Cascade)
 
-  @@index([restaurantId, generatedAt])
+  @@index([organisationId, restaurantId, generatedAt])
+  @@map("intelligence_reports")
 }
 
+model AuditLog {
+  id             Int      @id @default(autoincrement())
+  organisationId Int      @map("organisation_id")
+  restaurantId   Int?     @map("restaurant_id")
+  actorUserId    Int?     @map("actor_user_id")
+  ownerUid       String   @map("owner_uid") @db.VarChar(128)
+  actorUid       String   @map("actor_uid") @db.VarChar(128)
+  actorType      String   @default("user") @map("actor_type") @db.VarChar(24)
+  actorEmail     String?  @map("actor_email") @db.VarChar(254)
+  category       String   @default("general") @db.VarChar(60)
+  action         String   @db.VarChar(120)
+  entityType     String   @map("entity_type") @db.VarChar(80)
+  entityId       String   @map("entity_id") @db.VarChar(128)
+  targetLabel    String?  @map("target_label") @db.VarChar(240)
+  outcome        String   @default("success") @db.VarChar(32)
+  outcomeReason  String?  @map("outcome_reason")
+  metadata       Json     @default("{}")
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  organisation Organisation @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+  restaurant   Restaurant?  @relation(fields: [organisationId, restaurantId], references: [organisationId, id], onDelete: Restrict)
+  actorUser    User?        @relation("AuditActor", fields: [actorUserId], references: [id], onDelete: SetNull)
+
+  @@index([organisationId, createdAt])
+  @@index([organisationId, category, createdAt])
+  @@index([organisationId, actorUserId, createdAt])
+  @@map("audit_logs")
+}

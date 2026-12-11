@@ -130,15 +130,15 @@ export function classifyGeminiApiError(
     return {
       statusCode: 404,
       code: 'GEMINI_MODEL_NOT_FOUND',
-      message: rawMessage || 'Requested Gemini model is unavailable.',
+      message: 'Requested Gemini model is unavailable.',
       isExpectedClientError: true,
     };
   }
 
   return {
     statusCode: status && status >= 400 && status < 600 ? status : 500,
-    code: upstreamStatus || 'AI_REQUEST_FAILED',
-    message: rawMessage || fallbackMessage,
+    code: 'AI_REQUEST_FAILED',
+    message: fallbackMessage,
     isExpectedClientError: Boolean(status && status >= 400 && status < 500),
   };
 }
@@ -150,7 +150,7 @@ export function handleAiRouteError(
 ) {
   if (err instanceof AiProviderError) {
     return res.status(err.statusCode).json({
-      error: err.message,
+      error: process.env.NODE_ENV === 'production' ? fallbackMessage : err.message,
       code: err.code,
       requestId: err.requestId,
       provider: err.provider,

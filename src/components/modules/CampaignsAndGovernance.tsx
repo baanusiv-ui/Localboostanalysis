@@ -3,6 +3,7 @@ import {
   apiRequest,
   SOCIAL_CAMPAIGN_TYPES,
   type CampaignItem,
+  type ComplianceValidationReport,
   type InvitableMemberRole,
   type OrgMember,
   type SocialCampaignInsightDraft,
@@ -20,7 +21,7 @@ import {
   type ValidatedInviteMemberPayload,
 } from '../../lib/governance-permissions';
 import { AiAdminPanel } from '../AiAdminPanel';
-import { DeviceAndSyncAdminPanel } from '../DeviceAndSyncAdminPanel';
+import { ComplianceValidatorPanel } from '../ComplianceValidatorPanel';
 import {
   Bell,
   Calendar,
@@ -1323,12 +1324,43 @@ export function ApprovalsAndPublishingView({
   const [statusFilter, setStatusFilter] = useState<string>('all');
   const [rejectReasons, setRejectReasons] = useState<Record<number, string>>({});
   const [busyId, setBusyId] = useState<number | null>(null);
+  const [validatingId, setValidatingId] = useState<number | null>(null);
+  const [liveReports, setLiveReports] = useState<Record<number, ComplianceValidationReport>>({});
+  const [interceptedById, setInterceptedById] = useState<
+    Record<number, { action: 'submit' | 'approve'; message: string }>
+  >({});
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
   const canApprove = userRole === 'owner' || userRole === 'manager';
 
+  const getItemReport = (item: WorkspaceData['contentItems'][number]) =>
+    liveReports[item.id] ?? item.complianceReport ?? null;
+
+  const complianceSummary = useMemo(() => {
+    let passed = 0;
+    let warnings = 0;
+    let blocked = 0;
+    for (const item of workspace.contentItems) {
+      const report = liveReports[item.id] ?? item.complianceReport;
+      if (!report) continue;
+      if (report.status === 'blocked') blocked += 1;
+      else if (report.status === 'warnings') warnings += 1;
+      else passed += 1;
+    }
+    return {
+      total: workspace.contentItems.length,
+      passed,
+      warnings,
+      blocked,
+    };
+  }, [workspace.contentItems, liveReports]);
+
   const items = workspace.contentItems.filter((item) => {
     if (statusFilter === 'all') return true;
+    if (statusFilter === 'compliance_issues') {
+      const report = getItemReport(item);
+      return Boolean(report && (report.status === 'blocked' || report.status === 'warnings'));
+    }
     if (statusFilter === 'pending') {
       return (
         item.approvalStatus === 'pending_approval' ||
@@ -1339,25 +1371,101 @@ export function ApprovalsAndPublishingView({
     return item.approvalStatus === statusFilter;
   });
 
+  const handleRevalidateCompliance = async (contentItemId: number) => {
+    setValidatingId(contentItemId);
+    setFeedback(null);
+    try {
+      const res = await apiRequest<{ report: ComplianceValidationReport }>(
+        '/api/v1/compliance/validate',
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            restaurantId: workspace.restaurant.id,
+            contentItemId,
+          }),
+        }
+      );
+      if (res?.report) {
+        setLiveReports((prev) => ({ ...prev, [contentItemId]: res.report }));
+        if (res.report.status !== 'blocked') {
+          setInterceptedById((prev) => {
+            const next = { ...prev };
+            delete next[contentItemId];
+            return next;
+          });
+        }
+        setFeedback({
+          type: res.report.status === 'blocked' ? 'err' : 'ok',
+          text: `Compliance Validator re-checked item #${contentItemId}: ${res.report.summary}`,
+        });
+      }
+    } catch (err: any) {
+      setFeedback({ type: 'err', text: err?.message || 'Compliance validation failed.' });
+    } finally {
+      setValidatingId(null);
+    }
+  };
+
   const handleTransition = async (
     contentItemId: number,
-    action: 'submit' | 'approve' | 'reject' | 'cancel'
+    action: 'submit' | 'approve' | 'reject' | 'cancel',
+    overrideComplianceBlock = false
   ) => {
     setBusyId(contentItemId);
     setFeedback(null);
     try {
-      await apiRequest(`/api/v1/approvals/${contentItemId}/transition`, {
-        method: 'POST',
-        body: JSON.stringify({
-          restaurantId: workspace.restaurant.id,
-          action,
-          reason: rejectReasons[contentItemId] || '',
-        }),
+      const res = await apiRequest<{ complianceReport?: ComplianceValidationReport }>(
+        `/api/v1/approvals/${contentItemId}/transition`,
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            restaurantId: workspace.restaurant.id,
+            action,
+            reason: rejectReasons[contentItemId] || '',
+            ...(overrideComplianceBlock ? { overrideComplianceBlock: true } : {}),
+          }),
+        }
+      );
+      if (res?.complianceReport) {
+        setLiveReports((prev) => ({ ...prev, [contentItemId]: res.complianceReport! }));
+      }
+      setInterceptedById((prev) => {
+        const next = { ...prev };
+        delete next[contentItemId];
+        return next;
       });
       await onRefresh();
-      setFeedback({ type: 'ok', text: `Content item #${contentItemId} updated (${action}).` });
+      setFeedback({
+        type: 'ok',
+        text: overrideComplianceBlock
+          ? `Content item #${contentItemId} updated (${action}) with explicit owner compliance override.`
+          : `Content item #${contentItemId} updated (${action}).`,
+      });
     } catch (err: any) {
-      setFeedback({ type: 'err', text: err?.message || 'Transition failed.' });
+      if (
+        (err?.code === 'COMPLIANCE_VALIDATION_FAILED' || err?.status === 422) &&
+        err?.data?.complianceReport
+      ) {
+        const interceptedReport = err.data.complianceReport as ComplianceValidationReport;
+        setLiveReports((prev) => ({ ...prev, [contentItemId]: interceptedReport }));
+        if (action === 'submit' || action === 'approve') {
+          setInterceptedById((prev) => ({
+            ...prev,
+            [contentItemId]: {
+              action,
+              message: err?.message || interceptedReport.summary,
+            },
+          }));
+        }
+        setFeedback({
+          type: 'err',
+          text: `Compliance Validator intercepted item #${contentItemId}: ${
+            err?.message || interceptedReport.summary
+          }`,
+        });
+      } else {
+        setFeedback({ type: 'err', text: err?.message || 'Transition failed.' });
+      }
     } finally {
       setBusyId(null);
     }
@@ -1398,13 +1506,20 @@ export function ApprovalsAndPublishingView({
             Owner Approvals &amp; Publishing Queue
           </h1>
           <p className="text-sm text-slate-600 mt-1">
-            Zero unapproved external publishing. Every post version requires explicit owner sign-off and a connected destination account.
+            Compliance Validator automatically checks every post against Facebook, Instagram, and Google API constraints before it enters owner approval.
           </p>
         </div>
 
-        <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg">
+        <div className="flex flex-wrap items-center gap-1 p-1 bg-slate-100 rounded-lg">
           {[
             { id: 'all', label: 'All' },
+            {
+              id: 'compliance_issues',
+              label:
+                complianceSummary.blocked + complianceSummary.warnings > 0
+                  ? `Compliance Issues (${complianceSummary.blocked + complianceSummary.warnings})`
+                  : 'Compliance Issues',
+            },
             { id: 'pending', label: 'Needs Review' },
             { id: 'approved', label: 'Approved' },
             { id: 'published', label: 'Published' },
@@ -1423,6 +1538,25 @@ export function ApprovalsAndPublishingView({
               {tab.label}
             </button>
           ))}
+        </div>
+      </div>
+
+      {/* Compliance Validator Gate Summary Strip */}
+      <div className="bg-white border border-slate-200 rounded-lg px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs">
+        <div className="flex items-center gap-2 text-slate-800">
+          <ShieldCheck className="w-4 h-4 text-blue-700 shrink-0" />
+          <span className="font-semibold text-slate-900">Pre-Approval Compliance Validator</span>
+          <span className="text-slate-400">·</span>
+          <span className="text-slate-600">Facebook · Instagram · Google Business Profile</span>
+        </div>
+        <div className="flex flex-wrap items-center gap-3 font-mono tabular-nums text-[11px]">
+          <span className="text-slate-600">Checked: {complianceSummary.total}</span>
+          <span className="text-slate-300">·</span>
+          <span className="text-emerald-700 font-medium">Passed: {complianceSummary.passed}</span>
+          <span className="text-slate-300">·</span>
+          <span className="text-amber-800 font-medium">Warnings: {complianceSummary.warnings}</span>
+          <span className="text-slate-300">·</span>
+          <span className="text-red-700 font-semibold">Blocked: {complianceSummary.blocked}</span>
         </div>
       </div>
 
@@ -1454,6 +1588,11 @@ export function ApprovalsAndPublishingView({
           items.map((item) => {
             const isVersionApproved =
               item.approvalStatus === 'approved' && item.approvedVersion === item.version;
+            const itemReport = getItemReport(item);
+            const interception = interceptedById[item.id] || null;
+            const overrideTargetAction: 'submit' | 'approve' =
+              interception?.action || (item.approvalStatus === 'draft' ? 'submit' : 'approve');
+
             return (
               <div key={item.id} className="bg-white border border-slate-200 rounded-lg p-5 space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
@@ -1477,6 +1616,28 @@ export function ApprovalsAndPublishingView({
                 {item.hashtags?.length > 0 && (
                   <p className="text-[11px] text-slate-500">{item.hashtags.join(' ')}</p>
                 )}
+
+                <ComplianceValidatorPanel
+                  report={itemReport}
+                  loading={validatingId === item.id}
+                  interceptedMessage={interception?.message || null}
+                  compact
+                  onRevalidate={() => handleRevalidateCompliance(item.id)}
+                  canOwnerOverride={
+                    userRole === 'owner' &&
+                    item.approvalStatus !== 'published' &&
+                    Boolean(interception || itemReport?.status === 'blocked')
+                  }
+                  ownerOverrideLabel={
+                    overrideTargetAction === 'submit'
+                      ? 'Owner Override & Submit'
+                      : `Owner Override & Approve v${item.version}`
+                  }
+                  onOwnerOverride={() =>
+                    handleTransition(item.id, overrideTargetAction, true)
+                  }
+                  overrideBusy={busyId === item.id}
+                />
 
                 {item.publishResult && (
                   <p className="text-xs font-mono text-slate-600">
@@ -2074,21 +2235,11 @@ export function GovernanceAndAuditView({
       )}
 
       {showEmbeddedAdmin && (
-        <>
-          {/* Central AI Provider Administration & Telemetry */}
-          <AiAdminPanel
-            restaurantId={workspace.restaurant.id}
-            userRole={embeddedPanelRole}
-            onUpdated={onRefresh}
-          />
-
-          {/* Standalone Android & Windows PC Device Management & Two-Way Sync Console */}
-          <DeviceAndSyncAdminPanel
-            restaurantId={workspace.restaurant.id}
-            userRole={embeddedPanelRole}
-            onUpdated={onRefresh}
-          />
-        </>
+        <AiAdminPanel
+          restaurantId={workspace.restaurant.id}
+          userRole={embeddedPanelRole}
+          onUpdated={onRefresh}
+        />
       )}
 
       {/* AI Execution Runs & Immutable Audit Trail */}

@@ -27,11 +27,12 @@ before(async () => {
 });
 after(async () => { await env?.cleanup(); await deleteApp(app); });
 
-test('rules reject anonymous, unverified, staff, and owner direct canonical access', async () => {
+test('rules reject anonymous, unverified, staff, email-only, and owner direct canonical access plus client role self-escalation', async () => {
   for (const context of [env.unauthenticatedContext(),
-    env.authenticatedContext('unverified', { email: 'psivakumar1974@gmail.com', email_verified: false }),
-    env.authenticatedContext('cashier', { email: 'cashier@example.test', email_verified: true }),
-    env.authenticatedContext('owner', { email: 'psivakumar1974@gmail.com', email_verified: true })]) {
+    env.authenticatedContext('unverified', { email: 'owner@example.test', email_verified: false, pbos_role: 'owner' }),
+    env.authenticatedContext('email-only', { email: 'owner@example.test', email_verified: true }),
+    env.authenticatedContext('cashier', { email: 'cashier@example.test', email_verified: true, pbos_role: 'cashier' }),
+    env.authenticatedContext('owner', { email: 'owner@example.test', email_verified: true, pbos_role: 'owner' })]) {
     const client = context.firestore();
     await assertFails(getDoc(doc(client, C.bills, 'BILL-private')));
     await assertFails(getDocs(collection(client, C.inventory)));
@@ -40,6 +41,18 @@ test('rules reject anonymous, unverified, staff, and owner direct canonical acce
     await assertFails(getDoc(doc(client, C.journalEntries, 'private-ledger')));
     await assertFails(getDoc(doc(client, C.receiptIntents, 'private-recipient')));
   }
+
+  // Non-owner cannot self-escalate role on /users/{uid} or read another restaurant
+  const attacker = env.authenticatedContext('attacker', { email: 'attacker@example.test', email_verified: true });
+  const attackerDb = attacker.firestore();
+  await assertFails(setDoc(doc(attackerDb, 'users', 'attacker'), {
+    uid: 'attacker',
+    email: 'attacker@example.test',
+    name: 'Attacker',
+    role: 'owner',
+    createdAt: new Date().toISOString(),
+  }));
+  await assertFails(getDoc(doc(attackerDb, 'restaurants', '1')));
 });
 
 test('actual Firestore billing commits inventory, bill, analytics and loyalty with reads before writes', async () => {
@@ -90,4 +103,25 @@ test('WhatsApp rules preserve immutable message evidence, permit operational rec
   const foreign=env.authenticatedContext('foreign-owner',{email:'psivakumar1974@gmail.com',email_verified:true}).firestore();
   await assertFails(updateDoc(doc(foreign,ref.path),{status:'read'}));await assertFails(deleteDoc(doc(foreign,ref.path)));
   const stored=await getDoc(ref);assert.equal(stored.data()?.body,row.body);assert.equal(stored.data()?.wamid,row.wamid);assert.equal(stored.data()?.status,'delivered');
+});
+
+
+test('marketing and procurement collections deny direct client access while Admin API persistence remains available', async () => {
+  const collections = [C.marketingSkills, C.skillVersions, C.skillExecutions, C.brandKnowledge, C.marketingContent, C.contentCalendar, C.marketingCampaigns, C.creativeAssets, C.marketingApprovals, C.automationJobs, C.automationRuns, C.marketingOutbox, C.deliveryEvents, C.marketingMetrics, C.competitorSnapshots, C.sentimentInsights, C.loyaltyRecommendations, C.seoGeoReports, C.marketingAuditLogs, C.integrationStatus, C.aiUsage, C.procurementAlerts];
+  const contexts = [env.unauthenticatedContext(), env.authenticatedContext('marketing-staff', { email: 'marketing@example.test', email_verified: true }), env.authenticatedContext('owner', { email: 'psivakumar1974@gmail.com', email_verified: true })];
+  for (const col of collections) {
+    const id = 'server-owned-regression-fixture';
+    await adapter.setDoc(col, id, { outletId: 'valayapatty-main', status: 'draft' });
+    try {
+      for (const ctx of contexts) {
+        const client = ctx.firestore();
+        const ref = doc(client, col, id);
+        await assertFails(getDoc(ref));
+        await assertFails(setDoc(doc(client, col, 'forged-record'), { outletId: 'other', status: 'approved' }));
+        await assertFails(updateDoc(ref, { status: 'approved' }));
+        await assertFails(deleteDoc(ref));
+      }
+      assert.equal((await adapter.getDoc(col, id))?.status, 'draft');
+    } finally { await adapter.deleteDoc(col, id); }
+  }
 });

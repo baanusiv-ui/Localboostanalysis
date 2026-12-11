@@ -23,6 +23,55 @@ export const ROUTE_REGISTRY: Record<string, RouteRegistryEntry> = {
     label: 'Business Summary',
     mappedComponents: ['MasterDashboardModule'],
   },
+  'business_intelligence:data_intelligence': {
+    routeId: 'business_intelligence:data_intelligence',
+    section: 'business_intelligence',
+    subTab: 'data_intelligence',
+    label: 'Data Intelligence',
+    mappedComponents: ['DataIntelligenceView', 'MasterReportsModule'],
+  },
+  'business_intelligence:new_menu_lab': {
+    routeId: 'business_intelligence:new_menu_lab',
+    section: 'business_intelligence',
+    subTab: 'new_menu_lab',
+    label: 'New Menu Lab',
+    mappedComponents: ['NewMenuLabModule'],
+  },
+  'sales_intelligence:sales_analytics': {
+    routeId: 'sales_intelligence:sales_analytics',
+    section: 'sales_intelligence',
+    subTab: 'sales_analytics',
+    label: 'Sales Analytics',
+    mappedComponents: ['DataIntelligenceView'],
+  },
+  'competitor_intelligence:competitor_radar': {
+    routeId: 'competitor_intelligence:competitor_radar',
+    section: 'competitor_intelligence',
+    subTab: 'competitor_radar',
+    label: 'Competitor Radar',
+    mappedComponents: ['CompetitorRadarView'],
+  },
+  'ai_advisor:advisor_brief': {
+    routeId: 'ai_advisor:advisor_brief',
+    section: 'ai_advisor',
+    subTab: 'advisor_brief',
+    label: 'AI Business Advisor',
+    mappedComponents: ['MasterDashboardModule'],
+  },
+  'reports_alerts:priority_alerts': {
+    routeId: 'reports_alerts:priority_alerts',
+    section: 'reports_alerts',
+    subTab: 'priority_alerts',
+    label: 'Priority Alerts',
+    mappedComponents: ['MasterDashboardModule'],
+  },
+  'reports_alerts:scheduled_reports': {
+    routeId: 'reports_alerts:scheduled_reports',
+    section: 'reports_alerts',
+    subTab: 'scheduled_reports',
+    label: 'Scheduled Reports',
+    mappedComponents: ['MasterReportsModule'],
+  },
   'executive_dashboard:data_intelligence': {
     routeId: 'executive_dashboard:data_intelligence',
     section: 'executive_dashboard',
@@ -45,107 +94,7 @@ export const ROUTE_REGISTRY: Record<string, RouteRegistryEntry> = {
     mappedComponents: ['EcosystemConnectionsModule'],
   },
 
-  // 2. Billing (3)
-  'billing:pos_counter': {
-    routeId: 'billing:pos_counter',
-    section: 'billing',
-    subTab: 'pos_counter',
-    label: 'POS Billing & Bill QR',
-    mappedComponents: ['CanonicalPosBillingModule', 'OriginalPosBilling'],
-  },
-  'billing:falooda_pos': {
-    routeId: 'billing:falooda_pos',
-    section: 'billing',
-    subTab: 'falooda_pos',
-    label: 'Specialty Counter POS',
-    mappedComponents: ['FaloodaPosModule'],
-  },
-  'billing:device_sync': {
-    routeId: 'billing:device_sync',
-    section: 'billing',
-    subTab: 'device_sync',
-    label: 'Devices & Offline Sync',
-    mappedComponents: ['DeviceAndSyncAdminPanel'],
-  },
-
-  // 3. Orders (1)
-  'orders:live_queue': {
-    routeId: 'orders:live_queue',
-    section: 'orders',
-    subTab: 'live_queue',
-    label: 'Live Orders & KDS',
-    mappedComponents: ['PbosOperationsHubModule'],
-  },
-
-  // 4. Inventory and Purchases (1)
-  'inventory_purchases:fifo_stock': {
-    routeId: 'inventory_purchases:fifo_stock',
-    section: 'inventory_purchases',
-    subTab: 'fifo_stock',
-    label: 'FIFO Inventory & Expiry',
-    mappedComponents: ['PbosOperationsHubModule'],
-  },
-
-  // 5. Finance (5)
-  'finance:accounting_ledger': { routeId: 'finance:accounting_ledger', section: 'finance', subTab: 'accounting_ledger', label: 'Accounting & General Ledger', mappedComponents: ['CanonicalAccountingModule'] },
-  'finance:daily_expenses': { routeId: 'finance:daily_expenses', section: 'finance', subTab: 'daily_expenses', label: 'Daily Operating Expenses', mappedComponents: ['CanonicalAccountingModule'] },
-  'finance:capital_assets': { routeId: 'finance:capital_assets', section: 'finance', subTab: 'capital_assets', label: 'Capital & Fixed Assets', mappedComponents: ['CanonicalCapitalModule'] },
-  'finance:bank_reconciliation': { routeId: 'finance:bank_reconciliation', section: 'finance', subTab: 'bank_reconciliation', label: 'Bank Reconciliation', mappedComponents: ['CanonicalBankReconciliationModule'] },
-  'finance:gst_reconciliation': {
-    routeId: 'finance:gst_reconciliation',
-    section: 'finance',
-    subTab: 'gst_reconciliation',
-    label: 'GST & Cash Reconciliation',
-    mappedComponents: ['PbosOperationsHubModule'],
-  },
-  'finance:financial_economics': {
-    routeId: 'finance:financial_economics',
-    section: 'finance',
-    subTab: 'financial_economics',
-    label: 'Unit Economics & P&L',
-    mappedComponents: ['FinancialPerformanceUnitEconomics'],
-  },
-
-  // 6. Recipes and SOP (3)
-  'recipes_sop:bom_sop_library': {
-    routeId: 'recipes_sop:bom_sop_library',
-    section: 'recipes_sop',
-    subTab: 'bom_sop_library',
-    label: 'Recipes, BOM & SOP Training',
-    mappedComponents: ['PbosOperationsHubModule'],
-  },
-  'recipes_sop:menu_engineering': {
-    routeId: 'recipes_sop:menu_engineering',
-    section: 'recipes_sop',
-    subTab: 'menu_engineering',
-    label: 'Menu Engineering',
-    mappedComponents: ['GrowthIntelligenceNativeView'],
-  },
-  'recipes_sop:new_menu_lab': {
-    routeId: 'recipes_sop:new_menu_lab',
-    section: 'recipes_sop',
-    subTab: 'new_menu_lab',
-    label: 'New Menu Lab',
-    mappedComponents: ['NewMenuLabModule'],
-  },
-
-  // 7. Staff and Operations (2)
-  'staff_operations:shift_closing': {
-    routeId: 'staff_operations:shift_closing',
-    section: 'staff_operations',
-    subTab: 'shift_closing',
-    label: 'Shift Closing & Handover',
-    mappedComponents: ['CanonicalShiftModule'],
-  },
-  'staff_operations:launch_ops': {
-    routeId: 'staff_operations:launch_ops',
-    section: 'staff_operations',
-    subTab: 'launch_ops',
-    label: 'Operations & Task Planner',
-    mappedComponents: ['LaunchPlannerView'],
-  },
-
-  // 8. Website Management (2)
+  // 4. Website Management (2)
   'website_management:storefront_manager': {
     routeId: 'website_management:storefront_manager',
     section: 'website_management',
@@ -185,6 +134,13 @@ export const ROUTE_REGISTRY: Record<string, RouteRegistryEntry> = {
   },
 
   // 10. Marketing (3)
+  'marketing:marketing_os': {
+    routeId: 'marketing:marketing_os',
+    section: 'marketing',
+    subTab: 'marketing_os',
+    label: 'AI Marketing OS',
+    mappedComponents: ['MarketingOsModule'],
+  },
   'marketing:meta_social': {
     routeId: 'marketing:meta_social',
     section: 'marketing',
@@ -207,31 +163,15 @@ export const ROUTE_REGISTRY: Record<string, RouteRegistryEntry> = {
     mappedComponents: ['MetaConnectionsView'],
   },
 
-  // 11. WhatsApp and Communications (3)
-  'whatsapp_communications:whatsapp_inbox': {
-    routeId: 'whatsapp_communications:whatsapp_inbox',
-    section: 'whatsapp_communications',
-    subTab: 'whatsapp_inbox',
-    label: 'WhatsApp Inbox & Ordering',
-    mappedComponents: ['WhatsAppInboxView'],
-  },
-  'whatsapp_communications:receipts': {
-    routeId: 'whatsapp_communications:receipts',
-    section: 'whatsapp_communications',
-    subTab: 'receipts',
-    label: 'Automatic Receipts',
-    mappedComponents: ['EcosystemConnectionsModule'],
-  },
-  'whatsapp_communications:whatsapp_setup': {
-    routeId: 'whatsapp_communications:whatsapp_setup',
-    section: 'whatsapp_communications',
-    subTab: 'whatsapp_setup',
-    label: 'WhatsApp Cloud API',
-    mappedComponents: ['ConnectionsHubView'],
-  },
-
   // 12. SEO and GEO (4)
   'seo_geo:growth_overview': { routeId: 'seo_geo:growth_overview', section: 'seo_geo', subTab: 'growth_overview', label: 'Growth Overview', mappedComponents: ['GrowthOverview'] },
+  'seo_geo:digital_growth': {
+    routeId: 'seo_geo:digital_growth',
+    section: 'seo_geo',
+    subTab: 'digital_growth',
+    label: 'Digital Growth Hub',
+    mappedComponents: ['DigitalGrowthDashboard'],
+  },
   'seo_geo:gbp': {
     routeId: 'seo_geo:gbp',
     section: 'seo_geo',
@@ -282,6 +222,13 @@ export const ROUTE_REGISTRY: Record<string, RouteRegistryEntry> = {
     subTab: 'system_diagnostics',
     label: 'Self-Healing & Diagnostics',
     mappedComponents: ['MasterSystemHealthModule'],
+  },
+  'automations:make_automation': {
+    routeId: 'automations:make_automation',
+    section: 'automations',
+    subTab: 'make_automation',
+    label: 'Make.com Social Automation',
+    mappedComponents: ['MakeAutomationModule'],
   },
   'automations:failures': {
     routeId: 'automations:failures',
@@ -364,29 +311,29 @@ const LEGACY_ROUTE_REDIRECTS: Record<string, ResolvedNavTarget> = {
   'overview:tasks': { section: 'executive_dashboard', subTab: 'priority_alerts' },
   overview: { section: 'executive_dashboard', subTab: 'business_summary' },
 
-  // Previous 9-section Ecosystem -> Automations / Billing / Executive Dashboard
+  // Previous 9-section Ecosystem -> Automations / Executive Dashboard
   'ecosystem:registry': { section: 'automations', subTab: 'active_workflows' },
   'ecosystem:routing_monitor': { section: 'automations', subTab: 'active_workflows' },
-  'ecosystem:device_sync': { section: 'billing', subTab: 'device_sync' },
-  'ecosystem:pos': { section: 'billing', subTab: 'pos_counter' },
+  'ecosystem:device_sync': { section: 'executive_dashboard', subTab: 'connection_health' },
+  'ecosystem:pos': { section: 'business_intelligence', subTab: 'data_intelligence' },
   'ecosystem:website': { section: 'website_management', subTab: 'storefront_manager' },
-  'ecosystem:sop': { section: 'recipes_sop', subTab: 'bom_sop_library' },
+  'ecosystem:sop': { section: 'executive_dashboard', subTab: 'business_summary' },
   'ecosystem:connections': { section: 'executive_dashboard', subTab: 'connection_health' },
   'ecosystem:connections_all': { section: 'executive_dashboard', subTab: 'connection_health' },
   ecosystem: { section: 'automations', subTab: 'active_workflows' },
 
-  // Previous 9-section Business Analysis -> Executive Dashboard / Finance / Recipes & SOP
+  // Previous 9-section Business Analysis -> Executive Dashboard / Finance
   'business_analysis:data_intelligence': { section: 'executive_dashboard', subTab: 'data_intelligence' },
-  'business_analysis:financial_economics': { section: 'finance', subTab: 'financial_economics' },
-  'business_analysis:menu_engineering': { section: 'recipes_sop', subTab: 'menu_engineering' },
-  'business_analysis:new_menu_lab': { section: 'recipes_sop', subTab: 'new_menu_lab' },
+  'business_analysis:financial_economics': { section: 'business_intelligence', subTab: 'data_intelligence' },
+  'business_analysis:menu_engineering': { section: 'executive_dashboard', subTab: 'data_intelligence' },
+  'business_analysis:new_menu_lab': { section: 'executive_dashboard', subTab: 'data_intelligence' },
   business_analysis: { section: 'executive_dashboard', subTab: 'data_intelligence' },
 
   // Previous 9-section Communication -> WhatsApp and Communications
-  'communication:whatsapp_inbox': { section: 'whatsapp_communications', subTab: 'whatsapp_inbox' },
-  'communication:receipts': { section: 'whatsapp_communications', subTab: 'receipts' },
-  'communication:whatsapp_setup': { section: 'whatsapp_communications', subTab: 'whatsapp_setup' },
-  communication: { section: 'whatsapp_communications', subTab: 'whatsapp_inbox' },
+  'communication:whatsapp_inbox': { section: 'executive_dashboard', subTab: 'business_summary' },
+  'communication:receipts': { section: 'executive_dashboard', subTab: 'business_summary' },
+  'communication:whatsapp_setup': { section: 'executive_dashboard', subTab: 'business_summary' },
+  communication: { section: 'executive_dashboard', subTab: 'business_summary' },
 
   // Previous 9-section Local Visibility -> SEO and GEO
   'local_visibility:gbp': { section: 'seo_geo', subTab: 'gbp' },
@@ -403,23 +350,23 @@ const LEGACY_ROUTE_REDIRECTS: Record<string, ResolvedNavTarget> = {
   'marketing:seo': { section: 'seo_geo', subTab: 'seo' },
   'marketing:gmb': { section: 'seo_geo', subTab: 'gbp' },
   'marketing:meta': { section: 'marketing', subTab: 'meta_social' },
-  'marketing:whatsapp_marketing': { section: 'whatsapp_communications', subTab: 'whatsapp_inbox' },
+  'marketing:whatsapp_marketing': { section: 'executive_dashboard', subTab: 'business_summary' },
   'marketing:loyalty_crm': { section: 'customers_loyalty', subTab: 'crm' },
   'marketing:content_studio': { section: 'marketing', subTab: 'meta_social' },
   'marketing:campaigns': { section: 'marketing', subTab: 'meta_social' },
   'marketing:social_publishing': { section: 'marketing', subTab: 'content_calendar' },
   'marketing:calendar': { section: 'marketing', subTab: 'content_calendar' },
   'marketing:approvals': { section: 'marketing', subTab: 'content_calendar' },
-  'analysis:menu_engineering': { section: 'recipes_sop', subTab: 'menu_engineering' },
-  'analysis:new_menu_lab': { section: 'recipes_sop', subTab: 'new_menu_lab' },
+  'analysis:menu_engineering': { section: 'executive_dashboard', subTab: 'data_intelligence' },
+  'analysis:new_menu_lab': { section: 'executive_dashboard', subTab: 'data_intelligence' },
   'analysis:data_intelligence': { section: 'executive_dashboard', subTab: 'data_intelligence' },
-  'analysis:financial_economics': { section: 'finance', subTab: 'financial_economics' },
+  'analysis:financial_economics': { section: 'business_intelligence', subTab: 'data_intelligence' },
   analysis: { section: 'executive_dashboard', subTab: 'data_intelligence' },
   'connectivity:ecosystem': { section: 'automations', subTab: 'active_workflows' },
   'connectivity:google_services': { section: 'seo_geo', subTab: 'google_services' },
   'connectivity:meta_services': { section: 'marketing', subTab: 'meta_connections' },
-  'connectivity:whatsapp_services': { section: 'whatsapp_communications', subTab: 'whatsapp_setup' },
-  'connectivity:device_sync': { section: 'billing', subTab: 'device_sync' },
+  'connectivity:whatsapp_services': { section: 'executive_dashboard', subTab: 'business_summary' },
+  'connectivity:device_sync': { section: 'executive_dashboard', subTab: 'connection_health' },
   'connectivity:system_diagnostics': { section: 'automations', subTab: 'system_diagnostics' },
   connectivity: { section: 'automations', subTab: 'active_workflows' },
 
@@ -433,7 +380,7 @@ const LEGACY_ROUTE_REDIRECTS: Record<string, ResolvedNavTarget> = {
   search_ai: { section: 'seo_geo', subTab: 'geo' },
   'customers:crm': { section: 'customers_loyalty', subTab: 'crm' },
   'customers:reviews': { section: 'seo_geo', subTab: 'gbp' },
-  'customers:whatsapp': { section: 'whatsapp_communications', subTab: 'whatsapp_inbox' },
+  'customers:whatsapp': { section: 'executive_dashboard', subTab: 'business_summary' },
   'customers:loyalty': { section: 'customers_loyalty', subTab: 'loyalty' },
   'customers:win_back': { section: 'customers_loyalty', subTab: 'win_back' },
   customers: { section: 'customers_loyalty', subTab: 'crm' },
@@ -447,25 +394,50 @@ const LEGACY_ROUTE_REDIRECTS: Record<string, ResolvedNavTarget> = {
   'settings:health': { section: 'automations', subTab: 'system_diagnostics' },
   'settings:governance': { section: 'settings', subTab: 'users_and_permissions' },
   'settings:ai': { section: 'settings', subTab: 'ai_preferences' },
-  'settings:device_sync': { section: 'billing', subTab: 'device_sync' },
+  'settings:device_sync': { section: 'executive_dashboard', subTab: 'connection_health' },
+
+  // Retired module redirects
+  billing: { section: 'business_intelligence', subTab: 'data_intelligence' },
+  'finance:accounting_ledger': { section: 'business_intelligence', subTab: 'data_intelligence' },
+  'finance:daily_expenses': { section: 'business_intelligence', subTab: 'data_intelligence' },
+  'finance:capital_assets': { section: 'business_intelligence', subTab: 'data_intelligence' },
+  'finance:bank_reconciliation': { section: 'business_intelligence', subTab: 'data_intelligence' },
+  inventory_purchases: { section: 'executive_dashboard', subTab: 'business_summary' },
+  recipes_sop: { section: 'executive_dashboard', subTab: 'business_summary' },
+  staff_operations: { section: 'executive_dashboard', subTab: 'business_summary' },
+  facilities_utilities: { section: 'executive_dashboard', subTab: 'business_summary' },
 
   // Single-token legacy module identifiers
   command_center: { section: 'executive_dashboard', subTab: 'business_summary' },
-  growth_intelligence: { section: 'recipes_sop', subTab: 'menu_engineering' },
+  growth_intelligence: { section: 'executive_dashboard', subTab: 'data_intelligence' },
   data_intelligence: { section: 'executive_dashboard', subTab: 'data_intelligence' },
-  financial_economics: { section: 'finance', subTab: 'financial_economics' },
+  financial_economics: { section: 'business_intelligence', subTab: 'data_intelligence' },
   content_studio: { section: 'marketing', subTab: 'meta_social' },
   social_intelligence: { section: 'marketing', subTab: 'meta_social' },
   meta_accounts: { section: 'marketing', subTab: 'meta_connections' },
   google_business: { section: 'seo_geo', subTab: 'gbp' },
   reviews_intelligence: { section: 'seo_geo', subTab: 'gbp' },
-  whatsapp_inbox: { section: 'whatsapp_communications', subTab: 'whatsapp_inbox' },
+  whatsapp_inbox: { section: 'executive_dashboard', subTab: 'business_summary' },
   crm: { section: 'customers_loyalty', subTab: 'crm' },
   local_seo: { section: 'seo_geo', subTab: 'seo' },
   competitors: { section: 'seo_geo', subTab: 'seo' },
   connections_hub: { section: 'executive_dashboard', subTab: 'connection_health' },
   governance: { section: 'settings', subTab: 'users_and_permissions' },
+  digital_growth: { section: 'seo_geo', subTab: 'digital_growth' },
+  'marketing:whatsapp': { section: 'executive_dashboard', subTab: 'business_summary' },
   restaurant_profile: { section: 'settings', subTab: 'business_profile' },
+  connections: { section: 'executive_dashboard', subTab: 'connection_health' },
+  channel_connections: { section: 'executive_dashboard', subTab: 'connection_health' },
+  marketing_studio: { section: 'marketing', subTab: 'meta_social' },
+  studio: { section: 'marketing', subTab: 'meta_social' },
+  approvals: { section: 'marketing', subTab: 'content_calendar' },
+  campaigns: { section: 'marketing', subTab: 'meta_social' },
+  google: { section: 'seo_geo', subTab: 'google_services' },
+  meta_connections: { section: 'marketing', subTab: 'meta_connections' },
+  pos: { section: 'business_intelligence', subTab: 'data_intelligence' },
+  launch: { section: 'executive_dashboard', subTab: 'business_summary' },
+  intelligence: { section: 'executive_dashboard', subTab: 'data_intelligence' },
+  consultant: { section: 'executive_dashboard', subTab: 'data_intelligence' },
 };
 
 export function resolveNavigationTarget(

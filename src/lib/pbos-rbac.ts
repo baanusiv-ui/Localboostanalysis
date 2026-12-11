@@ -50,6 +50,8 @@ export type PbosPermission =
   | 'executive_dashboard:read'
   | 'billing:read'
   | 'billing:create'
+  | 'billing:refund'
+  | 'pos:petty_expense_approve'
   | 'billing:offline_sync'
   | 'billing:print_receipt'
   | 'orders:read'
@@ -86,12 +88,18 @@ export type PbosPermission =
 
 export type PbosNavSectionId =
   | 'executive_dashboard'
+  | 'business_intelligence'
+  | 'sales_intelligence'
+  | 'competitor_intelligence'
+  | 'ai_advisor'
+  | 'reports_alerts'
   | 'billing'
   | 'orders'
   | 'inventory_purchases'
   | 'finance'
   | 'recipes_sop'
   | 'staff_operations'
+  | 'facilities_utilities'
   | 'website_management'
   | 'customers_loyalty'
   | 'marketing'
@@ -106,6 +114,8 @@ const ALL_INTERNAL_PERMISSIONS: readonly PbosPermission[] = [
   'executive_dashboard:read',
   'billing:read',
   'billing:create',
+  'billing:refund',
+  'pos:petty_expense_approve',
   'billing:offline_sync',
   'billing:print_receipt',
   'orders:read',
@@ -145,9 +155,11 @@ export const PBOS_ROLE_PERMISSIONS: Record<PbosRole, ReadonlySet<PbosPermission>
   owner: new Set<PbosPermission>(ALL_INTERNAL_PERMISSIONS),
   administrator: new Set<PbosPermission>(ALL_INTERNAL_PERMISSIONS),
   manager: new Set<PbosPermission>([
-    'executive_dashboard:read',
+    // Managers: POS-only operational permissions (no owner Intelligence, Finance, Marketing, Website, SEO, or Settings)
     'billing:read',
     'billing:create',
+    'billing:refund',
+  'pos:petty_expense_approve',
     'billing:offline_sync',
     'billing:print_receipt',
     'orders:read',
@@ -155,31 +167,17 @@ export const PBOS_ROLE_PERMISSIONS: Record<PbosRole, ReadonlySet<PbosPermission>
     'orders:kitchen_prep',
     'inventory:read',
     'inventory:write',
-    'finance:read',
-    'finance:cash_balances',
-    'finance:reconcile',
     'recipes_sop:read',
-    'recipes_sop:publish',
     'staff_operations:read',
     'staff_operations:shift_close',
-    'staff_operations:manage',
-    'website:read',
-    'website:manage',
     'customers_loyalty:read',
-    'customers_loyalty:manage',
-    'marketing:read',
-    'marketing:manage',
-    'whatsapp:read',
-    'whatsapp:manage',
-    'seo_geo:read',
-    'seo_geo:manage',
-    'automations:read',
-    'settings:read',
     'public:storefront',
     'public:self_order',
     'public:qr_receipt',
   ]),
   accountant: new Set<PbosPermission>([
+    'billing:refund',
+  'pos:petty_expense_approve',
     'orders:read', 'staff_operations:read', 'finance:read',
     'finance:cash_balances', 'finance:reconcile',
   ]),
@@ -192,6 +190,7 @@ export const PBOS_ROLE_PERMISSIONS: Record<PbosRole, ReadonlySet<PbosPermission>
     'orders:read',
     'orders:confirm',
     'recipes_sop:read',
+    'staff_operations:read',
     'staff_operations:shift_close',
     'public:storefront',
     'public:qr_receipt',
@@ -234,6 +233,7 @@ export const PBOS_ROLE_PERMISSIONS: Record<PbosRole, ReadonlySet<PbosPermission>
     'orders:confirm',
     'inventory:read',
     'recipes_sop:read',
+    'staff_operations:read',
     'staff_operations:shift_close',
     'whatsapp:read',
     'customers_loyalty:read',
@@ -255,12 +255,18 @@ export const PBOS_ROLE_PERMISSIONS: Record<PbosRole, ReadonlySet<PbosPermission>
 
 export const PBOS_SECTION_REQUIRED_PERMISSION: Record<PbosNavSectionId, PbosPermission> = {
   executive_dashboard: 'executive_dashboard:read',
+  business_intelligence: 'executive_dashboard:read',
+  sales_intelligence: 'executive_dashboard:read',
+  competitor_intelligence: 'seo_geo:read',
+  ai_advisor: 'executive_dashboard:read',
+  reports_alerts: 'executive_dashboard:read',
   billing: 'billing:read',
   orders: 'orders:read',
   inventory_purchases: 'inventory:read',
   finance: 'finance:read',
   recipes_sop: 'recipes_sop:read',
   staff_operations: 'staff_operations:shift_close',
+  facilities_utilities: 'settings:read',
   website_management: 'website:read',
   customers_loyalty: 'customers_loyalty:read',
   marketing: 'marketing:read',

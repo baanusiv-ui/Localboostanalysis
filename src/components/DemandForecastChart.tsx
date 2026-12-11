@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import {
   Area,
   Bar,
@@ -12,25 +12,28 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
-import { CalendarClock, TrendingDown, TrendingUp } from 'lucide-react';
-import type { WorkspaceData } from '../lib/api';
+import { ArrowUpRight, CalendarClock, TrendingDown, TrendingUp } from 'lucide-react';
+import type { PosSalesSummary, WorkspaceData } from '../lib/api';
 import {
   buildSevenDayDemandForecast,
   type DemandForecastPoint,
   type ForecastLookbackDays,
 } from '../lib/demandForecast';
 
-interface DemandForecastChartProps {
-  workspace: WorkspaceData;
+export interface DemandForecastChartProps {
+  workspace?: WorkspaceData;
+  salesSummaries?: PosSalesSummary[];
   onNavigate?: (moduleId: string) => void;
+  onNavigateTarget?: (section: string, subTab?: string) => void;
+  sectionHeading?: string;
 }
 
 type ForecastMetricMode = 'orders' | 'revenue';
 
 const LOOKBACK_OPTIONS: Array<{ days: ForecastLookbackDays; label: string }> = [
-  { days: 7, label: '7D History' },
-  { days: 14, label: '14D History' },
-  { days: 30, label: '30D History' },
+  { days: 7, label: '7D' },
+  { days: 14, label: '14D' },
+  { days: 30, label: '30D' },
 ];
 
 function formatInr(amount: number | null | undefined): string {
@@ -59,62 +62,70 @@ function ForecastTooltip({
   if (!point) return null;
 
   return (
-    <div className="bg-white border border-slate-200 rounded-md shadow-md p-3 text-xs space-y-2 min-w-[220px]">
-      <div className="flex items-center justify-between gap-3 border-b border-slate-100 pb-1.5">
-        <span className="font-semibold text-slate-900">{point.fullDateLabel}</span>
+    <div className="bg-white dark:bg-[#1C130E] border border-[#E8DEC8] dark:border-[#3E2B21] rounded-lg shadow-lg p-3.5 text-xs space-y-2 min-w-[232px]">
+      <div className="flex items-center justify-between gap-3 border-b border-[#E8DEC8] dark:border-[#3E2B21] pb-1.5">
+        <span className="font-semibold text-[#3B261C] dark:text-[#FFF8E7]">
+          {point.fullDateLabel}
+        </span>
         <span
-          className={`px-1.5 py-0.5 rounded text-[10px] font-mono font-semibold ${
+          className={`text-[11px] font-medium ${
             point.isForecast
-              ? 'bg-blue-50 text-blue-800 border border-blue-200'
-              : 'bg-slate-100 text-slate-700'
+              ? 'text-[#C66A32] dark:text-[#D6A437]'
+              : 'text-[#6B5142] dark:text-[#D4C2AD]'
           }`}
         >
-          {point.isForecast ? '7D FORECAST' : 'ACTUAL POS'}
+          {point.isForecast ? '7-Day Forecast' : 'Verified Actual'}
         </span>
       </div>
 
       {!point.isForecast ? (
         <div className="space-y-1 font-mono tabular-nums">
           <div className="flex items-center justify-between gap-4">
-            <span className="font-sans text-slate-600">Actual Order Volume</span>
-            <span className="font-semibold text-slate-900">
+            <span className="font-sans text-[#6B5142] dark:text-[#D4C2AD]">Actual Orders</span>
+            <span className="font-semibold text-[#3B261C] dark:text-[#FFF8E7]">
               {(point.actualOrders ?? 0).toLocaleString('en-IN')} orders
             </span>
           </div>
           <div className="flex items-center justify-between gap-4">
-            <span className="font-sans text-slate-600">Verified Net Sales</span>
-            <span className="font-semibold text-emerald-700">{formatInr(point.actualNetSales)}</span>
+            <span className="font-sans text-[#6B5142] dark:text-[#D4C2AD]">Verified Net Sales</span>
+            <span className="font-semibold text-emerald-700 dark:text-emerald-400">
+              {formatInr(point.actualNetSales)}
+            </span>
           </div>
         </div>
       ) : (
         <div className="space-y-1.5 font-mono tabular-nums">
           <div className="flex items-center justify-between gap-4">
-            <span className="font-sans text-slate-600">Anticipated Orders</span>
-            <span className="font-bold text-blue-700">
+            <span className="font-sans text-[#6B5142] dark:text-[#D4C2AD]">Anticipated Orders</span>
+            <span className="font-bold text-[#C66A32] dark:text-[#D6A437]">
               {(point.predictedOrders ?? 0).toLocaleString('en-IN')} orders
             </span>
           </div>
           <div className="flex items-center justify-between gap-4">
-            <span className="font-sans text-slate-600">80% Confidence Band</span>
-            <span className="text-slate-700">
+            <span className="font-sans text-[#6B5142] dark:text-[#D4C2AD]">80% Confidence Band</span>
+            <span className="text-[#3B261C] dark:text-[#FFF8E7]">
               {metricMode === 'orders'
-                ? `${point.lowerBoundOrders ?? 0} – ${point.upperBoundOrders ?? 0} orders`
-                : `${formatInr(point.lowerBoundRevenue)} – ${formatInr(point.upperBoundRevenue)}`}
+                ? `${point.lowerBoundOrders ?? 0}–${point.upperBoundOrders ?? 0} orders`
+                : `${formatInr(point.lowerBoundRevenue)}–${formatInr(point.upperBoundRevenue)}`}
             </span>
           </div>
           <div className="flex items-center justify-between gap-4">
-            <span className="font-sans text-slate-600">Projected Revenue</span>
-            <span className="font-semibold text-emerald-700">{formatInr(point.predictedRevenue)}</span>
+            <span className="font-sans text-[#6B5142] dark:text-[#D4C2AD]">Projected Revenue</span>
+            <span className="font-semibold text-emerald-700 dark:text-emerald-400">
+              {formatInr(point.predictedRevenue)}
+            </span>
           </div>
-          <div className="pt-1.5 border-t border-slate-100 flex items-center justify-between text-[11px] font-sans">
-            <span className="text-slate-500">
+          <div className="pt-1.5 border-t border-[#E8DEC8] dark:border-[#3E2B21] flex items-center justify-between text-[11px] font-sans">
+            <span className="text-[#6B5142] dark:text-[#D4C2AD]">
               {point.dayOfWeek} seasonality:{' '}
-              <strong className="font-mono text-slate-800">
+              <strong className="font-mono text-[#3B261C] dark:text-[#FFF8E7]">
                 {(point.seasonalIndex ?? 1).toFixed(2)}×
               </strong>
             </span>
             {point.prepHint && (
-              <span className="font-semibold text-slate-800">{point.prepHint}</span>
+              <span className="font-semibold text-[#3B261C] dark:text-[#FFF8E7]">
+                {point.prepHint}
+              </span>
             )}
           </div>
         </div>
@@ -123,78 +134,113 @@ function ForecastTooltip({
   );
 }
 
-export function DemandForecastChart({ workspace, onNavigate }: DemandForecastChartProps) {
+export function DemandForecastChart({
+  workspace,
+  salesSummaries,
+  onNavigate,
+  onNavigateTarget,
+  sectionHeading = '7-Day Predictive Demand Forecast',
+}: DemandForecastChartProps) {
   const [lookbackDays, setLookbackDays] = useState<ForecastLookbackDays>(14);
   const [metricMode, setMetricMode] = useState<ForecastMetricMode>('orders');
 
+  const effectiveSummaries = useMemo<PosSalesSummary[]>(() => {
+    const primary = Array.isArray(salesSummaries) ? salesSummaries : [];
+    const fallback = Array.isArray(workspace?.posSalesSummaries) ? workspace.posSalesSummaries : [];
+    if (primary.length === 0) return fallback;
+    if (fallback.length === 0) return primary;
+
+    const byDate = new Map<string, PosSalesSummary>();
+    for (const row of fallback) {
+      const key = String(row.periodDate || '').slice(0, 10);
+      if (key) byDate.set(key, row);
+    }
+    for (const row of primary) {
+      const key = String(row.periodDate || '').slice(0, 10);
+      if (key) byDate.set(key, row);
+    }
+    return Array.from(byDate.values()).sort((a, b) =>
+      String(a.periodDate || '').localeCompare(String(b.periodDate || ''))
+    );
+  }, [salesSummaries, workspace?.posSalesSummaries]);
+
   const forecast = useMemo(
-    () => buildSevenDayDemandForecast(workspace.posSalesSummaries || [], lookbackDays),
-    [workspace.posSalesSummaries, lookbackDays]
+    () => buildSevenDayDemandForecast(effectiveSummaries, lookbackDays),
+    [effectiveSummaries, lookbackDays]
   );
 
-  const confidenceBadge =
+  const confidenceMeta =
     forecast.confidence === 'high'
-      ? { label: 'High Confidence', cls: 'bg-emerald-50 text-emerald-800 border-emerald-200' }
+      ? { label: 'High confidence', cls: 'text-emerald-700 dark:text-emerald-400' }
       : forecast.confidence === 'medium'
-      ? { label: 'Medium Confidence', cls: 'bg-blue-50 text-blue-800 border-blue-200' }
-      : forecast.confidence === 'low'
-      ? { label: 'Low Sample Baseline', cls: 'bg-amber-50 text-amber-800 border-amber-200' }
-      : { label: 'Awaiting POS History', cls: 'bg-slate-100 text-slate-700 border-slate-300' };
+        ? { label: 'Medium confidence', cls: 'text-[#C66A32] dark:text-[#D6A437]' }
+        : forecast.confidence === 'low'
+          ? { label: 'Low-sample baseline', cls: 'text-amber-700 dark:text-amber-400' }
+          : { label: 'Awaiting POS history', cls: 'text-[#6B5142] dark:text-[#D4C2AD]' };
+
+  const handleOpenPosSync = () => {
+    if (onNavigateTarget) {
+      onNavigateTarget('automations', 'active_workflows');
+    } else if (onNavigate) {
+      onNavigate('pos');
+    }
+  };
 
   return (
     <section
-      aria-label="7-Day Demand Forecast"
-      className="bg-white border border-slate-200 rounded-xl p-6 space-y-5 shadow-xs"
+      aria-label="7-Day Predictive Demand Forecast"
+      className="rounded-xl border border-[#E8DEC8] dark:border-[#3E2B21] bg-white dark:bg-[#221712] p-5 space-y-5"
     >
       {/* Header Row */}
       <div className="flex flex-col lg:flex-row lg:items-start lg:justify-between gap-4">
-        <div className="space-y-1">
-          <div className="flex flex-wrap items-center gap-2">
-            <h2 className="font-display text-base font-semibold text-slate-900">
-              Demand Forecast (7-Day Order Volume Prediction)
-            </h2>
-            <span
-              className={`px-2 py-0.5 rounded text-[11px] font-mono font-semibold border ${confidenceBadge.cls}`}
-            >
-              {confidenceBadge.label}
-            </span>
+        <div className="space-y-1 min-w-0">
+          <h2 className="font-display text-sm font-semibold text-[#3B261C] dark:text-[#FFF8E7] flex items-center gap-2">
+            <TrendingUp className="w-4 h-4 text-[#C66A32] dark:text-[#D6A437] shrink-0" />
+            <span>{sectionHeading}</span>
+          </h2>
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-[#6B5142] dark:text-[#D4C2AD]">
+            <span className={`font-medium ${confidenceMeta.cls}`}>{confidenceMeta.label}</span>
             {forecast.summary.trendDeltaPct !== null && (
-              <span
-                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-mono font-semibold border ${
-                  forecast.summary.trendDeltaPct >= 0
-                    ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
-                    : 'bg-amber-50 text-amber-800 border-amber-200'
-                }`}
-              >
-                {forecast.summary.trendDeltaPct >= 0 ? (
-                  <TrendingUp className="w-3 h-3" />
-                ) : (
-                  <TrendingDown className="w-3 h-3" />
-                )}
-                <span>
-                  {forecast.summary.trendDeltaPct >= 0 ? '+' : ''}
-                  {forecast.summary.trendDeltaPct.toFixed(1)}% vs recent avg
+              <>
+                <span aria-hidden="true">·</span>
+                <span
+                  className={`inline-flex items-center gap-1 font-mono tabular-nums font-medium ${
+                    forecast.summary.trendDeltaPct >= 0
+                      ? 'text-emerald-700 dark:text-emerald-400'
+                      : 'text-amber-700 dark:text-amber-400'
+                  }`}
+                >
+                  {forecast.summary.trendDeltaPct >= 0 ? (
+                    <TrendingUp className="w-3 h-3" />
+                  ) : (
+                    <TrendingDown className="w-3 h-3" />
+                  )}
+                  <span>
+                    {forecast.summary.trendDeltaPct >= 0 ? '+' : ''}
+                    {forecast.summary.trendDeltaPct.toFixed(1)}% vs recent avg
+                  </span>
                 </span>
-              </span>
+              </>
             )}
+            <span aria-hidden="true">·</span>
+            <span>{forecast.methodologyNote}</span>
           </div>
-          <p className="text-xs text-slate-500">{forecast.methodologyNote}</p>
         </div>
 
-        {/* Controls */}
+        {/* Interactive Controls */}
         <div className="flex flex-wrap items-center gap-2 shrink-0">
           <div
-            className="inline-flex border border-slate-300 rounded-md overflow-hidden text-xs bg-slate-50"
+            className="inline-flex items-center gap-1 p-1 rounded-lg bg-[#FFF8E7] dark:bg-[#17100C] border border-[#E8DEC8] dark:border-[#3E2B21]"
             role="group"
-            aria-label="Forecast Metric"
+            aria-label="Forecast metric"
           >
             <button
               type="button"
               onClick={() => setMetricMode('orders')}
-              className={`px-2.5 py-1.5 font-medium cursor-pointer transition-colors ${
+              className={`px-3 py-1.5 min-h-[32px] text-xs font-medium rounded-md transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#C66A32] ${
                 metricMode === 'orders'
-                  ? 'bg-slate-900 text-white'
-                  : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
+                  ? 'bg-[#3B261C] text-[#FFF8E7] dark:bg-[#D6A437] dark:text-[#17100C]'
+                  : 'text-[#6B5142] dark:text-[#D4C2AD] hover:text-[#3B261C] dark:hover:text-[#FFF8E7]'
               }`}
             >
               Order Volume
@@ -202,10 +248,10 @@ export function DemandForecastChart({ workspace, onNavigate }: DemandForecastCha
             <button
               type="button"
               onClick={() => setMetricMode('revenue')}
-              className={`px-2.5 py-1.5 font-medium cursor-pointer transition-colors ${
+              className={`px-3 py-1.5 min-h-[32px] text-xs font-medium rounded-md transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#C66A32] ${
                 metricMode === 'revenue'
-                  ? 'bg-slate-900 text-white'
-                  : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
+                  ? 'bg-[#3B261C] text-[#FFF8E7] dark:bg-[#D6A437] dark:text-[#17100C]'
+                  : 'text-[#6B5142] dark:text-[#D4C2AD] hover:text-[#3B261C] dark:hover:text-[#FFF8E7]'
               }`}
             >
               Projected Revenue (₹)
@@ -213,19 +259,19 @@ export function DemandForecastChart({ workspace, onNavigate }: DemandForecastCha
           </div>
 
           <div
-            className="inline-flex border border-slate-300 rounded-md overflow-hidden text-xs bg-slate-50"
+            className="inline-flex items-center gap-1 p-1 rounded-lg bg-[#FFF8E7] dark:bg-[#17100C] border border-[#E8DEC8] dark:border-[#3E2B21]"
             role="group"
-            aria-label="Historical Lookback"
+            aria-label="Historical lookback window"
           >
             {LOOKBACK_OPTIONS.map((opt) => (
               <button
                 key={opt.days}
                 type="button"
                 onClick={() => setLookbackDays(opt.days)}
-                className={`px-2.5 py-1.5 font-mono font-medium cursor-pointer transition-colors ${
+                className={`px-2.5 py-1.5 min-h-[32px] text-xs font-mono font-medium rounded-md transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#C66A32] ${
                   lookbackDays === opt.days
-                    ? 'bg-slate-900 text-white'
-                    : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
+                    ? 'bg-[#3B261C] text-[#FFF8E7] dark:bg-[#D6A437] dark:text-[#17100C]'
+                    : 'text-[#6B5142] dark:text-[#D4C2AD] hover:text-[#3B261C] dark:hover:text-[#FFF8E7]'
                 }`}
               >
                 {opt.label}
@@ -235,108 +281,109 @@ export function DemandForecastChart({ workspace, onNavigate }: DemandForecastCha
         </div>
       </div>
 
-      {/* KPI Strip */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        <div className="p-3.5 bg-slate-50 border border-slate-200/80 rounded-md">
-          <p className="text-[11px] font-medium text-slate-500">Next 7 Days Anticipated Orders</p>
-          <p className="font-mono tabular-nums text-xl font-bold text-blue-700 mt-0.5">
+      {/* Flat 4-Column Executive KPI Summary Strip (single-elevation hairline separation) */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 pt-4 border-t border-[#E8DEC8] dark:border-[#3E2B21]">
+        <div>
+          <p className="text-xs text-[#6B5142] dark:text-[#D4C2AD]">Next 7 Days Orders</p>
+          <p className="font-mono tabular-nums text-xl font-bold text-[#C66A32] dark:text-[#D6A437] mt-0.5">
             {forecast.hasData ? forecast.summary.projected7DayOrders.toLocaleString('en-IN') : '—'}
           </p>
-          <p className="text-[11px] text-slate-500 font-mono">
+          <p className="text-[11px] text-[#8E7463] dark:text-[#A89080] font-mono tabular-nums mt-0.5">
             {forecast.hasData && forecast.summary.avgDailyPredictedOrders !== null
               ? `Avg ${forecast.summary.avgDailyPredictedOrders.toLocaleString('en-IN')} orders/day`
               : 'Sync POS daily history'}
           </p>
         </div>
 
-        <div className="p-3.5 bg-slate-50 border border-slate-200/80 rounded-md">
-          <p className="text-[11px] font-medium text-slate-500">Projected 7-Day Revenue</p>
-          <p className="font-mono tabular-nums text-xl font-bold text-slate-900 mt-0.5">
+        <div>
+          <p className="text-xs text-[#6B5142] dark:text-[#D4C2AD]">Projected 7-Day Revenue</p>
+          <p className="font-mono tabular-nums text-xl font-bold text-[#3B261C] dark:text-[#FFF8E7] mt-0.5">
             {forecast.hasData ? formatInr(forecast.summary.projected7DayRevenue) : '—'}
           </p>
-          <p className="text-[11px] text-slate-500 font-mono">
+          <p className="text-[11px] text-[#8E7463] dark:text-[#A89080] font-mono tabular-nums mt-0.5">
             {forecast.summary.trailingAvgOrderValue !== null
               ? `At trailing AOV ${formatInr(forecast.summary.trailingAvgOrderValue)}`
               : 'Awaiting verified AOV'}
           </p>
         </div>
 
-        <div className="p-3.5 bg-slate-50 border border-slate-200/80 rounded-md">
-          <p className="text-[11px] font-medium text-slate-500">Historical Daily Avg</p>
-          <p className="font-mono tabular-nums text-xl font-bold text-slate-900 mt-0.5">
+        <div>
+          <p className="text-xs text-[#6B5142] dark:text-[#D4C2AD]">Historical Daily Avg</p>
+          <p className="font-mono tabular-nums text-xl font-bold text-[#3B261C] dark:text-[#FFF8E7] mt-0.5">
             {forecast.hasData && forecast.summary.historicalAvgDailyOrders !== null
-              ? `${forecast.summary.historicalAvgDailyOrders.toLocaleString('en-IN')}`
+              ? forecast.summary.historicalAvgDailyOrders.toLocaleString('en-IN')
               : '—'}
           </p>
-          <p className="text-[11px] text-slate-500 font-mono">
-            {forecast.hasData ? `Based on ${forecast.historyDaysUsed} POS days` : 'Unverified'}
+          <p className="text-[11px] text-[#8E7463] dark:text-[#A89080] font-mono tabular-nums mt-0.5">
+            {forecast.hasData
+              ? `Calibrated on ${forecast.historyDaysUsed} POS day(s)`
+              : 'No historical days yet'}
           </p>
         </div>
 
-        <div className="p-3.5 bg-blue-50/60 border border-blue-200 rounded-md">
-          <p className="text-[11px] font-medium text-blue-900">Busiest Anticipated Day</p>
-          <p className="font-mono tabular-nums text-xl font-bold text-blue-900 mt-0.5">
+        <div>
+          <p className="text-xs text-[#6B5142] dark:text-[#D4C2AD]">Busiest Anticipated Day</p>
+          <p className="font-mono tabular-nums text-xl font-bold text-emerald-700 dark:text-emerald-400 mt-0.5">
             {forecast.summary.peakForecastDay
               ? `${forecast.summary.peakForecastDay.predictedOrders.toLocaleString('en-IN')} orders`
               : '—'}
           </p>
-          <p className="text-[11px] text-blue-800 font-mono">
+          <p className="text-[11px] text-[#8E7463] dark:text-[#A89080] font-mono tabular-nums mt-0.5">
             {forecast.summary.peakForecastDay
-              ? `${forecast.summary.peakForecastDay.dayOfWeek}, ${forecast.summary.peakForecastDay.label} (up to ${forecast.summary.peakForecastDay.upperBoundOrders})`
+              ? `${forecast.summary.peakForecastDay.dayOfWeek}, ${forecast.summary.peakForecastDay.label} · up to ${forecast.summary.peakForecastDay.upperBoundOrders}`
               : 'Awaiting POS history'}
           </p>
         </div>
       </div>
 
-      {/* Main Chart or Honest Empty State */}
+      {/* Main Recharts Visualization or Honest Empty State */}
       {!forecast.hasData ? (
-        <div className="h-64 bg-slate-50 border border-dashed border-slate-300 rounded-lg flex flex-col items-center justify-center p-6 text-center space-y-3">
-          <div className="w-10 h-10 rounded-full bg-white border border-slate-200 flex items-center justify-center text-slate-500">
-            <CalendarClock className="w-5 h-5" />
-          </div>
+        <div className="h-60 rounded-lg border border-dashed border-[#E8DEC8] dark:border-[#3E2B21] bg-[#FFFBF2] dark:bg-[#1C130E] flex flex-col items-center justify-center p-6 text-center space-y-3">
+          <CalendarClock className="w-6 h-6 text-[#C66A32] dark:text-[#D6A437]" />
           <div className="space-y-1 max-w-md">
-            <p className="text-sm font-semibold text-slate-900">
+            <p className="text-sm font-semibold text-[#3B261C] dark:text-[#FFF8E7]">
               Historical Sales Volume Required for 7-Day Forecast
             </p>
-            <p className="text-xs text-slate-500">
-              Connect Paanagam POS in read-only GET mode or import historical daily sales summaries to plot anticipated order volume and kitchen prep capacity for the next 7 days.
+            <p className="text-xs text-[#6B5142] dark:text-[#D4C2AD]">
+              Connect Paanagam POS or record completed daily orders to plot 7-day predictive order volume, revenue projections, and kitchen prep capacity.
             </p>
           </div>
-          {onNavigate && (
+          {(onNavigateTarget || onNavigate) && (
             <button
               type="button"
-              onClick={() => onNavigate('pos')}
-              className="px-3.5 py-1.5 text-xs font-medium text-white bg-slate-900 hover:bg-slate-800 rounded-md cursor-pointer"
+              onClick={handleOpenPosSync}
+              className="inline-flex items-center gap-1.5 px-4 py-2 min-h-[38px] text-xs font-medium rounded-lg bg-[#3B261C] hover:bg-[#4F3528] dark:bg-[#D6A437] dark:hover:bg-[#C6922B] text-[#FFF8E7] dark:text-[#17100C] transition-colors cursor-pointer whitespace-nowrap shrink-0"
             >
-              Open POS Sync Settings
+              <span>Open POS Connection</span>
+              <ArrowUpRight className="w-3.5 h-3.5" />
             </button>
           )}
         </div>
       ) : (
         <div className="space-y-4">
-          {/* Legend */}
-          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-600">
+          {/* Chart Legend Row */}
+          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#6B5142] dark:text-[#D4C2AD]">
             <div className="flex flex-wrap items-center gap-4">
               <span className="inline-flex items-center gap-1.5">
-                <span className="w-2.5 h-2.5 rounded-xs bg-slate-800 inline-block" />
+                <span className="w-3 h-0.5 bg-[#3B261C] dark:bg-[#FFF8E7] inline-block" />
                 <span>
-                  Historical Actual {metricMode === 'orders' ? '(Orders)' : '(Net Sales ₹)'}
+                  Verified Actual {metricMode === 'orders' ? '(Orders)' : '(Net Sales ₹)'}
                 </span>
               </span>
               <span className="inline-flex items-center gap-1.5">
-                <span className="w-4 border-t-2 border-dashed border-blue-600 inline-block" />
+                <span className="w-4 border-t-2 border-dashed border-[#C66A32] dark:border-[#D6A437] inline-block" />
                 <span>
                   7-Day Forecast {metricMode === 'orders' ? '(Anticipated Orders)' : '(Projected ₹)'}
                 </span>
               </span>
               <span className="inline-flex items-center gap-1.5">
-                <span className="w-3 h-2.5 rounded-xs bg-blue-500/20 border border-blue-300 inline-block" />
-                <span>80% Prediction Confidence Band</span>
+                <span className="w-3 h-2.5 rounded-xs bg-[#C66A32]/20 border border-[#C66A32]/40 inline-block" />
+                <span>80% Confidence Band</span>
               </span>
             </div>
-            <span className="font-mono text-slate-400">
-              History → Next 7 Days ({forecast.forecastDays[0]?.label} –{' '}
-              {forecast.forecastDays[forecast.forecastDays.length - 1]?.label})
+            <span className="font-mono tabular-nums text-[#8E7463] dark:text-[#A89080]">
+              Forecast window: {forecast.forecastDays[0]?.label} –{' '}
+              {forecast.forecastDays[forecast.forecastDays.length - 1]?.label}
             </span>
           </div>
 
@@ -346,52 +393,52 @@ export function DemandForecastChart({ workspace, onNavigate }: DemandForecastCha
                 data={forecast.points}
                 margin={{ top: 14, right: 16, left: 4, bottom: 4 }}
               >
-                <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" vertical={false} />
+                <CartesianGrid strokeDasharray="3 3" stroke="#E8DEC8" opacity={0.5} vertical={false} />
                 <XAxis
                   dataKey="label"
-                  tick={{ fontSize: 11, fill: '#475569' }}
+                  tick={{ fontSize: 11, fill: '#8E7463' }}
                   tickLine={false}
-                  axisLine={{ stroke: '#cbd5e1' }}
+                  axisLine={{ stroke: '#E8DEC8' }}
                   minTickGap={12}
                 />
                 <YAxis
-                  tick={{ fontSize: 11, fill: '#475569' }}
+                  tick={{ fontSize: 11, fill: '#8E7463' }}
                   tickLine={false}
                   axisLine={false}
                   allowDecimals={false}
                   tickFormatter={(v) =>
                     metricMode === 'orders' ? `${Math.round(Number(v))}` : formatInrCompact(Number(v))
                   }
-                  width={metricMode === 'orders' ? 46 : 58}
+                  width={metricMode === 'orders' ? 44 : 58}
                 />
                 <Tooltip content={<ForecastTooltip metricMode={metricMode} />} />
 
-                {/* Subtle Shaded Forecast Zone */}
+                {/* Subtle Forecast Horizon Shading */}
                 {forecast.forecastStartLabel && forecast.forecastEndLabel && (
                   <ReferenceArea
                     x1={forecast.forecastStartLabel}
                     x2={forecast.forecastEndLabel}
-                    fill="#eff6ff"
-                    fillOpacity={0.55}
+                    fill="#D6A437"
+                    fillOpacity={0.09}
                   />
                 )}
 
                 {forecast.forecastStartLabel && (
                   <ReferenceLine
                     x={forecast.forecastStartLabel}
-                    stroke="#2563eb"
+                    stroke="#C66A32"
                     strokeDasharray="4 4"
                     label={{
                       value: 'Forecast Start',
                       position: 'insideTopRight',
-                      fill: '#1d4ed8',
+                      fill: '#C66A32',
                       fontSize: 10,
                       fontWeight: 600,
                     }}
                   />
                 )}
 
-                {/* Stacked 80% Confidence Interval Band */}
+                {/* Stacked 80% Prediction Confidence Band */}
                 <Area
                   type="monotone"
                   dataKey={metricMode === 'orders' ? 'bandBase' : 'revenueBandBase'}
@@ -405,93 +452,95 @@ export function DemandForecastChart({ workspace, onNavigate }: DemandForecastCha
                   dataKey={metricMode === 'orders' ? 'bandSpread' : 'revenueBandSpread'}
                   stackId="confidenceBand"
                   stroke="none"
-                  fill="#3b82f6"
+                  fill="#C66A32"
                   fillOpacity={0.18}
                   isAnimationActive={false}
                 />
 
-                {/* Historical Volume Bars (subtle context) */}
+                {/* Subtle Historical Volume Bars */}
                 <Bar
                   dataKey={metricMode === 'orders' ? 'actualOrders' : 'actualNetSales'}
-                  fill="#0f172a"
+                  fill="#3B261C"
                   fillOpacity={0.14}
                   radius={[3, 3, 0, 0]}
-                  maxBarSize={24}
+                  maxBarSize={22}
                 />
 
-                {/* Solid Historical Line */}
+                {/* Solid Historical Actual Line */}
                 <Line
                   type="monotone"
                   dataKey={metricMode === 'orders' ? 'actualOrders' : 'actualNetSales'}
                   name={metricMode === 'orders' ? 'Actual Orders' : 'Actual Net Sales'}
-                  stroke="#0f172a"
+                  stroke="#3B261C"
                   strokeWidth={2.25}
-                  dot={{ r: 2.5, fill: '#0f172a' }}
-                  activeDot={{ r: 5, fill: '#0f172a', stroke: '#ffffff', strokeWidth: 2 }}
+                  dot={{ r: 2.5, fill: '#3B261C' }}
+                  activeDot={{ r: 5, fill: '#3B261C', stroke: '#FFF8E7', strokeWidth: 2 }}
                   connectNulls={false}
                 />
 
-                {/* Dashed 7-Day Future Prediction Line */}
+                {/* Dashed 7-Day Predictive Line */}
                 <Line
                   type="monotone"
                   dataKey={metricMode === 'orders' ? 'predictedOrders' : 'predictedRevenue'}
                   name={metricMode === 'orders' ? 'Predicted Orders' : 'Projected Revenue'}
-                  stroke="#2563eb"
+                  stroke="#C66A32"
                   strokeWidth={2.5}
                   strokeDasharray="6 4"
-                  dot={{ r: 3.5, fill: '#2563eb', stroke: '#ffffff', strokeWidth: 1.5 }}
-                  activeDot={{ r: 5.5, fill: '#1d4ed8', stroke: '#ffffff', strokeWidth: 2 }}
+                  dot={{ r: 3.5, fill: '#C66A32', stroke: '#FFF8E7', strokeWidth: 1.5 }}
+                  activeDot={{ r: 5.5, fill: '#D6A437', stroke: '#3B261C', strokeWidth: 2 }}
                   connectNulls={false}
                 />
               </ComposedChart>
             </ResponsiveContainer>
           </div>
 
-          {/* 7-Day Kitchen Prep & Order Volume Forecast Strip */}
-          <div className="pt-3 border-t border-slate-100">
-            <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 mb-2.5">
-              Next 7 Days Anticipated Order Volume &amp; Prep Load
+          {/* 7-Day Daily Breakdown Strip (clean tabular layout, zero nested card borders) */}
+          <div className="pt-4 border-t border-[#E8DEC8] dark:border-[#3E2B21]">
+            <p className="text-xs font-semibold text-[#3B261C] dark:text-[#FFF8E7] mb-3">
+              Next 7 Days Anticipated Volume &amp; Prep Load
             </p>
-            <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2">
+            <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-3">
               {forecast.forecastDays.map((day) => {
-                const hintStyle =
+                const prepColor =
                   day.prepHint === 'Peak Prep'
-                    ? 'bg-amber-50 text-amber-800 border-amber-200'
+                    ? 'text-[#C66A32] dark:text-[#D6A437]'
                     : day.prepHint === 'Elevated'
-                    ? 'bg-blue-50 text-blue-800 border-blue-200'
-                    : day.prepHint === 'Light'
-                    ? 'bg-slate-100 text-slate-600 border-slate-200'
-                    : 'bg-emerald-50 text-emerald-800 border-emerald-200';
+                      ? 'text-amber-700 dark:text-amber-400'
+                      : day.prepHint === 'Light'
+                        ? 'text-[#8E7463] dark:text-[#A89080]'
+                        : 'text-emerald-700 dark:text-emerald-400';
                 return (
                   <div
                     key={day.date}
-                    className="p-2.5 bg-slate-50/80 border border-slate-200 rounded-md space-y-1 text-xs"
+                    className="rounded-lg bg-[#FFF8E7]/60 dark:bg-[#2C1E17] p-2.5 space-y-1 text-xs"
                   >
-                    <div className="flex items-center justify-between gap-1">
-                      <span className="font-semibold text-slate-900">{day.dayOfWeek}</span>
-                      <span className="font-mono text-[10px] text-slate-500">{day.label}</span>
+                    <div className="flex items-center justify-between gap-1 text-[11px]">
+                      <span className="font-semibold text-[#3B261C] dark:text-[#FFF8E7]">
+                        {day.dayOfWeek}
+                      </span>
+                      <span className="font-mono tabular-nums text-[#8E7463] dark:text-[#A89080]">
+                        {day.label}
+                      </span>
                     </div>
-                    <p className="font-mono tabular-nums text-base font-bold text-blue-700">
+                    <p className="font-mono tabular-nums text-base font-bold text-[#C66A32] dark:text-[#D6A437]">
                       {day.predictedOrders?.toLocaleString('en-IN')}
-                      <span className="text-[10px] font-sans font-normal text-slate-500 ml-1">
+                      <span className="text-[10px] font-sans font-normal text-[#6B5142] dark:text-[#D4C2AD] ml-1">
                         orders
                       </span>
                     </p>
-                    <p className="font-mono text-[10px] text-slate-500">
-                      Range: {day.lowerBoundOrders}–{day.upperBoundOrders}
+                    <p className="font-mono tabular-nums text-[10px] text-[#8E7463] dark:text-[#A89080]">
+                      Band {day.lowerBoundOrders}–{day.upperBoundOrders}
                     </p>
-                    <div className="pt-0.5 flex items-center justify-between gap-1">
-                      <span className="font-mono text-[10px] text-slate-700 font-medium">
+                    <div className="flex items-center justify-between gap-1 pt-0.5 text-[10px]">
+                      <span className="font-mono tabular-nums font-medium text-[#3B261C] dark:text-[#FFF8E7]">
                         {formatInr(day.predictedRevenue)}
                       </span>
+                      {day.prepHint && (
+                        <span className={`font-medium whitespace-nowrap ${prepColor}`}>
+                          {day.prepHint}
+                        </span>
+                      )}
                     </div>
-                    {day.prepHint && (
-                      <span
-                        className={`inline-block px-1.5 py-0.5 rounded text-[10px] font-medium border ${hintStyle}`}
-                      >
-                        {day.prepHint}
-                      </span>
-                    )}
                   </div>
                 );
               })}

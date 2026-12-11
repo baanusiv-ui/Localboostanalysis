@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { GoogleGenAI } from '@google/genai';
+import { executeAIRouterJson, shouldUseAIRouterForText } from './airouter-provider.ts';
 import {
   loadRegistryStore,
   PERMANENT_ECOSYSTEM_APPS,
@@ -14,6 +15,8 @@ import {
   DEFAULT_WHATSAPP_API_VERSION,
   DEFAULT_WHATSAPP_PHONE_NUMBER_ID,
   normalizePhoneDigits,
+  resolveEffectiveWhatsappPhoneNumberId,
+  resolveWhatsappGraphApiVersion,
   verifyMetaWebhookSignature,
 } from '../lib/whatsapp.ts';
 
@@ -474,8 +477,8 @@ async function defaultWhatsAppCloudTransport(params: {
   error?: string;
 }> {
   const accessToken = String(process.env.WHATSAPP_ACCESS_TOKEN || '').trim();
-  const phoneNumberId = String(process.env.WHATSAPP_PHONE_NUMBER_ID || DEFAULT_WHATSAPP_PHONE_NUMBER_ID).trim();
-  const apiVersion = String(process.env.WHATSAPP_API_VERSION || DEFAULT_WHATSAPP_API_VERSION).trim();
+  const phoneNumberId = resolveEffectiveWhatsappPhoneNumberId(undefined, process.env.WHATSAPP_PHONE_NUMBER_ID);
+  const apiVersion = resolveWhatsappGraphApiVersion(process.env);
 
   if (!accessToken) {
     return {
@@ -1514,20 +1517,33 @@ export async function classifyAndRouteWhatsAppMessage(params: {
     };
   }
 
-  // Optional Gemini 4 Hydrogen classification refinement (never overrides deterministic pricing/stock)
+  // Optional AI classification refinement (never overrides deterministic pricing/stock)
+  const useAIRouter = shouldUseAIRouterForText();
   const apiKey = String(process.env.GEMINI_API_KEY || '').trim();
-  if (params.useGemini !== false && apiKey) {
+  if (params.useGemini !== false && (useAIRouter || apiKey)) {
     try {
-      const ai = new GoogleGenAI({
-        apiKey,
-        httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
-      });
-      const res = await ai.models.generateContent({
-        model: (process.env.GEMINI_MODEL || 'gemini-4-hydrogen').trim() || 'gemini-4-hydrogen',
-        contents: `Classify this Paanagam Café WhatsApp message into exactly one JSON object {"category":"food_order"|"menu_availability_enquiry"|"customer_info_enquiry"|"internal_operational_enquiry"|"complaint"|"receipt_request"|"loyalty_enquiry","language":"ta"|"en"|"bilingual","confidence":0.0-1.0}. Message: ${params.text.slice(0, 600)}`,
-        config: { responseMimeType: 'application/json' },
-      });
-      const parsed = JSON.parse(String(res.text || '{}'));
+      const classifyPrompt = `Classify this Paanagam Café WhatsApp message into exactly one JSON object {"category":"food_order"|"menu_availability_enquiry"|"customer_info_enquiry"|"internal_operational_enquiry"|"complaint"|"receipt_request"|"loyalty_enquiry","language":"ta"|"en"|"bilingual","confidence":0.0-1.0}. Message: ${params.text.slice(0, 600)}`;
+      let parsed: any;
+      if (useAIRouter) {
+        const routerRes = await executeAIRouterJson<any>({
+          systemPrompt: 'Return strictly valid JSON with keys: category, language, confidence.',
+          userPrompt: classifyPrompt,
+          temperature: 0.1,
+          maxTokens: 200,
+        });
+        parsed = routerRes.parsed;
+      } else {
+        const ai = new GoogleGenAI({
+          apiKey,
+          httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
+        });
+        const res = await ai.models.generateContent({
+          model: (process.env.GEMINI_MODEL || 'gemini-4-hydrogen').trim() || 'gemini-4-hydrogen',
+          contents: classifyPrompt,
+          config: { responseMimeType: 'application/json' },
+        });
+        parsed = JSON.parse(String(res.text || '{}'));
+      }
       const validCategories: WhatsAppRoutedCategory[] = [
         'food_order',
         'menu_availability_enquiry',

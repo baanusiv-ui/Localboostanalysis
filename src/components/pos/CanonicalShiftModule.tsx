@@ -9,7 +9,16 @@ export function CanonicalShiftModule({ userRole, outletId = 'valayapatty-main' }
   const [error, setError] = useState(''); const [notice, setNotice] = useState('');
   const refresh = useCallback(async () => {
     setLoading(true);
-    try { setData(await apiRequest(`/api/v1/pbos/pos/shifts?outletId=${encodeURIComponent(outletId)}`)); setError(''); }
+    try {
+      const res = await apiRequest<{ shifts?: any[]; expenses?: any[] }>(`/api/v1/pbos/pos/shifts?outletId=${encodeURIComponent(outletId)}`);
+      if (!res || !Array.isArray(res.shifts) || !Array.isArray(res.expenses)) {
+        setData({ shifts: Array.isArray(res?.shifts) ? res.shifts : [], expenses: Array.isArray(res?.expenses) ? res.expenses : [] });
+        setError('Shift data is currently unavailable. Please retry.');
+      } else {
+        setData({ shifts: res.shifts, expenses: res.expenses });
+        setError('');
+      }
+    }
     catch (e: any) { setError(e.message); } finally { setLoading(false); }
   }, [outletId]);
   useEffect(() => { void refresh(); }, [refresh]);
@@ -20,6 +29,8 @@ export function CanonicalShiftModule({ userRole, outletId = 'valayapatty-main' }
     catch (e: any) { setError(e.message); return false; } finally { setBusy(false); }
   };
   const field = (name: string, label: string, type = 'text') => <label>{label}<input className="block border rounded p-2" name={name} type={type} min={type === 'number' ? 0 : undefined} step={type === 'number' ? 1 : undefined} required /></label>;
+  const shifts = Array.isArray(data?.shifts) ? data.shifts : [];
+  const expenses = Array.isArray(data?.expenses) ? data.expenses : [];
   return <section className="space-y-4 text-[#3E2723]">
     <h2 className="text-xl font-semibold">Shifts & petty cash</h2>
     <p>Submit actual cash counts. Opening floats and expected balances are restricted to authorized financial staff.</p>
@@ -34,8 +45,8 @@ export function CanonicalShiftModule({ userRole, outletId = 'valayapatty-main' }
       {field('cash', 'Opening sales cash (paise)', 'number')}{field('petty', 'Opening petty cash (paise)', 'number')}{field('float', 'Fixed petty float (paise)', 'number')}
       <button disabled={busy}>Open shift</button>
     </form>}
-    {!loading && !data.shifts.length && <p>No shifts recorded at this outlet.</p>}
-    {data.shifts.map(s => <article key={s.id} className="border rounded p-4 space-y-3">
+    {!loading && !shifts.length && <p>No shifts recorded at this outlet.</p>}
+    {shifts.map(s => <article key={s.id} className="border rounded p-4 space-y-3">
       <p>{s.id} · {s.status} · Cashier {s.cashierUid}</p>
       {s.status === 'CLOSED' ? <p>Sales cash variance: {s.cashVariancePaise} paise · Petty cash variance: {s.pettyCashVariancePaise} paise</p> : <>
         <form className="flex flex-wrap gap-3" onSubmit={e => {
@@ -60,8 +71,8 @@ export function CanonicalShiftModule({ userRole, outletId = 'valayapatty-main' }
       </>}
     </article>)}
     <h3 className="font-semibold">Petty cash vouchers</h3>
-    {!loading && !data.expenses.length && <p>No petty cash vouchers recorded.</p>}
-    {data.expenses.map(e => <article key={e.id} className="border rounded p-3">
+    {!loading && !expenses.length && <p>No petty cash vouchers recorded.</p>}
+    {expenses.map(e => <article key={e.id} className="border rounded p-3">
       <p>{e.voucherNumber} · {e.description} · {e.amountPaise} paise · {e.approvalStatus}</p>
       {financial && e.approvalStatus === 'PENDING' && [true, false].map(approve => <button key={String(approve)} disabled={busy} className="border p-2 mr-2"
         onClick={() => void post(`petty-expenses/${encodeURIComponent(e.id)}/decision`, { approve }, approve ? 'Voucher approved and expense posted.' : 'Voucher rejected.')}>

@@ -34,7 +34,7 @@ import {
   type WhatsappMessageRecord,
   type WhatsappMessageStatus,
   type WhatsappMessageType,
-} from '../lib/whatsapp';
+} from '../lib/whatsapp-analytics';
 
 export interface VisualInsightsInboxMessage {
   id: number;

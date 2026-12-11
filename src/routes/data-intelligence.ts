@@ -533,7 +533,7 @@ dataIntelligenceRouter.get(
       const selectedSources = parseSelectedSources(req.query.sources);
       const deterministic = await collectDeterministicPayloadForRestaurant({
         restaurantId,
-        restaurantName: String(restaurant.name || 'LocalBoost Restaurant'),
+        restaurantName: String(restaurant.name || 'Paanagam Café'),
         uid,
         token,
         preset: String(req.query.preset || '30d') as DateRangePreset,
@@ -602,7 +602,7 @@ dataIntelligenceRouter.post(
       const selectedSources = parseSelectedSources(req.body?.sources);
       const deterministic = await collectDeterministicPayloadForRestaurant({
         restaurantId,
-        restaurantName: String(restaurant.name || 'LocalBoost Restaurant'),
+        restaurantName: String(restaurant.name || 'Paanagam Café'),
         uid,
         token,
         preset: String(req.body?.preset || '30d') as DateRangePreset,
@@ -710,7 +710,7 @@ dataIntelligenceRouter.post(
       const selectedSources = parseSelectedSources(req.body?.sources);
       const deterministic = await collectDeterministicPayloadForRestaurant({
         restaurantId,
-        restaurantName: String(restaurant.name || 'LocalBoost Restaurant'),
+        restaurantName: String(restaurant.name || 'Paanagam Café'),
         uid,
         token,
         preset: String(req.body?.preset || '30d') as DateRangePreset,
@@ -815,7 +815,7 @@ dataIntelligenceRouter.post(
 
       const deterministic = await collectDeterministicPayloadForRestaurant({
         restaurantId,
-        restaurantName: String(restaurant.name || 'LocalBoost Restaurant'),
+        restaurantName: String(restaurant.name || 'Paanagam Café'),
         uid,
         token,
         preset: presetForCadence,
@@ -874,7 +874,7 @@ dataIntelligenceRouter.post(
           ? 'meta_social_studio'
           : /review|customer/i.test(category)
             ? 'reviews_intelligence'
-            : 'localboost_operations';
+            : 'paanagam_operations';
 
       const approvalDoc = await setDoc(
         `restaurants/${restaurantId}/externalActionApprovals/${approvalId}`,
@@ -950,7 +950,7 @@ dataIntelligenceRouter.post(
 
       const deterministic = await collectDeterministicPayloadForRestaurant({
         restaurantId,
-        restaurantName: String(restaurant.name || 'LocalBoost Restaurant'),
+        restaurantName: String(restaurant.name || 'Paanagam Café'),
         uid,
         token,
         preset: '30d',
@@ -1015,7 +1015,7 @@ dataIntelligenceRouter.post(
 
       const deterministic = await collectDeterministicPayloadForRestaurant({
         restaurantId,
-        restaurantName: String(restaurant.name || 'LocalBoost Restaurant'),
+        restaurantName: String(restaurant.name || 'Paanagam Café'),
         uid,
         token,
         preset: '30d',

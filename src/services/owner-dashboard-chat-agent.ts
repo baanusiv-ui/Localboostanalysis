@@ -1,5 +1,6 @@
 import { GoogleGenAI, Type } from '@google/genai';
 import { getDoc, queryCollection } from '../db/firestore-rest.ts';
+import { executeAIRouterJson, shouldUseAIRouterForText } from './airouter-provider.ts';
 
 /**
  * STRICT READ-ONLY FIRESTORE + SERVER-SIDE GEMINI OWNER DASHBOARD CHAT AGENT
@@ -835,8 +836,6 @@ export async function answerOwnerDashboardQuestionWithGemini(params: {
     idToken: params.idToken,
   });
 
-  const ai = createServerGeminiClient();
-
   const recentHistory = Array.isArray(params.history)
     ? params.history
         .slice(-6)
@@ -875,88 +874,131 @@ export async function answerOwnerDashboardQuestionWithGemini(params: {
     }),
   ].join('\n');
 
-  const response = await ai.models.generateContent({
-    model: GEMINI_DASHBOARD_AGENT_MODEL,
-    contents: userPrompt,
-    config: {
-      systemInstruction,
-      responseMimeType: 'application/json',
-      responseSchema: {
-        type: Type.OBJECT,
-        properties: {
-          answerTamil: {
-            type: Type.STRING,
-            description:
-              'Short, simple answer in Tamil using only real numbers from the snapshot. State clearly if data is missing.',
-          },
-          answerEnglish: {
-            type: Type.STRING,
-            description:
-              'Short, simple answer in English using only real numbers from the snapshot. State clearly if data is missing.',
-          },
-          missingDataNotes: {
-            type: Type.ARRAY,
-            items: { type: Type.STRING },
-            description: 'List any missing or empty data sources relevant to the question.',
-          },
-          citedMetrics: {
-            type: Type.ARRAY,
-            items: { type: Type.STRING },
-            description: 'Exact real metrics from the Firestore snapshot cited in this answer.',
-          },
-          suggestions: {
-            type: Type.ARRAY,
-            description:
-              '1 to 3 practical suggestions to cut costs, restock inventory, or fix problems from negative reviews.',
-            items: {
-              type: Type.OBJECT,
-              properties: {
-                category: {
-                  type: Type.STRING,
-                  description: 'Must be cut_costs, restock, or fix_negative_reviews',
+  let parsed: any = null;
+  let modelUsed = GEMINI_DASHBOARD_AGENT_MODEL;
+
+  if (shouldUseAIRouterForText()) {
+    try {
+      const routerRes = await executeAIRouterJson<any>({
+        systemPrompt:
+          `${systemInstruction}\n` +
+          `Return strictly valid JSON with keys: answerTamil (string), answerEnglish (string), missingDataNotes (string[]), citedMetrics (string[]), suggestions (array of {category: "cut_costs"|"restock"|"fix_negative_reviews", titleTamil, titleEnglish, actionTamil, actionEnglish, evidence}).`,
+        userPrompt,
+        temperature: 0.25,
+        maxTokens: 1400,
+      });
+      parsed = routerRes.parsed;
+      modelUsed = `airouter/${routerRes.model}`;
+    } catch {
+      const fallback = buildDeterministicFallbackReply(snapshot);
+      return {
+        ...fallback,
+        collectionsFound: snapshot.collectionsFound,
+        modelUsed: 'deterministic-fallback',
+        readOnlyEnforced: true,
+        generatedAt: new Date().toISOString(),
+      };
+    }
+  } else {
+    const ai = createServerGeminiClient();
+    const response = await ai.models.generateContent({
+      model: GEMINI_DASHBOARD_AGENT_MODEL,
+      contents: userPrompt,
+      config: {
+        systemInstruction,
+        responseMimeType: 'application/json',
+        responseSchema: {
+          type: Type.OBJECT,
+          properties: {
+            answerTamil: {
+              type: Type.STRING,
+              description:
+                'Short, simple answer in Tamil using only real numbers from the snapshot. State clearly if data is missing.',
+            },
+            answerEnglish: {
+              type: Type.STRING,
+              description:
+                'Short, simple answer in English using only real numbers from the snapshot. State clearly if data is missing.',
+            },
+            missingDataNotes: {
+              type: Type.ARRAY,
+              items: { type: Type.STRING },
+              description: 'List any missing or empty data sources relevant to the question.',
+            },
+            citedMetrics: {
+              type: Type.ARRAY,
+              items: { type: Type.STRING },
+              description: 'Exact real metrics from the Firestore snapshot cited in this answer.',
+            },
+            suggestions: {
+              type: Type.ARRAY,
+              description:
+                '1 to 3 practical suggestions to cut costs, restock inventory, or fix problems from negative reviews.',
+              items: {
+                type: Type.OBJECT,
+                properties: {
+                  category: {
+                    type: Type.STRING,
+                    description: 'Must be cut_costs, restock, or fix_negative_reviews',
+                  },
+                  titleTamil: { type: Type.STRING },
+                  titleEnglish: { type: Type.STRING },
+                  actionTamil: { type: Type.STRING },
+                  actionEnglish: { type: Type.STRING },
+                  evidence: { type: Type.STRING },
                 },
-                titleTamil: { type: Type.STRING },
-                titleEnglish: { type: Type.STRING },
-                actionTamil: { type: Type.STRING },
-                actionEnglish: { type: Type.STRING },
-                evidence: { type: Type.STRING },
+                required: [
+                  'category',
+                  'titleTamil',
+                  'titleEnglish',
+                  'actionTamil',
+                  'actionEnglish',
+                  'evidence',
+                ],
               },
-              required: [
-                'category',
-                'titleTamil',
-                'titleEnglish',
-                'actionTamil',
-                'actionEnglish',
-                'evidence',
-              ],
             },
           },
+          required: [
+            'answerTamil',
+            'answerEnglish',
+            'missingDataNotes',
+            'citedMetrics',
+            'suggestions',
+          ],
         },
-        required: [
-          'answerTamil',
-          'answerEnglish',
-          'missingDataNotes',
-          'citedMetrics',
-          'suggestions',
-        ],
       },
-    },
-  });
+    });
 
-  const rawText = (response.text ?? '').trim();
-  if (!rawText) {
+    const rawText = (response.text ?? '').trim();
+    if (!rawText) {
+      const fallback = buildDeterministicFallbackReply(snapshot);
+      return {
+        ...fallback,
+        collectionsFound: snapshot.collectionsFound,
+        modelUsed: GEMINI_DASHBOARD_AGENT_MODEL,
+        readOnlyEnforced: true,
+        generatedAt: new Date().toISOString(),
+      };
+    }
+    try {
+      parsed = JSON.parse(rawText);
+    } catch {
+      parsed = null;
+    }
+  }
+
+  if (!parsed) {
     const fallback = buildDeterministicFallbackReply(snapshot);
     return {
       ...fallback,
       collectionsFound: snapshot.collectionsFound,
-      modelUsed: GEMINI_DASHBOARD_AGENT_MODEL,
+      modelUsed,
       readOnlyEnforced: true,
       generatedAt: new Date().toISOString(),
     };
   }
 
   try {
-    const parsed = JSON.parse(rawText);
     const fallback = buildDeterministicFallbackReply(snapshot);
 
     const rawSuggestions = Array.isArray(parsed.suggestions) ? parsed.suggestions : [];
@@ -995,7 +1037,7 @@ export async function answerOwnerDashboardQuestionWithGemini(params: {
       suggestions:
         normalizedSuggestions.length > 0 ? normalizedSuggestions : fallback.suggestions,
       collectionsFound: snapshot.collectionsFound,
-      modelUsed: GEMINI_DASHBOARD_AGENT_MODEL,
+      modelUsed,
       readOnlyEnforced: true,
       generatedAt: new Date().toISOString(),
     };
@@ -1004,7 +1046,7 @@ export async function answerOwnerDashboardQuestionWithGemini(params: {
     return {
       ...fallback,
       collectionsFound: snapshot.collectionsFound,
-      modelUsed: GEMINI_DASHBOARD_AGENT_MODEL,
+      modelUsed,
       readOnlyEnforced: true,
       generatedAt: new Date().toISOString(),
     };

@@ -72,7 +72,7 @@ export function createDefaultWhatsAppConfig(): WhatsAppConfig {
 
   return {
     enabled: false, // DISABLED BY DEFAULT
-    mockMode: true,
+    mockMode: false,
     gatewayProjectId: 'paanagam-intelligence',
     gatewayBaseUrl: '',
     routingChannel: 'PAANAGAM_INTELLIGENCE_META_CLOUD',

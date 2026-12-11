@@ -9,6 +9,7 @@ import {
   ShieldCheck,
   Sparkles,
   Store,
+  TrendingUp,
 } from 'lucide-react';
 import {
   Bar,
@@ -24,14 +25,19 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
-import { apiRequest } from '../../lib/api';
+import { apiRequest, type PosSalesSummary, type WorkspaceData } from '../../lib/api';
 import { getGoogleDriveAccessToken } from '../../lib/firebase';
 import { PlaceCard, type PlaceCardData } from '../PlaceCard';
 import { ApplicationHealthSummary } from '../ApplicationHealthSummary';
+import { DemandForecastChart } from '../DemandForecastChart';
 import {
   ConnectionStatusBadge,
   type CanonicalConnectionState,
 } from '../ConnectionStatusBadge';
+import {
+  GrowthScorecardWidget,
+  type GrowthScorecardPayload,
+} from '../GrowthScorecardWidget';
 
 export type DashboardSubTab = 'overview' | 'daily_briefing' | 'action_centre' | 'alerts';
 
@@ -48,14 +54,25 @@ interface PosPerformanceSummary {
   wastageInr: number | null;
   inventoryAlertsCount: number | null;
   paymentReconciliationNote: string | null;
+  dailyTargetInr?: number | null;
 }
 
 interface MasterDashboardPayload {
   generatedAt: string;
   range: { rangeKey: string; label: string; days: number };
   openingCountdownDays: number | null;
+  growthScorecard?: GrowthScorecardPayload;
   placeCard: PlaceCardData;
   posPerformance?: PosPerformanceSummary;
+  growthOpportunity?: {
+    title: string;
+    category: string;
+    impact: string;
+    summary: string;
+    actionLabel: string;
+    targetModule: string;
+    targetSubTab: string;
+  };
   aiRecommendations?: string[];
   kpis: {
     googleRating: number | null;
@@ -75,6 +92,7 @@ interface MasterDashboardPayload {
   sentimentBreakdown: Array<{ name: string; value: number; fill: string }>;
   channelComparison: Array<{ channel: string; status: string; activity: number }>;
   dailyTrendSeries: Array<{ date: string; reviews: number; campaigns: number; whatsapp: number }>;
+  posSalesSummaries?: PosSalesSummary[];
   services: Array<{
     provider: string;
     label: string;
@@ -116,6 +134,7 @@ interface DailyBriefingData {
 
 interface MasterDashboardModuleProps {
   restaurantId: number;
+  workspace?: WorkspaceData;
   subTab: DashboardSubTab;
   onNavigateTarget: (section: string, subTab?: string) => void;
 }
@@ -136,6 +155,7 @@ function formatInrOrUnavailable(value: number | null | undefined): string {
 
 export function MasterDashboardModule({
   restaurantId,
+  workspace,
   subTab,
   onNavigateTarget,
 }: MasterDashboardModuleProps) {
@@ -188,7 +208,7 @@ export function MasterDashboardModule({
         );
         setBriefing(res.briefing);
       } catch (err: any) {
-        setError(err?.message || 'Unable to generate Gemini AI Daily Briefing.');
+        setError(err?.message || 'Unable to generate Paanagam AI Daily Briefing.');
       } finally {
         setBriefingLoading(false);
       }
@@ -308,9 +328,15 @@ export function MasterDashboardModule({
         </div>
       </div>
 
-      {/* SUB-TAB 1: BUSINESS SUMMARY (6 Ordered Executive Sections) */}
+      {/* SUB-TAB 1: BUSINESS SUMMARY (Executive Scorecard + 6 Ordered Sections) */}
       {subTab === 'overview' && (
         <>
+          <GrowthScorecardWidget
+            scorecard={data.growthScorecard}
+            rangeLabel={data.range.label}
+            onNavigateTarget={onNavigateTarget}
+          />
+
           {/* 1. Actual POS Business Performance */}
           <section className="rounded-xl border border-[#E8DEC8] dark:border-[#3E2B21] bg-white dark:bg-[#221712] p-5 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -325,7 +351,7 @@ export function MasterDashboardModule({
               </div>
               <button
                 type="button"
-                onClick={() => onNavigateTarget('connectivity', 'ecosystem')}
+                onClick={() => onNavigateTarget('automations', 'active_workflows')}
                 className="inline-flex items-center gap-1 text-xs font-medium text-[#C66A32] dark:text-[#D6A437] hover:underline cursor-pointer"
               >
                 <span>POS Connection</span>
@@ -382,15 +408,80 @@ export function MasterDashboardModule({
                 </span>
               </div>
             )}
+
+            {/* Daily Revenue vs Target Circular Progress Widget */}
+            <div className="pt-4 border-t border-[#E8DEC8] dark:border-[#3E2B21] flex flex-col md:flex-row items-center justify-between gap-4">
+              <div className="flex items-center gap-4 w-full md:w-auto">
+                <div className="relative w-20 h-20 flex items-center justify-center shrink-0">
+                  <svg className="w-20 h-20 transform -rotate-90" viewBox="0 0 80 80">
+                    <circle
+                      cx="40"
+                      cy="40"
+                      r="32"
+                      stroke="currentColor"
+                      strokeWidth="7"
+                      className="text-[#E8DEC8] dark:text-[#3E2B21] fill-none"
+                    />
+                    <circle
+                      cx="40"
+                      cy="40"
+                      r="32"
+                      stroke="currentColor"
+                      strokeWidth="7"
+                      strokeDasharray="201.06"
+                      strokeDashoffset={201.06 - (Math.min(100, Math.max(0, (pos?.todaySalesInr || 0) / (pos?.dailyTargetInr || 25000))) * 201.06)}
+                      strokeLinecap="round"
+                      className="text-[#C66A32] dark:text-[#D6A437] fill-none transition-all duration-700 ease-out"
+                    />
+                  </svg>
+                  <div className="absolute inset-0 flex flex-col items-center justify-center text-center tabular-nums">
+                    <span className="font-display text-xs font-bold text-[#3B261C] dark:text-[#FFF8E7]">
+                      {Math.round((((pos?.todaySalesInr || 0) / (pos?.dailyTargetInr || 25000)) * 100))}%
+                    </span>
+                    <span className="text-[10px] text-[#6B5142] dark:text-[#D4C2AD]">Target</span>
+                  </div>
+                </div>
+                <div>
+                  <h3 className="font-display text-xs font-semibold text-[#3B261C] dark:text-[#FFF8E7]">
+                    Daily Revenue vs. Target Tracking
+                  </h3>
+                  <p className="text-xs text-[#6B5142] dark:text-[#D4C2AD] mt-0.5 tabular-nums">
+                    Actual: <strong className="text-[#3B261C] dark:text-[#FFF8E7]">{formatInrOrUnavailable(pos?.todaySalesInr ?? 0)}</strong> · Target: <strong className="text-[#3B261C] dark:text-[#FFF8E7]">{formatInrOrUnavailable(pos?.dailyTargetInr || 25000)}</strong>
+                  </p>
+                  <p className="text-[11px] text-[#8E7463] dark:text-[#A89080] mt-1">
+                    {(pos?.todaySalesInr || 0) >= (pos?.dailyTargetInr || 25000)
+                      ? 'Daily revenue target achieved successfully.'
+                      : `₹${(((pos?.dailyTargetInr || 25000) - (pos?.todaySalesInr || 0))).toLocaleString('en-IN')} remaining to hit daily target.`}
+                  </p>
+                </div>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => onNavigateTarget('finance', 'financial_economics')}
+                  className="px-3.5 py-2 rounded-lg bg-[#3B261C] hover:bg-[#4F3528] dark:bg-[#D6A437] dark:hover:bg-[#C6922B] text-[#FFF8E7] dark:text-[#17100C] text-xs font-medium transition-colors cursor-pointer"
+                >
+                  View Finance &amp; P&amp;L
+                </button>
+              </div>
+            </div>
           </section>
+
+          {/* 7-Day Predictive Demand Forecast (Recharts ComposedChart) */}
+          <DemandForecastChart
+            workspace={workspace}
+            salesSummaries={data.posSalesSummaries}
+            onNavigateTarget={onNavigateTarget}
+            sectionHeading="7-Day Predictive Demand Forecast"
+          />
 
           {/* 2. Google Business Profile Performance */}
           <section className="space-y-4">
             <PlaceCard
               data={data.placeCard}
-              onViewReviews={() => onNavigateTarget('marketing', 'gmb')}
-              onAnalyseCompetitors={() => onNavigateTarget('marketing', 'seo')}
-              onGenerateGrowthRecommendations={() => onNavigateTarget('analysis', 'data_intelligence')}
+              onViewReviews={() => onNavigateTarget('seo_geo', 'gbp')}
+              onAnalyseCompetitors={() => onNavigateTarget('seo_geo', 'seo')}
+              onGenerateGrowthRecommendations={() => onNavigateTarget('executive_dashboard', 'data_intelligence')}
               onEditProfile={() => onNavigateTarget('settings', 'business_profile')}
             />
 
@@ -511,7 +602,7 @@ export function MasterDashboardModule({
                 )}
                 <button
                   type="button"
-                  onClick={() => onNavigateTarget('marketing', 'whatsapp')}
+                  onClick={() => onNavigateTarget('whatsapp_communications', 'whatsapp_inbox')}
                   className="inline-flex items-center gap-1 text-xs font-medium text-[#C66A32] dark:text-[#D6A437] hover:underline cursor-pointer"
                 >
                   <span>Open WhatsApp Inbox</span>
@@ -534,17 +625,54 @@ export function MasterDashboardModule({
             </div>
           </section>
 
-          {/* 5. Gemini AI Recommendations & 6. Priority Business Alerts */}
+          {/* Growth Opportunity Card */}
+          {data.growthOpportunity && (
+            <section className="rounded-xl border border-[#D6A437]/50 dark:border-[#D6A437]/40 bg-[#FFF8E7] dark:bg-[#221712] p-5 shadow-sm space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  <div className="w-9 h-9 rounded-lg bg-[#D6A437]/20 text-[#C66A32] dark:text-[#D6A437] flex items-center justify-center shrink-0">
+                    <TrendingUp className="w-4 h-4" />
+                  </div>
+                  <div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-[11px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded bg-[#D6A437]/25 text-[#3B261C] dark:text-[#FFF8E7]">
+                        {data.growthOpportunity.category}
+                      </span>
+                      <span className="text-[11px] font-medium text-[#6B5142] dark:text-[#D4C2AD]">
+                        Impact: {data.growthOpportunity.impact}
+                      </span>
+                    </div>
+                    <h3 className="font-display text-base font-bold text-[#3B261C] dark:text-[#FFF8E7] mt-1">
+                      Growth Opportunity: {data.growthOpportunity.title}
+                    </h3>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => onNavigateTarget(data.growthOpportunity!.targetModule, data.growthOpportunity!.targetSubTab)}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#3B261C] hover:bg-[#4F3528] dark:bg-[#D6A437] dark:hover:bg-[#C6922B] text-[#FFF8E7] dark:text-[#17100C] text-xs font-semibold shadow-sm transition-colors cursor-pointer"
+                >
+                  <span>{data.growthOpportunity.actionLabel}</span>
+                  <ArrowUpRight className="w-3.5 h-3.5" />
+                </button>
+              </div>
+              <p className="text-xs text-[#6B5142] dark:text-[#D4C2AD] leading-relaxed">
+                {data.growthOpportunity.summary}
+              </p>
+            </section>
+          )}
+
+          {/* 5. AI Growth Recommendations & 6. Priority Business Alerts */}
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
             <section className="rounded-xl border border-[#E8DEC8] dark:border-[#3E2B21] bg-white dark:bg-[#221712] p-5 space-y-3">
               <div className="flex items-center justify-between gap-2">
                 <h3 className="font-display text-sm font-semibold text-[#3B261C] dark:text-[#FFF8E7] flex items-center gap-2">
                   <Sparkles className="w-4 h-4 text-[#C66A32] dark:text-[#D6A437]" />
-                  <span>5. Gemini AI Recommendations</span>
+                  <span>5. AI Growth Recommendations</span>
                 </h3>
                 <button
                   type="button"
-                  onClick={() => onNavigateTarget('overview', 'daily_briefing')}
+                  onClick={() => onNavigateTarget('executive_dashboard', 'data_intelligence')}
                   className="text-xs font-medium text-[#C66A32] dark:text-[#D6A437] hover:underline cursor-pointer"
                 >
                   Open Daily Briefing →
@@ -555,7 +683,7 @@ export function MasterDashboardModule({
                   ? data.aiRecommendations
                   : [
                       'Open Daily Briefing for Tamil & English executive recommendations grounded in live telemetry.',
-                      'Use Analysis > New menu lab to test Gemini recipe concepts with SOP BOM costing before publishing.',
+                      'Open Digital Growth > Growth Hub to review live SEO, GEO, and local visibility recommendations.',
                     ]
                 ).map((rec, idx) => (
                   <li key={idx} className="flex items-start gap-2 rounded-lg bg-[#FFF8E7]/60 dark:bg-[#2C1E17] p-2.5">
@@ -574,7 +702,7 @@ export function MasterDashboardModule({
                 </h3>
                 <button
                   type="button"
-                  onClick={() => onNavigateTarget('connectivity', 'system_diagnostics')}
+                  onClick={() => onNavigateTarget('automations', 'system_diagnostics')}
                   className="text-xs font-medium text-[#C66A32] dark:text-[#D6A437] hover:underline cursor-pointer"
                 >
                   Diagnostics →
@@ -608,7 +736,7 @@ export function MasterDashboardModule({
 
           <ApplicationHealthSummary
             restaurantId={restaurantId}
-            onNavigateProjectConnections={() => onNavigateTarget('connectivity', 'ecosystem')}
+            onNavigateProjectConnections={() => onNavigateTarget('automations', 'active_workflows')}
           />
         </>
       )}
@@ -624,7 +752,7 @@ export function MasterDashboardModule({
                   <span>Paanagam AI Daily Briefing (தமிழ் &amp; English)</span>
                 </h2>
                 <p className="text-xs text-[#6B5142] dark:text-[#D4C2AD] mt-1">
-                  Powered by built-in server-side Gemini · Separates verified telemetry from AI recommendations
+                  Powered by Paanagam Intelligence AI · Separates verified telemetry from AI recommendations
                 </p>
               </div>
               <button
@@ -756,7 +884,7 @@ export function MasterDashboardModule({
             </p>
             <button
               type="button"
-              onClick={() => onNavigateTarget('marketing', 'gmb')}
+              onClick={() => onNavigateTarget('seo_geo', 'gbp')}
               className="px-4 py-2 min-h-[40px] rounded-lg bg-[#3B261C] text-[#FFF8E7] dark:bg-[#D6A437] dark:text-[#17100C] text-xs font-medium cursor-pointer"
             >
               Open GMB &amp; Reviews
@@ -790,7 +918,7 @@ export function MasterDashboardModule({
             </p>
             <button
               type="button"
-              onClick={() => onNavigateTarget('connectivity', 'ecosystem')}
+              onClick={() => onNavigateTarget('automations', 'active_workflows')}
               className="px-4 py-2 min-h-[40px] rounded-lg bg-[#C66A32] text-white text-xs font-medium cursor-pointer"
             >
               Open Ecosystem Registry
@@ -824,7 +952,7 @@ export function MasterDashboardModule({
             </h3>
             <button
               type="button"
-              onClick={() => onNavigateTarget('connectivity', 'system_diagnostics')}
+              onClick={() => onNavigateTarget('automations', 'system_diagnostics')}
               className="text-xs font-medium text-[#C66A32] dark:text-[#D6A437] hover:underline cursor-pointer"
             >
               Open System Diagnostics →
@@ -854,13 +982,13 @@ export function MasterDashboardModule({
                   type="button"
                   onClick={() => {
                     if (s.provider.startsWith('google_')) {
-                      onNavigateTarget('connectivity', 'google_services');
+                      onNavigateTarget('seo_geo', 'google_services');
                     } else if (s.provider.startsWith('meta_')) {
-                      onNavigateTarget('connectivity', 'meta_services');
+                      onNavigateTarget('marketing', 'meta_connections');
                     } else if (s.provider === 'whatsapp_cloud_api') {
-                      onNavigateTarget('connectivity', 'whatsapp_services');
+                      onNavigateTarget('whatsapp_communications', 'whatsapp_setup');
                     } else {
-                      onNavigateTarget('connectivity', 'ecosystem');
+                      onNavigateTarget('automations', 'active_workflows');
                     }
                   }}
                   className="text-xs font-medium text-[#3B261C] dark:text-[#FFF8E7] underline shrink-0 cursor-pointer"

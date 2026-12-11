@@ -34,8 +34,7 @@ spec:
               value: production
             - name: AI_ENVIRONMENT
               value: production
-            - name: SINGLE_USER_EMAIL
-              value: psivakumar1974@gmail.com
+            # Owner authorization uses Firebase custom claim (pbos_role=owner) + canonical member doc.
             # Set after first deploy to the actual Cloud Run HTTPS URL (never ais-dev-* / ais-pre-*)
             - name: PRODUCTION_APP_URL
               value: ""

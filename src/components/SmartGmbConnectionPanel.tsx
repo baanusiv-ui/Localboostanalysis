@@ -202,6 +202,120 @@ export function SmartGmbConnectionPanel({
     }
   };
 
+  useEffect(() => {
+    const handleOAuthDone = (payload: any) => {
+      if (!payload || payload.type !== 'GOOGLE_OAUTH_CALLBACK') return;
+      setConnecting(false);
+      if (payload.ok) {
+        setActionMessage({
+          type: 'ok',
+          text: payload.message || 'Google Business Profile authorized with offline token.',
+        });
+        void (async () => {
+          await checkConnectionStatus(true, false);
+          if (onWorkspaceRefresh) {
+            await onWorkspaceRefresh();
+          }
+        })();
+      } else {
+        setActionMessage({
+          type: 'err',
+          text: payload.message || 'Google Business Profile OAuth authorization did not complete.',
+        });
+      }
+    };
+
+    const onWindowMessage = (ev: MessageEvent) => {
+      if (typeof window !== 'undefined' && ev.origin && ev.origin !== window.location.origin) {
+        return;
+      }
+      handleOAuthDone(ev.data);
+    };
+    window.addEventListener('message', onWindowMessage);
+
+    let bc: BroadcastChannel | null = null;
+    if (typeof BroadcastChannel !== 'undefined') {
+      try {
+        bc = new BroadcastChannel('localboost_google_oauth');
+        bc.onmessage = (ev) => handleOAuthDone(ev.data);
+      } catch {
+        bc = null;
+      }
+    }
+
+    const onStorageEvent = (ev: StorageEvent) => {
+      if (ev.key === 'localboost_google_oauth_event' && ev.newValue) {
+        try {
+          handleOAuthDone(JSON.parse(ev.newValue));
+        } catch {
+          // Ignore malformed event
+        }
+      }
+    };
+    window.addEventListener('storage', onStorageEvent);
+
+    return () => {
+      window.removeEventListener('message', onWindowMessage);
+      window.removeEventListener('storage', onStorageEvent);
+      if (bc) {
+        try {
+          bc.close();
+        } catch {
+          // Ignore
+        }
+      }
+    };
+  }, [checkConnectionStatus, onWorkspaceRefresh]);
+
+  const handleBackendOAuthConnect = async () => {
+    if (!canManage) return;
+    setConnecting(true);
+    setActionMessage(null);
+    try {
+      const res = await apiRequest<{
+        url: string;
+        redirectUri: string;
+        scopes: string[];
+        loginHint: string | null;
+      }>(`/api/v1/restaurants/${restaurantId}/google/oauth/authorize-url`, {
+        method: 'POST',
+        body: JSON.stringify({
+          loginHint: status?.accountEmail || undefined,
+          locationIndex: selectedLocationIndex,
+          origin: typeof window !== 'undefined' ? window.location.origin : undefined,
+        }),
+      });
+
+      const popup = window.open(
+        res.url,
+        'localboost_google_oauth',
+        'width=600,height=720,scrollbars=yes,resizable=yes'
+      );
+      if (!popup) {
+        setConnecting(false);
+        setActionMessage({
+          type: 'err',
+          text: 'Your browser blocked the Google OAuth popup. Allow popups for this site and try again.',
+        });
+        return;
+      }
+
+      const pollTimer = window.setInterval(() => {
+        if (popup.closed) {
+          window.clearInterval(pollTimer);
+          setConnecting(false);
+          void checkConnectionStatus(true, true);
+        }
+      }, 600);
+    } catch (err: any) {
+      setConnecting(false);
+      setActionMessage({
+        type: 'err',
+        text: err?.message || 'Unable to start Google Business OAuth authorization.',
+      });
+    }
+  };
+
   const handleOneClickConnectGoogle = async () => {
     if (!canManage) return;
     setConnecting(true);
@@ -418,7 +532,7 @@ export function SmartGmbConnectionPanel({
               <button
                 type="button"
                 disabled={connecting}
-                onClick={() => void handleOneClickConnectGoogle()}
+                onClick={() => void handleBackendOAuthConnect()}
                 className="inline-flex items-center gap-2 px-4 py-2 text-xs font-medium text-slate-900 bg-white border border-slate-300 hover:bg-slate-50 disabled:opacity-60 rounded-md cursor-pointer whitespace-nowrap"
               >
                 <RefreshCw className={`w-3.5 h-3.5 ${connecting ? 'animate-spin' : ''}`} />
@@ -434,7 +548,7 @@ export function SmartGmbConnectionPanel({
               className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 disabled:opacity-60 rounded-md cursor-pointer whitespace-nowrap"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${checking ? 'animate-spin' : ''}`} />
-              <span>{checking ? 'Checking...' : 'Recheck Status'}</span>
+              <span>{checking ? 'Testing...' : 'Test Connection'}</span>
             </button>
           </div>
         </div>
@@ -457,8 +571,19 @@ export function SmartGmbConnectionPanel({
             </p>
             <p className="text-xs text-emerald-800 mt-0.5 truncate">
               {growthCreds.googleLocationAddress ||
-                'Google Business Profile connected successfully for reviews, replies, and local posts.'}
+                (status?.accountName && status?.locationName
+                  ? `${status.accountName} · ${status.locationName}`
+                  : 'Google Business Profile connected successfully for reviews, replies, and local posts.')}
             </p>
+            {actionMessage && (
+              <p
+                className={`text-[11px] mt-1 ${
+                  actionMessage.type === 'ok' ? 'text-emerald-800' : 'text-rose-700'
+                }`}
+              >
+                {actionMessage.text}
+              </p>
+            )}
           </div>
         </div>
 
@@ -466,14 +591,32 @@ export function SmartGmbConnectionPanel({
           <div className="flex flex-wrap items-center gap-2 shrink-0">
             <button
               type="button"
+              disabled={checking}
+              onClick={() => void checkConnectionStatus(true)}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-emerald-200 bg-white text-xs font-medium text-slate-800 hover:bg-slate-50 disabled:opacity-50 whitespace-nowrap cursor-pointer"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${checking ? 'animate-spin' : ''}`} />
+              <span>{checking ? 'Testing...' : 'Test Connection'}</span>
+            </button>
+            <button
+              type="button"
+              disabled={connecting}
+              onClick={() => void handleBackendOAuthConnect()}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-emerald-200 bg-white text-xs font-medium text-slate-800 hover:bg-slate-50 disabled:opacity-50 whitespace-nowrap cursor-pointer"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${connecting ? 'animate-spin' : ''}`} />
+              <span>{connecting ? 'Authorizing...' : 'Reconnect'}</span>
+            </button>
+            <button
+              type="button"
               disabled={connecting}
               onClick={() => void handleOneClickConnectGoogle()}
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-emerald-200 bg-white text-xs font-medium text-slate-800 hover:bg-slate-50 disabled:opacity-50 whitespace-nowrap cursor-pointer"
             >
-              <RefreshCw className={`w-3.5 h-3.5 ${connecting ? 'animate-spin' : ''}`} />
-              <span>{connecting ? 'Loading Locations...' : 'Switch'}</span>
+              <MapPin className="w-3.5 h-3.5" />
+              <span>Switch Location</span>
             </button>
-            {growthCreds.googleConnected && (
+            {(growthCreds.googleConnected || status?.state === 'CONNECTED') && (
               <button
                 type="button"
                 onClick={() => void handleDisconnectGoogle()}
@@ -542,7 +685,7 @@ export function SmartGmbConnectionPanel({
           <button
             type="button"
             disabled={connecting}
-            onClick={() => void handleOneClickConnectGoogle()}
+            onClick={() => void handleBackendOAuthConnect()}
             className="inline-flex items-center justify-center gap-2 py-2.5 px-4 rounded-lg border border-slate-300 bg-white text-slate-900 text-xs sm:text-sm font-medium hover:bg-slate-50 disabled:opacity-50 whitespace-nowrap cursor-pointer"
           >
             <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
@@ -570,12 +713,22 @@ export function SmartGmbConnectionPanel({
 
           <button
             type="button"
+            disabled={connecting}
+            onClick={() => void handleOneClickConnectGoogle()}
+            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 disabled:opacity-60 rounded-md cursor-pointer whitespace-nowrap"
+          >
+            <MapPin className="w-3.5 h-3.5" />
+            <span>Quick Location Picker</span>
+          </button>
+
+          <button
+            type="button"
             disabled={checking}
             onClick={() => void checkConnectionStatus(true)}
             className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 disabled:opacity-60 rounded-md cursor-pointer whitespace-nowrap"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${checking ? 'animate-spin' : ''}`} />
-            <span>{checking ? 'Checking...' : 'Check Status'}</span>
+            <span>{checking ? 'Testing...' : 'Test Connection'}</span>
           </button>
         </div>
       )}

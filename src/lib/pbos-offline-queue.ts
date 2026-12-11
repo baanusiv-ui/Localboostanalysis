@@ -145,5 +145,52 @@ export class EncryptedOfflineBillQueue {
     await done;
   }
 
+  async count(): Promise<number> {
+    const db = await this.open();
+    return request<number>(db.transaction('bills').objectStore('bills').index('scope').count(this.scope));
+  }
+
   async close(): Promise<void> { if (this.dbPromise) (await this.dbPromise).close(); this.dbPromise = undefined; }
+}
+
+export async function getPendingOfflineBillCount(dbName = 'pbos-encrypted-outbox-v1'): Promise<number> {
+  if (typeof indexedDB === 'undefined') return 0;
+  try {
+    return await new Promise<number>((resolve) => {
+      const req = indexedDB.open(dbName, 1);
+      req.onupgradeneeded = () => {
+        if (!req.result.objectStoreNames.contains('keys')) req.result.createObjectStore('keys');
+        if (!req.result.objectStoreNames.contains('bills')) {
+          req.result.createObjectStore('bills', { keyPath: 'id' }).createIndex('scope', 'scope');
+        }
+      };
+      req.onerror = () => resolve(0);
+      req.onblocked = () => resolve(0);
+      req.onsuccess = () => {
+        const db = req.result;
+        try {
+          if (!db.objectStoreNames.contains('bills')) {
+            db.close();
+            resolve(0);
+            return;
+          }
+          const countReq = db.transaction('bills', 'readonly').objectStore('bills').count();
+          countReq.onsuccess = () => {
+            const total = Number(countReq.result || 0);
+            db.close();
+            resolve(Number.isFinite(total) ? total : 0);
+          };
+          countReq.onerror = () => {
+            db.close();
+            resolve(0);
+          };
+        } catch {
+          db.close();
+          resolve(0);
+        }
+      };
+    });
+  } catch {
+    return 0;
+  }
 }

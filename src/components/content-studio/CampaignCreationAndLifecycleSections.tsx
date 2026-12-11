@@ -1,10 +1,12 @@
-import React, { useEffect, useState } from 'react';
-import type {
-  AssetItem,
-  ContentStudioWorkspaceResponse,
-  DailyCampaignObjective,
-  DailyCampaignRecommendationRecord,
-  WorkspaceData,
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  apiRequest,
+  type AssetItem,
+  type ComplianceValidationReport,
+  type ContentStudioWorkspaceResponse,
+  type DailyCampaignObjective,
+  type DailyCampaignRecommendationRecord,
+  type WorkspaceData,
 } from '../../lib/api';
 import {
   AlertTriangle,
@@ -15,6 +17,7 @@ import {
   Film,
   Image as ImageIcon,
   Layers,
+  Loader2,
   PenTool,
   RefreshCw,
   Save,
@@ -24,6 +27,7 @@ import {
   Sparkles,
   XCircle,
 } from 'lucide-react';
+import { ComplianceValidatorPanel } from '../ComplianceValidatorPanel';
 import { ResponsiveTableContainer } from '../ResponsiveTableContainer';
 
 const OBJECTIVES: DailyCampaignObjective[] = [
@@ -1950,6 +1954,7 @@ export function ApprovalAndPublishingSection({
       rejectionReason?: string;
       scheduledAt?: string;
       publishChannel?: string;
+      overrideComplianceBlock?: boolean;
     }
   ) => Promise<void>;
 }) {
@@ -1957,6 +1962,294 @@ export function ApprovalAndPublishingSection({
   const [rejectionReason, setRejectionReason] = useState('');
   const [scheduledAt, setScheduledAt] = useState('');
   const [publishChannel, setPublishChannel] = useState('Instagram');
+  const [complianceReport, setComplianceReport] = useState<ComplianceValidationReport | null>(null);
+  const [checkingCompliance, setCheckingCompliance] = useState(false);
+  const [interceptedWorkflow, setInterceptedWorkflow] = useState<{
+    action: 'submit_approval' | 'approve';
+    message: string;
+  } | null>(null);
+
+  // Send to Make (PBOS AI Studio -> Make EU2 owner-approval webhook) state
+  const [makePlatform, setMakePlatform] = useState<'Facebook' | 'Instagram' | 'Google Business Profile'>('Instagram');
+  const [makePostType, setMakePostType] = useState<'Post' | 'Reel' | 'Carousel' | 'Offer'>('Post');
+  const [makePageName, setMakePageName] = useState(
+    () => workspace.restaurant?.name || 'Paanagam Café'
+  );
+  const [makeMediaUrl, setMakeMediaUrl] = useState('');
+  const [sendingToMake, setSendingToMake] = useState(false);
+  const [makeStatusState, setMakeStatusState] = useState<{
+    kind: 'idle' | 'success' | 'error';
+    message: string;
+    httpStatus: number | null;
+    makeResponse: unknown;
+    failedJobId: string | null;
+    duplicatePrevented?: boolean;
+  }>({
+    kind: 'idle',
+    message: '',
+    httpStatus: null,
+    makeResponse: null,
+    failedJobId: null,
+  });
+  const [sentMakeFingerprints, setSentMakeFingerprints] = useState<Record<string, boolean>>({});
+
+  useEffect(() => {
+    setMakeStatusState({
+      kind: 'idle',
+      message: '',
+      httpStatus: null,
+      makeResponse: null,
+      failedJobId: null,
+    });
+    const linked = activeCampaign?.selectedImageAssetId
+      ? workspace.assets?.find((a) => a.id === activeCampaign.selectedImageAssetId)
+      : undefined;
+    const remoteUrl =
+      linked?.dataUrl && /^https?:\/\//i.test(linked.dataUrl) ? linked.dataUrl : '';
+    setMakeMediaUrl(remoteUrl);
+  }, [activeCampaign?.id, activeCampaign?.selectedImageAssetId, workspace.assets]);
+
+  const makeCaptionText = useMemo(() => {
+    if (!activeCampaign) return '';
+    return [
+      activeCampaign.headline,
+      activeCampaign.tamilCaption,
+      activeCampaign.englishCaption,
+      activeCampaign.offerDetails ? `Offer: ${activeCampaign.offerDetails}` : '',
+      activeCampaign.cta,
+      (activeCampaign.hashtags || []).join(' '),
+    ]
+      .filter(Boolean)
+      .join('\n\n');
+  }, [activeCampaign]);
+
+  const currentMakeFingerprint = useMemo(() => {
+    if (!activeCampaign) return '';
+    return JSON.stringify({
+      id: activeCampaign.id,
+      version: activeCampaign.version,
+      platform: makePlatform,
+      pageName: makePageName.trim(),
+      postType: makePostType,
+      caption: makeCaptionText,
+      mediaUrl: makeMediaUrl.trim(),
+      scheduledAt: scheduledAt.trim(),
+    });
+  }, [activeCampaign, makePlatform, makePageName, makePostType, makeCaptionText, makeMediaUrl, scheduledAt]);
+
+  const alreadySentToMake = Boolean(
+    currentMakeFingerprint && sentMakeFingerprints[currentMakeFingerprint]
+  );
+
+  const runCampaignComplianceCheck = async (campaign: DailyCampaignRecommendationRecord) => {
+    setCheckingCompliance(true);
+    try {
+      const linkedAsset = campaign.selectedImageAssetId
+        ? workspace.assets?.find((a) => a.id === campaign.selectedImageAssetId)
+        : undefined;
+      const combinedCaption = [
+        campaign.headline,
+        campaign.tamilCaption,
+        campaign.englishCaption,
+        campaign.offerDetails ? `Offer: ${campaign.offerDetails}` : '',
+        campaign.cta,
+      ]
+        .filter(Boolean)
+        .join('\n\n');
+
+      const res = await apiRequest<{ report: ComplianceValidationReport }>(
+        '/api/v1/compliance/validate',
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            restaurantId: workspace.restaurant.id,
+            draft: {
+              title: campaign.headline,
+              platform: publishChannel,
+              platforms: ['facebook', 'instagram', 'google_business'],
+              postType: makePostType,
+              caption: combinedCaption,
+              hashtags: campaign.hashtags || [],
+              cta: campaign.cta || '',
+              hasMedia: Boolean(linkedAsset || makeMediaUrl.trim()),
+              mediaType: linkedAsset?.type || (makeMediaUrl.trim() ? 'image' : null),
+              mediaFormat: linkedAsset?.outputFormat || null,
+              mediaUrl: makeMediaUrl.trim() || linkedAsset?.dataUrl || null,
+              aspectRatio: linkedAsset?.aspectRatio || null,
+            },
+          }),
+        }
+      );
+      if (res?.report) {
+        setComplianceReport(res.report);
+        if (res.report.status !== 'blocked') {
+          setInterceptedWorkflow(null);
+        }
+      }
+    } catch {
+      // Non-blocking preview error; server enforcement still runs on submission
+    } finally {
+      setCheckingCompliance(false);
+    }
+  };
+
+  useEffect(() => {
+    setInterceptedWorkflow(null);
+    if (!activeCampaign) {
+      setComplianceReport(null);
+      return;
+    }
+    let cancelled = false;
+    (async () => {
+      if (cancelled) return;
+      await runCampaignComplianceCheck(activeCampaign);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    activeCampaign?.id,
+    activeCampaign?.version,
+    activeCampaign?.selectedImageAssetId,
+    activeCampaign?.headline,
+    activeCampaign?.englishCaption,
+    activeCampaign?.tamilCaption,
+  ]);
+
+  const handleGuardedWorkflowAction = async (
+    action: 'submit_approval' | 'approve' | 'reject' | 'schedule' | 'publish',
+    extra?: {
+      rejectionReason?: string;
+      scheduledAt?: string;
+      publishChannel?: string;
+      overrideComplianceBlock?: boolean;
+    }
+  ) => {
+    if (!activeCampaign) return;
+    try {
+      await onWorkflowAction(activeCampaign.id, { action, ...extra });
+      setInterceptedWorkflow(null);
+    } catch (err: any) {
+      if (
+        (err?.code === 'COMPLIANCE_VALIDATION_FAILED' || err?.status === 422) &&
+        err?.data?.complianceReport
+      ) {
+        const report = err.data.complianceReport as ComplianceValidationReport;
+        setComplianceReport(report);
+        if (action === 'submit_approval' || action === 'approve') {
+          setInterceptedWorkflow({
+            action,
+            message: err?.message || report.summary,
+          });
+        }
+      }
+    }
+  };
+
+  const handleSendToMake = async (forceRetry = false) => {
+    if (!activeCampaign || sendingToMake) return;
+    if (!forceRetry && alreadySentToMake) {
+      setMakeStatusState((prev) => ({
+        ...prev,
+        kind: 'success',
+        duplicatePrevented: true,
+        message: 'Duplicate submission prevented: this exact content payload was already sent to Make.',
+      }));
+      return;
+    }
+
+    setSendingToMake(true);
+    try {
+      const scheduledIso = scheduledAt ? new Date(scheduledAt).toISOString() : null;
+      const response = await apiRequest<{
+        ok: boolean;
+        duplicatePrevented?: boolean;
+        httpStatus: number | null;
+        makeResponse: unknown;
+        job?: { jobId?: string };
+        message: string;
+      }>('/api/v1/pbos/make/send-social-content', {
+        method: 'POST',
+        body: JSON.stringify({
+          campaignId: activeCampaign.id,
+          platform: makePlatform,
+          pageName: makePageName.trim() || workspace.restaurant?.name || 'Paanagam Café',
+          postType: makePostType,
+          caption: makeCaptionText,
+          mediaUrl: makeMediaUrl.trim() || null,
+          scheduledAt: scheduledIso,
+          forceRetry,
+        }),
+      });
+
+      setSentMakeFingerprints((prev) => ({
+        ...prev,
+        [currentMakeFingerprint]: true,
+      }));
+      setMakeStatusState({
+        kind: 'success',
+        message: response.message,
+        httpStatus: response.httpStatus,
+        makeResponse: response.makeResponse,
+        failedJobId: null,
+        duplicatePrevented: response.duplicatePrevented,
+      });
+    } catch (err: any) {
+      const payload = err?.data || err?.response || {};
+      const failedJobId =
+        typeof payload?.job?.jobId === 'string' ? payload.job.jobId : null;
+      setMakeStatusState({
+        kind: 'error',
+        message: err?.message || 'Failed to send content to Make webhook.',
+        httpStatus: typeof payload?.httpStatus === 'number' ? payload.httpStatus : err?.status ?? null,
+        makeResponse: payload?.makeResponse ?? null,
+        failedJobId,
+      });
+    } finally {
+      setSendingToMake(false);
+    }
+  };
+
+  const handleRetryFailedMakeJob = async () => {
+    if (sendingToMake) return;
+    if (!makeStatusState.failedJobId) {
+      await handleSendToMake(true);
+      return;
+    }
+    setSendingToMake(true);
+    try {
+      const res = await apiRequest<{
+        ok: boolean;
+        job?: { jobId?: string; httpStatus?: number | null; lastResponseBody?: string | null };
+        message: string;
+      }>(`/api/v1/pbos/make/jobs/${encodeURIComponent(makeStatusState.failedJobId)}/retry`, {
+        method: 'POST',
+        body: JSON.stringify({}),
+      });
+      setSentMakeFingerprints((prev) => ({
+        ...prev,
+        [currentMakeFingerprint]: true,
+      }));
+      setMakeStatusState({
+        kind: 'success',
+        message: res.message,
+        httpStatus: res.job?.httpStatus ?? 200,
+        makeResponse: res.job?.lastResponseBody ?? res.message,
+        failedJobId: null,
+      });
+    } catch (err: any) {
+      const payload = err?.data || {};
+      setMakeStatusState((prev) => ({
+        ...prev,
+        kind: 'error',
+        message: err?.message || 'Retry sending to Make failed.',
+        httpStatus: typeof payload?.job?.httpStatus === 'number' ? payload.job.httpStatus : prev.httpStatus,
+        makeResponse: payload?.job?.lastResponseBody ?? prev.makeResponse,
+      }));
+    } finally {
+      setSendingToMake(false);
+    }
+  };
 
   const pendingQueue = studio.dailyCampaignHistory.filter(
     (c) => c.status === 'Awaiting Approval' || c.status === 'Draft' || c.status === 'Content Generated'
@@ -2018,6 +2311,34 @@ export function ApprovalAndPublishingSection({
             </div>
           )}
 
+          {/* Pre-Approval Compliance Validator Gate */}
+          <ComplianceValidatorPanel
+            report={complianceReport}
+            loading={checkingCompliance}
+            interceptedMessage={interceptedWorkflow?.message || null}
+            onRevalidate={() => {
+              if (activeCampaign) void runCampaignComplianceCheck(activeCampaign);
+            }}
+            canOwnerOverride={
+              userRole === 'owner' &&
+              activeCampaign.status !== 'Published' &&
+              Boolean(interceptedWorkflow || complianceReport?.status === 'blocked')
+            }
+            ownerOverrideLabel={
+              (interceptedWorkflow?.action || 'submit_approval') === 'approve'
+                ? `Owner Override & Approve v${activeCampaign.version}`
+                : `Owner Override & Submit v${activeCampaign.version}`
+            }
+            onOwnerOverride={() =>
+              void handleGuardedWorkflowAction(
+                interceptedWorkflow?.action ||
+                  (activeCampaign.status === 'Awaiting Approval' ? 'approve' : 'submit_approval'),
+                { overrideComplianceBlock: true }
+              )
+            }
+            overrideBusy={busy}
+          />
+
           {/* Action Controls */}
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 pt-2">
             <div className="border border-slate-200 rounded-md p-4 space-y-3 text-xs">
@@ -2029,9 +2350,7 @@ export function ApprovalAndPublishingSection({
                     <button
                       type="button"
                       disabled={busy}
-                      onClick={() =>
-                        onWorkflowAction(activeCampaign.id, { action: 'submit_approval' })
-                      }
+                      onClick={() => void handleGuardedWorkflowAction('submit_approval')}
                       className="inline-flex items-center gap-1.5 px-3.5 py-2 font-medium text-white bg-blue-700 hover:bg-blue-800 disabled:opacity-50 rounded-md cursor-pointer whitespace-nowrap"
                     >
                       <Send className="w-3.5 h-3.5" />
@@ -2047,7 +2366,7 @@ export function ApprovalAndPublishingSection({
                       (activeCampaign.status === 'Approved' &&
                         activeCampaign.approvedVersion === activeCampaign.version)
                     }
-                    onClick={() => onWorkflowAction(activeCampaign.id, { action: 'approve' })}
+                    onClick={() => void handleGuardedWorkflowAction('approve')}
                     className="inline-flex items-center gap-1.5 px-3.5 py-2 font-medium text-white bg-emerald-700 hover:bg-emerald-800 disabled:opacity-50 rounded-md cursor-pointer whitespace-nowrap"
                   >
                     <CheckCircle2 className="w-3.5 h-3.5" />
@@ -2069,8 +2388,7 @@ export function ApprovalAndPublishingSection({
                     type="button"
                     disabled={busy}
                     onClick={() =>
-                      onWorkflowAction(activeCampaign.id, {
-                        action: 'reject',
+                      void handleGuardedWorkflowAction('reject', {
                         rejectionReason: rejectionReason.trim() || 'Requires revision',
                       })
                     }
@@ -2161,6 +2479,146 @@ export function ApprovalAndPublishingSection({
                   .join(', ') || 'None connected'}
               </p>
             </div>
+          </div>
+
+          {/* Step C: Send to Make EU2 (Owner Approval Queue — Never Publishes Directly) */}
+          <div className="border border-[#D6A437]/50 bg-[#FFF8E7]/60 rounded-lg p-4 space-y-3 text-xs">
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+              <div>
+                <p className="font-semibold text-[#3B261C]">
+                  Step C: Send to Make (Owner Approval Workflow)
+                </p>
+                <p className="text-[11px] text-[#6B5142]">
+                  Dispatches <span className="font-mono">social_content_ready</span> securely via server-side{' '}
+                  <span className="font-mono">MAKE_WEBHOOK_URL</span> with{' '}
+                  <span className="font-mono">approval_status: "pending"</span>. Does not publish directly to social media.
+                </p>
+              </div>
+              {alreadySentToMake && (
+                <span className="inline-flex items-center gap-1 px-2 py-1 rounded bg-emerald-100 text-emerald-800 text-[11px] font-medium shrink-0">
+                  <CheckCircle2 className="w-3.5 h-3.5" />
+                  Sent to Make
+                </span>
+              )}
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-4 gap-2.5">
+              <div>
+                <label className="block text-[11px] text-[#6B5142] mb-1">Platform</label>
+                <select
+                  value={makePlatform}
+                  onChange={(e) =>
+                    setMakePlatform(
+                      e.target.value as 'Facebook' | 'Instagram' | 'Google Business Profile'
+                    )
+                  }
+                  className="w-full px-2.5 py-1.5 border border-[#E8DEC8] rounded-md bg-white text-[#3B261C]"
+                >
+                  <option value="Instagram">Instagram</option>
+                  <option value="Facebook">Facebook</option>
+                  <option value="Google Business Profile">Google Business Profile</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-[11px] text-[#6B5142] mb-1">Post Type</label>
+                <select
+                  value={makePostType}
+                  onChange={(e) =>
+                    setMakePostType(e.target.value as 'Post' | 'Reel' | 'Carousel' | 'Offer')
+                  }
+                  className="w-full px-2.5 py-1.5 border border-[#E8DEC8] rounded-md bg-white text-[#3B261C]"
+                >
+                  <option value="Post">Post</option>
+                  <option value="Reel">Reel</option>
+                  <option value="Carousel">Carousel</option>
+                  <option value="Offer">Offer</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-[11px] text-[#6B5142] mb-1">Page Name</label>
+                <input
+                  type="text"
+                  value={makePageName}
+                  onChange={(e) => setMakePageName(e.target.value)}
+                  placeholder="Paanagam Café"
+                  className="w-full px-2.5 py-1.5 border border-[#E8DEC8] rounded-md bg-white text-[#3B261C]"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] text-[#6B5142] mb-1">Media URL (Optional)</label>
+                <input
+                  type="url"
+                  value={makeMediaUrl}
+                  onChange={(e) => setMakeMediaUrl(e.target.value)}
+                  placeholder="https://..."
+                  className="w-full px-2.5 py-1.5 border border-[#E8DEC8] rounded-md bg-white text-[#3B261C]"
+                />
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                disabled={sendingToMake || busy || !makeCaptionText || alreadySentToMake}
+                onClick={() => void handleSendToMake(false)}
+                className="inline-flex items-center gap-1.5 px-4 py-2 font-semibold text-white bg-[#3B261C] hover:bg-[#4F3528] disabled:opacity-50 rounded-md cursor-pointer whitespace-nowrap"
+              >
+                {sendingToMake ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Sending to Make...</span>
+                  </>
+                ) : alreadySentToMake ? (
+                  <>
+                    <CheckCircle2 className="w-3.5 h-3.5" />
+                    <span>Already Sent to Make</span>
+                  </>
+                ) : (
+                  <>
+                    <Send className="w-3.5 h-3.5" />
+                    <span>Send to Make</span>
+                  </>
+                )}
+              </button>
+
+              {makeStatusState.kind === 'error' && (
+                <button
+                  type="button"
+                  disabled={sendingToMake}
+                  onClick={() => void handleRetryFailedMakeJob()}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 font-semibold text-rose-800 bg-rose-100 hover:bg-rose-200 border border-rose-300 rounded-md cursor-pointer whitespace-nowrap"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${sendingToMake ? 'animate-spin' : ''}`} />
+                  <span>Retry Sending to Make</span>
+                </button>
+              )}
+            </div>
+
+            {makeStatusState.kind !== 'idle' && (
+              <div
+                className={`p-3 rounded-md border text-xs space-y-1.5 ${
+                  makeStatusState.kind === 'success'
+                    ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                    : 'bg-rose-50 border-rose-200 text-rose-900'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2 font-semibold">
+                  <span>{makeStatusState.message}</span>
+                  {makeStatusState.httpStatus !== null && (
+                    <span className="font-mono text-[11px]">
+                      HTTP {makeStatusState.httpStatus}
+                    </span>
+                  )}
+                </div>
+                {makeStatusState.makeResponse !== null && makeStatusState.makeResponse !== undefined && (
+                  <pre className="text-[11px] font-mono bg-white/80 border border-black/10 rounded p-2 overflow-x-auto whitespace-pre-wrap">
+                    {typeof makeStatusState.makeResponse === 'string'
+                      ? makeStatusState.makeResponse
+                      : JSON.stringify(makeStatusState.makeResponse, null, 2)}
+                  </pre>
+                )}
+              </div>
+            )}
           </div>
         </div>
       )}

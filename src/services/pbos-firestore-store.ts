@@ -23,11 +23,12 @@ import {
   commitTransactionRest,
   deleteDoc as deleteDocRest,
   getDoc as getDocRest,
-  queryCollection as queryCollectionRest,
+  queryCollectionWithIds as queryCollectionWithIdsRest,
   rollbackTransactionRest,
   setDoc as setDocRest,
   getTransactionDocRest,
   queryTransactionCollectionRest,
+  type QueryFilter,
   type RestCommitWrite,
 } from '../db/firestore-rest.ts';
 
@@ -59,6 +60,7 @@ export const PBOS_FIRESTORE_COLLECTIONS = {
   bills: 'pbosBills',
   orders: 'pbosOrders',
   inventory: 'pbosInventory',
+  procurementAlerts: 'pbosProcurementAlerts',
   purchases: 'pbosPurchases',
   recipes: 'pbosRecipes',
   sops: 'pbosSops',
@@ -81,6 +83,37 @@ export const PBOS_FIRESTORE_COLLECTIONS = {
   trainingChecklists: 'pbosTrainingChecklists',
   recipeMedia: 'pbosRecipeMedia',
   offers: 'pbosOffers',
+  pettyCashExpenses: 'pbosPettyCashExpenses',
+  accounts: 'pbosAccounts',
+  growthConfig: 'pbosGrowthConfig',
+  growthAudits: 'pbosGrowthAudits',
+  growthRecommendations: 'pbosGrowthRecommendations',
+  growthContentQueue: 'pbosGrowthContentQueue',
+  growthAlerts: 'pbosGrowthAlerts',
+  makeConfig: 'pbosMakeConfig',
+  makeJobs: 'pbosMakeJobs',
+  makeAnalytics: 'pbosMakeAnalytics',
+  marketingSkills: 'pbosMarketingSkills',
+  skillVersions: 'pbosSkillVersions',
+  skillExecutions: 'pbosSkillExecutions',
+  brandKnowledge: 'pbosBrandKnowledge',
+  marketingContent: 'pbosMarketingContent',
+  contentCalendar: 'pbosContentCalendar',
+  marketingCampaigns: 'pbosMarketingCampaigns',
+  creativeAssets: 'pbosCreativeAssets',
+  marketingApprovals: 'pbosMarketingApprovals',
+  automationJobs: 'pbosAutomationJobs',
+  automationRuns: 'pbosAutomationRuns',
+  marketingOutbox: 'pbosMarketingOutbox',
+  deliveryEvents: 'pbosDeliveryEvents',
+  marketingMetrics: 'pbosMarketingMetrics',
+  competitorSnapshots: 'pbosCompetitorSnapshots',
+  sentimentInsights: 'pbosSentimentInsights',
+  loyaltyRecommendations: 'pbosLoyaltyRecommendations',
+  seoGeoReports: 'pbosSeoGeoReports',
+  marketingAuditLogs: 'pbosMarketingAuditLogs',
+  integrationStatus: 'pbosIntegrationStatus',
+  aiUsage: 'pbosAiUsage',
 } as const;
 
 export type PbosCollectionName =
@@ -294,43 +327,142 @@ export function createFirestoreAdminPbosAdapter(db: Firestore = getMasterFiresto
   };
 }
 
+export interface PbosVerifiedTokenScope {
+  ownerUid: string;
+  organisationId?: number;
+}
+
+const VERIFIED_TOKEN_SCOPE_TTL_MS = 10 * 60 * 1000;
+const verifiedTokenScopeRegistry = new Map<
+  string,
+  PbosVerifiedTokenScope & { expiresAtMs: number }
+>();
+
+export function registerVerifiedTokenScope(
+  idToken: string,
+  scope: PbosVerifiedTokenScope
+): void {
+  if (!idToken || !scope.ownerUid) return;
+  const now = Date.now();
+  if (verifiedTokenScopeRegistry.size > 500) {
+    for (const [k, v] of verifiedTokenScopeRegistry.entries()) {
+      if (v.expiresAtMs <= now) verifiedTokenScopeRegistry.delete(k);
+    }
+  }
+  verifiedTokenScopeRegistry.set(idToken, {
+    ownerUid: scope.ownerUid,
+    organisationId: scope.organisationId,
+    expiresAtMs: now + VERIFIED_TOKEN_SCOPE_TTL_MS,
+  });
+}
+
+export function getVerifiedTokenScope(idToken?: string): PbosVerifiedTokenScope | null {
+  if (!idToken) return null;
+  const entry = verifiedTokenScopeRegistry.get(idToken);
+  if (!entry) return null;
+  if (entry.expiresAtMs <= Date.now()) {
+    verifiedTokenScopeRegistry.delete(idToken);
+    return null;
+  }
+  return { ownerUid: entry.ownerUid, organisationId: entry.organisationId };
+}
+
 /**
- * Authenticated user-token REST transactional adapter fallback when Admin SDK IAM is absent in sandbox.
+ * Authenticated user-token REST transactional adapter governed strictly by firestore.rules.
+ * Stamps verified tenant ownership (`ownerUid` & `organisationId`) on writes and enforces
+ * `ownerUid == request.auth.uid` filters on queries so Starter Tier projects operate without Admin IAM.
  */
-export function createFirestoreRestPbosAdapter(idToken: string): PbosPersistenceAdapter {
+export function createFirestoreRestPbosAdapter(
+  idToken: string,
+  explicitScope?: PbosVerifiedTokenScope | null
+): PbosPersistenceAdapter {
+  const scope = explicitScope || getVerifiedTokenScope(idToken);
+
+  const attachTenantScope = <T extends Record<string, any>>(data: T): T => {
+    const sanitized = sanitizeForFirestore(data) as Record<string, any>;
+    if (scope?.ownerUid && !sanitized.ownerUid) {
+      sanitized.ownerUid = scope.ownerUid;
+    }
+    if (
+      scope?.organisationId &&
+      Number.isInteger(scope.organisationId) &&
+      scope.organisationId > 0 &&
+      !sanitized.organisationId
+    ) {
+      sanitized.organisationId = scope.organisationId;
+    }
+    return sanitized as T;
+  };
+
+  const buildScopedFilters = (filter?: { field: string; value: unknown }): QueryFilter[] => {
+    const filters: QueryFilter[] = [];
+    if (scope?.ownerUid) {
+      filters.push({ field: 'ownerUid', op: 'EQUAL', value: scope.ownerUid });
+    }
+    if (filter && filter.field !== 'ownerUid') {
+      filters.push({ field: filter.field, op: 'EQUAL', value: filter.value });
+    }
+    return filters;
+  };
+
+  const wrapRestError = (err: any, fallbackCode: string, context: string): PbosPersistenceError => {
+    if (err instanceof PbosPersistenceError) return err;
+    const status = Number(err?.status) || 503;
+    return new PbosPersistenceError(
+      String(err?.code || fallbackCode),
+      `${context}: ${err?.message || err}`,
+      status
+    );
+  };
+
   return {
     driverName: 'firestore_rest',
     targetProjectId: FIRESTORE_TARGET_CONFIG.projectId,
     targetDatabaseId: FIRESTORE_TARGET_CONFIG.databaseId,
 
     async getDoc<T = Record<string, any>>(collection: string, id: string): Promise<T | null> {
-      return getDocRest<T>(`${collection}/${sanitizeDocId(id)}`, idToken);
+      try {
+        return await getDocRest<T>(`${collection}/${sanitizeDocId(id)}`, idToken);
+      } catch (err: any) {
+        throw wrapRestError(err, 'FIRESTORE_REST_READ_FAILED', `Firestore read failed (${collection}/${id})`);
+      }
     },
 
     async queryDocs<T = Record<string, any>>(
       collection: string,
       filter?: { field: string; value: unknown }
     ): Promise<PbosStoredDoc<T>[]> {
-      const filters = filter
-        ? [{ field: filter.field, op: 'EQUAL' as const, value: filter.value }]
-        : [];
-      const rows = await queryCollectionRest<Record<string, any>>(null, collection, filters, idToken);
-      return rows.map((r, idx) => ({
-        id: String(r.id || r.billId || r.orderId || r.recipeId || r.ingredientCode || r.sku || idx),
-        data: r as T,
-      }));
+      try {
+        const filters = buildScopedFilters(filter);
+        return await queryCollectionWithIdsRest<T>(null, collection, filters, idToken);
+      } catch (err: any) {
+        throw wrapRestError(err, 'FIRESTORE_REST_QUERY_FAILED', `Firestore query failed (${collection})`);
+      }
     },
 
     async setDoc<T extends Record<string, any>>(collection: string, id: string, data: T): Promise<void> {
-      await setDocRest(`${collection}/${sanitizeDocId(id)}`, sanitizeForFirestore(data), idToken);
+      try {
+        await setDocRest(`${collection}/${sanitizeDocId(id)}`, attachTenantScope(data), idToken);
+      } catch (err: any) {
+        throw wrapRestError(err, 'FIRESTORE_REST_WRITE_FAILED', `Firestore write failed (${collection}/${id})`);
+      }
     },
 
     async deleteDoc(collection: string, id: string): Promise<void> {
-      await deleteDocRest(`${collection}/${sanitizeDocId(id)}`, idToken);
+      try {
+        await deleteDocRest(`${collection}/${sanitizeDocId(id)}`, idToken);
+      } catch (err: any) {
+        throw wrapRestError(err, 'FIRESTORE_REST_DELETE_FAILED', `Firestore delete failed (${collection}/${id})`);
+      }
     },
 
     async runTransaction<T>(fn: (tx: PbosTransactionContext) => Promise<T>): Promise<T> {
-      const txToken = await beginTransactionRest(idToken, false);
+      let txToken: string;
+      try {
+        txToken = await beginTransactionRest(idToken, false);
+      } catch (err: any) {
+        throw wrapRestError(err, 'FIRESTORE_REST_TX_BEGIN_FAILED', 'Firestore transaction begin failed');
+      }
       const writes: RestCommitWrite[] = [];
       try {
         const ctx: PbosTransactionContext = {
@@ -341,13 +473,20 @@ export function createFirestoreRestPbosAdapter(idToken: string): PbosPersistence
             collection: string,
             filter?: { field: string; value: unknown }
           ): Promise<PbosStoredDoc<D>[]> {
-            return queryTransactionCollectionRest<D>(collection, filter, idToken, txToken);
+            const txFilters: Array<{ field: string; value: unknown }> = [];
+            if (scope?.ownerUid) {
+              txFilters.push({ field: 'ownerUid', value: scope.ownerUid });
+            }
+            if (filter && filter.field !== 'ownerUid') {
+              txFilters.push(filter);
+            }
+            return queryTransactionCollectionRest<D>(collection, txFilters, idToken, txToken);
           },
           create<D extends Record<string, any>>(collection: string, id: string, data: D): void {
             writes.push({
               type: 'set',
               docPath: `${collection}/${sanitizeDocId(id)}`,
-              data: sanitizeForFirestore(data),
+              data: attachTenantScope(data),
               currentExists: false,
             });
           },
@@ -355,7 +494,7 @@ export function createFirestoreRestPbosAdapter(idToken: string): PbosPersistence
             writes.push({
               type: 'set',
               docPath: `${collection}/${sanitizeDocId(id)}`,
-              data: sanitizeForFirestore(data),
+              data: attachTenantScope(data),
             });
           },
           delete(collection: string, id: string): void {
@@ -559,7 +698,10 @@ export function isTestStoreModeEnabled(): boolean {
   );
 }
 
-export function resolvePbosPersistenceAdapter(idToken?: string): PbosPersistenceAdapter {
+export function resolvePbosPersistenceAdapter(
+  idToken?: string,
+  explicitScope?: PbosVerifiedTokenScope | null
+): PbosPersistenceAdapter {
   if (activeAdapterOverride) return activeAdapterOverride;
 
   if (isTestStoreModeEnabled()) {
@@ -569,10 +711,10 @@ export function resolvePbosPersistenceAdapter(idToken?: string): PbosPersistence
     return createInMemoryPbosAdapter(defaultTestBackingStore);
   }
 
-  // Production always targets authoritative Firestore.
-  // If caller has a verified Firebase idToken and runtime lacks Admin IAM, callers may opt into REST adapter on explicit IAM fallback.
-  if (idToken && process.env.PBOS_PREFER_REST_AUTH === '1') {
-    return createFirestoreRestPbosAdapter(idToken);
+  // Prefer user-authenticated Firestore REST adapter governed strictly by firestore.rules
+  // so Starter Tier projects work without server-side Admin SDK IAM.
+  if (idToken && process.env.PBOS_FORCE_ADMIN_SDK !== '1') {
+    return createFirestoreRestPbosAdapter(idToken, explicitScope);
   }
 
   return createFirestoreAdminPbosAdapter();

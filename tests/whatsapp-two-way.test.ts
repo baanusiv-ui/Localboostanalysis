@@ -6,7 +6,7 @@
  *  2. Incoming customer text message is received, parsed, and persisted
  *  3. Duplicate webhook with identical wamid does NOT create duplicate messages
  *  4. Incoming image, document, video, audio, location, and interactive metadata captured accurately
- *  5. Outgoing test message successfully dispatched to Meta Graph v21.0 (+ 24h window & opt-in enforcement)
+ *  5. Outgoing test message successfully dispatched to Meta Graph v27.0 (+ 24h window & opt-in enforcement)
  *  6. Delivery (delivered), read (read), and failed (failed) status updates update message & stats
  *  7. AI reply is generated in BOTH Tamil (Tamil script) and English (+ complaint escalation)
  *  8. Operator approves and sends an AI suggested reply (human-in-the-loop approval flow)
@@ -346,10 +346,10 @@ async function main() {
   });
 
   // =========================================================================
-  // TEST 5: Outgoing message dispatch (Graph API v21.0 + 24h window + opt-in)
+  // TEST 5: Outgoing message dispatch (Graph API v27.0 + 24h window + opt-in)
   // =========================================================================
   let dispatchedOutboundWamid = '';
-  await runTest(5, 'Outgoing dispatch to Meta Graph v21.0 + 24h window & opt-in guards', async () => {
+  await runTest(5, 'Outgoing dispatch to Meta Graph v27.0 + 24h window & opt-in guards', async () => {
     const capturedCalls: Array<{ url: string; headers: Record<string, string>; body: any }> = [];
 
     const mockGraphFetch: typeof fetch = (async (input: any, init?: any) => {
@@ -393,7 +393,7 @@ async function main() {
     assert.equal(capturedCalls.length, 1);
     assert.equal(
       capturedCalls[0].url,
-      `https://graph.facebook.com/v21.0/${DEFAULT_WHATSAPP_PHONE_NUMBER_ID}/messages`
+      `https://graph.facebook.com/v27.0/${DEFAULT_WHATSAPP_PHONE_NUMBER_ID}/messages`
     );
     assert.equal(capturedCalls[0].body.messaging_product, 'whatsapp');
     assert.equal(capturedCalls[0].body.type, 'text');
@@ -473,7 +473,7 @@ async function main() {
     });
     assert.equal(listPayload.interactive.type, 'list');
 
-    return `POST /v21.0/${DEFAULT_WHATSAPP_PHONE_NUMBER_ID}/messages verified, idempotency + 24h window + opt-in enforced`;
+    return `POST /v27.0/${DEFAULT_WHATSAPP_PHONE_NUMBER_ID}/messages verified, idempotency + 24h window + opt-in enforced`;
   });
 
   // =========================================================================

@@ -1,7 +1,11 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { NAV_SECTIONS, PAANAGAM_BRAND_COLORS } from '../src/config/navigation';
+import {
+  INTELLIGENCE_SIDEBAR_ITEMS,
+  NAV_SECTIONS,
+  PAANAGAM_BRAND_COLORS,
+} from '../src/config/navigation';
 import {
   ROUTE_REGISTRY,
   getAllConfiguredRoutes,
@@ -12,50 +16,76 @@ function runNavigationRouteCoverageTests() {
   const configuredRoutes = getAllConfiguredRoutes();
   const appSource = fs.readFileSync(path.resolve(process.cwd(), 'src/App.tsx'), 'utf-8');
 
-  // 1. Verify exact 14-section PBOS structure
-  assert.equal(NAV_SECTIONS.length, 14, 'NAV_SECTIONS must contain exactly 14 PBOS primary sections');
+  // 1. Verify active 10-section PBOS structure (with POS, FIFO Inventory, Recipes/SOP, Staff & Ops, Facilities removed)
+  assert.equal(NAV_SECTIONS.length, 12, 'NAV_SECTIONS must contain 12 active Intelligence & Growth sections');
   assert.deepEqual(
     NAV_SECTIONS.map((s) => s.id),
     [
       'executive_dashboard',
-      'billing',
-      'orders',
-      'inventory_purchases',
-      'finance',
-      'recipes_sop',
-      'staff_operations',
+      'business_intelligence',
+      'sales_intelligence',
       'website_management',
       'customers_loyalty',
       'marketing',
-      'whatsapp_communications',
+      'competitor_intelligence',
+      'ai_advisor',
       'seo_geo',
       'automations',
+      'reports_alerts',
       'settings',
     ],
-    'NAV_SECTIONS must match the exact 14-section PBOS hierarchy'
+    'NAV_SECTIONS must match the active Intelligence & Growth hierarchy'
   );
   assert.deepEqual(
     NAV_SECTIONS.map((s) => s.label),
     [
       'Executive Dashboard',
-      'Billing',
-      'Orders',
-      'Inventory and Purchases',
-      'Finance',
-      'Recipes and SOP',
-      'Staff and Operations',
+      'Business Intelligence',
+      'Sales Intelligence',
       'Website Management',
-      'Customers and Loyalty',
-      'Marketing',
-      'WhatsApp and Communications',
-      'Digital Growth',
-      'Automations',
-      'Settings',
+      'Customers & Loyalty',
+      'Marketing Intelligence',
+      'Competitor Intelligence',
+      'AI Business Advisor',
+      'Digital Growth Intelligence',
+      'Automation Centre',
+      'Reports & Alerts',
+      'Settings & Connections',
     ],
-    'NAV_SECTIONS labels must match exact PBOS specification'
+    'NAV_SECTIONS labels must match active Intelligence & Growth specification'
   );
 
+  for (const removedId of [
+    'billing',
+    'inventory_purchases',
+    'recipes_sop',
+    'staff_operations',
+    'facilities_utilities',
+  ]) {
+    assert.equal(
+      NAV_SECTIONS.some((s) => s.id === removedId),
+      false,
+      `Removed module ${removedId} must not appear in NAV_SECTIONS`
+    );
+    assert.equal(
+      INTELLIGENCE_SIDEBAR_ITEMS.some((s) => s.id === removedId),
+      false,
+      `Removed module ${removedId} must not appear in INTELLIGENCE_SIDEBAR_ITEMS`
+    );
+  }
+
   assert.equal(NAV_SECTIONS.find(s => s.id === 'seo_geo')?.defaultSubTab, 'growth_overview');
+  for (const sec of NAV_SECTIONS) {
+    assert.equal(
+      sec.subTabs[0]?.id,
+      sec.defaultSubTab,
+      `Section ${sec.id} defaultSubTab (${sec.defaultSubTab}) must be its first sub-tab for logical left-to-right navigation`
+    );
+  }
+  for (const [section, subTab] of [['marketing', 'marketing_os'], ['seo_geo', 'digital_growth'], ['automations', 'make_automation']] as const) {
+    assert.ok(NAV_SECTIONS.find(s => s.id === section)?.subTabs.some(t => t.id === subTab));
+    assert.ok(ROUTE_REGISTRY[`${section}:${subTab}`]);
+  }
   assert.ok(ROUTE_REGISTRY['seo_geo:growth_overview']);
 
   // Verify official Paanagam colour tokens
@@ -117,17 +147,17 @@ function runNavigationRouteCoverageTests() {
     ['overview', 'connection_health', 'executive_dashboard:connection_health'],
     ['overview', 'priority_alerts', 'executive_dashboard:priority_alerts'],
     ['ecosystem', 'registry', 'automations:active_workflows'],
-    ['ecosystem', 'device_sync', 'billing:device_sync'],
-    ['ecosystem', 'pos', 'billing:pos_counter'],
+    ['ecosystem', 'device_sync', 'executive_dashboard:connection_health'],
+    ['ecosystem', 'pos', 'business_intelligence:data_intelligence'],
     ['ecosystem', 'website', 'website_management:storefront_manager'],
-    ['ecosystem', 'sop', 'recipes_sop:bom_sop_library'],
+    ['ecosystem', 'sop', 'executive_dashboard:business_summary'],
     ['business_analysis', 'data_intelligence', 'executive_dashboard:data_intelligence'],
-    ['business_analysis', 'financial_economics', 'finance:financial_economics'],
-    ['business_analysis', 'menu_engineering', 'recipes_sop:menu_engineering'],
-    ['business_analysis', 'new_menu_lab', 'recipes_sop:new_menu_lab'],
-    ['communication', 'whatsapp_inbox', 'whatsapp_communications:whatsapp_inbox'],
-    ['communication', 'receipts', 'whatsapp_communications:receipts'],
-    ['communication', 'whatsapp_setup', 'whatsapp_communications:whatsapp_setup'],
+    ['business_analysis', 'financial_economics', 'business_intelligence:data_intelligence'],
+    ['business_analysis', 'menu_engineering', 'executive_dashboard:data_intelligence'],
+    ['business_analysis', 'new_menu_lab', 'executive_dashboard:data_intelligence'],
+    ['communication', 'whatsapp_inbox', 'executive_dashboard:business_summary'],
+    ['communication', 'receipts', 'executive_dashboard:business_summary'],
+    ['communication', 'whatsapp_setup', 'executive_dashboard:business_summary'],
     ['local_visibility', 'gbp', 'seo_geo:gbp'],
     ['local_visibility', 'seo', 'seo_geo:seo'],
     ['local_visibility', 'geo', 'seo_geo:geo'],
@@ -136,15 +166,32 @@ function runNavigationRouteCoverageTests() {
     ['marketing', 'seo', 'seo_geo:seo'],
     ['marketing', 'gmb', 'seo_geo:gbp'],
     ['marketing', 'meta', 'marketing:meta_social'],
-    ['marketing', 'whatsapp_marketing', 'whatsapp_communications:whatsapp_inbox'],
+    ['marketing', 'whatsapp_marketing', 'executive_dashboard:business_summary'],
     ['marketing', 'loyalty_crm', 'customers_loyalty:crm'],
-    ['analysis', 'financial_economics', 'finance:financial_economics'],
+    ['analysis', 'financial_economics', 'business_intelligence:data_intelligence'],
     ['connectivity', 'ecosystem', 'automations:active_workflows'],
     ['settings', 'profile', 'settings:business_profile'],
     ['settings', 'backups', 'settings:backup_and_restore'],
     ['settings', 'project_connections', 'settings:firebase_migration'],
+    ['finance', 'accounting_ledger', 'business_intelligence:data_intelligence'],
+    ['finance', 'daily_expenses', 'business_intelligence:data_intelligence'],
+    ['finance', 'capital_assets', 'business_intelligence:data_intelligence'],
+    ['finance', 'bank_reconciliation', 'business_intelligence:data_intelligence'],
     ['unknown_section', 'unknown_subtab', 'executive_dashboard:business_summary'],
   ];
+
+  for (const removedFinanceRoute of [
+    'finance:accounting_ledger',
+    'finance:daily_expenses',
+    'finance:capital_assets',
+    'finance:bank_reconciliation',
+  ]) {
+    assert.equal(
+      Boolean(ROUTE_REGISTRY[removedFinanceRoute]),
+      false,
+      `Removed POS-accounting Finance route ${removedFinanceRoute} must not exist in ROUTE_REGISTRY`
+    );
+  }
 
   for (const [sec, sub, expected] of legacyCases) {
     const resolved = resolveNavigationTarget(sec, sub);

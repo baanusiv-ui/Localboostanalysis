@@ -996,24 +996,60 @@ export async function fetchMetaInsights(params: {
     try {
       const pageId = encodeURIComponent(credentials.facebookPageId);
       const tokenQ = `access_token=${encodeURIComponent(accessToken)}`;
-      const [pageInfo, fbInsightsCurr, fbInsightsPrior] = await Promise.all([
-        graphGet(`https://graph.facebook.com/v21.0/${pageId}?fields=name,followers_count,fan_count&${tokenQ}`),
-        graphGet(
-          `https://graph.facebook.com/v21.0/${pageId}/insights?metric=page_impressions_unique,page_impressions,page_post_engagements,page_consumptions&period=day&since=${sinceCurrent}&until=${untilCurrent}&${tokenQ}`
-        ),
-        graphGet(
-          `https://graph.facebook.com/v21.0/${pageId}/insights?metric=page_impressions_unique&period=day&since=${sincePrior}&until=${untilPrior}&${tokenQ}`
-        ).catch(() => ({ data: [] })),
-      ]);
+      const pageInfo = await graphGet(
+        `https://graph.facebook.com/v21.0/${pageId}?fields=name,followers_count,fan_count&${tokenQ}`
+      );
+      let reachMetric = 'page_impressions_unique';
+      let fbInsightsCurr: any = { data: [] };
+      let fbInsightsPrior: any = { data: [] };
+
+      try {
+        [fbInsightsCurr, fbInsightsPrior] = await Promise.all([
+          graphGet(
+            `https://graph.facebook.com/v21.0/${pageId}/insights?metric=page_impressions_unique,page_impressions,page_post_engagements,page_consumptions&period=day&since=${sinceCurrent}&until=${untilCurrent}&${tokenQ}`
+          ),
+          graphGet(
+            `https://graph.facebook.com/v21.0/${pageId}/insights?metric=page_impressions_unique&period=day&since=${sincePrior}&until=${untilPrior}&${tokenQ}`
+          ).catch(() => ({ data: [] })),
+        ]);
+      } catch (insErr: any) {
+        const msg = String(insErr?.message || '');
+        const isMetricInvalid =
+          Number(insErr?.code) === 100 ||
+          /must be a valid insights metric|invalid insights metric/i.test(msg);
+        if (isMetricInvalid) {
+          reachMetric = 'page_media_view';
+          const [mediaViewCurr, postEngCurr, mediaViewPrior] = await Promise.all([
+            graphGet(
+              `https://graph.facebook.com/v21.0/${pageId}/insights?metric=page_media_view&period=day&since=${sinceCurrent}&until=${untilCurrent}&${tokenQ}`
+            ).catch(() => ({ data: [] })),
+            graphGet(
+              `https://graph.facebook.com/v21.0/${pageId}/insights?metric=page_post_engagements&period=day&since=${sinceCurrent}&until=${untilCurrent}&${tokenQ}`
+            ).catch(() => ({ data: [] })),
+            graphGet(
+              `https://graph.facebook.com/v21.0/${pageId}/insights?metric=page_media_view&period=day&since=${sincePrior}&until=${untilPrior}&${tokenQ}`
+            ).catch(() => ({ data: [] })),
+          ]);
+          fbInsightsCurr = {
+            data: [
+              ...(Array.isArray(mediaViewCurr?.data) ? mediaViewCurr.data : []),
+              ...(Array.isArray(postEngCurr?.data) ? postEngCurr.data : []),
+            ],
+          };
+          fbInsightsPrior = mediaViewPrior;
+        } else {
+          throw insErr;
+        }
+      }
 
       const currData = Array.isArray(fbInsightsCurr?.data) ? fbInsightsCurr.data : [];
       const priorData = Array.isArray(fbInsightsPrior?.data) ? fbInsightsPrior.data : [];
 
-      const reach = sumInsightMetric(currData, 'page_impressions_unique', (d, v) => addDaily(d, { facebookReach: v }));
+      const reach = sumInsightMetric(currData, reachMetric, (d, v) => addDaily(d, { facebookReach: v }));
       const impressions = sumInsightMetric(currData, 'page_impressions', (d, v) => addDaily(d, { impressions: v }));
       const engagement = sumInsightMetric(currData, 'page_post_engagements');
       const linkClicks = sumInsightMetric(currData, 'page_consumptions');
-      const priorReach = sumInsightMetric(priorData, 'page_impressions_unique');
+      const priorReach = sumInsightMetric(priorData, reachMetric);
       const followersRaw = Number(pageInfo?.followers_count ?? pageInfo?.fan_count);
 
       result.facebookPageName = String(pageInfo?.name || result.facebookPageName || '').trim() || null;
@@ -1029,10 +1065,18 @@ export async function fetchMetaInsights(params: {
       };
       anyConnected = true;
     } catch (err: any) {
-      if (err?.status === 400 || err?.status === 403 || err?.code === 10 || err?.code === 200 || err?.code === 190) {
+      const msg = String(err?.message || '');
+      const isPerm =
+        err?.status === 401 ||
+        err?.status === 403 ||
+        err?.code === 10 ||
+        err?.code === 200 ||
+        err?.code === 190 ||
+        /permission|requires .* scope|oauth|authorized/i.test(msg);
+      if (isPerm) {
         missingPermissions.push('read_insights', 'pages_read_engagement');
       }
-      errors.push(`Facebook Insights: ${err?.message || 'Unavailable'}`);
+      errors.push(`Facebook Insights: ${msg || 'Unavailable'}`);
     }
   }
 
@@ -1763,7 +1807,7 @@ export function buildCompetitorSnapshot(params: {
     },
     note:
       formatted.length > 0
-        ? `Grounded strictly in ${formatted.length} verified competitor records stored in LocalBoost.`
+        ? `Grounded strictly in ${formatted.length} verified competitor records stored in Paanagam Intelligence.`
         : 'No verified competitors recorded in Competitor Watch. Competitor metrics are never fabricated.',
   };
 }
@@ -1857,7 +1901,7 @@ export function buildDeterministicDataIntelligence(params: {
     },
     internal: {
       source: 'internal',
-      label: 'LocalBoost Internal & POS',
+      label: 'Paanagam Intelligence Internal & POS',
       connected:
         internal.campaignsTotal > 0 ||
         internal.contentPublishedCount > 0 ||

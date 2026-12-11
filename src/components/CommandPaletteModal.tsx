@@ -132,7 +132,7 @@ export function CommandPaletteModal({
             type="text"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Jump to Paanagam Intelligence section (dashboard, analytics, marketing, reviews, backups...)"
+            placeholder="Jump to any page (orders, finance, whatsapp, reviews, settings...)"
             aria-label="Search application modules"
             className="flex-1 text-sm text-[#3B261C] dark:text-[#FFF8E7] placeholder:text-[#8E7463] bg-transparent focus:outline-none"
           />

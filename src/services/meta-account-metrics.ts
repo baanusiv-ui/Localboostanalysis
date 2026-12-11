@@ -177,6 +177,33 @@ function isMetaSessionExpiredError(err: any): boolean {
   );
 }
 
+function isMetaPermissionError(err: any): boolean {
+  if (isMetaSessionExpiredError(err)) return false;
+  const code = Number(err?.code);
+  const status = Number(err?.status);
+  const msg = String(err?.message || '');
+  if (/must be a valid insights metric|invalid insights metric|nonexisting field/i.test(msg)) {
+    return false;
+  }
+  return (
+    status === 401 ||
+    status === 403 ||
+    code === 10 ||
+    code === 200 ||
+    /permission|requires .* scope|oauth.*denied|not authorized|capability/i.test(msg)
+  );
+}
+
+function isMetaInvalidInsightsMetricError(err: any): boolean {
+  if (isMetaSessionExpiredError(err) || isMetaPermissionError(err)) return false;
+  const code = Number(err?.code);
+  const msg = String(err?.message || '');
+  return (
+    code === 100 ||
+    /must be a valid insights metric|invalid insights metric|deprecated/i.test(msg)
+  );
+}
+
 function emptyAccountSummary(
   accountId: string | null,
   accountName: string | null,
@@ -346,33 +373,106 @@ export async function fetchMetaAccountMetrics(params: {
   if (fbPageId && effectiveFbToken) {
     try {
       const encodedPageId = encodeURIComponent(fbPageId);
-      const [pageInfo, coreCurr, corePrior, followsCurr] = await Promise.all([
+      const [pageInfo, coreCurrSettled, corePriorSettled, followsCurr] = await Promise.all([
         graphGet(`${encodedPageId}?fields=id,name,followers_count,fan_count`, effectiveFbToken),
         graphGet(
           `${encodedPageId}/insights?metric=page_impressions_unique,page_post_engagements&period=day&since=${sinceCurrent}&until=${untilCurrent}`,
           effectiveFbToken
-        ),
+        )
+          .then((value) => ({ ok: true as const, value }))
+          .catch((error) => ({ ok: false as const, error })),
         graphGet(
           `${encodedPageId}/insights?metric=page_impressions_unique,page_post_engagements&period=day&since=${sincePrior}&until=${untilPrior}`,
           effectiveFbToken
-        ).catch(() => ({ data: [] })),
+        )
+          .then((value) => ({ ok: true as const, value }))
+          .catch(() => ({ ok: true as const, value: { data: [] } })),
         graphGet(
           `${encodedPageId}/insights?metric=page_daily_follows_unique,page_daily_unfollows_unique&period=day&since=${sinceCurrent}&until=${untilCurrent}`,
           effectiveFbToken
         ).catch(() => null),
       ]);
 
-      const currData = Array.isArray(coreCurr?.data) ? coreCurr.data : [];
-      const priorData = Array.isArray(corePrior?.data) ? corePrior.data : [];
+      let reachMetricName = 'page_impressions_unique';
+      let currData: any[] = [];
+      let priorData: any[] = corePriorSettled.ok && Array.isArray(corePriorSettled.value?.data)
+        ? corePriorSettled.value.data
+        : [];
+      let fbInsightWarning: string | null = null;
 
-      const reachSeries = extractInsightSeries(currData, 'page_impressions_unique');
+      if (coreCurrSettled.ok) {
+        currData = Array.isArray(coreCurrSettled.value?.data) ? coreCurrSettled.value.data : [];
+      } else {
+        const coreErr = coreCurrSettled.error;
+        if (isMetaSessionExpiredError(coreErr) || isMetaPermissionError(coreErr)) {
+          throw coreErr;
+        }
+        if (isMetaInvalidInsightsMetricError(coreErr)) {
+          // Meta deprecated page_impressions_unique on many Pages (#100 The value must be a valid insights metric).
+          // Fall back independently to modern metrics: page_media_view / page_views_total and page_post_engagements.
+          const [mediaViewCurr, viewsTotalCurr, postEngCurr] = await Promise.all([
+            graphGet(
+              `${encodedPageId}/insights?metric=page_media_view&period=day&since=${sinceCurrent}&until=${untilCurrent}`,
+              effectiveFbToken
+            ).catch(() => null),
+            graphGet(
+              `${encodedPageId}/insights?metric=page_views_total&period=day&since=${sinceCurrent}&until=${untilCurrent}`,
+              effectiveFbToken
+            ).catch(() => null),
+            graphGet(
+              `${encodedPageId}/insights?metric=page_post_engagements&period=day&since=${sinceCurrent}&until=${untilCurrent}`,
+              effectiveFbToken
+            ).catch(() => null),
+          ]);
+
+          if (Array.isArray(mediaViewCurr?.data) && mediaViewCurr.data.length > 0) {
+            reachMetricName = 'page_media_view';
+            currData.push(...mediaViewCurr.data);
+          } else if (Array.isArray(viewsTotalCurr?.data) && viewsTotalCurr.data.length > 0) {
+            reachMetricName = 'page_views_total';
+            currData.push(...viewsTotalCurr.data);
+          }
+          if (Array.isArray(postEngCurr?.data)) {
+            currData.push(...postEngCurr.data);
+          }
+
+          if (currData.length > 0) {
+            const [priorReachRes, priorEngRes] = await Promise.all([
+              graphGet(
+                `${encodedPageId}/insights?metric=${reachMetricName}&period=day&since=${sincePrior}&until=${untilPrior}`,
+                effectiveFbToken
+              ).catch(() => ({ data: [] })),
+              graphGet(
+                `${encodedPageId}/insights?metric=page_post_engagements&period=day&since=${sincePrior}&until=${untilPrior}`,
+                effectiveFbToken
+              ).catch(() => ({ data: [] })),
+            ]);
+            priorData = [
+              ...(Array.isArray(priorReachRes?.data) ? priorReachRes.data : []),
+              ...(Array.isArray(priorEngRes?.data) ? priorEngRes.data : []),
+            ];
+          } else {
+            fbInsightWarning = sanitizeGraphError(
+              coreErr?.message || 'Facebook daily reach insights metric is unavailable on this Page.',
+              tokensToScrub
+            );
+          }
+        } else {
+          fbInsightWarning = sanitizeGraphError(
+            coreErr?.message || 'Facebook Insights partially unavailable.',
+            tokensToScrub
+          );
+        }
+      }
+
+      const reachSeries = extractInsightSeries(currData, reachMetricName);
       const engagementSeries = extractInsightSeries(currData, 'page_post_engagements');
       for (const p of reachSeries) addDaily(p.date, { fbReach: p.value });
       for (const p of engagementSeries) addDaily(p.date, { fbEngagement: p.value });
 
       const reach = sumSeries(reachSeries);
       const engagement = sumSeries(engagementSeries);
-      const priorReach = sumSeries(extractInsightSeries(priorData, 'page_impressions_unique'));
+      const priorReach = sumSeries(extractInsightSeries(priorData, reachMetricName));
       const priorEngagement = sumSeries(extractInsightSeries(priorData, 'page_post_engagements'));
 
       // Follower growth: prefer New Pages Experience daily follows/unfollows, fallback to Classic fan adds/removes
@@ -402,6 +502,10 @@ export async function fetchMetaAccountMetrics(params: {
       const rawFollowers = Number(pageInfo?.followers_count ?? pageInfo?.fan_count);
       const followers = Number.isFinite(rawFollowers) ? Math.round(rawFollowers) : null;
 
+      if (fbInsightWarning && reach === null && engagement === null) {
+        notices.push(`Facebook Page (${pageInfo?.name || fbPageId}): ${fbInsightWarning}`);
+      }
+
       facebookSummary = {
         connected: true,
         accountId: fbPageId,
@@ -418,18 +522,12 @@ export async function fetchMetaAccountMetrics(params: {
         newFollowers,
         unfollows,
         followerGrowthPct: computeFollowerGrowthPct(followers, netFollowerGrowth),
-        error: null,
+        error: fbInsightWarning,
       };
     } catch (err: any) {
       if (isMetaSessionExpiredError(err)) {
         sawSessionExpired = true;
-      } else if (
-        err?.status === 400 ||
-        err?.status === 401 ||
-        err?.status === 403 ||
-        err?.code === 10 ||
-        err?.code === 200
-      ) {
+      } else if (isMetaPermissionError(err)) {
         missingPermissions.add('read_insights');
         missingPermissions.add('pages_read_engagement');
       }
@@ -563,13 +661,7 @@ export async function fetchMetaAccountMetrics(params: {
     } catch (err: any) {
       if (isMetaSessionExpiredError(err)) {
         sawSessionExpired = true;
-      } else if (
-        err?.status === 400 ||
-        err?.status === 401 ||
-        err?.status === 403 ||
-        err?.code === 10 ||
-        err?.code === 200
-      ) {
+      } else if (isMetaPermissionError(err)) {
         missingPermissions.add('instagram_manage_insights');
       }
       const msg = sanitizeGraphError(err?.message || 'Instagram Insights unavailable.', tokensToScrub);
@@ -657,3 +749,255 @@ export async function fetchMetaAccountMetrics(params: {
     notice: noticeText,
   };
 }
+
+export interface DiscoveredMetaPageRecord {
+  id: string;
+  name: string;
+  category: string | null;
+  accessToken?: string | null;
+  instagramBusinessAccount: {
+    id: string;
+    username: string | null;
+    name: string | null;
+  } | null;
+}
+
+export interface FetchAuthorizedMetaPagesResult {
+  ok: boolean;
+  httpStatus: number;
+  code: 'OK' | 'META_SESSION_EXPIRED' | 'META_PAGES_ERROR';
+  sessionExpired: boolean;
+  tokenType: 'user_token' | 'page_access_token' | 'none';
+  pages: DiscoveredMetaPageRecord[];
+  notice: string | null;
+  error: string | null;
+}
+
+function mapRawMetaPageRow(page: any, fallbackAccessToken?: string | null): DiscoveredMetaPageRecord {
+  return {
+    id: String(page?.id || ''),
+    name: String(page?.name || 'Unnamed Page'),
+    category: typeof page?.category === 'string' ? page.category : null,
+    accessToken:
+      typeof page?.access_token === 'string' && page.access_token.trim()
+        ? page.access_token.trim()
+        : fallbackAccessToken || null,
+    instagramBusinessAccount: page?.instagram_business_account?.id
+      ? {
+          id: String(page.instagram_business_account.id),
+          username: page.instagram_business_account.username
+            ? String(page.instagram_business_account.username).replace(/^@/, '')
+            : null,
+          name: page.instagram_business_account.name
+            ? String(page.instagram_business_account.name)
+            : null,
+        }
+      : null,
+  };
+}
+
+/**
+ * Lists authorized Facebook Pages & paired Instagram Business accounts.
+ * Gracefully handles BOTH User Access Tokens (`/me/accounts`) and Page-scoped
+ * Access Tokens (where `/me/accounts` returns #100 `Tried accessing nonexisting field (accounts)`).
+ */
+export async function fetchAuthorizedMetaPages(params: {
+  accessToken?: string | null;
+  pageAccessToken?: string | null;
+  linkedPageId?: string | null;
+  graphVersion?: string;
+  includePageAccessToken?: boolean;
+  fetchImpl?: FetchLike;
+}): Promise<FetchAuthorizedMetaPagesResult> {
+  const fetcher = params.fetchImpl || fetch;
+  const version = /^v\d+\.\d+$/.test(String(params.graphVersion || ''))
+    ? String(params.graphVersion)
+    : 'v21.0';
+  const primaryToken = String(params.accessToken || '').trim();
+  const vaultedPageToken = String(params.pageAccessToken || '').trim();
+  const tokensToScrub = [primaryToken, vaultedPageToken];
+
+  if (!primaryToken && !vaultedPageToken) {
+    return {
+      ok: true,
+      httpStatus: 200,
+      code: 'OK',
+      sessionExpired: false,
+      tokenType: 'none',
+      pages: [],
+      notice:
+        'Authorize with Meta Business Login or configure META_ACCESS_TOKEN to list Facebook Pages and Instagram Business accounts.',
+      error: null,
+    };
+  }
+
+  const pageFields = params.includePageAccessToken
+    ? 'id,name,category,access_token,instagram_business_account{id,username,name}'
+    : 'id,name,category,instagram_business_account{id,username,name}';
+  const singlePageFields = 'id,name,category,instagram_business_account{id,username,name}';
+
+  const probeSinglePage = async (
+    token: string,
+    nodeId = 'me'
+  ): Promise<{ ok: boolean; status: number; json: any }> => {
+    const cleanNode =
+      nodeId !== 'me' && META_NUMERIC_ID_RE.test(nodeId) ? encodeURIComponent(nodeId) : 'me';
+    const url = `https://graph.facebook.com/${version}/${cleanNode}?fields=${singlePageFields}&access_token=${encodeURIComponent(token)}`;
+    const res = await fetcher(url, { method: 'GET' });
+    const json = await res.json().catch(() => ({}));
+    return { ok: res.ok && !json?.error, status: res.status, json };
+  };
+
+  if (primaryToken) {
+    const accountsUrl = `https://graph.facebook.com/${version}/me/accounts?fields=${pageFields}&access_token=${encodeURIComponent(primaryToken)}`;
+    const accountsRes = await fetcher(accountsUrl, { method: 'GET' });
+    const accountsJson: any = await accountsRes.json().catch(() => ({}));
+
+    if (accountsRes.ok && !accountsJson?.error) {
+      const rows = (Array.isArray(accountsJson?.data) ? accountsJson.data : [])
+        .filter((p: any) => p?.id)
+        .map((p: any) =>
+          mapRawMetaPageRow(p, params.includePageAccessToken ? null : undefined)
+        );
+      if (rows.length > 0) {
+        return {
+          ok: true,
+          httpStatus: 200,
+          code: 'OK',
+          sessionExpired: false,
+          tokenType: 'user_token',
+          pages: rows,
+          notice: null,
+          error: null,
+        };
+      }
+      return {
+        ok: true,
+        httpStatus: 200,
+        code: 'OK',
+        sessionExpired: false,
+        tokenType: 'user_token',
+        pages: [],
+        notice:
+          'No Facebook Pages were returned for this Meta account. Re-authenticate with Meta OAuth and grant Page permissions.',
+        error: null,
+      };
+    }
+
+    const errCode = Number(accountsJson?.error?.code);
+    const rawMsg = sanitizeGraphError(
+      String(accountsJson?.error?.message || `Meta Graph API HTTP ${accountsRes.status}`),
+      tokensToScrub
+    );
+    const isPageTokenRejection =
+      errCode === 100 &&
+      /nonexisting field \(accounts\)|node type \(Page\)/i.test(rawMsg);
+    const isSessionExpired = isMetaSessionExpiredError({ code: errCode, message: rawMsg });
+
+    if (isPageTokenRejection) {
+      const pageProbe = await probeSinglePage(primaryToken, 'me');
+      if (pageProbe.ok && pageProbe.json?.id) {
+        return {
+          ok: true,
+          httpStatus: 200,
+          code: 'OK',
+          sessionExpired: false,
+          tokenType: 'page_access_token',
+          pages: [
+            mapRawMetaPageRow(
+              pageProbe.json,
+              params.includePageAccessToken ? primaryToken : undefined
+            ),
+          ],
+          notice:
+            'Active Meta token is a Page Access Token scoped directly to this Page. Re-authenticate with Meta OAuth if you want to list or switch to additional Pages.',
+          error: null,
+        };
+      }
+    }
+
+    if (isSessionExpired && vaultedPageToken && vaultedPageToken !== primaryToken) {
+      const targetNode =
+        params.linkedPageId && META_NUMERIC_ID_RE.test(params.linkedPageId)
+          ? params.linkedPageId
+          : 'me';
+      const fallbackProbe = await probeSinglePage(vaultedPageToken, targetNode);
+      if (fallbackProbe.ok && fallbackProbe.json?.id) {
+        return {
+          ok: true,
+          httpStatus: 200,
+          code: 'OK',
+          sessionExpired: false,
+          tokenType: 'page_access_token',
+          pages: [
+            mapRawMetaPageRow(
+              fallbackProbe.json,
+              params.includePageAccessToken ? vaultedPageToken : undefined
+            ),
+          ],
+          notice:
+            'Your user OAuth session expired, so the persistent vaulted Page Access Token is shown. Click Re-authenticate OAuth to list other Pages.',
+          error: null,
+        };
+      }
+    }
+
+    return {
+      ok: false,
+      httpStatus: isSessionExpired ? 401 : accountsRes.status === 401 ? 401 : 400,
+      code: isSessionExpired ? 'META_SESSION_EXPIRED' : 'META_PAGES_ERROR',
+      sessionExpired: isSessionExpired,
+      tokenType: 'user_token',
+      pages: [],
+      notice: null,
+      error: isSessionExpired
+        ? 'Your Meta OAuth session expired. Click Re-authenticate OAuth to issue a fresh persistent token.'
+        : rawMsg || 'Meta Graph API could not list Facebook Pages.',
+    };
+  }
+
+  // Only a vaulted Page Access Token is present
+  const targetNode =
+    params.linkedPageId && META_NUMERIC_ID_RE.test(params.linkedPageId)
+      ? params.linkedPageId
+      : 'me';
+  const pageOnlyProbe = await probeSinglePage(vaultedPageToken, targetNode);
+  if (pageOnlyProbe.ok && pageOnlyProbe.json?.id) {
+    return {
+      ok: true,
+      httpStatus: 200,
+      code: 'OK',
+      sessionExpired: false,
+      tokenType: 'page_access_token',
+      pages: [
+        mapRawMetaPageRow(
+          pageOnlyProbe.json,
+          params.includePageAccessToken ? vaultedPageToken : undefined
+        ),
+      ],
+      notice:
+        'Active Meta token is a Page Access Token scoped directly to this Page. Re-authenticate with Meta OAuth if you want to list or switch to additional Pages.',
+      error: null,
+    };
+  }
+
+  const fallbackErr = sanitizeGraphError(
+    String(pageOnlyProbe.json?.error?.message || `Meta Graph API HTTP ${pageOnlyProbe.status}`),
+    tokensToScrub
+  );
+  const expired = isMetaSessionExpiredError({
+    code: pageOnlyProbe.json?.error?.code,
+    message: fallbackErr,
+  });
+  return {
+    ok: false,
+    httpStatus: expired ? 401 : 400,
+    code: expired ? 'META_SESSION_EXPIRED' : 'META_PAGES_ERROR',
+    sessionExpired: expired,
+    tokenType: 'page_access_token',
+    pages: [],
+    notice: null,
+    error: fallbackErr,
+  };
+}
+

@@ -28,9 +28,16 @@ import {
   X,
   XCircle,
 } from 'lucide-react';
-import { apiRequest, type Integration, type WorkspaceData } from '../../lib/api';
+import {
+  apiRequest,
+  type Integration,
+  type MetaDiagnosticsReport,
+  type WorkspaceData,
+} from '../../lib/api';
 import {
   META_APP_ID,
+  META_BUSINESS_ID,
+  META_CONFIG_ID,
   bindFacebookPageToCredentials,
   disconnectMetaFromCredentials,
   fetchFacebookManagedPages,
@@ -47,8 +54,7 @@ import type {
 import { ResponsiveTableContainer } from '../ResponsiveTableContainer';
 
 const DEFAULT_META_ID = META_APP_ID;
-const DEV_META_REDIRECT_URI =
-  'https://ais-dev-gcrimvoqaxc2hy6q52kzfw-628429809448.asia-east1.run.app/auth/meta/callback';
+const FALLBACK_META_REDIRECT_PATH = '/auth/meta/callback';
 
 export type MetaChannelHealthState =
   | 'oauth_connected'
@@ -75,36 +81,6 @@ export interface DiscoveredMetaPage {
     username: string | null;
     name: string | null;
   } | null;
-}
-
-interface MetaDiagnosticsProbe {
-  id: string;
-  label: string;
-  endpoint: string;
-  status: 'pass' | 'warning' | 'fail' | 'skipped';
-  httpStatus: number | null;
-  detail: string;
-}
-
-interface MetaDiagnosticsReport {
-  checkedAt: string;
-  configuredMetaId: string;
-  hasAppSecret: boolean;
-  redirectUri: string;
-  facebookStatus: string;
-  facebookIdentity: string;
-  instagramStatus: string;
-  instagramIdentity: string;
-  whatsappStatus: string;
-  whatsappIdentity: string;
-  vault: {
-    present: boolean;
-    integrity: 'verified' | 'missing' | 'corrupted';
-    storageMode: string;
-    expiresAt: string | null;
-    updatedAt: string | null;
-  };
-  liveProbes: MetaDiagnosticsProbe[];
 }
 
 export function deriveMetaChannelHealth(
@@ -240,8 +216,8 @@ export function MetaConnectionsView({
 
   const redirectUri =
     typeof window !== 'undefined'
-      ? `${window.location.origin}/auth/meta/callback`
-      : DEV_META_REDIRECT_URI;
+      ? `${window.location.origin}${FALLBACK_META_REDIRECT_PATH}`
+      : FALLBACK_META_REDIRECT_PATH;
 
   const metaId = DEFAULT_META_ID;
 
@@ -322,10 +298,11 @@ export function MetaConnectionsView({
         setDiagnostics({
           ...report,
           vault: report.vault ?? {
-            hasToken: false,
+            present: false,
             integrity: 'missing',
+            storageMode: 'server_encrypted_aes256_gcm',
             expiresAt: null,
-            hasRefreshableToken: false,
+            updatedAt: null,
           },
           liveProbes: Array.isArray(report.liveProbes) ? report.liveProbes : [],
         });
@@ -735,10 +712,12 @@ export function MetaConnectionsView({
       <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
         <div className="min-w-0">
           <h2 className="text-xl font-semibold tracking-tight text-slate-900">
-            Meta Account &amp; Page Connections
+            Namakkal Market — Meta (Facebook &amp; Instagram)
           </h2>
           <p className="text-xs text-slate-500 mt-1">
-            {workspace.restaurant.name} · Facebook Pages · Instagram Business · Meta Graph API v21.0 OAuth2
+            App ID <span className="font-mono text-slate-700">{META_APP_ID}</span> · Login Config{' '}
+            <span className="font-mono text-slate-700">{diagnostics?.metaConfigId || META_CONFIG_ID}</span> · Business{' '}
+            <span className="font-mono text-slate-700">{diagnostics?.metaBusinessId || META_BUSINESS_ID}</span> · Graph API v21.0
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -849,15 +828,24 @@ export function MetaConnectionsView({
                     </dd>
                   </div>
                   <div>
-                    <dt className="text-[11px] text-slate-500">Meta App ID (Shared App)</dt>
+                    <dt className="text-[11px] text-slate-500">Namakkal Market App ID</dt>
                     <dd className="font-mono tabular-nums text-slate-700 mt-0.5 truncate">
                       {activeAppId}
                     </dd>
                   </div>
                   <div>
-                    <dt className="text-[11px] text-slate-500">Business Portfolio ID</dt>
+                    <dt className="text-[11px] text-slate-500">Login Config / Business ID</dt>
                     <dd className="font-mono tabular-nums text-slate-700 mt-0.5 truncate">
-                      {String(integration?.metadata?.metaBusinessPortfolioId || 'Not linked')}
+                      {String(integration?.metadata?.metaConfigId || diagnostics?.metaConfigId || META_CONFIG_ID)} ·{' '}
+                      {String(integration?.metadata?.metaBusinessId || diagnostics?.metaBusinessId || META_BUSINESS_ID)}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-[11px] text-slate-500">Advertising Account</dt>
+                    <dd className="font-mono tabular-nums text-slate-700 mt-0.5 truncate">
+                      {diagnostics?.adAccountId ||
+                        String(integration?.metadata?.adAccountId || '') ||
+                        'Auto-discover via OAuth'}
                     </dd>
                   </div>
                   <div>
@@ -867,11 +855,13 @@ export function MetaConnectionsView({
                     </dd>
                   </div>
                   <div>
-                    <dt className="text-[11px] text-slate-500">Token Expiry</dt>
+                    <dt className="text-[11px] text-slate-500">Token Validity / Expiry</dt>
                     <dd className="font-mono tabular-nums text-slate-700 mt-0.5">
                       {integration?.tokenExpiresAt
                         ? formatDateTime(integration.tokenExpiresAt)
-                        : 'No OAuth token'}
+                        : diagnostics?.vault?.present
+                          ? 'System / Long-lived Token'
+                          : 'No OAuth token'}
                     </dd>
                   </div>
                 </dl>
@@ -1382,15 +1372,17 @@ export function MetaConnectionsView({
                     </p>
                   )}
                 </div>
-                <button
-                  type="button"
-                  disabled={!canManage || authorizing}
-                  onClick={() => void handleStartOAuth(true)}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded border border-amber-300 bg-white text-amber-900 hover:bg-amber-50 disabled:opacity-50 cursor-pointer whitespace-nowrap shrink-0"
-                >
-                  <Link2 className="w-3.5 h-3.5" />
-                  <span>Grant Insights Scopes</span>
-                </button>
+                {metricsReport.missingPermissions.length > 0 && (
+                  <button
+                    type="button"
+                    disabled={!canManage || authorizing}
+                    onClick={() => void handleStartOAuth(true)}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded border border-amber-300 bg-white text-amber-900 hover:bg-amber-50 disabled:opacity-50 cursor-pointer whitespace-nowrap shrink-0"
+                  >
+                    <Link2 className="w-3.5 h-3.5" />
+                    <span>Grant Insights Scopes</span>
+                  </button>
+                )}
               </div>
             )}
           </>
@@ -1509,16 +1501,22 @@ export function MetaConnectionsView({
             </button>
           </div>
         ) : (
-          <ResponsiveTableContainer>
-            <table className="w-full text-left border-collapse text-xs">
-              <thead>
-                <tr className="border-b border-slate-200 bg-slate-50/70 text-[11px] font-medium text-slate-500">
-                  <th className="py-2.5 px-5">Facebook Page</th>
-                  <th className="py-2.5 px-4">Page ID</th>
-                  <th className="py-2.5 px-4">Linked Instagram Business</th>
-                  <th className="py-2.5 px-5 text-right">Action</th>
-                </tr>
-              </thead>
+          <div>
+            {pagesNotice && (
+              <div className="px-5 py-2.5 bg-slate-50 border-b border-slate-200 text-xs text-slate-600">
+                {pagesNotice}
+              </div>
+            )}
+            <ResponsiveTableContainer>
+              <table className="w-full text-left border-collapse text-xs">
+                <thead>
+                  <tr className="border-b border-slate-200 bg-slate-50/70 text-[11px] font-medium text-slate-500">
+                    <th className="py-2.5 px-5">Facebook Page</th>
+                    <th className="py-2.5 px-4">Page ID</th>
+                    <th className="py-2.5 px-4">Linked Instagram Business</th>
+                    <th className="py-2.5 px-5 text-right">Action</th>
+                  </tr>
+                </thead>
               <tbody className="divide-y divide-slate-200">
                 {pages.map((page) => {
                   const isLinked = linkedPageId === page.id;
@@ -1580,6 +1578,7 @@ export function MetaConnectionsView({
               </tbody>
             </table>
           </ResponsiveTableContainer>
+          </div>
         )}
       </div>
 
@@ -1588,12 +1587,12 @@ export function MetaConnectionsView({
         <div className="p-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
           <div>
             <h3 className="text-sm font-semibold text-slate-900">
-              Meta Graph API v21.0 Vault &amp; Health Diagnostics
+              Namakkal Market · Meta Graph API v21.0 Vault, Ad Account &amp; Health Diagnostics
             </h3>
             <p className="text-xs text-slate-500 mt-0.5">
               {diagnostics
-                ? `Last checked ${formatDateTime(diagnostics.checkedAt)} · Vault integrity: ${diagnostics.vault?.integrity ?? 'unknown'} · App Secret: ${diagnostics.hasAppSecret ? 'Configured' : 'Token flow fallback'}`
-                : 'Verifies AES-256-GCM token storage and live Meta Graph identity access.'}
+                ? `Last checked ${formatDateTime(diagnostics.checkedAt)} · Vault: ${diagnostics.vault?.integrity ?? 'unknown'} · App Secret: ${diagnostics.hasAppSecret ? 'Configured (Isolated from WhatsApp)' : 'Missing META_APP_SECRET'}`
+                : 'Verifies AES-256-GCM token storage, ad account discovery, and live Meta Graph identity access.'}
             </p>
           </div>
           <button
@@ -1606,6 +1605,31 @@ export function MetaConnectionsView({
             <span>Run Diagnostics</span>
           </button>
         </div>
+
+        {diagnostics && (
+          <div className="px-5 py-3 bg-slate-50/70 grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+            <div>
+              <span className="text-[11px] text-slate-500 block">Authorized Ad Account</span>
+              <span className="font-mono text-slate-900">
+                {diagnostics.adAccountId ||
+                  (Array.isArray(diagnostics.adAccounts) && diagnostics.adAccounts[0]?.id) ||
+                  'Pending / None Returned'}
+              </span>
+            </div>
+            <div>
+              <span className="text-[11px] text-slate-500 block">OAuth Callback URI</span>
+              <span className="font-mono text-[11px] text-slate-700 break-all">
+                {diagnostics.redirectUri}
+              </span>
+            </div>
+            <div>
+              <span className="text-[11px] text-slate-500 block">Legal Compliance Callbacks</span>
+              <span className="font-mono text-[11px] text-slate-700 break-all">
+                {diagnostics.legalUrls?.dataDeletionCallback || 'https://96degree.co.in/api/meta/data-deletion'}
+              </span>
+            </div>
+          </div>
+        )}
 
         {diagnostics && Array.isArray(diagnostics.liveProbes) && diagnostics.liveProbes.length > 0 ? (
           <div className="divide-y divide-slate-100">

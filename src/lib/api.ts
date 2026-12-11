@@ -62,6 +62,22 @@ export interface GoogleDiagnosticProbe {
   remediation?: string | null;
 }
 
+export interface GoogleApiQuotaTelemetry {
+  totalOutboundRequests: number;
+  minSpacingMs: number;
+  rateLimitCooldownMs: number;
+  maxRetries: number;
+  inFlightCount: number;
+  cachedProfilesCount: number;
+  schedulerRunning: boolean;
+  activeCooldowns: Array<{
+    service: string;
+    cooldownUntil: string;
+    remainingSeconds: number;
+  }>;
+  lastRequestAtByService: Record<string, string>;
+}
+
 export interface GoogleDiagnosticsReport {
   checkedAt: string;
   connectionState: 'connected_oauth' | 'manual_audit_only' | 'expired' | 'error' | 'disconnected';
@@ -88,6 +104,7 @@ export interface GoogleDiagnosticsReport {
   };
   liveProbes: GoogleDiagnosticProbe[];
   apiErrors: GoogleApiErrorEntry[];
+  quotaTelemetry?: GoogleApiQuotaTelemetry | null;
 }
 
 export type GmbConnectionState =
@@ -129,10 +146,13 @@ export interface GmbConnectionStatusResponse {
     backendApiUrl: string;
     oauthCallbackPath: string;
     redirectUri: string;
+    isProductionStableOrigin?: boolean;
+    stableProductionRedirectUri?: string | null;
     authorizedJavaScriptOrigins: string[];
     authorizedRedirectUris: string[];
     scopes: string[];
   };
+  quotaTelemetry?: GoogleApiQuotaTelemetry | null;
 }
 
 export interface FetchedGoogleMapsPlace {
@@ -280,14 +300,40 @@ export interface WhatsAppDiagnosticsReport {
   displayPhoneNumber: string;
   phoneNumberId: string;
   wabaId: string;
+  whatsappMetaAppId?: string;
+  businessPortfolioId?: string;
+  systemUserId?: string;
+  graphApiVersion?: string;
+  graphVersionCompatibility?: {
+    compatible: boolean;
+    version: string;
+    status: number;
+    detail: string;
+  };
   verifiedBusinessName: string;
   qualityRating: string;
   webhookVerifyToken: string;
   devWebhookUrl: string;
   sharedWebhookUrl: string;
+  preservedWebsiteWebhookUrl?: string;
+  posWebhookUrl?: string;
   legacyDevWebhookUrl?: string;
   legacySharedWebhookUrl?: string;
   metaAppSecretConfigured?: boolean;
+  crossAppSecretIsolationValid?: boolean;
+  campaignReadiness?: {
+    ready: boolean;
+    approvedTemplateCount: number;
+    qualityRating: string;
+    tokenValid: boolean;
+    webhookReady: boolean;
+    issues?: string[];
+  };
+  legalUrls?: {
+    privacyPolicy: string;
+    dataDeletionInstructions: string;
+    dataDeletionCallback: string;
+  };
   health?: WhatsAppHealthTelemetry;
   vault: {
     present: boolean;
@@ -313,14 +359,23 @@ export interface WhatsAppDiagnosticsReport {
 
 export interface WhatsAppHealthPanelResponse {
   connectionStatus: string;
+  whatsappMetaAppId?: string;
+  businessPortfolioId?: string;
+  wabaId?: string;
   phoneNumberId: string;
   displayPhoneNumber: string;
+  graphApiVersion?: string;
   hasAccessTokenVaulted: boolean;
   metaAppSecretConfigured: boolean;
+  crossAppSecretIsolationValid?: boolean;
   autoReplyEnabled: boolean;
+  approvedTemplatesCount?: number;
+  campaignReady?: boolean;
   webhookUrls: {
     primaryShared: string;
     primaryDev: string;
+    preservedWebsite?: string;
+    posForwardTarget?: string;
     legacyShared: string;
     legacyDev: string;
   };
@@ -342,14 +397,29 @@ export interface WhatsAppHealthPanelResponse {
 export interface MetaDiagnosticsReport {
   checkedAt: string;
   configuredMetaId: string;
+  metaConfigId?: string;
+  metaBusinessId?: string;
+  metaSystemUserId?: string;
   hasAppSecret: boolean;
   redirectUri: string;
   facebookStatus: string;
   facebookIdentity: string;
   instagramStatus: string;
   instagramIdentity: string;
-  whatsappStatus?: string;
-  whatsappIdentity?: string;
+  adAccountId?: string | null;
+  adAccounts?: Array<{
+    id: string;
+    accountId: string;
+    name?: string;
+    currency?: string;
+    accountStatus?: number;
+  }>;
+  grantedScopes?: string[];
+  legalUrls?: {
+    privacyPolicy: string;
+    dataDeletionInstructions: string;
+    dataDeletionCallback: string;
+  };
   vault: {
     present: boolean;
     integrity: 'verified' | 'missing' | 'corrupted';
@@ -374,6 +444,61 @@ export interface DailyViewsTrendPoint {
   directionRequests?: number;
   callClicks?: number;
   websiteClicks?: number;
+}
+
+export interface GoogleProfileHoursPeriod {
+  openDay: string;
+  openTime: string;
+  closeDay: string;
+  closeTime: string;
+}
+
+export interface GoogleProfileSpecialHourPeriod {
+  startDate: string;
+  endDate: string;
+  closed: boolean;
+  openTime: string | null;
+  closeTime: string | null;
+}
+
+export interface GoogleProfilePhoto {
+  name: string;
+  mediaFormat: string;
+  category: string;
+  googleUrl: string | null;
+  thumbnailUrl: string | null;
+  description: string | null;
+  createTime: string | null;
+}
+
+export interface GoogleProfileMenuSection {
+  sectionName: string;
+  description: string | null;
+  items: Array<{
+    name: string;
+    description: string | null;
+    price: string | null;
+    calories: string | null;
+  }>;
+}
+
+export interface GoogleProfileDetails {
+  accountName: string | null;
+  locationName: string | null;
+  title: string | null;
+  description: string | null;
+  primaryCategory: string | null;
+  additionalCategories: string[];
+  address: string | null;
+  primaryPhone: string | null;
+  websiteUri: string | null;
+  openInfoStatus: string | null;
+  regularHours: GoogleProfileHoursPeriod[];
+  specialHours: GoogleProfileSpecialHourPeriod[];
+  photos: GoogleProfilePhoto[];
+  menus: GoogleProfileMenuSection[];
+  syncedAt: string | null;
+  apiNote?: string | null;
 }
 
 export interface GoogleProfile {
@@ -403,6 +528,7 @@ export interface GoogleProfile {
     websiteClicks?: number | null;
     dailyViewsTrend?: DailyViewsTrendPoint[];
   };
+  profileDetails?: GoogleProfileDetails | null;
   lastAuditAt: string | null;
 }
 
@@ -1279,6 +1405,46 @@ export interface OfferingComparisonEntry {
   matchedMenuItems: string[];
 }
 
+export interface CompetitorVisibilitySeriesMeta {
+  key: 'user' | 'comp0' | 'comp1' | 'comp2';
+  id: number | null;
+  name: string;
+  isUserRestaurant: boolean;
+  isCoffeeShopMatch: boolean;
+  category: string;
+  location: string;
+  ratingNumeric: number | null;
+  reviewCount: number | null;
+  avgVisibilityScore: number;
+  latestVisibilityScore: number;
+  trendDeltaPct: number | null;
+  dataSource: 'google_performance_api' | 'verified_profile_index' | 'tracked_competitor_index';
+  observed30dViewsTotal: number | null;
+}
+
+export interface LocalVisibilityTrendPoint {
+  date: string;
+  label: string;
+  userScore: number;
+  userObservedViews: number | null;
+  userSearchViews: number | null;
+  userMapsViews: number | null;
+  comp0Score: number | null;
+  comp1Score: number | null;
+  comp2Score: number | null;
+}
+
+export interface LocalVisibilityTrend30d {
+  windowDays: 30;
+  startDate: string;
+  endDate: string;
+  hasObservedGbpSeries: boolean;
+  coffeeShopMatchCount: number;
+  methodologyNote: string;
+  series: CompetitorVisibilitySeriesMeta[];
+  points: LocalVisibilityTrendPoint[];
+}
+
 export interface CompetitorBenchmarkSnapshot {
   generatedAt: string;
   restaurant: {
@@ -1325,6 +1491,7 @@ export interface CompetitorBenchmarkSnapshot {
     reviewCount: number | null;
     socialFollowers: number | null;
   }>;
+  visibilityTrend30d: LocalVisibilityTrend30d;
   missingDataSummary: string[];
 }
 
@@ -1461,6 +1628,59 @@ export interface CampaignItem {
   status: string;
 }
 
+export type CompliancePlatform = 'facebook' | 'instagram' | 'google_business';
+export type ComplianceSeverity = 'blocker' | 'warning';
+export type ComplianceOverallStatus = 'passed' | 'warnings' | 'blocked';
+
+export interface ComplianceIssue {
+  id: string;
+  code: string;
+  platform: CompliancePlatform;
+  platformLabel: string;
+  severity: ComplianceSeverity;
+  field: 'caption' | 'hashtags' | 'media' | 'cta' | 'url' | 'policy';
+  title: string;
+  message: string;
+  recommendation: string;
+  apiConstraint: string;
+}
+
+export interface PlatformComplianceMetrics {
+  characterCount: number;
+  characterLimit: number;
+  hashtagCount: number;
+  hashtagLimit: number | null;
+  mentionCount: number;
+  hasMedia: boolean;
+  mediaFormat: string | null;
+  aspectRatio: string | null;
+}
+
+export interface PlatformComplianceResult {
+  platform: CompliancePlatform;
+  platformLabel: string;
+  status: ComplianceOverallStatus;
+  blockersCount: number;
+  warningsCount: number;
+  passedChecksCount: number;
+  metrics: PlatformComplianceMetrics;
+  issues: ComplianceIssue[];
+}
+
+export interface ComplianceValidationReport {
+  agentName: 'ComplianceValidatorAgent';
+  checkedAt: string;
+  status: ComplianceOverallStatus;
+  canEnterApprovalCentre: boolean;
+  evaluatedPlatforms: CompliancePlatform[];
+  blockersCount: number;
+  warningsCount: number;
+  passedChecksCount: number;
+  summary: string;
+  platformResults: PlatformComplianceResult[];
+  issues: ComplianceIssue[];
+}
+
 export interface ContentItem {
   id: number;
   restaurantId: number;
@@ -1499,6 +1719,7 @@ export interface ContentItem {
   publishResult: string | null;
   publishedAt: string | null;
   updatedAt: string;
+  complianceReport?: ComplianceValidationReport;
 }
 
 export interface AssetItem {
@@ -2328,9 +2549,9 @@ export interface FreeModelStatusInfo {
 }
 
 export interface AiProviderHealthItem {
-  provider: 'openrouter' | 'gemini' | 'openai';
+  provider: 'airouter' | 'openrouter' | 'gemini' | 'openai';
   configured: boolean;
-  keyStatus: 'configured' | 'missing';
+  keyStatus: 'configured' | 'missing' | 'connected' | 'invalid';
   maskedKey?: string;
   model: string;
   isFreeModel?: boolean;
@@ -2341,12 +2562,19 @@ export interface AiProviderHealthItem {
   message: string;
 }
 
+export interface AIRouterModelOption {
+  id: string;
+  label: string;
+  ownedBy?: string;
+}
+
 export interface AiAdminStateResponse {
   config: {
     id: number;
     restaurantId: number;
-    primaryProvider: 'openrouter' | 'gemini' | 'openai';
-    alternateProvider: 'openrouter' | 'gemini' | 'openai' | 'none';
+    primaryProvider: 'airouter' | 'openrouter' | 'gemini' | 'openai';
+    alternateProvider: 'airouter' | 'openrouter' | 'gemini' | 'openai' | 'none';
+    airouterModel?: string;
     openrouterModel: string;
     geminiModel: string;
     geminiImageModel: string;
@@ -2377,6 +2605,7 @@ export interface AiAdminStateResponse {
   };
   environmentProfile?: {
     environment: 'local' | 'production';
+    airouterBaseUrl?: string;
     openrouterBaseUrl: string;
     openrouterSiteUrl: string;
     openrouterAppName: string;
@@ -2387,6 +2616,17 @@ export interface AiAdminStateResponse {
     logLevel: string;
   };
   providers: {
+    airouter?: {
+      configured: boolean;
+      keyStatus?: 'connected' | 'missing' | 'invalid';
+      defaultModel: string;
+      keyEnvVar: string;
+      maskedKey?: string;
+      keySource?: string;
+      baseUrl?: string;
+      modelsCount?: number;
+      error?: string | null;
+    };
     openrouter: {
       configured: boolean;
       defaultModel: string;
@@ -2415,13 +2655,22 @@ export interface AiAdminStateResponse {
       keySource?: string;
     };
   };
+  availableAIRouterModels?: AIRouterModelOption[];
+  airouterMeta?: {
+    keyStatus: 'connected' | 'missing' | 'invalid';
+    baseUrl: string;
+    fetchedAt: string;
+    totalDiscovered: number;
+    error: string | null;
+  };
   health: {
     checkedAt: string;
-    primaryProvider: 'openrouter' | 'gemini' | 'openai';
-    alternateProvider: 'openrouter' | 'gemini' | 'openai' | 'none';
+    primaryProvider: 'airouter' | 'openrouter' | 'gemini' | 'openai';
+    alternateProvider: 'airouter' | 'openrouter' | 'gemini' | 'openai' | 'none';
     fallbackEnabled: boolean;
     freeModelStatus?: FreeModelStatusInfo;
     providers: {
+      airouter?: AiProviderHealthItem;
       openrouter?: AiProviderHealthItem;
       gemini: AiProviderHealthItem;
       openai: AiProviderHealthItem;
@@ -2781,7 +3030,7 @@ export interface DailyCampaignRecommendationRecord {
   publishNote: string | null;
   antiDeceptionPassed: boolean;
   cooldownDaysApplied: number;
-  requestedCaptionProvider?: 'auto' | 'openrouter' | 'gemini' | 'openai';
+  requestedCaptionProvider?: 'auto' | 'openrouter' | 'gemini' | 'openai' | 'airouter' | string;
   provider: string;
   model: string;
   fallbackUsed: boolean;
@@ -3937,12 +4186,14 @@ export function setActiveOrganisationHeader(orgId: number | null) {
 export class ApiRequestError extends Error {
   status: number;
   code?: string;
+  data?: any;
 
-  constructor(message: string, status: number, code?: string) {
+  constructor(message: string, status: number, code?: string, data?: any) {
     super(message);
     this.name = 'ApiRequestError';
     this.status = status;
     this.code = code;
+    this.data = data;
   }
 }
 
@@ -3967,6 +4218,7 @@ export async function apiRequest<T>(
 
   const executeFetch = async (bearer: string) => {
     const headers: Record<string, string> = {
+      Accept: 'application/json',
       'Content-Type': 'application/json',
       Authorization: `Bearer ${bearer}`,
     };
@@ -3975,6 +4227,8 @@ export async function apiRequest<T>(
     }
 
     return fetch(path, {
+      credentials: options.credentials ?? 'include',
+      cache: options.cache ?? 'no-store',
       ...options,
       headers: {
         ...headers,
@@ -3983,8 +4237,51 @@ export async function apiRequest<T>(
     });
   };
 
+  const isProxyAuthRedirect = (response: Response): boolean =>
+    Boolean(response.redirected && /\/__cookie_check\.html|\/_aistudio/i.test(response.url || ''));
+
+  const parseResponseBody = async (
+    response: Response
+  ): Promise<{ data: any; nonJson: boolean; proxyWarmupIntercept: boolean }> => {
+    if (response.status === 204) return { data: {}, nonJson: false, proxyWarmupIntercept: false };
+    const contentType = (response.headers.get('content-type') || '').toLowerCase();
+    const text = await response.text().catch(() => '');
+    const proxyWarmupIntercept = /<title>\s*Starting Server\.\.\.\s*<\/title>/i.test(text);
+    if (!text.trim()) {
+      return { data: {}, nonJson: contentType.includes('text/html'), proxyWarmupIntercept: false };
+    }
+    if (contentType.includes('text/html') || /^\s*<!doctype\s+html|^\s*<html/i.test(text)) {
+      return { data: {}, nonJson: true, proxyWarmupIntercept };
+    }
+    try {
+      return { data: JSON.parse(text), nonJson: false, proxyWarmupIntercept: false };
+    } catch {
+      return { data: {}, nonJson: true, proxyWarmupIntercept };
+    }
+  };
+
   let res = await executeFetch(inMemoryToken);
-  let data: any = await res.json().catch(() => ({}));
+  let parsed = await parseResponseBody(res);
+  let data: any = parsed.data;
+
+  // Retry read-only requests briefly when the preview/Cloud Run backend returns a transient warm-up HTML page
+  const method = String(options.method || 'GET').toUpperCase();
+  if (
+    (method === 'GET' || method === 'HEAD') &&
+    res.ok &&
+    parsed.nonJson &&
+    !isProxyAuthRedirect(res)
+  ) {
+    for (const delayMs of [900, 1800]) {
+      await new Promise((resolve) => setTimeout(resolve, delayMs));
+      res = await executeFetch(inMemoryToken);
+      parsed = await parseResponseBody(res);
+      data = parsed.data;
+      if (!res.ok || !parsed.nonJson || isProxyAuthRedirect(res)) {
+        break;
+      }
+    }
+  }
 
   // Automatically force-refresh the Firebase ID token once on session 401 expiry
   const isUpstreamMetaError = data?.code === 'META_CLOUD_API_AUTH_ERROR';
@@ -3994,7 +4291,8 @@ export async function apiRequest<T>(
       if (forcedToken) {
         inMemoryToken = forcedToken;
         res = await executeFetch(forcedToken);
-        data = await res.json().catch(() => ({}));
+        parsed = await parseResponseBody(res);
+        data = parsed.data;
       }
     } catch {
       // Preserve original response error handling below
@@ -4011,9 +4309,86 @@ export async function apiRequest<T>(
       res.status === 401 && (!rawMsg || /^authentication error$/i.test(rawMsg))
         ? 'Your sign-in session expired. Please refresh the page or sign in again.'
         : rawMsg || `Request failed (${res.status})`;
-    throw new ApiRequestError(message, res.status, errorCode);
+    throw new ApiRequestError(message, res.status, errorCode, data);
+  }
+
+  if (parsed.nonJson) {
+    if (isProxyAuthRedirect(res)) {
+      throw new ApiRequestError(
+        'Preview session cookie expired or was blocked by the browser. Reload the page (or open in a new tab) to reconnect.',
+        503,
+        'PROXY_SESSION_EXPIRED'
+      );
+    }
+    if (parsed.proxyWarmupIntercept) {
+      throw new ApiRequestError(
+        'Backend session verification is temporarily unavailable (HTTP 503). Verify server-side Firebase Admin IAM permissions for this project and retry.',
+        503,
+        'PREVIEW_BACKEND_503'
+      );
+    }
+    throw new ApiRequestError(
+      'The backend service returned a temporary non-JSON response. Please refresh or reload the page in a moment.',
+      503,
+      'NON_JSON_RESPONSE'
+    );
   }
   return data as T;
+}
+
+export async function apiDownloadFile(
+  path: string,
+  fallbackFilename: string
+): Promise<{ filename: string; sha256: string | null }> {
+  if (tokenRefresherFn) {
+    try {
+      const fresh = await tokenRefresherFn(false);
+      if (fresh) {
+        inMemoryToken = fresh;
+      }
+    } catch {
+      // Fall back to existing inMemoryToken
+    }
+  }
+
+  if (!inMemoryToken) {
+    throw new ApiRequestError('Authentication session required. Please sign in again.', 401, 'AUTH_REQUIRED');
+  }
+
+  const headers: Record<string, string> = {
+    Authorization: `Bearer ${inMemoryToken}`,
+  };
+  if (activeOrganisationIdHeader !== null) {
+    headers['X-Organisation-Id'] = String(activeOrganisationIdHeader);
+  }
+
+  const res = await fetch(path, { method: 'GET', headers });
+  if (!res.ok) {
+    const errBody = await res.json().catch(() => ({}));
+    throw new ApiRequestError(
+      (errBody as any)?.error || `Export failed with HTTP ${res.status}`,
+      res.status,
+      (errBody as any)?.code
+    );
+  }
+
+  const disposition = res.headers.get('content-disposition') || '';
+  const match = disposition.match(/filename="([^"]+)"/i);
+  const filename = (match?.[1] || fallbackFilename).replace(/[^a-zA-Z0-9._-]/g, '_');
+  const sha256 = res.headers.get('x-audit-sha256');
+  const blob = await res.blob();
+  const url = URL.createObjectURL(blob);
+  try {
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = filename;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+  return { filename, sha256 };
 }
 
 // ============================================================================

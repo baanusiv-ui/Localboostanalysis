@@ -2,7 +2,7 @@ name: PBOS Emulator CI
 on:
   workflow_dispatch:
   push:
-    branches: [pbos-full-module-parity]
+    branches: [main, pbos-phase4-handover, pbos-full-module-parity, pbos-main-reconciliation, pbos-certified-059e3e8]
   pull_request:
     branches: [pbos-full-module-parity, main]
     types: [opened, synchronize, reopened]
@@ -23,8 +23,29 @@ jobs:
           distribution: temurin
           java-version: '21'
       - run: npm ci
+      - name: Audit production dependencies without exposing advisory payloads
+        id: dependency_audit
+        run: |
+          set +e
+          npm audit --omit=dev --audit-level=high --json > "$RUNNER_TEMP/pbos-production-audit.json"
+          audit_status=$?
+          set -e
+          node --input-type=module - <<'JS'
+          import fs from 'node:fs';
+          const r = JSON.parse(fs.readFileSync(process.env.RUNNER_TEMP + '/pbos-production-audit.json', 'utf8'));
+          const counts = r.metadata?.vulnerabilities;
+          if (!counts || r.error) throw new Error('Production dependency audit unavailable');
+          console.log(JSON.stringify({productionDependencyVulnerabilities:counts}));
+          for (const [name, issue] of Object.entries(r.vulnerabilities ?? {})) {
+            if (['critical','high'].includes(issue.severity) && /^(?:@[a-zA-Z0-9_.-]+\/)?[a-zA-Z0-9_.-]+$/.test(name)) {
+              console.log(JSON.stringify({package:name,severity:issue.severity,direct:issue.isDirect,fixAvailable:Boolean(issue.fixAvailable)}));
+            }
+          }
+          JS
+          exit "$audit_status"
       - name: Emulator regression
         id: regression
+        if: ${{ !cancelled() && steps.dependency_audit.outcome != 'skipped' }}
         run: |
           set -o pipefail
           npm test 2>&1 | tee pbos-test.log
@@ -36,14 +57,41 @@ jobs:
         id: build
         if: always()
         run: npm run build
+      - name: Scan browser assets for private credentials
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: node scripts/check-public-artifacts.mjs dist/assets
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: pbos-regression-evidence
+          retention-days: 7
           path: |
             pbos-test.log
             docs/parity/full-regression/*.log
             docs/parity/full-regression/results.json
+      - name: Record regression counts without raw logs
+        if: always()
+        run: |
+          node --input-type=module - <<'JS'
+          import fs from 'node:fs';
+          const file = 'docs/parity/full-regression/results.json';
+          if (!fs.existsSync(file)) { console.log('No regression report generated'); process.exit(0); }
+          const r = JSON.parse(fs.readFileSync(file, 'utf8'));
+          for (const p of r.phases ?? []) {
+            const c = p.counts ?? {};
+            console.log(JSON.stringify({phase:p.name,exitCode:p.exitCode,tests:c.tests,pass:c.pass,fail:c.fail,skipped:c.skipped}));
+            if (p.exitCode !== 0 && typeof p.log === 'string' &&
+                /^docs\/parity\/full-regression\/(?:node|firestore|ui)\.log$/.test(p.log) && fs.existsSync(p.log)) {
+              const raw = fs.readFileSync(p.log, 'utf8').replace(/\x1b\[[0-9;]*m/g, '');
+              // Report only test source paths and line numbers, not assertion values or exception text.
+              const locations = new Set();
+              for (const match of raw.matchAll(/\btests\/[A-Za-z0-9_./-]+\.(?:test|spec)\.[cm]?[jt]sx?(?::\d+(?::\d+)?)?/g)) {
+                locations.add(match[0]);
+              }
+              console.log(JSON.stringify({phase:p.name,diagnosticTestLocations:[...locations].slice(0,100)}));
+            }
+          }
+          JS
       - name: Record evidence
         if: always()
         run: |

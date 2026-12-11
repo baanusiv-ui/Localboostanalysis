@@ -136,6 +136,36 @@ export function MasterConnectedServicesModule({
     setBusyProvider(svc.provider);
     setFeedback(null);
     try {
+      if (svc.provider === 'google_business_profile') {
+        const originParam =
+          typeof window !== 'undefined' && window.location?.origin
+            ? `&origin=${encodeURIComponent(window.location.origin)}`
+            : '';
+        const gmbRes = await apiRequest<{
+          connected: boolean;
+          state: string;
+          message: string;
+          error?: string | null;
+          accountName?: string | null;
+          locationName?: string | null;
+          autoRefreshed?: boolean;
+        }>(`/api/v1/restaurants/${restaurantId}/google/connection-status?force=true${originParam}`);
+        const detail = [
+          gmbRes.error || gmbRes.message,
+          gmbRes.accountName ? `Account: ${gmbRes.accountName}` : null,
+          gmbRes.locationName ? `Location: ${gmbRes.locationName}` : null,
+          gmbRes.autoRefreshed ? 'Token auto-refreshed' : null,
+        ]
+          .filter(Boolean)
+          .join(' · ');
+        setFeedback({
+          type: gmbRes.connected ? 'ok' : 'err',
+          text: `${svc.label}: ${detail}`,
+        });
+        await loadServices();
+        return;
+      }
+
       const driveToken = getGoogleDriveAccessToken();
       const res = await apiRequest<{ ok: boolean; state: string; message: string }>(
         `/api/v1/restaurants/${restaurantId}/master/connections/${svc.provider}/test`,

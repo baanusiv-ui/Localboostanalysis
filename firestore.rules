@@ -2,9 +2,6 @@ rules_version = '2';
 
 service cloud.firestore {
   match /databases/{database}/documents {
-    match /pbos_cashier_shifts/{shiftId} { allow read, write: if false; }
-    match /pbos_petty_cash_entries/{entryId} { allow read, write: if false; }
-    match /pbos_bank_settlements/{settlementId} { allow read, write: if false; }
     // Global default-deny safety net
     match /{document=**} {
       allow read, write: if false;
@@ -26,13 +23,24 @@ service cloud.firestore {
       return request.auth != null && request.auth.uid is string;
     }
 
-    function isSingleAuthorizedUser() {
+    function hasVerifiedEmail() {
       return request.auth.token.email_verified == true
-        && request.auth.token.email == 'psivakumar1974@gmail.com';
+        && request.auth.token.email is string;
+    }
+
+    function hasOwnerClaim() {
+      return hasVerifiedEmail()
+        && request.auth.token.pbos_role == 'owner';
+    }
+
+    function isCanonicalOwnerUserDoc() {
+      return hasVerifiedEmail()
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'owner';
     }
 
     function isVerifiedUser() {
-      return isSignedIn() && isSingleAuthorizedUser();
+      return isSignedIn() && hasVerifiedEmail();
     }
 
     function isOwner(uid) {
@@ -52,7 +60,7 @@ service cloud.firestore {
     }
 
     function isAuthenticatedRestaurantOwner(restaurantId) {
-      return isSignedIn()
+      return isVerifiedUser()
         && exists(/databases/$(database)/documents/restaurants/$(restaurantId))
         && get(/databases/$(database)/documents/restaurants/$(restaurantId)).data.ownerUid == request.auth.uid;
     }
@@ -100,7 +108,7 @@ service cloud.firestore {
         && data.uid == request.auth.uid
         && data.email is string && data.email.size() > 0 && data.email.size() <= 254
         && data.name is string && data.name.size() > 0 && data.name.size() <= 160
-        && (!('role' in data) || data.role in ['owner', 'administrator', 'manager', 'operator', 'viewer'])
+        && (!('role' in data) || data.role in ['owner', 'administrator', 'manager', 'cashier', 'kitchen_staff', 'marketing_staff', 'customer', 'operator', 'viewer'])
         && (!('defaultOrganisationId' in data) || data.defaultOrganisationId == null || data.defaultOrganisationId is int)
         && data.createdAt is string && data.createdAt.size() <= 64
         && (!('updatedAt' in data) || (data.updatedAt is string && data.updatedAt.size() <= 64));
@@ -1500,20 +1508,39 @@ service cloud.firestore {
       return c.matches('^pbos(Bills|Orders|Inventory|Purchases|Recipes|Sops|ShiftClosings|LoyaltyCustomers|WinBackRecommendations|Reviews|ReceiptDeliveries|InternalEvents|Idempotency|FailedEventRetries|Reconciliations|MenuCatalog|Analytics|Outlets|MigrationBackups|MigrationRuns|MigrationCheckpoints|MigrationConflicts|TrainingChecklists|RecipeMedia|Offers)$');
     }
 
+    function isPbosFinanceOpsCol(c) {
+      return c.matches('^pbos(_(cashier_shifts|petty_cash_entries|bank_settlements)|(PettyExpenses|DailyExpenses|Investments|FixedAssets|CapitalActions|CapitalTerms|ReceiptIntents|ReceiptProviderEvents|ReceiptEngagement|HeldBills|CreditNotes|JournalEntries|GstRegisters|ReceiptCounters|PosSettings|StockMovements|BankTransactions|BankMatches|BankAccounts|ProcurementAlerts|PettyCashExpenses|Accounts|Facilities(Equipment|EbReadings|SmartPlugs|Cctv|GasWater|Compliance)|WebsiteMonitorConfig|WebsiteMonitorRuns|VerifiedMonitorWebsites))$');
+    }
+
+    function isPbosGrowthMarketingCol(c) {
+      return c.matches('^pbos(Growth(Config|Audits|Recommendations|ContentQueue|Alerts)|Make(Config|Jobs|Analytics)|MarketingSkills|MarketingOutbox|Marketing(Content|Campaigns|Approvals|Metrics|AuditLogs)|Skill(Versions|Executions)|BrandKnowledge|ContentCalendar|CreativeAssets|Automation(Jobs|Runs)|DeliveryEvents|CompetitorSnapshots|SentimentInsights|LoyaltyRecommendations|SeoGeoReports|IntegrationStatus|AiUsage)$');
+    }
+
+    function isPbosCanonicalCol(c) {
+      return isPbosCol(c) || isPbosFinanceOpsCol(c) || isPbosGrowthMarketingCol(c);
+    }
+
     function isPbosImmutableCol(c) {
-      return c in ['pbosInternalEvents', 'pbosIdempotency', 'pbosReconciliations', 'pbosMigrationBackups', 'pbosMigrationCheckpoints', 'pbosAnalytics'];
+      return c.matches('^pbos(JournalEntries|StockMovements|CreditNotes|InternalEvents|Reconciliations|MigrationBackups|MigrationCheckpoints|MarketingAuditLogs)$');
     }
 
     function isValidPbosDoc(col, d) {
       return isNotDashboardChatAgentWrite(d)
-        && d is map && d.size() <= 80
+        && d is map && d.size() <= 100
         && optStr(d, 'outletId', 64)
         && optStr(d, 'idempotencyKey', 200)
         && optStr(d, 'createdAt', 64)
-        && optStr(d, 'updatedAt', 64)
-        && (col != 'pbosIdempotency' || ('idempotencyKey' in d && 'outletId' in d))
-        && (!('paymentStatus' in d) || d.paymentStatus in ['confirmed', 'pending', 'refunded'])
+        && (optStr(d, 'updatedAt', 64) || d.updatedAt is int)
+        && (col != 'pbosIdempotency' || 'outletId' in d)
+        && (!('paymentStatus' in d) || d.paymentStatus in ['confirmed', 'pending', 'refunded', 'cancelled', 'paid'])
         && (!('acceptanceStatus' in d) || d.acceptanceStatus in ['pending', 'accepted_by_provider', 'queued_retry', 'failed_max_attempts']);
+    }
+
+    function isValidPbosOwnedDoc(col, d) {
+      return isValidPbosDoc(col, d)
+        && isValidId(d.ownerUid)
+        && d.ownerUid == request.auth.uid
+        && d.organisationId is int && d.organisationId > 0;
     }
 
     function isStudioEntityCol(c) {
@@ -1548,7 +1575,10 @@ service cloud.firestore {
     match /users/{uid} {
       allow get: if isValidId(uid) && isOwner(uid);
       allow list: if isVerifiedUser() && resource.data.uid == request.auth.uid;
-      allow create: if isValidId(uid) && isOwner(uid) && isValidUser(incoming());
+      allow create: if isValidId(uid) && isSignedIn() && hasVerifiedEmail()
+        && request.auth.uid == uid
+        && isValidUser(incoming())
+        && (!('role' in incoming()) || incoming().role in ['customer', 'viewer'] || hasOwnerClaim());
       allow update: if isValidId(uid) && isOwner(uid) && isValidUser(incoming())
         && incoming().uid == existing().uid
         && incoming().createdAt == existing().createdAt
@@ -1559,7 +1589,8 @@ service cloud.firestore {
     match /organisations/{orgId} {
       allow get: if isValidId(orgId) && isVerifiedUser() && existing().ownerUid == request.auth.uid;
       allow list: if isVerifiedUser() && resource.data.ownerUid == request.auth.uid;
-      allow create: if isValidId(orgId) && isVerifiedUser() && isValidOrganisation(incoming());
+      allow create: if isValidId(orgId) && isVerifiedUser() && isValidOrganisation(incoming())
+        && string(incoming().id) == orgId;
       allow update: if isValidId(orgId) && isVerifiedUser() && existing().ownerUid == request.auth.uid
         && isValidOrganisation(incoming())
         && incoming().id == existing().id
@@ -1573,8 +1604,10 @@ service cloud.firestore {
           && (existing().ownerUid == request.auth.uid || existing().userUid == request.auth.uid);
         allow list: if isVerifiedUser() && resource.data.ownerUid == request.auth.uid;
         allow create: if isValidId(orgId) && isValidId(memberId) && isOrgOwner(orgId) && isValidMember(incoming())
+          && string(incoming().organisationId) == orgId
           && (incoming().role != 'owner' || incoming().userUid == request.auth.uid);
         allow update: if isValidId(orgId) && isValidId(memberId) && isOrgOwner(orgId) && isValidMember(incoming())
+          && string(incoming().organisationId) == orgId
           && incoming().id == existing().id
           && incoming().organisationId == existing().organisationId
           && incoming().ownerUid == existing().ownerUid
@@ -1594,16 +1627,48 @@ service cloud.firestore {
     }
 
     match /{pbosCol}/{docId} {
-      // Canonical operational records are served only by the authenticated PBOS API.
-      // Admin SDK bypasses these rules; API permissions/outlet checks are mandatory.
-      // Browser/REST writes would bypass payment, inventory and accounting invariants.
-      allow read, write: if false;
+      // Canonical PBOS records strictly enforce verified owner identity, organisation Master Gate,
+      // tenant-scoped list queries (no blanket reads, zero get() in list), and append-only ledgers.
+      allow get: if isPbosCanonicalCol(pbosCol)
+        && isPbosId(docId)
+        && isVerifiedUser()
+        // A missing document cannot establish tenant ownership; deny rather than bypass the owner gate.
+        && resource != null
+        && existing().ownerUid == request.auth.uid
+        && existing().organisationId is int
+        && isOrgOwner(string(existing().organisationId));
+      allow list: if isPbosCanonicalCol(pbosCol)
+        && isVerifiedUser()
+        && resource.data.ownerUid == request.auth.uid;
+      allow create: if isPbosCanonicalCol(pbosCol)
+        && isPbosId(docId)
+        && isVerifiedUser()
+        && isValidPbosOwnedDoc(pbosCol, incoming())
+        && isOrgOwner(string(incoming().organisationId));
+      allow update: if isPbosCanonicalCol(pbosCol)
+        && !isPbosImmutableCol(pbosCol)
+        && isPbosId(docId)
+        && isVerifiedUser()
+        && isValidPbosOwnedDoc(pbosCol, incoming())
+        && existing().ownerUid == request.auth.uid
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().organisationId == existing().organisationId
+        && isOrgOwner(string(existing().organisationId));
+      allow delete: if isPbosCanonicalCol(pbosCol)
+        && !isPbosImmutableCol(pbosCol)
+        && isPbosId(docId)
+        && isVerifiedUser()
+        && existing().ownerUid == request.auth.uid
+        && existing().organisationId is int
+        && isOrgOwner(string(existing().organisationId));
     }
 
     match /restaurants/{restaurantId} {
-      allow get: if isValidId(restaurantId) && isVerifiedUser() && existing().ownerUid == request.auth.uid;
-      allow list: if isVerifiedUser() && resource.data.ownerUid == request.auth.uid;
-      allow create: if isValidId(restaurantId) && isVerifiedUser() && isValidRestaurant(incoming());
+      allow get: if isValidId(restaurantId) && isVerifiedUser() && (existing().ownerUid == request.auth.uid || (request.auth.token.pbos_org_id != null && existing().organisationId == request.auth.token.pbos_org_id));
+      allow list: if isVerifiedUser() && (resource.data.ownerUid == request.auth.uid || (request.auth.token.pbos_org_id != null && resource.data.organisationId == request.auth.token.pbos_org_id));
+      allow create: if isValidId(restaurantId) && isVerifiedUser() && isValidRestaurant(incoming())
+        && string(incoming().id) == restaurantId
+        && isOrgOwner(string(incoming().organisationId));
       allow update: if isValidId(restaurantId) && isVerifiedUser() && existing().ownerUid == request.auth.uid
         && isValidRestaurant(incoming())
         && incoming().id == existing().id
@@ -1619,7 +1684,7 @@ service cloud.firestore {
 
       match /credentials/{credentialId} {
         allow get: if isValidId(restaurantId) && isValidId(credentialId) && isAuthenticatedRestaurantOwner(restaurantId);
-        allow list: if isSignedIn() && resource.data.ownerUid == request.auth.uid;
+        allow list: if isVerifiedUser() && resource.data.ownerUid == request.auth.uid;
         allow create: if isValidId(restaurantId) && isValidId(credentialId) && isAuthenticatedRestaurantOwner(restaurantId)
           && isValidCredentialDoc(incoming());
         allow update: if isValidId(restaurantId) && isValidId(credentialId) && isAuthenticatedRestaurantOwner(restaurantId)
@@ -1656,7 +1721,7 @@ service cloud.firestore {
 
       match /integrations/{integrationId} {
         allow get: if isValidId(restaurantId) && isValidId(integrationId) && isAuthenticatedRestaurantOwner(restaurantId);
-        allow list: if isSignedIn() && resource.data.ownerUid == request.auth.uid;
+        allow list: if isVerifiedUser() && resource.data.ownerUid == request.auth.uid;
         allow create: if isValidId(restaurantId) && isValidId(integrationId) && isAuthenticatedRestaurantOwner(restaurantId) && isValidIntegration(incoming());
         allow update: if isValidId(restaurantId) && isValidId(integrationId) && isAuthenticatedRestaurantOwner(restaurantId) && isValidIntegration(incoming())
           && hasTenantImm() && incoming().provider == existing().provider
@@ -2366,7 +2431,8 @@ service cloud.firestore {
       match /syncConflicts/{docId} {
         allow get: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
         allow list: if isVerifiedUser() && resource.data.ownerUid == request.auth.uid;
-        allow create, update: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidStudioEntity(incoming());
+        allow create: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidStudioEntity(incoming());
+        allow update: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidStudioEntity(incoming()) && hasTenantImm();
         allow delete: if false;
       }
 
@@ -2472,7 +2538,11 @@ service cloud.firestore {
       match /{masterCol}/{docId} {
         allow get: if isMasterCol(masterCol) && isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
         allow list: if isMasterCol(masterCol) && isVerifiedUser() && resource.data.ownerUid == request.auth.uid;
-        allow create, update: if isMasterCol(masterCol) && isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidMasterSubdoc(masterCol, incoming());
+        allow create: if isMasterCol(masterCol) && isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidMasterSubdoc(masterCol, incoming());
+        allow update: if isMasterCol(masterCol) && isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidMasterSubdoc(masterCol, incoming())
+          && existing().ownerUid == request.auth.uid
+          && incoming().ownerUid == existing().ownerUid
+          && incoming().restaurantId == existing().restaurantId;
         allow delete: if (masterCol in ['backupManifests', 'publishingJobs', 'ecosystemRecords', 'customer_feedback_unified'] || isStudioEntityCol(masterCol)) && isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
       }
     }

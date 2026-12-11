@@ -927,24 +927,22 @@ test('15. Live connection probes report honest status (never fake Verified conne
 // ---------------------------------------------------------------------------
 // 16. Clean 9-section navigation & built-in Gemini only (zero OpenRouter)
 // ---------------------------------------------------------------------------
-test('16. Navigation has exact 14 PBOS sections and AI config is locked to built-in Gemini without OpenRouter', () => {
+test('16. Navigation has exact 12 Intelligence & Growth sections and AI config is locked to built-in Gemini without OpenRouter', () => {
   assert.deepEqual(
     NAV_SECTIONS.map((s) => s.label),
     [
       'Executive Dashboard',
-      'Billing',
-      'Orders',
-      'Inventory and Purchases',
-      'Finance',
-      'Recipes and SOP',
-      'Staff and Operations',
+      'Business Intelligence',
+      'Sales Intelligence',
       'Website Management',
-      'Customers and Loyalty',
-      'Marketing',
-      'WhatsApp and Communications',
-      'Digital Growth',
-      'Automations',
-      'Settings',
+      'Customers & Loyalty',
+      'Marketing Intelligence',
+      'Competitor Intelligence',
+      'AI Business Advisor',
+      'Digital Growth Intelligence',
+      'Automation Centre',
+      'Reports & Alerts',
+      'Settings & Connections',
     ]
   );
 

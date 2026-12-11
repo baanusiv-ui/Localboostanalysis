@@ -1222,10 +1222,21 @@ export interface OnlineOrderRequest {
   createdAt: string;
 }
 
+export type ThermalConnectionType =
+  | 'BLUETOOTH_CLASSIC'
+  | 'USB_SERIAL'
+  | 'BROWSER_PRINT'
+  | 'USB_ESC_POS'
+  | 'NETWORK_IP';
+
+export type ThermalAutoCutMode = 'PARTIAL' | 'FULL';
+
+export type ThermalUsbBaudRate = 9600 | 19200 | 38400 | 57600 | 115200;
+
 export interface ReceiptPrinterConfig {
   printerName: string;
   paperWidthMm: 80 | 58;
-  connectionType: 'BROWSER_PRINT' | 'USB_ESC_POS' | 'NETWORK_IP';
+  connectionType: ThermalConnectionType;
   networkIp: string;
   headerEnglish: string;
   headerTamil: string;
@@ -1234,6 +1245,17 @@ export interface ReceiptPrinterConfig {
   autoPrintOnSale: boolean;
   kickCashDrawer: boolean;
   gatewayConnected: boolean;
+  printDensity?: number;
+  autoCut?: boolean;
+  autoCutMode?: ThermalAutoCutMode;
+  feedLinesBeforeCut?: number;
+  bluetoothDeviceAddress?: string;
+  bluetoothDeviceName?: string;
+  usbVendorId?: number | null;
+  usbProductId?: number | null;
+  usbBaudRate?: ThermalUsbBaudRate;
+  copies?: 1 | 2;
+  updatedAt?: string;
 }
 
 export interface AlertTaskItem {

@@ -1,0 +1,69 @@
+# Preserve default rules. Exceptions are exact reviewed non-secret source lines, only in the specified paths.
+# Firebase API key restrictions remain unverified; those findings are not excluded.
+[extend]
+useDefault = true
+
+# Gitleaks 8.24.2 supports per-rule plural allowlists (since 8.21),
+# but global plural allowlists require 8.25. Restrict reviewed exceptions
+# to generic-api-key only; all GCP key findings remain active.
+[[rules]]
+id = "generic-api-key"
+
+[[rules.allowlists]]
+description = "Reviewed exact non-secret declaration or idempotency fixture"
+condition = "AND"
+regexTarget = "line"
+paths = ['''(?:^|/)tests/original-pos/src/lib/intelligenceConnection\.ts$''']
+regexes = ['''^\s*const LOCAL_INSTANCE_STORAGE_KEY = 'paanagam_pos_instance_id_v2';\s*$''']
+
+[[rules.allowlists]]
+description = "Reviewed exact non-secret declaration or idempotency fixture"
+condition = "AND"
+regexTarget = "line"
+paths = ['''(?:^|/)tests/complete-audit-rectification\.test\.ts$''']
+regexes = ['''^\s*idempotencyKey: 'idem-pay-synthetic-01',\s*$''', '''^\s*idempotencyKey: 'idem-pay-uncertain-02',\s*$''', '''^\s*idempotencyKey: 'idem-consent-01',\s*$''']
+
+[[rules.allowlists]]
+description = "Reviewed exact non-secret declaration or idempotency fixture"
+condition = "AND"
+regexTarget = "line"
+paths = ['''(?:^|/)tests/ecosystem-federation\.test\.ts$''']
+regexes = ['''^\s*idempotencyKey: 'idem_pos_receipt_9001',\s*$''']
+
+[[rules.allowlists]]
+description = "Reviewed exact synthetic test fixture (current and historical line verified)"
+condition = "AND"
+regexTarget = "line"
+paths = ['''(?:^|/)tests/ecosystem-federation\.test\.ts$''']
+regexes = ['''^\s*const TEST_SECRET = 'isolated-test-federation-signing-secret-2026';\s*$''']
+
+[[rules.allowlists]]
+description = "Reviewed exact synthetic test fixture (current and historical line verified)"
+condition = "AND"
+regexTarget = "line"
+paths = ['''(?:^|/)tests/openrouter-integration\.test\.ts$''']
+regexes = ['''^\s*process\.env\.OPENROUTER_API_KEY = 'sk-or-v1-invalid-key-0000';\s*$''', '''^\s*apiKey: 'sk-or-v1-prodinitialkey1234567890',\s*$''', '''^\s*const rawSecret = 'sk-or-v1-99887766554433221100aabbccddeeff';\s*$''']
+
+[[rules.allowlists]]
+description = "Reviewed exact synthetic test fixture (current and historical line verified)"
+condition = "AND"
+regexTarget = "line"
+paths = ['''(?:^|/)tests/rtcf-engine\.test\.ts$''']
+regexes = ['''^\s*process\.env\.OPENROUTER_API_KEY = 'sk-or-v1-rtcftestkey0123456789abcdef123456';\s*$''']
+
+[[rules.allowlists]]
+description = "Historical browser local-storage identifier, not an authentication credential"
+condition = "AND"
+regexTarget = "line"
+paths = ['''^src/pos-modules/intelligenceConnection\.ts$''']
+regexes = ['''^\s*const LOCAL_INSTANCE_STORAGE_KEY = ['"]paanagam_pos_instance_id_v2['"];\s*$''']
+
+[[rules]]
+id = "gcp-api-key"
+
+[[rules.allowlists]]
+description = "Reviewed exact synthetic test fixture (current and historical line verified)"
+condition = "AND"
+regexTarget = "line"
+paths = ['''(?:^|/)tests/qa-connection-registry\.test\.ts$''']
+regexes = ['''^\s*'Authorization: Bearer eyJhbGciOiJSUzI1NiJ9\.secret\.sig failed with AIzaSyDUMMYKEY1234567890123456789012345 and EAABsbCS1iHgBA1234567890abcdef1234567890';\s*$''']

@@ -21,13 +21,26 @@ import {
   type WhatsAppHealthPanelResponse,
 } from '../lib/api';
 
-const LEGACY_PHONE_NUMBER_ID = '1353107624562971';
-const DEFAULT_PHONE_NUMBER_ID = '779454168588200';
-const DEFAULT_WABA_ID = '659350459843324';
-const SHARED_WEBHOOK_URL =
-  'https://ais-pre-gcrimvoqaxc2hy6q52kzfw-628429809448.asia-east1.run.app/api/webhooks/whatsapp';
-const DEV_WEBHOOK_URL =
-  'https://ais-dev-gcrimvoqaxc2hy6q52kzfw-628429809448.asia-east1.run.app/api/webhooks/whatsapp';
+const WHATSAPP_META_APP_ID = '2778182889262054';
+const DEFAULT_BUSINESS_PORTFOLIO_ID = '1220162205109484';
+const DEFAULT_PHONE_NUMBER_ID = '1538899789298059';
+const DEFAULT_WABA_ID = '1153607770460877';
+const DEFAULT_DISPLAY_PHONE = '+91 94887 13616';
+const DEFAULT_GRAPH_API_VERSION = 'v27.0';
+const PRESERVED_WEBSITE_WEBHOOK_URL = 'https://96degree.co.in/api/webhooks/whatsapp';
+const OBSOLETE_WHATSAPP_ASSET_IDS = new Set([
+  '1353107624562971',
+  '779454168588200',
+  '659350459843324',
+  '1141437475556104',
+  '1712639070205380',
+  '102421852745880',
+  '2120765425218505',
+]);
+const RUNTIME_WEBHOOK_URL =
+  typeof window !== 'undefined' && window.location?.origin
+    ? `${window.location.origin}/api/webhooks/whatsapp`
+    : '/api/webhooks/whatsapp';
 
 interface WhatsAppStatusCardProps {
   restaurantId?: number;
@@ -124,16 +137,29 @@ export function WhatsAppStatusCard({
     healthData?.phoneNumberId || meta.phoneNumberId || diagnostics?.phoneNumberId || DEFAULT_PHONE_NUMBER_ID
   ).trim();
   const phoneNumberId =
-    !rawPhoneNumberId || rawPhoneNumberId === LEGACY_PHONE_NUMBER_ID
+    !rawPhoneNumberId || OBSOLETE_WHATSAPP_ASSET_IDS.has(rawPhoneNumberId)
       ? DEFAULT_PHONE_NUMBER_ID
       : rawPhoneNumberId;
+  const rawWabaId = String(healthData?.wabaId || meta.wabaId || diagnostics?.wabaId || DEFAULT_WABA_ID).trim();
+  const wabaId =
+    !rawWabaId || OBSOLETE_WHATSAPP_ASSET_IDS.has(rawWabaId)
+      ? DEFAULT_WABA_ID
+      : rawWabaId;
+  const whatsappAppId = String(
+    healthData?.whatsappMetaAppId || diagnostics?.whatsappMetaAppId || WHATSAPP_META_APP_ID
+  ).trim();
+  const businessPortfolioId = String(
+    healthData?.businessPortfolioId || diagnostics?.businessPortfolioId || DEFAULT_BUSINESS_PORTFOLIO_ID
+  ).trim();
+  const graphApiVersion = String(
+    healthData?.graphApiVersion || diagnostics?.graphApiVersion || DEFAULT_GRAPH_API_VERSION
+  ).trim();
   const displayPhone = String(
     healthData?.displayPhoneNumber ||
       meta.displayPhoneNumber ||
       integration?.accountIdentity ||
-      '+91 78717 97171'
+      DEFAULT_DISPLAY_PHONE
   );
-  const wabaId = String(meta.wabaId || diagnostics?.wabaId || DEFAULT_WABA_ID);
   const hasVaultToken = Boolean(
     healthData?.hasAccessTokenVaulted || meta.hasVaultToken || diagnostics?.vault?.present
   );
@@ -142,7 +168,7 @@ export function WhatsAppStatusCard({
       ? meta.qualityRating
       : diagnostics?.qualityRating && diagnostics.qualityRating !== 'UNKNOWN'
         ? diagnostics.qualityRating
-        : 'GREEN'
+        : 'UNKNOWN'
   );
 
   const verifyToken = String(
@@ -153,8 +179,18 @@ export function WhatsAppStatusCard({
       'localboost_wa_verify'
   ).trim();
 
-  const sharedUrl = healthData?.webhookUrls?.primaryShared || diagnostics?.sharedWebhookUrl || SHARED_WEBHOOK_URL;
-  const devUrl = healthData?.webhookUrls?.primaryDev || diagnostics?.devWebhookUrl || DEV_WEBHOOK_URL;
+  const sharedUrl =
+    healthData?.webhookUrls?.primaryShared ||
+    diagnostics?.sharedWebhookUrl ||
+    RUNTIME_WEBHOOK_URL;
+  const devUrl =
+    healthData?.webhookUrls?.primaryDev ||
+    diagnostics?.devWebhookUrl ||
+    RUNTIME_WEBHOOK_URL;
+  const preservedWebsiteWebhookUrl =
+    healthData?.webhookUrls?.preservedWebsite ||
+    diagnostics?.preservedWebsiteWebhookUrl ||
+    PRESERVED_WEBSITE_WEBHOOK_URL;
   const activeCallbackUrl = webhookEnv === 'shared' ? sharedUrl : devUrl;
 
   const health = healthData?.health || diagnostics?.health;
@@ -167,9 +203,16 @@ export function WhatsAppStatusCard({
     sandboxQueued: 0,
   };
   const apiErrors = health?.apiErrors || [];
+  const approvedTemplates = (diagnostics?.templates || []).filter(
+    (t) => String(t.status || '').toUpperCase() === 'APPROVED'
+  );
+  const approvedTemplatesCount =
+    healthData?.approvedTemplatesCount ?? approvedTemplates.length;
+  const campaignReady =
+    healthData?.campaignReady ?? Boolean(diagnostics?.campaignReadiness?.ready);
 
   const isOperational =
-    Boolean(phoneNumberId) && (isConnected || Boolean(diagnostics) || phoneNumberId === DEFAULT_PHONE_NUMBER_ID);
+    Boolean(phoneNumberId) && hasVaultToken && (isConnected || Boolean(diagnostics));
 
   const handleCopy = async (key: 'callback_url' | 'verify_token', value: string) => {
     try {
@@ -199,12 +242,14 @@ export function WhatsAppStatusCard({
           <div>
             <div className="flex flex-wrap items-center gap-2">
               <h3 className="text-sm font-semibold text-slate-950">
-                WhatsApp Integration Health Panel
+                Paanagam Messaging — WhatsApp Cloud API
               </h3>
-              <span className="text-xs text-slate-500">· Meta Graph v21.0</span>
+              <span className="text-xs text-slate-500">
+                · App {whatsappAppId} · Graph {graphApiVersion}
+              </span>
             </div>
             <p className="text-xs text-slate-500 mt-0.5">
-              Two-way Cloud API messaging, webhook verification &amp; delivery telemetry for {displayPhone}.
+              Registered number {displayPhone} · WABA {wabaId} · Business Portfolio {businessPortfolioId}
             </p>
           </div>
         </div>
@@ -242,62 +287,73 @@ export function WhatsAppStatusCard({
       {/* Primary Identity & Connection Metrics */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-3 border-t border-slate-100 text-xs">
         <div className="p-2.5 bg-slate-50 rounded-md min-w-0">
-          <p className="text-[11px] font-medium text-slate-500">Connected Phone</p>
+          <p className="text-[11px] font-medium text-slate-500">WhatsApp App ID &amp; Number</p>
           <p className="font-mono text-[11px] sm:text-xs tabular-nums text-slate-900 mt-0.5 break-all">{displayPhone}</p>
+          <p className="font-mono text-[10px] text-slate-500 truncate">App: {whatsappAppId}</p>
         </div>
         <div className="p-2.5 bg-slate-50 rounded-md min-w-0">
-          <p className="text-[11px] font-medium text-slate-500">Phone Number ID</p>
+          <p className="text-[11px] font-medium text-slate-500">WABA &amp; Phone Number ID</p>
           <p className="font-mono text-[11px] sm:text-xs tabular-nums text-slate-900 mt-0.5 break-all">{phoneNumberId}</p>
+          <p className="font-mono text-[10px] text-slate-500 truncate">WABA: {wabaId}</p>
         </div>
         <div className="p-2.5 bg-slate-50 rounded-md">
-          <p className="text-[11px] font-medium text-slate-500">Webhook Verification</p>
-          <p className={`font-semibold mt-0.5 ${health?.webhookVerified ? 'text-emerald-700' : 'text-amber-700'}`}>
-            {health?.webhookVerified ? 'Verified' : 'Pending Meta Verify'}
-          </p>
-          <p className="text-[10px] text-slate-500 truncate">{fmtTime(health?.lastWebhookVerifiedAt)}</p>
-        </div>
-        <div className="p-2.5 bg-slate-50 rounded-md">
-          <p className="text-[11px] font-medium text-slate-500">Webhook Subscription</p>
-          <p className={`font-semibold mt-0.5 ${health?.webhookSubscribed ? 'text-emerald-700' : 'text-amber-700'}`}>
-            {health?.webhookSubscribed
-              ? `Active (${health.webhookFields.join(', ') || 'messages'})`
-              : 'Awaiting messages Event'}
+          <p className="text-[11px] font-medium text-slate-500">Token &amp; Isolation</p>
+          <p className={`font-semibold mt-0.5 ${hasVaultToken ? 'text-emerald-700' : 'text-amber-700'}`}>
+            {hasVaultToken ? 'Token Configured' : 'Token Pending'}
           </p>
           <p className="text-[10px] text-slate-500 truncate">
-            App Secret: {healthData?.metaAppSecretConfigured ? 'Enforced' : 'Not Set'}
+            App Secret: {healthData?.metaAppSecretConfigured ? 'Isolated & Enforced' : 'Pending Env Secret'}
+          </p>
+        </div>
+        <div className="p-2.5 bg-slate-50 rounded-md">
+          <p className="text-[11px] font-medium text-slate-500">Webhook Status</p>
+          <p className={`font-semibold mt-0.5 ${health?.webhookVerified ? 'text-emerald-700' : 'text-amber-700'}`}>
+            {health?.webhookVerified ? 'Verified' : 'Awaiting Forwarding'}
+          </p>
+          <p className="text-[10px] text-slate-500 truncate" title={preservedWebsiteWebhookUrl}>
+            Origin: 96degree.co.in
           </p>
         </div>
       </div>
 
-      {/* Activity Timestamps & Delivery Stats */}
+      {/* Activity Timestamps, Quality Rating, Templates & Campaign Readiness */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
         <div className="p-2.5 bg-slate-50 rounded-md">
-          <p className="text-[11px] font-medium text-slate-500">Last Incoming Message</p>
-          <p className="font-mono text-[11px] text-slate-900 mt-0.5">
-            {fmtTime(health?.lastIncomingMessageAt)}
-          </p>
-        </div>
-        <div className="p-2.5 bg-slate-50 rounded-md">
-          <p className="text-[11px] font-medium text-slate-500">Last Successful Outgoing</p>
-          <p className="font-mono text-[11px] text-slate-900 mt-0.5">
-            {fmtTime(health?.lastOutgoingMessageAt)}
-          </p>
-        </div>
-        <div className="p-2.5 bg-slate-50 rounded-md">
-          <p className="text-[11px] font-medium text-slate-500">Last Webhook Event</p>
-          <p className="font-mono text-[11px] text-slate-900 mt-0.5">
-            {fmtTime(health?.lastWebhookEventAt)}
-          </p>
-        </div>
-        <div className="p-2.5 bg-slate-50 rounded-md">
-          <p className="text-[11px] font-medium text-slate-500">Quality / Vault</p>
+          <p className="text-[11px] font-medium text-slate-500">Quality Rating</p>
           <div className="flex items-center gap-1.5 mt-0.5">
             <ShieldCheck className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-            <span className="font-medium text-slate-800 text-[11px] truncate">
-              {qualityRating} · {hasVaultToken ? 'AES-256 Vault' : 'Token Pending'}
-            </span>
+            <span className="font-semibold text-slate-900 text-[11px] truncate">{qualityRating}</span>
           </div>
-          <p className="text-[10px] text-slate-500 truncate">WABA: {wabaId}</p>
+          <p className="text-[10px] text-slate-500 truncate">Graph {graphApiVersion}</p>
+        </div>
+        <div className="p-2.5 bg-slate-50 rounded-md">
+          <p className="text-[11px] font-medium text-slate-500">Approved Templates</p>
+          <p className="font-mono text-xs font-semibold text-slate-900 mt-0.5">
+            {approvedTemplatesCount} Approved
+          </p>
+          <p className="text-[10px] text-slate-500 truncate">
+            {approvedTemplates.length > 0
+              ? approvedTemplates.slice(0, 2).map((t) => t.name).join(', ')
+              : 'Run diagnostics to sync'}
+          </p>
+        </div>
+        <div className="p-2.5 bg-slate-50 rounded-md">
+          <p className="text-[11px] font-medium text-slate-500">Campaign Readiness</p>
+          <p className={`font-semibold mt-0.5 ${campaignReady ? 'text-emerald-700' : 'text-amber-700'}`}>
+            {campaignReady ? 'Ready to Broadcast' : 'Pending Verification'}
+          </p>
+          <p className="text-[10px] text-slate-500 truncate">
+            Last event: {fmtTime(health?.lastWebhookEventAt)}
+          </p>
+        </div>
+        <div className="p-2.5 bg-slate-50 rounded-md">
+          <p className="text-[11px] font-medium text-slate-500">Traffic Activity</p>
+          <p className="font-mono text-[11px] text-slate-900 mt-0.5">
+            In: {fmtTime(health?.lastIncomingMessageAt)}
+          </p>
+          <p className="text-[10px] text-slate-500 truncate">
+            Out: {fmtTime(health?.lastOutgoingMessageAt)}
+          </p>
         </div>
       </div>
 
@@ -334,11 +390,10 @@ export function WhatsAppStatusCard({
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
           <div>
             <p className="font-semibold text-slate-900">
-              Meta App Dashboard → WhatsApp → Configuration (Webhook Setup)
+              Website Forwarding &amp; Localboost Webhook Endpoint
             </p>
             <p className="text-[11px] text-slate-500">
-              Paste the Callback URL (<code className="font-mono text-slate-700">/api/webhooks/whatsapp</code>) and Verify Token below into Meta App Dashboard and subscribe to the{' '}
-              <span className="font-mono text-slate-700">messages</span> field.
+              Primary Meta callback stays at <code className="font-mono text-slate-700">{preservedWebsiteWebhookUrl}</code>. Forward signed payloads to Localboost (<code className="font-mono text-slate-700">/api/webhooks/whatsapp</code>) below.
             </p>
           </div>
           <div className="inline-flex items-center gap-1 p-1 bg-slate-100 rounded-md self-start sm:self-center shrink-0">
@@ -529,7 +584,7 @@ export function WhatsAppStatusCard({
       {diagnostics && (
         <div className="p-3 bg-slate-50 border border-slate-200 rounded-md space-y-2 text-xs">
           <div className="flex items-center justify-between font-medium text-slate-800 border-b border-slate-200 pb-1.5">
-            <span>Graph v21.0 Live Diagnostic Report</span>
+            <span>Graph {graphApiVersion} Live Diagnostic Report</span>
             <span className="font-mono tabular-nums text-[11px] text-slate-500">
               {new Date(diagnostics.checkedAt).toLocaleTimeString()}
             </span>

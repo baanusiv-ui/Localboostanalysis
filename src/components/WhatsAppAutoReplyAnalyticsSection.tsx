@@ -105,7 +105,7 @@ export function RecentAutoReplyTriggersWidget({
                 <div className="flex flex-wrap items-center gap-1.5">
                   <span className="font-semibold text-slate-900 truncate">{ev.ruleTitle}</span>
                   <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 border border-slate-200">
-                    {ev.deliveryMode === 'meta_cloud_api' ? 'Meta Live' : 'Inbox Sandbox'}
+                    {ev.deliveryMode === 'meta_cloud_api' ? 'Meta Live' : 'Not Delivered'}
                   </span>
                 </div>
                 <div className="flex items-center gap-2 text-[11px] text-slate-600 font-mono">

@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { GoogleGenAI, Type } from '@google/genai';
+import { executeAIRouterJson, shouldUseAIRouterForText } from './airouter-provider.ts';
 import {
   deleteDoc,
   getDoc,
@@ -1228,17 +1229,13 @@ export async function analyzeFeedbackBatchWithGemini(
     });
   }
 
+  const useAIRouter = shouldUseAIRouterForText();
   const apiKey = resolveServerGeminiApiKey();
-  if (!apiKey || items.length === 0) {
+  if ((!useAIRouter && !apiKey) || items.length === 0) {
     return results;
   }
 
   try {
-    const ai = new GoogleGenAI({
-      apiKey,
-      httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
-    });
-
     const bounded = items.slice(0, 12);
     const promptItems = bounded.map((it) => ({
       dedupeKey: it.dedupeKey,
@@ -1249,14 +1246,7 @@ export async function analyzeFeedbackBatchWithGemini(
       comment: scrubPiiForGemini(it.comment),
     }));
 
-    const response = await ai.models.generateContent({
-      model: GEMINI_FEEDBACK_MODEL,
-      contents: [
-        {
-          role: 'user',
-          parts: [
-            {
-              text: `You are the Bilingual (Tamil + English) Customer Experience Analyst for "Paanagam (பானகம் — காபியும் >< கதையும்)" located at Valaiyappatti, Trichy Road, Tamil Nadu.
+    const feedbackPrompt = `You are the Bilingual (Tamil + English) Customer Experience Analyst for "Paanagam (பானகம் — காபியும் >< கதையும்)" located at Valaiyappatti, Trichy Road, Tamil Nadu.
 Analyze each customer feedback item (which may be in Tamil, English, or Tanglish) and return structured classifications:
 - sentiment: strictly one of "POSITIVE", "NEUTRAL", "NEGATIVE", "URGENT_COMPLAINT"
 - rating: integer 1 to 5 (preserve explicitRating if provided, otherwise infer 1-5 satisfaction score)
@@ -1266,58 +1256,84 @@ Analyze each customer feedback item (which may be in Tamil, English, or Tanglish
 - suggestedReplyEnglish: warm, respectful English owner reply draft addressing the customer's exact feedback
 
 Feedback items JSON:
-${JSON.stringify(promptItems, null, 2)}`,
-            },
-          ],
-        },
-      ],
-      config: {
+${JSON.stringify(promptItems, null, 2)}`;
+
+    let parsed: any;
+    let modelLabel = GEMINI_FEEDBACK_MODEL;
+
+    if (useAIRouter) {
+      const routerRes = await executeAIRouterJson<any>({
+        systemPrompt:
+          'Return strictly valid JSON with top-level key "analyses" containing an array of objects with keys: dedupeKey, sentiment ("POSITIVE"|"NEUTRAL"|"NEGATIVE"|"URGENT_COMPLAINT"), rating (integer 1-5), operationalTopicTags (string[]), suggestedReplyTamil (string), suggestedReplyEnglish (string).',
+        userPrompt: feedbackPrompt,
         temperature: 0.2,
-        responseMimeType: 'application/json',
-        responseSchema: {
-          type: Type.OBJECT,
-          properties: {
-            analyses: {
-              type: Type.ARRAY,
-              items: {
-                type: Type.OBJECT,
-                properties: {
-                  dedupeKey: { type: Type.STRING },
-                  sentiment: {
-                    type: Type.STRING,
-                    enum: [
-                      'POSITIVE',
-                      'NEUTRAL',
-                      'NEGATIVE',
-                      'URGENT_COMPLAINT',
-                    ],
+        maxTokens: 1800,
+      });
+      parsed = routerRes.parsed;
+      modelLabel = `airouter/${routerRes.model}`;
+    } else {
+      const ai = new GoogleGenAI({
+        apiKey: apiKey || '',
+        httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
+      });
+
+      const response = await ai.models.generateContent({
+        model: GEMINI_FEEDBACK_MODEL,
+        contents: [
+          {
+            role: 'user',
+            parts: [{ text: feedbackPrompt }],
+          },
+        ],
+        config: {
+          temperature: 0.2,
+          responseMimeType: 'application/json',
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              analyses: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    dedupeKey: { type: Type.STRING },
+                    sentiment: {
+                      type: Type.STRING,
+                      enum: [
+                        'POSITIVE',
+                        'NEUTRAL',
+                        'NEGATIVE',
+                        'URGENT_COMPLAINT',
+                      ],
+                    },
+                    rating: { type: Type.INTEGER },
+                    operationalTopicTags: {
+                      type: Type.ARRAY,
+                      items: { type: Type.STRING },
+                    },
+                    suggestedReplyTamil: { type: Type.STRING },
+                    suggestedReplyEnglish: { type: Type.STRING },
                   },
-                  rating: { type: Type.INTEGER },
-                  operationalTopicTags: {
-                    type: Type.ARRAY,
-                    items: { type: Type.STRING },
-                  },
-                  suggestedReplyTamil: { type: Type.STRING },
-                  suggestedReplyEnglish: { type: Type.STRING },
+                  required: [
+                    'dedupeKey',
+                    'sentiment',
+                    'rating',
+                    'operationalTopicTags',
+                    'suggestedReplyTamil',
+                    'suggestedReplyEnglish',
+                  ],
                 },
-                required: [
-                  'dedupeKey',
-                  'sentiment',
-                  'rating',
-                  'operationalTopicTags',
-                  'suggestedReplyTamil',
-                  'suggestedReplyEnglish',
-                ],
               },
             },
+            required: ['analyses'],
           },
-          required: ['analyses'],
         },
-      },
-    });
+      });
 
-    const rawText = response.text || '';
-    const parsed = JSON.parse(rawText);
+      const rawText = response.text || '';
+      parsed = JSON.parse(rawText);
+    }
+
     const list = Array.isArray(parsed?.analyses) ? parsed.analyses : [];
 
     for (const row of list) {
@@ -1365,7 +1381,7 @@ ${JSON.stringify(promptItems, null, 2)}`,
         suggestedReplyTamil: ta,
         suggestedReplyEnglish: en,
         combinedBilingualReplyDraft: `${ta}\n\n${en}`,
-        analyzedByModel: GEMINI_FEEDBACK_MODEL,
+        analyzedByModel: modelLabel,
       });
     }
   } catch {

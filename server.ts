@@ -31,11 +31,18 @@ import {
   type GoogleOAuthClientOverride,
 } from './src/lib/google-oauth.ts';
 import {
+  bumpDistributedAuthWatermark,
   requireAuth,
   requireRole,
   verifyRestaurantTenant,
   type AuthRequest,
 } from './src/middleware/auth.ts';
+import {
+  adminGovernanceRateLimiter,
+  authRateLimiter,
+  webhookRateLimiter,
+} from './src/middleware/rate-limit.ts';
+import { adminAuth } from './src/lib/firebase-admin.ts';
 import {
   generateCampaignCaptionAndPrompt,
   generateGrowthRecommendations,
@@ -50,6 +57,13 @@ import {
   ensureNativeModulesBootstrapped,
   nativeModulesRouter,
 } from './src/routes/native-modules.ts';
+import { wacrmLeadRouter } from './src/routes/wacrm-lead.ts';
+import { auditLoggingService } from './src/services/audit-logging-service.ts';
+import {
+  validateContentCompliance,
+  type CompliancePlatform,
+  type ComplianceValidationReport,
+} from './src/services/compliance-validator-agent.ts';
 import {
   getActiveAiProviderSummary,
   validateAiConfigAtStartup,
@@ -78,7 +92,6 @@ import { syncRouter } from './src/routes/sync.ts';
 import { dataIntelligenceRouter } from './src/routes/data-intelligence.ts';
 import { competitorInsightsRouter } from './src/routes/competitor-insights.ts';
 import { socialIntelligenceRouter } from './src/routes/social-intelligence.ts';
-import { faloodaPosRouter } from './src/routes/falooda-pos.ts';
 import { ownerDashboardChatRouter } from './src/routes/owner-dashboard-chat.ts';
 import { reviewResponderRouter } from './src/routes/review-responder.ts';
 import { startReviewResponderScheduler } from './src/services/review-responder-service.ts';
@@ -88,13 +101,19 @@ import { ecosystemRoutingRouter } from './src/routes/ecosystem-routing.ts';
 import { geoSeoAutomationRouter } from './src/routes/geo-seo-automation.ts';
 import { publicCrawlerRouter, publicWebsiteApiRouter } from './src/routes/public-website.ts';
 import { pbosProtectedRouter, pbosPublicRouter } from './src/routes/pbos.ts';
+import { digitalGrowthRouter } from './src/routes/digital-growth.ts';
+import { makeCallbackRouter, makeProtectedRouter } from './src/routes/make-automation.ts';
+import { marketingOsCallbackRouter, marketingOsProtectedRouter } from './src/routes/marketing-os.ts';
+import { complianceFacilitiesRouter } from './src/routes/compliance-facilities.ts';
+import { startComplianceDeadlineScheduler } from './src/services/compliance-deadline-monitor.ts';
+import { makeDaily6AmScheduler } from './src/services/make-automation-engine.ts';
 import { startConfiguredWebsiteMonitoring } from './src/services/website-monitoring-runtime.ts';
 import { startMasterUpgradeScheduler } from './src/services/self-healing-service.ts';
 import { normalizeCompetitorVerifiedFields } from './src/services/competitor-insights-agent.ts';
 import { geminiDataAnalyst } from './src/services/gemini-data-analyst.ts';
 import { LOCAL_EXPRESS_PORT, getPaanagamHandshakeSecret } from './src/lib/pos-handshake.ts';
-import { adminAuth } from './src/lib/firebase-admin.ts';
 import {
+  fetchAuthorizedMetaPages,
   fetchMetaAccountMetrics,
   normalizeMetaMetricsWindowDays,
 } from './src/services/meta-account-metrics.ts';
@@ -104,9 +123,11 @@ import {
   buildWhatsappAutoReplyRecord,
   buildWhatsappMessageRecord,
   computeMetaWebhookSignature,
+  DEFAULT_META_BUSINESS_ID,
   DEFAULT_WHATSAPP_AUTO_REPLY_PRESETS,
   DEFAULT_WHATSAPP_AUTO_REPLY_SETTINGS,
   DEFAULT_WHATSAPP_BUSINESS_ACCOUNT_ID,
+  DEFAULT_WHATSAPP_DISPLAY_PHONE,
   DEFAULT_WHATSAPP_PHONE_NUMBER_ID,
   LEGACY_WHATSAPP_PHONE_NUMBER_ID,
   drainPendingWebhookMessages,
@@ -120,9 +141,11 @@ import {
   registerRuntimeWhatsappOwnerSession,
   registerRuntimeWhatsappWebhookConfig,
   resolveEffectiveWhatsappPhoneNumberId,
+  resolveEffectiveWhatsappWabaId,
   resolveRuntimeWhatsappOwnerSession,
   sanitizeAutoReplyKeywords,
   validateE164Digits,
+  verifyLocalboostWhatsappWebhookRequest,
   verifyMetaWebhookSignature,
   verifyWebhookChallenge,
   type WhatsappAutoReplyRecord,
@@ -130,6 +153,26 @@ import {
   type WhatsappMessageRecord,
   type WhatsappOutboundMode,
 } from './src/lib/whatsapp.ts';
+import {
+  NAMAKKAL_MARKET_META_CONFIG,
+  PAANAGAM_WHATSAPP_CONFIG,
+  PERMANENT_META_LEGAL_URLS,
+  discoverMetaAdAccounts,
+  isCrossAppSecretReuse,
+  isObsoleteWhatsappAssetId,
+  isWhatsappIntegrationEnabled,
+  isWhatsappMockModeEnabled,
+  resolveNamakkalMetaAppId,
+  resolveNamakkalMetaBusinessId,
+  resolveNamakkalMetaConfigId,
+  resolveProductionUrls,
+  resolveWhatsappAppSecret,
+  resolveWhatsappBusinessPortfolioId,
+  resolveWhatsappGraphApiVersion,
+  resolveWhatsappMetaAppId,
+  verifyMetaSignedRequest,
+  verifyWhatsappGraphApiVersionCompatibility,
+} from './src/config/metaWhatsappConfig.ts';
 import {
   handleWhatsAppCloudWebhookGet,
   handleWhatsAppCloudWebhookPost,
@@ -175,7 +218,17 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const app = express();
+app.disable('x-powered-by');
 app.set('trust proxy', 1);
+app.use((req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  if (process.env.NODE_ENV === 'production') {
+    res.setHeader('X-Frame-Options', 'DENY');
+  }
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  if (req.path.startsWith('/api/')) res.setHeader('Cache-Control', 'no-store');
+  next();
+});
 app.use(
   express.json({
     limit: '15mb',
@@ -194,7 +247,6 @@ app.use('/api/v1', syncRouter);
 app.use('/api/v1', dataIntelligenceRouter);
 app.use('/api/v1', competitorInsightsRouter);
 app.use('/api/v1', socialIntelligenceRouter);
-app.use('/api/v1', faloodaPosRouter);
 app.use('/api/v1', ownerDashboardChatRouter);
 app.use('/api/v1', reviewResponderRouter);
 app.use('/api/v1', masterUpgradeRouter);
@@ -203,15 +255,22 @@ app.use('/api/v1', ecosystemRoutingRouter);
 app.use('/api', ecosystemRoutingRouter);
 app.use('/api/v1', geoSeoAutomationRouter);
 app.use('/api/v1', publicWebsiteApiRouter);
+app.use('/api/v1', complianceFacilitiesRouter);
 app.use('/api/v1/pbos', pbosProtectedRouter);
+app.use('/api/v1/pbos', digitalGrowthRouter);
+app.use('/api/v1/pbos', makeProtectedRouter);
+app.use('/api/v1/pbos', marketingOsProtectedRouter);
+app.use('/api/v1/make', makeCallbackRouter);
+app.use('/api/v1/marketing-os', marketingOsCallbackRouter);
 app.use('/api/public/pbos', pbosPublicRouter);
+app.use('/api/wacrm', wacrmLeadRouter);
+app.get('/wacrm-widget.js', (_req, res) => {
+  res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
+  res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+  res.setHeader('Cache-Control', 'public, max-age=300');
+  res.sendFile(path.resolve(__dirname, 'public', 'wacrm-widget.js'));
+});
 app.use('/', publicCrawlerRouter);
-app.use(
-  '/assets/falooda',
-  express.static(path.resolve(__dirname, 'public', 'assets', 'falooda'), {
-    maxAge: '30d',
-  })
-);
 app.use('/integration/localboost/v1', localboostIntegrationRouter);
 
 const parsedEnvPort = Number(process.env.PORT);
@@ -226,32 +285,32 @@ async function logAudit(params: {
   restaurantId?: number;
   ownerUid: string;
   actorUid: string;
+  actorEmail?: string | null;
   action: string;
   entityType: string;
   entityId: string | number;
+  targetLabel?: string | null;
+  outcome?: 'success' | 'failure' | 'denied' | 'blocked' | 'queued' | 'pending';
+  outcomeReason?: string | null;
   metadata?: Record<string, unknown>;
   idToken: string;
 }) {
   try {
-    const id = nextNumericId();
-    const { sanitizeAuditMetadata } = await import('./src/services/connection-registry.ts');
-    const safeMetadata = sanitizeAuditMetadata(params.metadata ?? {});
-    await setDoc(
-      `organisations/${params.organisationId}/auditLogs/${id}`,
-      {
-        id,
-        organisationId: params.organisationId,
-        restaurantId: params.restaurantId ?? null,
-        ownerUid: params.ownerUid,
-        actorUid: params.actorUid,
-        action: params.action,
-        entityType: params.entityType,
-        entityId: String(params.entityId),
-        metadata: safeMetadata,
-        createdAt: new Date().toISOString(),
-      },
-      params.idToken
-    );
+    await auditLoggingService.logPlatformAuditEvent({
+      organisationId: params.organisationId,
+      restaurantId: params.restaurantId ?? null,
+      ownerUid: params.ownerUid,
+      actorUid: params.actorUid,
+      actorEmail: params.actorEmail ?? null,
+      action: params.action,
+      entityType: params.entityType,
+      entityId: params.entityId,
+      targetLabel: params.targetLabel ?? null,
+      outcome: params.outcome,
+      outcomeReason: params.outcomeReason ?? null,
+      metadata: params.metadata ?? {},
+      idToken: params.idToken,
+    });
   } catch (err) {
     console.error('Audit log error:', err);
   }
@@ -294,12 +353,20 @@ app.get('/api/health/ai', (_req, res) => {
   res.json({
     status: 'ok',
     checkedAt: new Date().toISOString(),
-    provider: 'gemini',
+    provider: aiSummary.provider,
     model: aiSummary.model,
     environment: aiSummary.environment,
-    connectionStatus: aiSummary.geminiConfigured ? 'configured' : 'missing',
+    connectionStatus: aiSummary.airouterConfigured || aiSummary.geminiConfigured ? 'configured' : 'missing',
     maskedKey: aiSummary.maskedPrimaryKey,
-    architecture: 'builtin-gemini-gateway',
+    architecture: 'airouter-primary-gemini-fallback',
+  });
+});
+
+app.get('/api/health/ready', (_req, res) => {
+  res.json({
+    status: 'ready',
+    service: 'paanagam-intelligence-api',
+    timestamp: new Date().toISOString(),
   });
 });
 
@@ -315,7 +382,7 @@ app.get('/api/media/:mediaId', (req, res) => {
 });
 
 // Auth & Session Context
-app.get('/api/v1/auth/me', requireAuth, async (req: AuthRequest, res) => {
+app.get('/api/v1/auth/me', authRateLimiter, requireAuth, async (req: AuthRequest, res) => {
   try {
     if (!req.memberRole || !req.organisationId) {
       return res.status(403).json({ error: 'Forbidden: Verified workspace membership required.' });
@@ -325,31 +392,41 @@ app.get('/api/v1/auth/me', requireAuth, async (req: AuthRequest, res) => {
     const token = req.idToken!;
 
     const [org, allOrgRestaurants, members] = await Promise.all([
-      getDoc<Record<string, any>>(`organisations/${orgId}`, token),
+      getDoc<Record<string, any>>(`organisations/${orgId}`, token).catch(() => ({ id: orgId, name: 'Organisation', plan: 'growth_pro' })),
       queryCollection<Record<string, any>>(
+        null,
+        'restaurants',
+        [{ field: 'ownerUid', op: 'EQUAL', value: uid }],
+        token
+      ).catch(() => queryCollection<Record<string, any>>(
         null,
         'restaurants',
         [{ field: 'organisationId', op: 'EQUAL', value: orgId }],
         token
-      ),
+      )).catch(() => []),
       queryCollection<Record<string, any>>(
         `organisations/${orgId}`,
         'members',
-        [{ field: 'organisationId', op: 'EQUAL', value: orgId }],
+        [{ field: 'ownerUid', op: 'EQUAL', value: uid }],
         token
-      ),
+      ).catch(() => queryCollection<Record<string, any>>(
+        `organisations/${orgId}`,
+        'members',
+        [{ field: 'userUid', op: 'EQUAL', value: uid }],
+        token
+      )).catch(() => []),
     ]);
 
-    const orgRestaurants = allOrgRestaurants
-      .filter((r) => r.organisationId === orgId)
-      .sort((a, b) => Number(a.id) - Number(b.id));
+    const orgRestaurants = (allOrgRestaurants || [])
+      .filter((r) => r && (r.organisationId === orgId || r.ownerUid === uid))
+      .sort((a, b) => Number(a.id || 0) - Number(b.id || 0));
 
-    const sortedMembers = [...members].sort((a, b) => Number(a.id) - Number(b.id));
+    const sortedMembers = [...(members || [])].sort((a, b) => Number(a.id || 0) - Number(b.id || 0));
 
     res.json({
       user: {
         uid,
-        email: req.user!.email || `${uid}@localboost.app`,
+        email: req.user!.email,
         name: req.user!.name || req.user!.email || 'Team Member',
         role: req.memberRole,
         assignedOutletIds: req.assignedOutletIds || [],
@@ -812,6 +889,31 @@ app.get('/api/v1/restaurants/:restaurantId/workspace', requireAuth, async (req: 
           }
         : googleProfile;
 
+    const assetById = new Map<number, Record<string, any>>();
+    for (const a of assetsList) {
+      if (a && typeof a.id === 'number') assetById.set(a.id, a);
+    }
+
+    const enrichedContentItems = contentList.map((item: Record<string, any>) => {
+      const linkedAsset = item.selectedAssetId ? assetById.get(Number(item.selectedAssetId)) : undefined;
+      const complianceReport = validateContentCompliance({
+        title: item.title,
+        platform: item.platform,
+        caption: item.caption,
+        hashtags: Array.isArray(item.hashtags) ? item.hashtags : [],
+        cta: item.cta,
+        hasMedia: Boolean(linkedAsset || item.selectedAssetId),
+        mediaType: linkedAsset?.type === 'video' ? 'video' : linkedAsset ? 'image' : null,
+        mediaFormat: linkedAsset?.outputFormat || null,
+        mediaUrl: linkedAsset?.dataUrl || null,
+        aspectRatio: linkedAsset?.aspectRatio || null,
+      });
+      return {
+        ...item,
+        complianceReport,
+      };
+    });
+
     res.json({
       restaurant,
       locations: locationsList,
@@ -823,7 +925,7 @@ app.get('/api/v1/restaurants/:restaurantId/workspace', requireAuth, async (req: 
       reviews: reviewsList,
       competitors: competitorsList,
       campaigns: campaignsList,
-      contentItems: contentList,
+      contentItems: enrichedContentItems,
       assets: assetsList,
       approvalEvents: eventsList.slice(0, 60),
       recommendations: recommendationsList,
@@ -1782,6 +1884,90 @@ function toPerformanceLocationResource(rawLocationName: string): string {
   return `locations/${cleaned}`;
 }
 
+function toV4AccountLocationResource(accountName: string, rawLocationName: string): string {
+  const cleanedLoc = String(rawLocationName || '').trim().replace(/^\/+/, '');
+  if (cleanedLoc.startsWith('accounts/') && cleanedLoc.includes('/locations/')) {
+    return cleanedLoc;
+  }
+  const cleanedAcc = String(accountName || '').trim().replace(/^\/+/, '');
+  const accPart = cleanedAcc.startsWith('accounts/') ? cleanedAcc : cleanedAcc ? `accounts/${cleanedAcc}` : '';
+  const locPart = cleanedLoc.startsWith('locations/') ? cleanedLoc : cleanedLoc ? `locations/${cleanedLoc}` : '';
+  if (accPart && locPart) return `${accPart}/${locPart}`;
+  return locPart || cleanedLoc;
+}
+
+function formatGoogleTimeOfDay(timeObj: any): string {
+  if (!timeObj || typeof timeObj !== 'object') return '00:00';
+  const h = Number(timeObj.hours ?? 0);
+  const m = Number(timeObj.minutes ?? 0);
+  if (h === 24 && m === 0) return '24:00';
+  return `${String(Math.max(0, Math.min(23, h))).padStart(2, '0')}:${String(Math.max(0, Math.min(59, m))).padStart(2, '0')}`;
+}
+
+function formatGoogleDateObj(dateObj: any): string {
+  if (!dateObj || typeof dateObj !== 'object') return '';
+  const y = Number(dateObj.year);
+  const m = Number(dateObj.month);
+  const d = Number(dateObj.day);
+  if (!y || !m || !d) return '';
+  return `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+}
+
+function formatMoneyObj(money: any): string | null {
+  if (!money || typeof money !== 'object') return null;
+  const currency = String(money.currencyCode || 'INR').trim();
+  const units = Number(money.units ?? 0);
+  const nanos = Number(money.nanos ?? 0);
+  if (Number.isNaN(units)) return null;
+  const total = units + nanos / 1e9;
+  return `${currency === 'INR' ? '₹' : `${currency} `}${Number.isInteger(total) ? total : total.toFixed(2)}`;
+}
+
+function parseGoogleMediaItems(mediaJson: any) {
+  const items: Array<any> = Array.isArray(mediaJson?.mediaItems) ? mediaJson.mediaItems : [];
+  return items.slice(0, 24).map((item) => ({
+    name: String(item?.name || ''),
+    mediaFormat: String(item?.mediaFormat || 'PHOTO'),
+    category: String(item?.locationAssociation?.category || 'ADDITIONAL'),
+    googleUrl: item?.googleUrl ? String(item.googleUrl) : null,
+    thumbnailUrl: item?.thumbnailUrl ? String(item.thumbnailUrl) : (item?.googleUrl ? String(item.googleUrl) : null),
+    description: item?.description ? String(item.description).slice(0, 300) : null,
+    createTime: item?.createTime ? String(item.createTime) : null,
+  }));
+}
+
+function parseGoogleFoodMenus(foodMenusJson: any) {
+  const rawMenus: Array<any> = Array.isArray(foodMenusJson?.menus) ? foodMenusJson.menus : [];
+  const sectionsOut: Array<{
+    sectionName: string;
+    description: string | null;
+    items: Array<{ name: string; description: string | null; price: string | null; calories: string | null }>;
+  }> = [];
+  for (const menu of rawMenus) {
+    const sections: Array<any> = Array.isArray(menu?.sections) ? menu.sections : [];
+    for (const sec of sections) {
+      const sectionName = String(
+        sec?.labels?.[0]?.displayName || menu?.labels?.[0]?.displayName || 'Menu Section'
+      ).trim();
+      const description = sec?.labels?.[0]?.description ? String(sec.labels[0].description) : null;
+      const itemsList: Array<any> = Array.isArray(sec?.items) ? sec.items : [];
+      const parsedItems = itemsList.slice(0, 60).map((it) => ({
+        name: String(it?.labels?.[0]?.displayName || 'Menu Item').trim(),
+        description: it?.labels?.[0]?.description ? String(it.labels[0].description) : null,
+        price: formatMoneyObj(it?.attributes?.price),
+        calories:
+          it?.attributes?.dietaryRestriction
+            ? Array.isArray(it.attributes.dietaryRestriction)
+              ? it.attributes.dietaryRestriction.join(', ')
+              : String(it.attributes.dietaryRestriction)
+            : null,
+      }));
+      sectionsOut.push({ sectionName, description, items: parsedItems });
+    }
+  }
+  return sectionsOut;
+}
+
 interface GoogleSyncResult {
   synced: boolean;
   performanceSynced: boolean;
@@ -1797,6 +1983,7 @@ interface GoogleSyncResult {
   retryAfterMs?: number | null;
   attemptsUsed?: number;
   performanceMetrics?: Record<string, any> | null;
+  profileDetails?: Record<string, any> | null;
   recordedErrors?: GoogleApiErrorEntry[];
 }
 
@@ -1955,7 +2142,7 @@ async function syncGoogleBusinessWithToken(params: {
       for (const acc of accounts.slice(0, 10)) {
         const locationsFetch = await gbpSyncManager.rateLimiter.fetchWithBackoff({
           service: 'mybusinessbusinessinformation',
-          url: `https://mybusinessbusinessinformation.googleapis.com/v1/${acc.name}/locations?pageSize=50&readMask=name,title,storefrontAddress,websiteUri,regularHours,categories,phoneNumbers`,
+          url: `https://mybusinessbusinessinformation.googleapis.com/v1/${acc.name}/locations?pageSize=50&readMask=name,title,storefrontAddress,websiteUri,regularHours,specialHours,categories,phoneNumbers,profile,openInfo`,
           init: {
             headers: { Authorization: `Bearer ${googleAccessToken}` },
           },
@@ -2159,6 +2346,133 @@ async function syncGoogleBusinessWithToken(params: {
   }));
 
   const nowIso = new Date().toISOString();
+
+  // Extract structured location hours, photos/media, and food menus
+  let syncedPhotos: Array<any> = [];
+  let syncedMenus: Array<any> = [];
+  let profileDetailsNote: string | null = null;
+  const targetAccountName = String(targetLoc?._parentAccountName || primaryAccount?.name || '');
+  const targetLocationName = targetLoc?.name ? String(targetLoc.name) : '';
+
+  if (targetAccountName && targetLocationName) {
+    const v4LocPath = toV4AccountLocationResource(targetAccountName, targetLocationName);
+    if (v4LocPath.includes('accounts/') && v4LocPath.includes('/locations/')) {
+      const [mediaFetch, menusFetch] = await Promise.all([
+        gbpSyncManager.rateLimiter.fetchWithBackoff({
+          service: 'mybusiness',
+          url: `https://mybusiness.googleapis.com/v4/${v4LocPath}/media?pageSize=24`,
+          init: { headers: { Authorization: `Bearer ${googleAccessToken}` } },
+          dedupeKey: `media:${restaurantId}:${v4LocPath}`,
+          maxRetries: 1,
+        }),
+        gbpSyncManager.rateLimiter.fetchWithBackoff({
+          service: 'mybusiness',
+          url: `https://mybusiness.googleapis.com/v4/${v4LocPath}/foodMenus`,
+          init: { headers: { Authorization: `Bearer ${googleAccessToken}` } },
+          dedupeKey: `foodMenus:${restaurantId}:${v4LocPath}`,
+          maxRetries: 1,
+        }),
+      ]);
+
+      maxAttemptsUsed = Math.max(maxAttemptsUsed, mediaFetch.attemptsUsed, menusFetch.attemptsUsed);
+      if (mediaFetch.ok) {
+        syncedPhotos = parseGoogleMediaItems(mediaFetch.json);
+      } else if (mediaFetch.status !== 404) {
+        profileDetailsNote =
+          mediaFetch.json?.error?.message || `Media feed unavailable (HTTP ${mediaFetch.status}).`;
+      }
+      if (menusFetch.ok) {
+        syncedMenus = parseGoogleFoodMenus(menusFetch.json);
+      } else if (menusFetch.status !== 404 && !profileDetailsNote) {
+        profileDetailsNote =
+          menusFetch.json?.error?.message || `Food menus feed unavailable (HTTP ${menusFetch.status}).`;
+      }
+    }
+  }
+
+  const parsedRegularHours = Array.isArray(targetLoc?.regularHours?.periods)
+    ? targetLoc.regularHours.periods.map((p: any) => ({
+        openDay: String(p?.openDay || ''),
+        openTime: formatGoogleTimeOfDay(p?.openTime),
+        closeDay: String(p?.closeDay || p?.openDay || ''),
+        closeTime: formatGoogleTimeOfDay(p?.closeTime),
+      }))
+    : [];
+
+  const parsedSpecialHours = Array.isArray(targetLoc?.specialHours?.specialHourPeriods)
+    ? targetLoc.specialHours.specialHourPeriods.map((sp: any) => ({
+        startDate: formatGoogleDateObj(sp?.startDate),
+        endDate: formatGoogleDateObj(sp?.endDate || sp?.startDate),
+        closed: Boolean(sp?.closed),
+        openTime: sp?.closed ? null : formatGoogleTimeOfDay(sp?.openTime),
+        closeTime: sp?.closed ? null : formatGoogleTimeOfDay(sp?.closeTime),
+      }))
+    : [];
+
+  const formattedAddressParts = [
+    ...(Array.isArray(targetLoc?.storefrontAddress?.addressLines)
+      ? targetLoc.storefrontAddress.addressLines
+      : []),
+    targetLoc?.storefrontAddress?.locality,
+    targetLoc?.storefrontAddress?.administrativeArea,
+    targetLoc?.storefrontAddress?.postalCode,
+  ]
+    .map((s) => String(s || '').trim())
+    .filter(Boolean);
+
+  const builtProfileDetails = targetLoc
+    ? {
+        accountName: targetAccountName || null,
+        locationName: targetLocationName || null,
+        title: String(targetLoc?.title || placeName),
+        description: targetLoc?.profile?.description ? String(targetLoc.profile.description) : null,
+        primaryCategory: targetLoc?.categories?.primaryCategory?.displayName
+          ? String(targetLoc.categories.primaryCategory.displayName)
+          : null,
+        additionalCategories: Array.isArray(targetLoc?.categories?.additionalCategories)
+          ? targetLoc.categories.additionalCategories
+              .map((c: any) => String(c?.displayName || '').trim())
+              .filter(Boolean)
+          : [],
+        address: formattedAddressParts.length > 0 ? formattedAddressParts.join(', ') : null,
+        primaryPhone: targetLoc?.phoneNumbers?.primaryPhone
+          ? String(targetLoc.phoneNumbers.primaryPhone)
+          : null,
+        websiteUri: targetLoc?.websiteUri ? String(targetLoc.websiteUri) : null,
+        openInfoStatus: targetLoc?.openInfo?.status ? String(targetLoc.openInfo.status) : null,
+        regularHours: parsedRegularHours,
+        specialHours: parsedSpecialHours,
+        photos: syncedPhotos,
+        menus: syncedMenus,
+        syncedAt: nowIso,
+        apiNote: profileDetailsNote,
+      }
+    : null;
+
+  if (targetLoc) {
+    checks.push(
+      {
+        key: 'photos',
+        label: 'Google Business Photos & Media',
+        status: syncedPhotos.length >= 3 ? 'pass' : syncedPhotos.length > 0 ? 'warning' : 'warning',
+        detail:
+          syncedPhotos.length > 0
+            ? `${syncedPhotos.length} verified photo/media item(s) synced from Google Business Profile.`
+            : profileDetailsNote || 'No GBP photos returned yet.',
+      },
+      {
+        key: 'menus',
+        label: 'Google Business Food Menus',
+        status: syncedMenus.length > 0 ? 'pass' : 'warning',
+        detail:
+          syncedMenus.length > 0
+            ? `${syncedMenus.length} menu section(s) synced on Google Business Profile.`
+            : 'No structured food menu sections found on Google Business Profile.',
+      }
+    );
+    const passCount = checks.filter((c) => c.status === 'pass').length;
+    score = Math.round((passCount / checks.length) * 100);
+  }
 
   // Fetch real 30-day performance metrics from Google Business Profile Performance API v1
   let performanceSynced = false;
@@ -2551,12 +2865,32 @@ async function syncGoogleBusinessWithToken(params: {
             ].slice(0, 12)
           : checks;
 
+    const existingDetails = (existingProfile?.profileDetails || null) as Record<string, any> | null;
+    const nextProfileDetails = builtProfileDetails
+      ? {
+          ...builtProfileDetails,
+          photos:
+            builtProfileDetails.photos.length > 0
+              ? builtProfileDetails.photos
+              : Array.isArray(existingDetails?.photos)
+                ? existingDetails.photos
+                : [],
+          menus:
+            builtProfileDetails.menus.length > 0
+              ? builtProfileDetails.menus
+              : Array.isArray(existingDetails?.menus)
+                ? existingDetails.menus
+                : [],
+        }
+      : existingDetails;
+
     const profilePayload = {
       isVerifiedSource: isVerifiedSource || Boolean(existingProfile?.isVerifiedSource),
       placeName: preservedPlaceName,
       completenessScore: preservedScore,
       auditChecks: preservedChecks,
       performanceMetrics: nextPerfMetrics,
+      ...(nextProfileDetails ? { profileDetails: nextProfileDetails } : {}),
       lastAuditAt: performanceSynced ? nowIso : (existingProfile?.lastAuditAt || nowIso),
     };
 
@@ -2584,6 +2918,7 @@ async function syncGoogleBusinessWithToken(params: {
     apiNotice,
     attemptsUsed: maxAttemptsUsed,
     performanceMetrics: performanceSynced ? nextPerfMetrics : null,
+    profileDetails: builtProfileDetails,
   };
 }
 
@@ -3239,6 +3574,7 @@ app.get('/api/v1/restaurants/:restaurantId/google/connection-status', requireAut
     res.json({
       ...evaluation,
       oauthConfig: publicConfig,
+      quotaTelemetry: gbpSyncManager.getQuotaAndCacheTelemetry(),
     });
   } catch (error: any) {
     console.error('Google connection-status check error:', error?.message || error);
@@ -4027,6 +4363,7 @@ app.get('/api/v1/restaurants/:restaurantId/google/sync-status', requireAuth, asy
 
     res.json({
       syncState,
+      quotaTelemetry: gbpSyncManager.getQuotaAndCacheTelemetry(),
       googleProfile:
         gProfile &&
         !hasValidCachedPerformance(gProfile.performanceMetrics) &&
@@ -4038,6 +4375,346 @@ app.get('/api/v1/restaurants/:restaurantId/google/sync-status', requireAuth, asy
   } catch (error: any) {
     console.error('Google Business sync-status error:', error);
     res.status(500).json({ error: error.message || 'Failed to read cached GBP sync status' });
+  }
+});
+
+// Read-only Google API quota & cache telemetry (0 Google API requests consumed)
+app.get('/api/v1/restaurants/:restaurantId/google/quota-status', requireAuth, async (req: AuthRequest, res) => {
+  try {
+    const restaurantId = Number(req.params.restaurantId);
+    const token = req.idToken!;
+    const uid = req.user!.uid;
+    const restaurant = await verifyRestaurantTenant(restaurantId, req.organisationId!, token);
+    if (!restaurant) return res.status(404).json({ error: 'Restaurant not found.' });
+
+    const syncState = gbpSyncManager.getCachedStatusForRestaurant({
+      restaurantId,
+      ownerUid: uid,
+      restaurantName: restaurant.name,
+    });
+    res.json({
+      checkedAt: new Date().toISOString(),
+      quotaTelemetry: gbpSyncManager.getQuotaAndCacheTelemetry(),
+      syncState,
+      oauthConfig: getPublicGoogleOAuthConfigStatus(resolveRequestOriginCandidate(req)),
+    });
+  } catch (error: any) {
+    res.status(500).json({ error: error?.message || 'Failed to read Google API quota telemetry' });
+  }
+});
+
+// Persist active GBP storefront location selection across multiple discovered profiles
+app.post('/api/v1/restaurants/:restaurantId/google/select-location', requireAuth, requireRole(['owner', 'manager']), async (req: AuthRequest, res) => {
+  try {
+    const restaurantId = Number(req.params.restaurantId);
+    const token = req.idToken!;
+    const uid = req.user!.uid;
+    const restaurant = await verifyRestaurantTenant(restaurantId, req.organisationId!, token);
+    if (!restaurant) return res.status(404).json({ error: 'Restaurant not found.' });
+
+    const requestedIndexRaw = req.body?.locationIndex;
+    const requestedLocationName = typeof req.body?.locationName === 'string' ? req.body.locationName.trim() : '';
+
+    const [intRows, gProfileRows] = await Promise.all([
+      queryCollection<Record<string, any>>(
+        `restaurants/${restaurantId}`,
+        'integrations',
+        [
+          { field: 'ownerUid', op: 'EQUAL', value: uid },
+          { field: 'provider', op: 'EQUAL', value: 'google_business' },
+        ],
+        token
+      ).catch(() => []),
+      queryCollection<Record<string, any>>(
+        `restaurants/${restaurantId}`,
+        'googleProfiles',
+        [{ field: 'ownerUid', op: 'EQUAL', value: uid }],
+        token
+      ).catch(() => []),
+    ]);
+
+    const integration = intRows[0] || null;
+    if (!integration) {
+      return res.status(404).json({ error: 'Google Business Profile integration is not connected yet.' });
+    }
+
+    const meta = (integration.metadata || {}) as Record<string, any>;
+    const locations: Array<{ index?: number; name: string; title: string; accountName?: string }> =
+      Array.isArray(meta.locations) ? meta.locations : [];
+
+    let chosenLoc =
+      (requestedLocationName
+        ? locations.find((l) => l.name === requestedLocationName)
+        : undefined) ||
+      (typeof requestedIndexRaw === 'number' || (typeof requestedIndexRaw === 'string' && requestedIndexRaw !== '')
+        ? locations.find((l, idx) => Number(l.index ?? idx) === Number(requestedIndexRaw)) ||
+          locations[Number(requestedIndexRaw)]
+        : undefined);
+
+    if (!chosenLoc && locations.length === 0) {
+      return res.status(409).json({
+        error: 'No discovered Google Business locations stored yet. Complete OAuth connection first.',
+      });
+    }
+    if (!chosenLoc) {
+      return res.status(400).json({ error: 'Selected Google Business location was not found.' });
+    }
+
+    const chosenIndex = Number(chosenLoc.index ?? locations.indexOf(chosenLoc));
+    const chosenAccount = String(chosenLoc.accountName || meta.googleAccountName || '');
+    const nowIso = new Date().toISOString();
+
+    await patchDoc(
+      `restaurants/${restaurantId}/integrations/${integration.id}`,
+      {
+        accountIdentity: chosenLoc.title,
+        metadata: {
+          ...meta,
+          selectedLocationIndex: chosenIndex,
+          selectedLocationName: chosenLoc.title,
+          selectedLocationResource: chosenLoc.name,
+          ...(chosenAccount ? { googleAccountName: chosenAccount } : {}),
+        },
+        updatedAt: nowIso,
+      },
+      token
+    );
+
+    if (gProfileRows[0]?.id) {
+      await patchDoc(
+        `restaurants/${restaurantId}/googleProfiles/${gProfileRows[0].id}`,
+        {
+          placeName: chosenLoc.title,
+        },
+        token
+      ).catch(() => {});
+    }
+
+    const updatedSyncState = gbpSyncManager.updateLocationSelection({
+      restaurantId,
+      ownerUid: uid,
+      restaurantName: restaurant.name,
+      locationIndex: chosenIndex,
+      accountId: chosenAccount || null,
+      placeName: chosenLoc.title,
+    });
+
+    clearGmbConnectionStatusCache(restaurantId);
+
+    await logAudit({
+      organisationId: req.organisationId!,
+      restaurantId,
+      ownerUid: uid,
+      actorUid: uid,
+      action: 'integration.google_business.location_selected',
+      entityType: 'integration',
+      entityId: restaurantId,
+      metadata: {
+        locationIndex: chosenIndex,
+        locationName: chosenLoc.name,
+        locationTitle: chosenLoc.title,
+      },
+      idToken: token,
+    }).catch(() => {});
+
+    res.json({
+      selected: true,
+      selectedLocationIndex: chosenIndex,
+      locationName: chosenLoc.name,
+      locationTitle: chosenLoc.title,
+      accountName: chosenAccount || null,
+      syncState: updatedSyncState,
+    });
+  } catch (error: any) {
+    console.error('Google Business select-location error:', error);
+    res.status(500).json({ error: error?.message || 'Failed to update selected Google Business location.' });
+  }
+});
+
+// Owner-approved update to Business Hours on Google Business Profile (never auto-published)
+app.post('/api/v1/restaurants/:restaurantId/google/profile/update', requireAuth, requireRole(['owner', 'manager']), async (req: AuthRequest, res) => {
+  try {
+    const restaurantId = Number(req.params.restaurantId);
+    const token = req.idToken!;
+    const uid = req.user!.uid;
+    const restaurant = await verifyRestaurantTenant(restaurantId, req.organisationId!, token);
+    if (!restaurant) return res.status(404).json({ error: 'Restaurant not found.' });
+
+    const { ownerApproved, regularHours, specialHours } = req.body || {};
+    if (ownerApproved !== true) {
+      return res.status(409).json({
+        error: 'Explicit owner approval (ownerApproved: true) is required before updating live Google Business Profile hours.',
+        code: 'OWNER_APPROVAL_REQUIRED',
+      });
+    }
+
+    if (!Array.isArray(regularHours) && !Array.isArray(specialHours)) {
+      return res.status(400).json({ error: 'Provide regularHours or specialHours to update.' });
+    }
+
+    const [credRow, intRows, gProfileRows] = await Promise.all([
+      getDoc<Record<string, any>>(`restaurants/${restaurantId}/credentials/google_business`, token).catch(() => null),
+      queryCollection<Record<string, any>>(
+        `restaurants/${restaurantId}`,
+        'integrations',
+        [
+          { field: 'ownerUid', op: 'EQUAL', value: uid },
+          { field: 'provider', op: 'EQUAL', value: 'google_business' },
+        ],
+        token
+      ).catch(() => []),
+      queryCollection<Record<string, any>>(
+        `restaurants/${restaurantId}`,
+        'googleProfiles',
+        [{ field: 'ownerUid', op: 'EQUAL', value: uid }],
+        token
+      ).catch(() => []),
+    ]);
+
+    if (!credRow?.encryptedPayload || !credRow?.iv || !credRow?.authTag) {
+      return res.status(401).json({ error: 'Google Business Profile OAuth2 session is required to update live profile details.' });
+    }
+
+    const decrypted = decryptCredential<{ accessToken?: string; refreshToken?: string }>(
+      credRow.encryptedPayload,
+      credRow.iv,
+      credRow.authTag
+    );
+    let accessToken = decrypted?.accessToken || '';
+    const expMs = credRow.expiresAt ? Date.parse(credRow.expiresAt) : NaN;
+    if ((!accessToken || (!Number.isNaN(expMs) && expMs <= Date.now() + 60_000)) && decrypted?.refreshToken) {
+      const clientOverride = await loadWorkspaceGoogleOAuthClientConfig(restaurantId, token);
+      const refreshed = await refreshGoogleAccessToken(decrypted.refreshToken, { clientOverride });
+      accessToken = refreshed.accessToken;
+    }
+    if (!accessToken) {
+      return res.status(401).json({ error: 'Google Business Profile token is expired. Reconnect first.' });
+    }
+
+    const integration = intRows[0] || null;
+    const gProfile = gProfileRows[0] || null;
+    const locs: Array<any> = Array.isArray(integration?.metadata?.locations) ? integration.metadata.locations : [];
+    const selIdx = Number(integration?.metadata?.selectedLocationIndex ?? 0);
+    const activeLoc = locs[selIdx] || locs[0];
+    const locationName = String(
+      gProfile?.profileDetails?.locationName || activeLoc?.name || integration?.metadata?.selectedLocationResource || ''
+    ).trim();
+
+    if (!locationName || !locationName.includes('locations/')) {
+      return res.status(409).json({
+        error: 'Verified Google Business location resource ID is missing. Complete location discovery first.',
+      });
+    }
+
+    const perfLoc = toPerformanceLocationResource(locationName);
+    const updateMasks: string[] = [];
+    const patchPayload: Record<string, any> = {};
+
+    if (Array.isArray(regularHours)) {
+      updateMasks.push('regularHours');
+      patchPayload.regularHours = {
+        periods: regularHours.map((p: any) => {
+          const [oh, om] = String(p.openTime || '09:00').split(':').map(Number);
+          const [ch, cm] = String(p.closeTime || '21:00').split(':').map(Number);
+          return {
+            openDay: String(p.openDay || 'MONDAY').toUpperCase(),
+            openTime: { hours: Number.isFinite(oh) ? oh : 9, minutes: Number.isFinite(om) ? om : 0 },
+            closeDay: String(p.closeDay || p.openDay || 'MONDAY').toUpperCase(),
+            closeTime: { hours: Number.isFinite(ch) ? ch : 21, minutes: Number.isFinite(cm) ? cm : 0 },
+          };
+        }),
+      };
+    }
+
+    if (Array.isArray(specialHours)) {
+      updateMasks.push('specialHours');
+      patchPayload.specialHours = {
+        specialHourPeriods: specialHours.map((sp: any) => {
+          const [sy, sm, sd] = String(sp.startDate || '').split('-').map(Number);
+          const [ey, em, ed] = String(sp.endDate || sp.startDate || '').split('-').map(Number);
+          const [oh, om] = String(sp.openTime || '09:00').split(':').map(Number);
+          const [ch, cm] = String(sp.closeTime || '21:00').split(':').map(Number);
+          return {
+            startDate: { year: sy, month: sm, day: sd },
+            endDate: { year: ey || sy, month: em || sm, day: ed || sd },
+            closed: Boolean(sp.closed),
+            ...(sp.closed
+              ? {}
+              : {
+                  openTime: { hours: Number.isFinite(oh) ? oh : 9, minutes: Number.isFinite(om) ? om : 0 },
+                  closeTime: { hours: Number.isFinite(ch) ? ch : 21, minutes: Number.isFinite(cm) ? cm : 0 },
+                }),
+          };
+        }),
+      };
+    }
+
+    const updateFetch = await gbpSyncManager.rateLimiter.fetchWithBackoff({
+      service: 'mybusinessbusinessinformation',
+      url: `https://mybusinessbusinessinformation.googleapis.com/v1/${perfLoc}?updateMask=${encodeURIComponent(updateMasks.join(','))}`,
+      init: {
+        method: 'PATCH',
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(patchPayload),
+      },
+      dedupeKey: `patch-location:${restaurantId}:${perfLoc}:${updateMasks.join(',')}`,
+      maxRetries: 1,
+    });
+
+    if (!updateFetch.ok) {
+      return res.status(updateFetch.status === 401 ? 401 : updateFetch.status === 403 ? 403 : 502).json({
+        error:
+          updateFetch.json?.error?.message ||
+          `Google Business Information API rejected profile update (HTTP ${updateFetch.status}).`,
+      });
+    }
+
+    const nowIso = new Date().toISOString();
+    if (gProfile?.id) {
+      const prevDetails = (gProfile.profileDetails || {}) as Record<string, any>;
+      await patchDoc(
+        `restaurants/${restaurantId}/googleProfiles/${gProfile.id}`,
+        {
+          profileDetails: {
+            ...prevDetails,
+            ...(Array.isArray(regularHours) ? { regularHours } : {}),
+            ...(Array.isArray(specialHours) ? { specialHours } : {}),
+            syncedAt: nowIso,
+          },
+          lastAuditAt: nowIso,
+        },
+        token
+      ).catch(() => {});
+    }
+
+    await logAudit({
+      organisationId: req.organisationId!,
+      restaurantId,
+      ownerUid: uid,
+      actorUid: uid,
+      action: 'integration.google_business.profile_updated',
+      entityType: 'google_profile',
+      entityId: restaurantId,
+      metadata: {
+        locationName: perfLoc,
+        updateMasks,
+        ownerApproved: true,
+      },
+      idToken: token,
+    }).catch(() => {});
+
+    res.json({
+      updated: true,
+      locationName: perfLoc,
+      updatedFields: updateMasks,
+      updatedAt: nowIso,
+    });
+  } catch (error: any) {
+    console.error('Google Business profile update error:', error);
+    res.status(500).json({ error: error?.message || 'Failed to update Google Business Profile.' });
   }
 });
 
@@ -4998,6 +5675,7 @@ app.get('/api/v1/restaurants/:restaurantId/google/diagnostics', requireAuth, asy
       },
       liveProbes,
       apiErrors: mergedErrors,
+      quotaTelemetry: gbpSyncManager.getQuotaAndCacheTelemetry(),
     });
   } catch (error: any) {
     console.error('Google diagnostics error:', error);
@@ -7232,13 +7910,138 @@ app.put('/api/v1/content/:contentItemId', requireAuth, async (req: AuthRequest, 
   }
 });
 
-// Approval Engine Transitions
+// Compliance Validator Agent — On-demand pre-approval check against Facebook, Instagram, and Google API constraints
+app.post('/api/v1/compliance/validate', requireAuth, async (req: AuthRequest, res) => {
+  try {
+    const token = req.idToken!;
+    const uid = req.user!.uid;
+    const restaurantId = Number(req.body?.restaurantId);
+    if (!Number.isInteger(restaurantId) || restaurantId <= 0) {
+      return res.status(400).json({ error: 'Valid restaurantId is required.' });
+    }
+
+    const restaurant = await verifyRestaurantTenant(restaurantId, req.organisationId!, token);
+    if (!restaurant) return res.status(404).json({ error: 'Restaurant not found.' });
+
+    const allowedPlatforms = new Set<CompliancePlatform>(['facebook', 'instagram', 'google_business']);
+    const rawPlatforms = Array.isArray(req.body?.platforms)
+      ? req.body.platforms
+      : Array.isArray(req.body?.draft?.platforms)
+        ? req.body.draft.platforms
+        : null;
+    const requestedPlatforms = rawPlatforms
+      ? (rawPlatforms as unknown[])
+          .map((p) => String(p || '').trim().toLowerCase() as CompliancePlatform)
+          .filter((p) => allowedPlatforms.has(p))
+      : undefined;
+
+    let report: ComplianceValidationReport;
+    let entityId: string | number = 'draft';
+    let targetLabel = 'Content Draft';
+
+    if (req.body?.contentItemId) {
+      const contentItemId = Number(req.body.contentItemId);
+      if (!Number.isInteger(contentItemId) || contentItemId <= 0) {
+        return res.status(400).json({ error: 'Invalid contentItemId.' });
+      }
+      const item = await getDoc<Record<string, any>>(
+        `restaurants/${restaurant.id}/contentItems/${contentItemId}`,
+        token
+      );
+      if (!item) return res.status(404).json({ error: 'Content item not found.' });
+
+      const linkedAsset = item.selectedAssetId
+        ? await getDoc<Record<string, any>>(
+            `restaurants/${restaurant.id}/assets/${Number(item.selectedAssetId)}`,
+            token
+          ).catch(() => null)
+        : null;
+
+      report = validateContentCompliance({
+        title: item.title,
+        platform: item.platform,
+        platforms: requestedPlatforms && requestedPlatforms.length > 0 ? requestedPlatforms : undefined,
+        caption: item.caption,
+        hashtags: Array.isArray(item.hashtags) ? item.hashtags : [],
+        cta: item.cta,
+        ctaUrl: typeof req.body?.ctaUrl === 'string' ? req.body.ctaUrl.slice(0, 500) : null,
+        hasMedia: Boolean(linkedAsset || item.selectedAssetId),
+        mediaType: linkedAsset?.type === 'video' ? 'video' : linkedAsset ? 'image' : null,
+        mediaFormat: linkedAsset?.outputFormat || null,
+        mediaUrl: linkedAsset?.dataUrl || null,
+        aspectRatio: linkedAsset?.aspectRatio || null,
+      });
+      entityId = item.id;
+      targetLabel = `${item.title || 'Content Item'} (${item.platform || 'Multi-Channel'})`;
+    } else {
+      const draft = (req.body?.draft && typeof req.body.draft === 'object' ? req.body.draft : req.body) as Record<
+        string,
+        any
+      >;
+      report = validateContentCompliance({
+        title: typeof draft.title === 'string' ? draft.title.slice(0, 240) : null,
+        platform: typeof draft.platform === 'string' ? draft.platform.slice(0, 80) : null,
+        platforms: requestedPlatforms && requestedPlatforms.length > 0 ? requestedPlatforms : undefined,
+        postType: typeof draft.postType === 'string' ? draft.postType.slice(0, 40) : null,
+        caption: typeof draft.caption === 'string' ? draft.caption.slice(0, 70000) : '',
+        hashtags: Array.isArray(draft.hashtags)
+          ? draft.hashtags.slice(0, 60).map((h: unknown) => String(h || '').slice(0, 80))
+          : [],
+        cta: typeof draft.cta === 'string' ? draft.cta.slice(0, 500) : null,
+        ctaUrl: typeof draft.ctaUrl === 'string' ? draft.ctaUrl.slice(0, 500) : null,
+        hasMedia: Boolean(draft.hasMedia || draft.mediaUrl),
+        mediaType: draft.mediaType === 'video' ? 'video' : draft.mediaType === 'image' ? 'image' : null,
+        mediaFormat: typeof draft.mediaFormat === 'string' ? draft.mediaFormat.slice(0, 20) : null,
+        mediaUrl: typeof draft.mediaUrl === 'string' ? draft.mediaUrl.slice(0, 2000) : null,
+        aspectRatio: typeof draft.aspectRatio === 'string' ? draft.aspectRatio.slice(0, 20) : null,
+      });
+      targetLabel = `${String(draft.title || 'Draft').slice(0, 80)} (${report.evaluatedPlatforms.join(', ')})`;
+    }
+
+    void auditLoggingService
+      .logPlatformAuditEvent({
+        organisationId: req.organisationId ?? null,
+        restaurantId: restaurant.id,
+        ownerUid: restaurant.ownerUid || uid,
+        actorUid: 'agent:ComplianceValidatorAgent',
+        actorType: 'agent',
+        actorEmail: req.user!.email || null,
+        category: 'content_approval',
+        action: `compliance.validate.${report.status}`,
+        entityType: 'content_item',
+        entityId,
+        targetLabel,
+        outcome: report.status === 'blocked' ? 'blocked' : 'success',
+        outcomeReason: report.summary,
+        metadata: {
+          evaluatedPlatforms: report.evaluatedPlatforms,
+          blockersCount: report.blockersCount,
+          warningsCount: report.warningsCount,
+          issueCodes: report.issues.map((i) => i.code),
+        },
+        idToken: token,
+      })
+      .catch(() => {});
+
+    res.json({ report });
+  } catch (error: any) {
+    res.status(500).json({ error: error?.message || 'Compliance validation failed.' });
+  }
+});
+
+// Approval Engine Transitions (with Compliance Validator Agent pre-Approval Centre interception)
 app.post('/api/v1/approvals/:contentItemId/transition', requireAuth, async (req: AuthRequest, res) => {
   try {
     const contentItemId = Number(req.params.contentItemId);
     const token = req.idToken!;
     const uid = req.user!.uid;
-    const { restaurantId, action, reason = '', destinationAccount } = req.body;
+    const {
+      restaurantId,
+      action,
+      reason = '',
+      destinationAccount,
+      overrideComplianceBlock = false,
+    } = req.body;
 
     const restaurant = await verifyRestaurantTenant(Number(restaurantId), req.organisationId!, token);
     if (!restaurant) return res.status(404).json({ error: 'Restaurant not found.' });
@@ -7251,8 +8054,103 @@ app.post('/api/v1/approvals/:contentItemId/transition', requireAuth, async (req:
 
     if (action === 'approve' || action === 'reject') {
       if (req.memberRole === 'operator') {
+        await auditLoggingService.logContentApproval({
+          organisationId: req.organisationId!,
+          restaurantId: restaurant.id,
+          ownerUid: restaurant.ownerUid || uid,
+          actorUid: uid,
+          actorEmail: req.user!.email || null,
+          decision: action,
+          entityType: 'content_item',
+          entityId: item.id,
+          targetLabel: `${item.platform || 'content'} v${item.version ?? 1}`,
+          outcome: 'denied',
+          reason: 'Operators cannot approve or reject content; Owner or Manager role required.',
+          metadata: { role: req.memberRole, version: item.version },
+          idToken: token,
+        });
         return res.status(403).json({
           error: 'Role restriction: Operators cannot approve or reject content. Owner or Manager approval is required.',
+        });
+      }
+    }
+
+    // Intercept content with Compliance Validator Agent BEFORE it enters Approval Centre or gets approved
+    let complianceReport: ComplianceValidationReport | null = null;
+    const ownerOverrideApplied = Boolean(overrideComplianceBlock && req.memberRole === 'owner');
+    if (action === 'ready_for_review' || action === 'submit' || action === 'approve') {
+      const linkedAsset = item.selectedAssetId
+        ? await getDoc<Record<string, any>>(
+            `restaurants/${restaurant.id}/assets/${Number(item.selectedAssetId)}`,
+            token
+          ).catch(() => null)
+        : null;
+
+      complianceReport = validateContentCompliance({
+        title: item.title,
+        platform: item.platform,
+        caption: item.caption,
+        hashtags: Array.isArray(item.hashtags) ? item.hashtags : [],
+        cta: item.cta,
+        hasMedia: Boolean(linkedAsset || item.selectedAssetId),
+        mediaType: linkedAsset?.type === 'video' ? 'video' : linkedAsset ? 'image' : null,
+        mediaFormat: linkedAsset?.outputFormat || null,
+        mediaUrl: linkedAsset?.dataUrl || null,
+        aspectRatio: linkedAsset?.aspectRatio || null,
+      });
+
+      if (complianceReport.status === 'blocked' && !ownerOverrideApplied) {
+        const interceptNow = new Date().toISOString();
+        const interceptEvId = nextNumericId();
+        await setDoc(
+          `restaurants/${restaurant.id}/approvalEvents/${interceptEvId}`,
+          {
+            id: interceptEvId,
+            restaurantId: restaurant.id,
+            ownerUid: uid,
+            contentItemId: item.id,
+            contentVersion: item.version,
+            action: 'compliance_intercepted',
+            actorUid: uid,
+            actorEmail: req.user!.email || uid,
+            details: `Compliance Validator blocked ${action}: ${complianceReport.issues
+              .filter((i) => i.severity === 'blocker')
+              .map((i) => i.title)
+              .join('; ')}`.slice(0, 950),
+            createdAt: interceptNow,
+          },
+          token
+        ).catch(() => {});
+
+        await auditLoggingService.logPlatformAuditEvent({
+          organisationId: req.organisationId!,
+          restaurantId: restaurant.id,
+          ownerUid: restaurant.ownerUid || uid,
+          actorUid: 'agent:ComplianceValidatorAgent',
+          actorType: 'agent',
+          actorEmail: req.user!.email || null,
+          category: 'content_approval',
+          action: `compliance.intercepted.${action}`,
+          entityType: 'content_item',
+          entityId: item.id,
+          targetLabel: `${item.platform || 'content'} v${item.version ?? 1}`,
+          outcome: 'blocked',
+          outcomeReason: complianceReport.summary,
+          metadata: {
+            requestedAction: action,
+            blockersCount: complianceReport.blockersCount,
+            warningsCount: complianceReport.warningsCount,
+            blockerCodes: complianceReport.issues
+              .filter((i) => i.severity === 'blocker')
+              .map((i) => i.code),
+          },
+          idToken: token,
+        });
+
+        return res.status(422).json({
+          error: complianceReport.summary,
+          code: 'COMPLIANCE_VALIDATION_FAILED',
+          complianceReport,
         });
       }
     }
@@ -7264,12 +8162,19 @@ app.post('/api/v1/approvals/:contentItemId/transition', requireAuth, async (req:
 
     if (action === 'ready_for_review') {
       updates.approvalStatus = 'ready_for_review';
-      details = 'Marked ready for review.';
+      details =
+        complianceReport && complianceReport.warningsCount > 0
+          ? `Marked ready for review (${complianceReport.warningsCount} compliance warning(s) flagged for owner).`
+          : 'Marked ready for review (compliance validated).';
     } else if (action === 'submit') {
       updates.approvalStatus = 'pending_approval';
       if (destinationAccount) updates.destinationAccount = destinationAccount;
       eventAction = 'submitted';
-      details = `Submitted v${item.version} for owner approval.`;
+      details = ownerOverrideApplied
+        ? `Submitted v${item.version} for owner approval with owner compliance override (${complianceReport?.blockersCount ?? 0} blocker(s) acknowledged).`
+        : complianceReport && complianceReport.warningsCount > 0
+          ? `Submitted v${item.version} for owner approval (${complianceReport.warningsCount} compliance warning(s) highlighted).`
+          : `Submitted v${item.version} for owner approval (compliance validated).`;
     } else if (action === 'approve') {
       if (!String(item.caption || '').trim()) {
         return res.status(400).json({ error: 'Cannot approve empty caption.' });
@@ -7282,7 +8187,9 @@ app.post('/api/v1/approvals/:contentItemId/transition', requireAuth, async (req:
       updates.rejectionReason = null;
       if (destinationAccount) updates.destinationAccount = destinationAccount;
       eventAction = 'approved';
-      details = `Owner approved content v${item.version} for ${updates.destinationAccount || item.destinationAccount || item.platform}.`;
+      details = ownerOverrideApplied
+        ? `Owner approved content v${item.version} with explicit compliance override.`
+        : `Owner approved content v${item.version} for ${updates.destinationAccount || item.destinationAccount || item.platform}.`;
     } else if (action === 'reject') {
       updates.approvalStatus = 'rejected';
       updates.approvedVersion = null;
@@ -7324,20 +8231,51 @@ app.post('/api/v1/approvals/:contentItemId/transition', requireAuth, async (req:
       token
     );
 
-    await logAudit({
+    await auditLoggingService.logContentApproval({
       organisationId: req.organisationId!,
       restaurantId: restaurant.id,
-      ownerUid: uid,
+      ownerUid: restaurant.ownerUid || uid,
       actorUid: uid,
-      action: `approval.${eventAction}`,
+      actorEmail: req.user!.email || null,
+      decision: eventAction,
       entityType: 'content_item',
       entityId: item.id,
-      metadata: { version: item.version },
+      targetLabel: `${item.platform || 'content'} v${item.version ?? 1}`,
+      reason: String(details),
+      metadata: {
+        version: item.version,
+        platform: item.platform || null,
+        destinationAccount: updates.destinationAccount || item.destinationAccount || null,
+        complianceStatus: complianceReport?.status ?? null,
+        complianceBlockers: complianceReport?.blockersCount ?? 0,
+        complianceWarnings: complianceReport?.warningsCount ?? 0,
+        ownerOverrideApplied,
+      },
       idToken: token,
     });
 
-    res.json(updated);
+    res.json({
+      ...updated,
+      ...(complianceReport ? { complianceReport } : {}),
+    });
   } catch (error: any) {
+    if (req.user?.uid) {
+      void auditLoggingService
+        .logContentApproval({
+          organisationId: req.organisationId ?? null,
+          restaurantId: Number(req.body?.restaurantId) || null,
+          ownerUid: req.user.uid,
+          actorUid: req.user.uid,
+          actorEmail: req.user.email || null,
+          decision: String(req.body?.action || 'transition'),
+          entityType: 'content_item',
+          entityId: String(req.params.contentItemId || 'unknown'),
+          outcome: 'failure',
+          reason: error?.message || 'Approval transition failed',
+          idToken: req.idToken,
+        })
+        .catch(() => {});
+    }
     res.status(500).json({ error: error.message || 'Approval transition failed' });
   }
 });
@@ -7371,9 +8309,43 @@ app.post('/api/v1/publishing/:contentItemId/publish', requireAuth, requireRole([
     }
 
     if (item.approvalStatus === 'rejected') {
+      await auditLoggingService.logPublishingAttempt({
+        organisationId: req.organisationId!,
+        restaurantId: restaurant.id,
+        ownerUid: restaurant.ownerUid || uid,
+        actorUid: uid,
+        actorEmail: req.user!.email || null,
+        channel: String(item.platform || 'social'),
+        entityType: 'content_item',
+        entityId: item.id,
+        targetLabel: `${item.platform || 'social'} v${item.version ?? 1}`,
+        outcome: 'blocked',
+        outcomeReason: 'Rejected content cannot be published.',
+        metadata: { version: item.version, approvalStatus: item.approvalStatus },
+        idToken: token,
+      });
       return res.status(409).json({ error: 'Rejected content cannot be published.' });
     }
     if (item.approvalStatus !== 'approved' || item.approvedVersion !== item.version) {
+      await auditLoggingService.logPublishingAttempt({
+        organisationId: req.organisationId!,
+        restaurantId: restaurant.id,
+        ownerUid: restaurant.ownerUid || uid,
+        actorUid: uid,
+        actorEmail: req.user!.email || null,
+        channel: String(item.platform || 'social'),
+        entityType: 'content_item',
+        entityId: item.id,
+        targetLabel: `${item.platform || 'social'} v${item.version ?? 1}`,
+        outcome: 'blocked',
+        outcomeReason: 'Unapproved or modified content cannot enter publishing.',
+        metadata: {
+          version: item.version,
+          approvedVersion: item.approvedVersion ?? null,
+          approvalStatus: item.approvalStatus,
+        },
+        idToken: token,
+      });
       return res.status(409).json({
         error: 'Unapproved or modified content cannot enter publishing. Valid owner approval on current version is required.',
       });
@@ -7435,6 +8407,22 @@ app.post('/api/v1/publishing/:contentItemId/publish', requireAuth, requireRole([
         token
       );
 
+      await auditLoggingService.logPublishingAttempt({
+        organisationId: req.organisationId!,
+        restaurantId: restaurant.id,
+        ownerUid: restaurant.ownerUid || uid,
+        actorUid: uid,
+        actorEmail: req.user!.email || null,
+        channel: providerKey,
+        entityType: 'content_item',
+        entityId: item.id,
+        targetLabel: `${item.platform || providerKey} v${item.version ?? 1}`,
+        outcome: 'failure',
+        outcomeReason: failureReason,
+        metadata: { version: item.version, integrationStatus: integration?.status || 'disconnected' },
+        idToken: token,
+      });
+
       return res.status(422).json({ error: failureReason, contentItem: failedItem });
     }
 
@@ -7472,6 +8460,22 @@ app.post('/api/v1/publishing/:contentItemId/publish', requireAuth, requireRole([
         },
         token
       );
+
+      await auditLoggingService.logPublishingAttempt({
+        organisationId: req.organisationId!,
+        restaurantId: restaurant.id,
+        ownerUid: restaurant.ownerUid || uid,
+        actorUid: uid,
+        actorEmail: req.user!.email || null,
+        channel: providerKey,
+        entityType: 'content_item',
+        entityId: item.id,
+        targetLabel: `${item.platform || providerKey} v${item.version ?? 1}`,
+        outcome: 'failure',
+        outcomeReason: scopeReason,
+        metadata: { version: item.version, code: 'LIVE_PUBLISH_SCOPE_REQUIRED' },
+        idToken: token,
+      });
 
       return res.status(422).json({
         error: scopeReason,
@@ -7512,8 +8516,45 @@ app.post('/api/v1/publishing/:contentItemId/publish', requireAuth, requireRole([
       token
     );
 
+    await auditLoggingService.logPublishingAttempt({
+      organisationId: req.organisationId!,
+      restaurantId: restaurant.id,
+      ownerUid: restaurant.ownerUid || uid,
+      actorUid: uid,
+      actorEmail: req.user!.email || null,
+      channel: providerKey,
+      entityType: 'content_item',
+      entityId: item.id,
+      targetLabel: `${integration.accountIdentity || item.platform || providerKey} v${item.version ?? 1}`,
+      outcome: 'success',
+      outcomeReason: `Confirmed dispatch to ${integration.accountIdentity || providerKey}`,
+      metadata: {
+        version: item.version,
+        destinationAccount: integration.accountIdentity || null,
+        publishedPostUrl: confirmedExternalUrl,
+      },
+      idToken: token,
+    });
+
     res.json({ contentItem: published, idempotentReplay: false });
   } catch (error: any) {
+    if (req.user?.uid) {
+      void auditLoggingService
+        .logPublishingAttempt({
+          organisationId: req.organisationId ?? null,
+          restaurantId: Number(req.body?.restaurantId) || null,
+          ownerUid: req.user.uid,
+          actorUid: req.user.uid,
+          actorEmail: req.user.email || null,
+          channel: 'publishing',
+          entityType: 'content_item',
+          entityId: String(req.params.contentItemId || 'unknown'),
+          outcome: 'failure',
+          outcomeReason: error?.message || 'Publishing execution failed',
+          idToken: req.idToken,
+        })
+        .catch(() => {});
+    }
     res.status(500).json({ error: error.message || 'Publishing execution failed' });
   }
 });
@@ -7626,7 +8667,7 @@ app.post('/api/v1/notifications/:notifId/read', requireAuth, async (req: AuthReq
 });
 
 // Team RBAC Role Management (Owner only — never permits self-escalation or granting 'owner')
-app.post('/api/v1/organisation/members/:memberId/role', requireAuth, requireRole(['owner']), async (req: AuthRequest, res) => {
+app.post('/api/v1/organisation/members/:memberId/role', adminGovernanceRateLimiter, requireAuth, requireRole(['owner']), async (req: AuthRequest, res) => {
   try {
     const memberId = Number(req.params.memberId);
     if (!Number.isInteger(memberId) || memberId <= 0) {
@@ -7674,17 +8715,43 @@ app.post('/api/v1/organisation/members/:memberId/role', requireAuth, requireRole
       patchPayload.assignedOutletIds = rawOutlets;
       if (rawOutlets[0]) patchPayload.outletId = rawOutlets[0];
     }
+    const requestedStatus = typeof req.body?.status === 'string' ? req.body.status.trim().toLowerCase() : '';
+    if (requestedStatus === 'active' || requestedStatus === 'suspended') {
+      patchPayload.status = requestedStatus;
+    }
 
     const updated = await patchDoc(
       `organisations/${orgId}/members/${memberId}`,
       patchPayload,
       token
     );
+
+    const targetUid = String(existingMember.userUid || '');
+    if (targetUid && !targetUid.startsWith('invited_')) {
+      await bumpDistributedAuthWatermark(targetUid);
+      try {
+        if (typeof (adminAuth as any).setCustomUserClaims === 'function') {
+          const userRec = await adminAuth.getUser(targetUid).catch(() => null);
+          const existingClaims = (userRec?.customClaims || {}) as Record<string, any>;
+          await adminAuth.setCustomUserClaims(targetUid, {
+            ...existingClaims,
+            pbos_role: patchPayload.status === 'suspended' ? 'suspended' : role,
+            pbos_org_id: orgId,
+          });
+        }
+        if (patchPayload.status === 'suspended' && typeof (adminAuth as any).revokeRefreshTokens === 'function') {
+          await adminAuth.revokeRefreshTokens(targetUid);
+        }
+      } catch (claimErr: any) {
+        console.warn('[RBAC] Non-fatal custom claim / revocation sync warning:', claimErr?.message || claimErr);
+      }
+    }
+
     await logAudit({
       organisationId: orgId,
       ownerUid: req.user!.uid,
       actorUid: req.user!.uid,
-      action: 'update_member_role',
+      action: patchPayload.status === 'suspended' ? 'suspend_member' : 'update_member_role',
       entityType: 'organisation_member',
       entityId: memberId,
       metadata: patchPayload,
@@ -7697,7 +8764,7 @@ app.post('/api/v1/organisation/members/:memberId/role', requireAuth, requireRole
 });
 
 // Invite / Add Team Member (Owner only — supports all 7 PBOS non-owner roles + outlet assignment)
-app.post('/api/v1/organisation/members', requireAuth, requireRole(['owner']), async (req: AuthRequest, res) => {
+app.post('/api/v1/organisation/members', adminGovernanceRateLimiter, requireAuth, requireRole(['owner']), async (req: AuthRequest, res) => {
   try {
     const token = req.idToken!;
     const ownerUid = req.user!.uid;
@@ -7797,11 +8864,20 @@ app.post('/api/v1/organisation/members', requireAuth, requireRole(['owner']), as
 });
 
 // =============================================================================
-// Meta Business Suite (Facebook Pages, Instagram Business & Graph OAuth2)
-// Default Meta ID: 29188659877407279
+// App 1: Namakkal Market — Facebook, Instagram & Ad Account (29188659877407279)
+// App 2: Paanagam Messaging — WhatsApp Cloud API (2778182889262054)
 // =============================================================================
 
+const dataDeletionRecords = new Map<
+  string,
+  { confirmationCode: string; app: string; userId: string | null; requestedAt: string; status: string }
+>();
+
 function resolveMetaRedirectUri(clientRedirectUri?: unknown): string {
+  const explicit = String(process.env.META_REDIRECT_URI || '').trim();
+  if (explicit) {
+    return explicit;
+  }
   if (typeof clientRedirectUri === 'string' && clientRedirectUri.trim()) {
     try {
       const parsed = new URL(clientRedirectUri.trim());
@@ -7812,12 +8888,50 @@ function resolveMetaRedirectUri(clientRedirectUri?: unknown): string {
         return `${parsed.origin}/auth/meta/callback`;
       }
     } catch {
-      // Fallback to APP_URL below
+      // Fallback to resolved production/APP_URL below
     }
   }
-  const base = (process.env.APP_URL || FALLBACK_DEV_APP_URL).trim().replace(/\/+$/, '');
-  return `${base}/auth/meta/callback`;
+  return resolveProductionUrls(process.env, FALLBACK_DEV_APP_URL).metaRedirectUri;
 }
+
+// Permanent Meta Data Deletion Callback (supports both Namakkal Market & Paanagam Messaging signed_request)
+app.post(
+  ['/api/meta/data-deletion', '/api/meta/data-deletion/', '/api/v1/meta/data-deletion'],
+  express.urlencoded({ extended: false }),
+  (req, res) => {
+    const signedRequest = String(req.body?.signed_request || req.query?.signed_request || '').trim();
+    if (!signedRequest) {
+      return res.status(400).json({ error: 'Malformed signed_request: signed_request is required.' });
+    }
+    const verified = verifyMetaSignedRequest({ signedRequest });
+    if (!verified.valid) {
+      return res.status(401).json({ error: 'Invalid signed_request signature.', detail: verified.reason });
+    }
+    const confirmationCode = `pgdel_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+    const statusRecord = {
+      confirmationCode,
+      app: verified.app || 'meta',
+      userId: verified.payload?.user_id ? String(verified.payload.user_id) : null,
+      requestedAt: new Date().toISOString(),
+      status: 'completed',
+    };
+    dataDeletionRecords.set(confirmationCode, statusRecord);
+    const statusUrl = `${PERMANENT_META_LEGAL_URLS.dataDeletionInstructions}?code=${encodeURIComponent(confirmationCode)}`;
+    return res.json({
+      url: statusUrl,
+      confirmation_code: confirmationCode,
+    });
+  }
+);
+
+app.get(['/api/meta/data-deletion/status', '/api/v1/meta/data-deletion/status'], (req, res) => {
+  const code = String(req.query.code || '').trim();
+  const record = code ? dataDeletionRecords.get(code) : null;
+  if (!record) {
+    return res.status(404).json({ error: 'Data deletion confirmation code not found.' });
+  }
+  return res.json(record);
+});
 
 // 3P OAuth Popup Callback Bridge (handles ?code=... and #access_token=... across desktop popups & mobile tabs)
 app.get(['/auth/meta/callback', '/auth/meta/callback/'], (_req, res) => {
@@ -7883,7 +8997,7 @@ app.get(['/auth/meta/callback', '/auth/meta/callback/'], (_req, res) => {
 </html>`);
 });
 
-// Construct Meta OAuth Provider URL (client opens Facebook's dialog URL directly in popup)
+// Construct Namakkal Market Meta OAuth Provider URL (Facebook Login for Business Config ID 1445505124333564)
 app.get('/api/v1/restaurants/:restaurantId/meta/oauth/url', requireAuth, async (req: AuthRequest, res) => {
   try {
     const restaurantId = Number(req.params.restaurantId);
@@ -7904,7 +9018,9 @@ app.get('/api/v1/restaurants/:restaurantId/meta/oauth/url', requireAuth, async (
 
     const savedMetaId = String(existingRows[0]?.metadata?.metaAppId || existingRows[0]?.metadata?.metaId || '').trim();
     const requestedMetaId = String(req.query.metaId || '').trim();
-    const metaAppId = requestedMetaId || savedMetaId || DEFAULT_META_ID;
+    const metaAppId = requestedMetaId || savedMetaId || resolveNamakkalMetaAppId();
+    const metaConfigId = resolveNamakkalMetaConfigId();
+    const metaBusinessId = resolveNamakkalMetaBusinessId();
     const redirectUri = resolveMetaRedirectUri(req.query.redirectUri);
     const hasAppSecret = Boolean((process.env.META_APP_SECRET || '').trim());
     const requestedFlow = String(req.query.flow || 'auto').trim();
@@ -7917,17 +9033,8 @@ app.get('/api/v1/restaurants/:restaurantId/meta/oauth/url', requireAuth, async (
             ? 'code'
             : 'token';
 
-    const scopes = [
-      'pages_show_list',
-      'pages_read_engagement',
-      'pages_manage_posts',
-      'read_insights',
-      'instagram_basic',
-      'instagram_content_publish',
-      'instagram_manage_insights',
-      'whatsapp_business_management',
-      'whatsapp_business_messaging',
-    ];
+    // Strictly Namakkal Market FB/IG/Ads scopes (WhatsApp scopes belong to Paanagam Messaging App 2778182889262054)
+    const scopes = [...NAMAKKAL_MARKET_META_CONFIG.scopes];
 
     const reauth = String(req.query.reauth || '').trim() === '1' || String(req.query.reauth || '').trim() === 'true';
 
@@ -7938,24 +9045,30 @@ app.get('/api/v1/restaurants/:restaurantId/meta/oauth/url', requireAuth, async (
       response_type: responseType,
       scope: scopes.join(','),
     });
+    if (metaConfigId) {
+      params.set('config_id', metaConfigId);
+    }
     if (reauth) {
       params.set('auth_type', 'rerequest');
     }
 
-    const authUrl = `https://www.facebook.com/v21.0/dialog/oauth?${params.toString()}`;
+    const authUrl = `https://www.facebook.com/${NAMAKKAL_MARKET_META_CONFIG.graphApiVersion}/dialog/oauth?${params.toString()}`;
     res.json({
       url: authUrl,
       metaAppId,
+      metaConfigId,
+      metaBusinessId,
       redirectUri,
       responseType,
       hasAppSecret,
+      legalUrls: PERMANENT_META_LEGAL_URLS,
     });
   } catch (error: any) {
     res.status(500).json({ error: error.message || 'Failed to construct Meta OAuth URL' });
   }
 });
 
-// Configure non-secret Meta ID (default 29188659877407279) & linked Facebook / Instagram identities
+// Configure Namakkal Market Meta App (29188659877407279) & linked Facebook / Instagram identities (never overwrites WhatsApp App)
 app.post(
   '/api/v1/restaurants/:restaurantId/meta/configure',
   requireAuth,
@@ -7968,16 +9081,28 @@ app.post(
       const restaurant = await verifyRestaurantTenant(restaurantId, req.organisationId!, token);
       if (!restaurant) return res.status(404).json({ error: 'Restaurant not found.' });
 
-      const metaId = String(req.body?.metaId || DEFAULT_META_ID).trim();
+      const metaId = String(req.body?.metaId || resolveNamakkalMetaAppId()).trim();
       if (!/^[0-9A-Za-z_-]{5,64}$/.test(metaId)) {
         return res.status(400).json({ error: 'Enter a valid numeric or alphanumeric Meta ID.' });
       }
 
-      const facebookPageName = String(
-        req.body?.facebookPageName || restaurant.name || 'Paanagam (பானகம்)'
+      const facebookPageId = String(
+        req.body?.facebookPageId || process.env.FACEBOOK_PAGE_ID || NAMAKKAL_MARKET_META_CONFIG.facebookPageId
       ).trim();
-      const rawIgHandle = String(req.body?.instagramHandle || '@paanagam.cafe').trim();
+      const facebookPageName = String(
+        req.body?.facebookPageName || NAMAKKAL_MARKET_META_CONFIG.facebookPageName || restaurant.name
+      ).trim();
+      const instagramBusinessId = String(
+        req.body?.instagramBusinessId ||
+          process.env.INSTAGRAM_BUSINESS_ACCOUNT_ID ||
+          NAMAKKAL_MARKET_META_CONFIG.instagramBusinessAccountId
+      ).trim();
+      const rawIgHandle = String(
+        req.body?.instagramHandle || NAMAKKAL_MARKET_META_CONFIG.instagramUsername
+      ).trim();
       const instagramHandle = rawIgHandle.startsWith('@') ? rawIgHandle : `@${rawIgHandle}`;
+      const metaConfigId = resolveNamakkalMetaConfigId();
+      const metaBusinessId = resolveNamakkalMetaBusinessId();
 
       const nowIso = new Date().toISOString();
       const allInts = await queryCollection<Record<string, any>>(
@@ -7999,6 +9124,8 @@ app.post(
           ...prevMeta,
           metaId,
           metaAppId: metaId,
+          metaConfigId,
+          metaBusinessId,
           metaIdConfigured: true,
           storageMode:
             prevMeta.storageMode === 'server_encrypted_aes256_gcm'
@@ -8045,35 +9172,17 @@ app.post(
       const [updatedFb, updatedIg] = await Promise.all([
         upsertMetaChannel(
           'facebook',
-          `${facebookPageName} · Meta ID ${metaId}`,
-          ['pages_show_list', 'pages_read_engagement', 'pages_manage_posts'],
-          { facebookPageName }
+          `${facebookPageName} (Page ${facebookPageId})`,
+          ['pages_show_list', 'pages_read_engagement', 'pages_manage_posts', 'read_insights', 'ads_read'],
+          { facebookPageId, facebookPageName }
         ),
         upsertMetaChannel(
           'instagram',
-          `${instagramHandle} · Meta ID ${metaId}`,
-          ['instagram_basic', 'instagram_content_publish', 'pages_show_list'],
-          { instagramHandle }
+          `${instagramHandle} (IG ${instagramBusinessId})`,
+          ['instagram_basic', 'instagram_content_publish', 'instagram_manage_insights', 'pages_show_list'],
+          { instagramBusinessId, instagramHandle, instagramUsername: instagramHandle }
         ),
       ]);
-
-      const waExisting = allInts.find((i) => i.provider === 'whatsapp');
-      if (waExisting) {
-        const prevWaMeta = (waExisting.metadata || {}) as Record<string, any>;
-        await patchDoc(
-          `restaurants/${restaurantId}/integrations/${waExisting.id}`,
-          {
-            metadata: {
-              ...prevWaMeta,
-              metaId,
-              metaAppId: metaId,
-              metaIdConfigured: true,
-            },
-            updatedAt: nowIso,
-          },
-          token
-        ).catch(() => {});
-      }
 
       await logAudit({
         organisationId: req.organisationId!,
@@ -8083,13 +9192,23 @@ app.post(
         action: 'integration.configured.meta',
         entityType: 'integration',
         entityId: metaId,
-        metadata: { metaId, facebookPageName, instagramHandle },
+        metadata: {
+          metaId,
+          metaConfigId,
+          metaBusinessId,
+          facebookPageId,
+          facebookPageName,
+          instagramBusinessId,
+          instagramHandle,
+        },
         idToken: token,
       });
 
       res.json({
         configured: true,
         metaId,
+        metaConfigId,
+        metaBusinessId,
         facebook: updatedFb,
         instagram: updatedIg,
       });
@@ -8099,7 +9218,7 @@ app.post(
   }
 );
 
-// Exchange Meta OAuth code/token, vault in AES-256-GCM, and discover Pages + Instagram Business account
+// Exchange Namakkal Market Meta OAuth code/token, discover Pages, IG Business & Ad Accounts, and vault in AES-256-GCM
 app.post(
   '/api/v1/restaurants/:restaurantId/meta/oauth/exchange',
   requireAuth,
@@ -8112,10 +9231,15 @@ app.post(
       const restaurant = await verifyRestaurantTenant(restaurantId, req.organisationId!, token);
       if (!restaurant) return res.status(404).json({ error: 'Restaurant not found.' });
 
-      const metaId = String(req.body?.metaId || DEFAULT_META_ID).trim();
+      const metaId = String(req.body?.metaId || resolveNamakkalMetaAppId()).trim();
+      const metaConfigId = resolveNamakkalMetaConfigId();
+      const metaBusinessId = resolveNamakkalMetaBusinessId();
       const redirectUri = resolveMetaRedirectUri(req.body?.redirectUri);
       const code = typeof req.body?.code === 'string' ? req.body.code.trim() : '';
       let accessToken = typeof req.body?.accessToken === 'string' ? req.body.accessToken.trim() : '';
+      if (!code && !accessToken && req.body?.useServerSystemToken === true) {
+        accessToken = String(process.env.META_ACCESS_TOKEN || '').trim();
+      }
       let expiresInSec = Number(req.body?.expiresIn) || 5184000; // 60 days default
 
       if (code && !accessToken) {
@@ -8134,7 +9258,7 @@ app.post(
           code,
         });
         const tokenRes = await fetch(
-          `https://graph.facebook.com/v21.0/oauth/access_token?${tokenParams.toString()}`
+          `https://graph.facebook.com/${NAMAKKAL_MARKET_META_CONFIG.graphApiVersion}/oauth/access_token?${tokenParams.toString()}`
         );
         const tokenJson: any = await tokenRes.json().catch(() => ({}));
         if (!tokenRes.ok || !tokenJson.access_token) {
@@ -8152,8 +9276,6 @@ app.post(
         return res.status(400).json({ error: 'Meta OAuth authorization code or access token is required.' });
       }
 
-      // Upgrade short-lived user token to a 60-day long-lived user token so /me/accounts issues
-      // persistent Page Access Tokens that stay valid even if the user logs out of Facebook.
       const exchangeSecret = (process.env.META_APP_SECRET || '').trim();
       if (exchangeSecret && metaId) {
         try {
@@ -8164,7 +9286,7 @@ app.post(
             fb_exchange_token: accessToken,
           });
           const llRes = await fetch(
-            `https://graph.facebook.com/v21.0/oauth/access_token?${longLivedParams.toString()}`
+            `https://graph.facebook.com/${NAMAKKAL_MARKET_META_CONFIG.graphApiVersion}/oauth/access_token?${longLivedParams.toString()}`
           );
           const llJson: any = await llRes.json().catch(() => ({}));
           if (llRes.ok && typeof llJson?.access_token === 'string' && llJson.access_token.trim()) {
@@ -8174,18 +9296,17 @@ app.post(
             }
           }
         } catch {
-          // Non-fatal: continue with the valid short-lived/direct token if long-lived exchange is unavailable
+          // Continue with valid direct/short-lived token if exchange unavailable
         }
       }
 
       const meRes = await fetch(
-        `https://graph.facebook.com/v21.0/me?fields=id,name,instagram_business_account{id,username}&access_token=${encodeURIComponent(accessToken)}`
+        `https://graph.facebook.com/${NAMAKKAL_MARKET_META_CONFIG.graphApiVersion}/me?fields=id,name,instagram_business_account{id,username}&access_token=${encodeURIComponent(accessToken)}`
       );
       const meJson: any = await meRes.json().catch(() => ({}));
       if (!meRes.ok || meJson?.error) {
-        // Retry minimal /me?fields=id,name for tokens without instagram_business_account field on User node
         const basicMeRes = await fetch(
-          `https://graph.facebook.com/v21.0/me?fields=id,name&access_token=${encodeURIComponent(accessToken)}`
+          `https://graph.facebook.com/${NAMAKKAL_MARKET_META_CONFIG.graphApiVersion}/me?fields=id,name&access_token=${encodeURIComponent(accessToken)}`
         );
         const basicMeJson: any = await basicMeRes.json().catch(() => ({}));
         if (!basicMeRes.ok || basicMeJson?.error) {
@@ -8201,12 +9322,26 @@ app.post(
         delete meJson.error;
       }
 
-      const pagesRes = await fetch(
-        `https://graph.facebook.com/v21.0/me/accounts?fields=id,name,access_token,instagram_business_account{id,username}&access_token=${encodeURIComponent(accessToken)}`
-      );
+      const [pagesRes, adAccountDiscovery] = await Promise.all([
+        fetch(
+          `https://graph.facebook.com/${NAMAKKAL_MARKET_META_CONFIG.graphApiVersion}/me/accounts?fields=id,name,access_token,instagram_business_account{id,username}&access_token=${encodeURIComponent(accessToken)}`
+        ),
+        discoverMetaAdAccounts({
+          accessToken,
+          businessId: metaBusinessId,
+          graphVersion: NAMAKKAL_MARKET_META_CONFIG.graphApiVersion,
+        }),
+      ]);
       const pagesJson: any = await pagesRes.json().catch(() => ({}));
       const pages: Array<any> = Array.isArray(pagesJson?.data) ? pagesJson.data : [];
-      let primaryPage = pages.find((p) => String(p.id) === metaId) || pages[0] || null;
+      const configuredPageId = String(
+        process.env.FACEBOOK_PAGE_ID || NAMAKKAL_MARKET_META_CONFIG.facebookPageId
+      ).trim();
+      let primaryPage =
+        pages.find((p) => String(p.id) === configuredPageId) ||
+        pages.find((p) => String(p.id) === metaId) ||
+        pages[0] ||
+        null;
       if (!primaryPage && meJson?.id && (meJson?.instagram_business_account || !pagesRes.ok)) {
         primaryPage = {
           id: meJson.id,
@@ -8219,17 +9354,25 @@ app.post(
 
       const nowIso = new Date().toISOString();
       const expiresAtIso = new Date(Date.now() + Math.max(300, expiresInSec) * 1000).toISOString();
-      const scopeStr =
-        'pages_show_list,pages_read_engagement,pages_manage_posts,instagram_basic,instagram_content_publish';
+      const scopeStr = NAMAKKAL_MARKET_META_CONFIG.scopes.join(',');
 
       const encrypted = encryptCredential({
         accessToken,
         pageAccessToken: primaryPage?.access_token ? String(primaryPage.access_token) : null,
         metaId,
+        metaConfigId,
+        metaBusinessId,
         metaUserId: String(meJson.id || ''),
         metaUserName: String(meJson.name || ''),
-        pageId: primaryPage?.id ? String(primaryPage.id) : null,
-        instagramBusinessId: igAccount?.id ? String(igAccount.id) : null,
+        pageId: primaryPage?.id ? String(primaryPage.id) : configuredPageId,
+        instagramBusinessId: igAccount?.id
+          ? String(igAccount.id)
+          : String(
+              process.env.INSTAGRAM_BUSINESS_ACCOUNT_ID ||
+                NAMAKKAL_MARKET_META_CONFIG.instagramBusinessAccountId
+            ),
+        adAccountId: adAccountDiscovery.primaryAdAccount?.id || null,
+        adAccountName: adAccountDiscovery.primaryAdAccount?.name || null,
       });
 
       await setDoc(
@@ -8258,12 +9401,20 @@ app.post(
       const fbExisting = allInts.find((i) => i.provider === 'facebook');
       const igExisting = allInts.find((i) => i.provider === 'instagram');
 
-      const fbLabel = primaryPage?.name
-        ? `${primaryPage.name} (Page ${primaryPage.id})`
-        : `${meJson.name || restaurant.name} · Meta ID ${metaId}`;
-      const igLabel = igAccount?.username
-        ? `@${igAccount.username} (IG ${igAccount.id})`
-        : `${igExisting?.metadata?.instagramHandle || '@paanagam.cafe'} · Meta ID ${metaId}`;
+      const resolvedPageId = primaryPage?.id ? String(primaryPage.id) : configuredPageId;
+      const resolvedPageName = primaryPage?.name || NAMAKKAL_MARKET_META_CONFIG.facebookPageName;
+      const resolvedIgId = igAccount?.id
+        ? String(igAccount.id)
+        : String(
+            process.env.INSTAGRAM_BUSINESS_ACCOUNT_ID ||
+              NAMAKKAL_MARKET_META_CONFIG.instagramBusinessAccountId
+          );
+      const resolvedIgUsername = igAccount?.username
+        ? `@${igAccount.username}`
+        : NAMAKKAL_MARKET_META_CONFIG.instagramUsername;
+
+      const fbLabel = `${resolvedPageName} (Page ${resolvedPageId})`;
+      const igLabel = `${resolvedIgUsername} (IG ${resolvedIgId})`;
 
       if (fbExisting) {
         await patchDoc(
@@ -8271,16 +9422,25 @@ app.post(
           {
             accountIdentity: fbLabel.slice(0, 240),
             status: 'connected',
-            permissions: ['pages_show_list', 'pages_read_engagement', 'pages_manage_posts'],
+            permissions: [...NAMAKKAL_MARKET_META_CONFIG.scopes],
             lastSyncAt: nowIso,
             tokenExpiresAt: expiresAtIso,
             metadata: {
               ...(fbExisting.metadata || {}),
               metaId,
               metaAppId: metaId,
+              metaConfigId,
+              metaBusinessId,
               metaIdConfigured: true,
-              facebookPageId: primaryPage?.id ? String(primaryPage.id) : null,
-              facebookPageName: primaryPage?.name || restaurant.name,
+              facebookPageId: resolvedPageId,
+              facebookPageName: resolvedPageName,
+              adAccountId: adAccountDiscovery.primaryAdAccount?.id || null,
+              adAccountName: adAccountDiscovery.primaryAdAccount?.name || null,
+              discoveredAdAccounts: adAccountDiscovery.adAccounts.map((a) => ({
+                id: a.id,
+                name: a.name,
+                currency: a.currency,
+              })),
               storageMode: 'server_encrypted_aes256_gcm',
               lastOAuthExchangeAt: nowIso,
             },
@@ -8296,66 +9456,20 @@ app.post(
           {
             accountIdentity: igLabel.slice(0, 240),
             status: 'connected',
-            permissions: ['instagram_basic', 'instagram_content_publish', 'pages_show_list'],
+            permissions: ['instagram_basic', 'instagram_content_publish', 'instagram_manage_insights', 'pages_show_list'],
             lastSyncAt: nowIso,
             tokenExpiresAt: expiresAtIso,
             metadata: {
               ...(igExisting.metadata || {}),
               metaId,
               metaAppId: metaId,
+              metaConfigId,
+              metaBusinessId,
               metaIdConfigured: true,
-              instagramBusinessId: igAccount?.id ? String(igAccount.id) : null,
-              instagramHandle: igAccount?.username
-                ? `@${igAccount.username}`
-                : igExisting.metadata?.instagramHandle || '@paanagam.cafe',
+              instagramBusinessId: resolvedIgId,
+              instagramHandle: resolvedIgUsername,
+              instagramUsername: resolvedIgUsername,
               storageMode: 'server_encrypted_aes256_gcm',
-              lastOAuthExchangeAt: nowIso,
-            },
-            updatedAt: nowIso,
-          },
-          token
-        );
-      }
-
-      const businessesRes = await fetch(
-        `https://graph.facebook.com/v21.0/me/businesses?fields=id,name,owned_whatsapp_business_accounts{id,name,phone_numbers{id,display_phone_number,verified_name,quality_rating}}&access_token=${encodeURIComponent(accessToken)}`
-      ).catch(() => null);
-      const businessesJson: any = businessesRes ? await businessesRes.json().catch(() => ({})) : {};
-      const businessesList: Array<any> = Array.isArray(businessesJson?.data) ? businessesJson.data : [];
-      const firstWaba =
-        businessesList.flatMap((b) => b?.owned_whatsapp_business_accounts?.data || [])[0] || null;
-      const firstWaPhone = firstWaba?.phone_numbers?.data?.[0] || null;
-
-      const waExisting = allInts.find((i) => i.provider === 'whatsapp');
-      if (waExisting && (firstWaba || firstWaPhone)) {
-        const waLabel = firstWaPhone?.display_phone_number
-          ? `${firstWaPhone.display_phone_number} (${firstWaPhone.verified_name || restaurant.name})`
-          : waExisting.accountIdentity || '+91 78717 97171';
-        await patchDoc(
-          `restaurants/${restaurantId}/integrations/${waExisting.id}`,
-          {
-            accountIdentity: waLabel.slice(0, 240),
-            status: 'connected',
-            permissions: ['whatsapp_business_messaging', 'whatsapp_business_management'],
-            lastSyncAt: nowIso,
-            tokenExpiresAt: expiresAtIso,
-            metadata: {
-              ...(waExisting.metadata || {}),
-              metaId,
-              metaAppId: metaId,
-              metaIdConfigured: true,
-              wabaId: firstWaba?.id ? String(firstWaba.id) : waExisting.metadata?.wabaId || null,
-              phoneNumberId: firstWaPhone?.id
-                ? String(firstWaPhone.id)
-                : waExisting.metadata?.phoneNumberId || null,
-              displayPhoneNumber:
-                firstWaPhone?.display_phone_number || waExisting.metadata?.displayPhoneNumber || null,
-              verifiedBusinessName:
-                firstWaPhone?.verified_name || waExisting.metadata?.verifiedBusinessName || null,
-              qualityRating:
-                firstWaPhone?.quality_rating || waExisting.metadata?.qualityRating || null,
-              storageMode: 'server_encrypted_aes256_gcm',
-              hasVaultToken: true,
               lastOAuthExchangeAt: nowIso,
             },
             updatedAt: nowIso,
@@ -8374,12 +9488,13 @@ app.post(
         entityId: metaId,
         metadata: {
           metaId,
+          metaConfigId,
           metaUserName: meJson.name || null,
           discoveredPages: pages.length,
-          facebookPageId: primaryPage?.id || null,
-          instagramBusinessId: igAccount?.id || null,
-          wabaId: firstWaba?.id || null,
-          whatsappPhoneNumberId: firstWaPhone?.id || null,
+          facebookPageId: resolvedPageId,
+          instagramBusinessId: resolvedIgId,
+          adAccountId: adAccountDiscovery.primaryAdAccount?.id || null,
+          discoveredAdAccountsCount: adAccountDiscovery.adAccounts.length,
         },
         idToken: token,
       });
@@ -8387,12 +9502,15 @@ app.post(
       res.json({
         connected: true,
         metaId,
+        metaConfigId,
+        metaBusinessId,
         metaUser: { id: meJson.id, name: meJson.name },
         discoveredPagesCount: pages.length,
         facebookIdentity: fbLabel,
         instagramIdentity: igLabel,
-        wabaId: firstWaba?.id || null,
-        whatsappPhoneNumberId: firstWaPhone?.id || null,
+        adAccountId: adAccountDiscovery.primaryAdAccount?.id || null,
+        adAccountName: adAccountDiscovery.primaryAdAccount?.name || null,
+        adAccounts: adAccountDiscovery.adAccounts,
       });
     } catch (error: any) {
       res.status(500).json({ error: error.message || 'Meta OAuth token exchange failed' });
@@ -8400,7 +9518,7 @@ app.post(
   }
 );
 
-// Meta Business Suite & Graph API Live Diagnostics
+// Namakkal Market Meta Business Suite & Graph API Live Diagnostics (strictly separated from WhatsApp App)
 app.get('/api/v1/restaurants/:restaurantId/meta/diagnostics', requireAuth, async (req: AuthRequest, res) => {
   try {
     const restaurantId = Number(req.params.restaurantId);
@@ -8423,16 +9541,24 @@ app.get('/api/v1/restaurants/:restaurantId/meta/diagnostics', requireAuth, async
     const igInt = allInts.find((i) => i.provider === 'instagram');
     const waInt = allInts.find((i) => i.provider === 'whatsapp');
     const configuredMetaId = String(
-      fbInt?.metadata?.metaId || igInt?.metadata?.metaId || DEFAULT_META_ID
+      fbInt?.metadata?.metaId || igInt?.metadata?.metaId || resolveNamakkalMetaAppId()
     );
+    const metaConfigId = resolveNamakkalMetaConfigId();
+    const metaBusinessId = resolveNamakkalMetaBusinessId();
     const redirectUri = resolveMetaRedirectUri(req.query.redirectUri);
     const hasAppSecret = Boolean((process.env.META_APP_SECRET || '').trim());
 
     let decryptedToken: string | null = null;
+    let vaultAdAccountId: string | null = fbInt?.metadata?.adAccountId ? String(fbInt.metadata.adAccountId) : null;
+    let vaultAdAccountName: string | null = fbInt?.metadata?.adAccountName ? String(fbInt.metadata.adAccountName) : null;
     let vaultIntegrity: 'verified' | 'missing' | 'corrupted' = 'missing';
     if (credDoc) {
       try {
-        const dec = decryptCredential<{ accessToken?: string }>(
+        const dec = decryptCredential<{
+          accessToken?: string;
+          adAccountId?: string | null;
+          adAccountName?: string | null;
+        }>(
           credDoc.encryptedPayload,
           credDoc.iv,
           credDoc.authTag
@@ -8440,13 +9566,27 @@ app.get('/api/v1/restaurants/:restaurantId/meta/diagnostics', requireAuth, async
         if (dec.accessToken) {
           decryptedToken = dec.accessToken;
           vaultIntegrity = 'verified';
+          if (dec.adAccountId) vaultAdAccountId = String(dec.adAccountId);
+          if (dec.adAccountName) vaultAdAccountName = String(dec.adAccountName);
         } else {
           vaultIntegrity = 'corrupted';
         }
       } catch {
         vaultIntegrity = 'corrupted';
       }
+    } else if ((process.env.META_ACCESS_TOKEN || '').trim()) {
+      decryptedToken = process.env.META_ACCESS_TOKEN!.trim();
+      vaultIntegrity = 'verified';
     }
+
+    const facebookPageId = String(
+      fbInt?.metadata?.facebookPageId || process.env.FACEBOOK_PAGE_ID || NAMAKKAL_MARKET_META_CONFIG.facebookPageId
+    );
+    const instagramBusinessId = String(
+      igInt?.metadata?.instagramBusinessId ||
+        process.env.INSTAGRAM_BUSINESS_ACCOUNT_ID ||
+        NAMAKKAL_MARKET_META_CONFIG.instagramBusinessAccountId
+    );
 
     const liveProbes: Array<{
       id: string;
@@ -8458,18 +9598,51 @@ app.get('/api/v1/restaurants/:restaurantId/meta/diagnostics', requireAuth, async
     }> = [
       {
         id: 'meta_id_config',
-        label: 'Meta ID Configuration',
-        endpoint: `META_APP_ID (${configuredMetaId})`,
+        label: 'Namakkal Market Meta App Configuration',
+        endpoint: `META_APP_ID (${configuredMetaId}) · Config ID ${metaConfigId}`,
         status: configuredMetaId ? 'pass' : 'fail',
         httpStatus: 200,
-        detail: `Configured Meta ID ${configuredMetaId} linked to Facebook (${fbInt?.status || 'disconnected'}), Instagram (${igInt?.status || 'disconnected'}) & WhatsApp (${waInt?.status || 'disconnected'}).`,
+        detail: `App ${configuredMetaId} (Business ${metaBusinessId}) linked to Facebook Page ${facebookPageId} & Instagram ${instagramBusinessId}. Isolated from Paanagam Messaging WhatsApp App (${resolveWhatsappMetaAppId()}).`,
       },
     ];
 
+    let adAccountResult: Awaited<ReturnType<typeof discoverMetaAdAccounts>> = {
+      adAccounts: vaultAdAccountId
+        ? [
+            {
+              id: vaultAdAccountId,
+              accountId: vaultAdAccountId.replace(/^act_/i, ''),
+              name: vaultAdAccountName || `Ad Account ${vaultAdAccountId}`,
+              accountStatus: null,
+              currency: null,
+              source: 'me_adaccounts',
+            },
+          ]
+        : [],
+      primaryAdAccount: vaultAdAccountId
+        ? {
+            id: vaultAdAccountId,
+            accountId: vaultAdAccountId.replace(/^act_/i, ''),
+            name: vaultAdAccountName || `Ad Account ${vaultAdAccountId}`,
+            accountStatus: null,
+            currency: null,
+            source: 'me_adaccounts',
+          }
+        : null,
+      error: null,
+    };
+
     if (decryptedToken) {
-      const graphMeRes = await fetch(
-        `https://graph.facebook.com/v21.0/me?fields=id,name&access_token=${encodeURIComponent(decryptedToken)}`
-      );
+      const [graphMeRes, discoveredAds] = await Promise.all([
+        fetch(
+          `https://graph.facebook.com/${NAMAKKAL_MARKET_META_CONFIG.graphApiVersion}/me?fields=id,name&access_token=${encodeURIComponent(decryptedToken)}`
+        ),
+        discoverMetaAdAccounts({
+          accessToken: decryptedToken,
+          businessId: metaBusinessId,
+          graphVersion: NAMAKKAL_MARKET_META_CONFIG.graphApiVersion,
+        }),
+      ]);
       const graphMeJson: any = await graphMeRes.json().catch(() => ({}));
       const isSessionInvalid =
         !graphMeRes.ok &&
@@ -8479,43 +9652,72 @@ app.get('/api/v1/restaurants/:restaurantId/meta/diagnostics', requireAuth, async
           ));
       liveProbes.push({
         id: 'graph_me',
-        label: 'Meta Graph v21.0 Identity Probe',
-        endpoint: 'https://graph.facebook.com/v21.0/me',
+        label: `Meta Graph ${NAMAKKAL_MARKET_META_CONFIG.graphApiVersion} Identity Probe`,
+        endpoint: `https://graph.facebook.com/${NAMAKKAL_MARKET_META_CONFIG.graphApiVersion}/me`,
         status: graphMeRes.ok ? 'pass' : isSessionInvalid ? 'warning' : 'fail',
         httpStatus: graphMeRes.status,
         detail: graphMeRes.ok
-          ? `Verified Graph user ${graphMeJson.name || graphMeJson.id}`
+          ? `Verified Graph user/system user ${graphMeJson.name || graphMeJson.id}`
           : isSessionInvalid
-            ? 'Meta OAuth session expired because the Facebook user logged out. Click "Re-authenticate OAuth" above to issue a fresh long-lived token.'
+            ? 'Meta OAuth session expired. Click "Re-authenticate OAuth" or refresh META_ACCESS_TOKEN.'
             : graphMeJson?.error?.message || `HTTP ${graphMeRes.status}`,
+      });
+
+      if (discoveredAds.adAccounts.length > 0) {
+        adAccountResult = discoveredAds;
+      }
+      liveProbes.push({
+        id: 'meta_ad_account',
+        label: 'Authorized Ad Account Auto-Discovery',
+        endpoint: `https://graph.facebook.com/${NAMAKKAL_MARKET_META_CONFIG.graphApiVersion}/me/adaccounts`,
+        status: adAccountResult.primaryAdAccount ? 'pass' : 'warning',
+        httpStatus: graphMeRes.ok ? 200 : graphMeRes.status,
+        detail: adAccountResult.primaryAdAccount
+          ? `Discovered ${adAccountResult.adAccounts.length} authorized Ad Account(s); primary: ${adAccountResult.primaryAdAccount.id} (${adAccountResult.primaryAdAccount.name}).`
+          : adAccountResult.error || 'No authorized Ad Accounts returned for current token.',
       });
     } else {
       liveProbes.push({
         id: 'graph_me',
-        label: 'Meta Graph v21.0 OAuth Token Vault',
+        label: `Meta Graph ${NAMAKKAL_MARKET_META_CONFIG.graphApiVersion} OAuth Token Vault`,
         endpoint: `restaurants/${restaurantId}/credentials/meta`,
         status: 'warning',
         httpStatus: null,
         detail:
-          'Meta ID is configured; click "Authorize with Meta OAuth2" to issue an encrypted Graph API token for live publishing.',
+          'Configure META_ACCESS_TOKEN on the server or authorize via Meta Business Login (Config ID 1445505124333564) to activate live publishing & Ad Account discovery.',
       });
     }
 
     res.json({
       checkedAt: new Date().toISOString(),
       configuredMetaId,
+      metaConfigId,
+      metaBusinessId,
+      facebookPageId,
+      instagramBusinessId,
+      adAccountId: adAccountResult.primaryAdAccount?.id || null,
+      adAccountName: adAccountResult.primaryAdAccount?.name || null,
+      adAccounts: adAccountResult.adAccounts,
+      permissions: Array.isArray(fbInt?.permissions) && fbInt.permissions.length > 0
+        ? fbInt.permissions
+        : [...NAMAKKAL_MARKET_META_CONFIG.scopes],
       hasAppSecret,
+      hasServerSystemToken: Boolean((process.env.META_ACCESS_TOKEN || '').trim()),
       redirectUri,
       facebookStatus: fbInt?.status || 'disconnected',
-      facebookIdentity: fbInt?.accountIdentity || 'Not connected',
+      facebookIdentity: fbInt?.accountIdentity || `${NAMAKKAL_MARKET_META_CONFIG.facebookPageName} (Page ${facebookPageId})`,
       instagramStatus: igInt?.status || 'disconnected',
-      instagramIdentity: igInt?.accountIdentity || 'Not connected',
+      instagramIdentity: igInt?.accountIdentity || `${NAMAKKAL_MARKET_META_CONFIG.instagramUsername} (IG ${instagramBusinessId})`,
       whatsappStatus: waInt?.status || 'disconnected',
-      whatsappIdentity: waInt?.accountIdentity || 'Not connected',
+      whatsappIdentity: waInt?.accountIdentity || `${PAANAGAM_WHATSAPP_CONFIG.displayNumber} · App ${resolveWhatsappMetaAppId()}`,
+      legalUrls: PERMANENT_META_LEGAL_URLS,
       vault: {
-        present: Boolean(credDoc),
+        present: Boolean(credDoc || (process.env.META_ACCESS_TOKEN || '').trim()),
         integrity: vaultIntegrity,
-        storageMode: String(fbInt?.metadata?.storageMode || 'preset_meta_id_pending_oauth'),
+        storageMode: String(
+          fbInt?.metadata?.storageMode ||
+            ((process.env.META_ACCESS_TOKEN || '').trim() ? 'server_env_system_user_token' : 'preset_meta_id_pending_oauth')
+        ),
         expiresAt: credDoc?.expiresAt || null,
         updatedAt: credDoc?.updatedAt || null,
       },
@@ -8526,7 +9728,7 @@ app.get('/api/v1/restaurants/:restaurantId/meta/diagnostics', requireAuth, async
   }
 });
 
-// List authorized Facebook Pages & linked Instagram Business accounts from vaulted Meta OAuth token
+// List authorized Facebook Pages & linked Instagram Business accounts from vaulted Meta OAuth token or META_ACCESS_TOKEN
 app.get('/api/v1/restaurants/:restaurantId/meta/pages', requireAuth, async (req: AuthRequest, res) => {
   try {
     const restaurantId = Number(req.params.restaurantId);
@@ -8547,94 +9749,82 @@ app.get('/api/v1/restaurants/:restaurantId/meta/pages', requireAuth, async (req:
 
     const fbInt = allInts.find((i) => i.provider === 'facebook');
     const igInt = allInts.find((i) => i.provider === 'instagram');
-    const linkedFacebookPageId = fbInt?.metadata?.facebookPageId ? String(fbInt.metadata.facebookPageId) : null;
-    const linkedInstagramBusinessId = igInt?.metadata?.instagramBusinessId
-      ? String(igInt.metadata.instagramBusinessId)
-      : null;
-
-    if (!credDoc) {
-      return res.json({
-        hasVaultToken: false,
-        pages: [],
-        linkedFacebookPageId,
-        linkedInstagramBusinessId,
-        notice: 'Authorize with Meta OAuth2 to discover and link Facebook Pages and Instagram Business accounts.',
-      });
-    }
-
-    let decrypted: { accessToken?: string } = {};
-    try {
-      decrypted = decryptCredential<{ accessToken?: string }>(
-        credDoc.encryptedPayload,
-        credDoc.iv,
-        credDoc.authTag
-      );
-    } catch {
-      return res.json({
-        hasVaultToken: false,
-        pages: [],
-        linkedFacebookPageId,
-        linkedInstagramBusinessId,
-        notice: 'Stored Meta OAuth credentials could not be decrypted. Please re-authenticate via Meta OAuth.',
-      });
-    }
-
-    if (!decrypted.accessToken) {
-      return res.json({
-        hasVaultToken: false,
-        pages: [],
-        linkedFacebookPageId,
-        linkedInstagramBusinessId,
-        notice: 'No active Meta access token found in vault. Re-authenticate via Meta OAuth.',
-      });
-    }
-
-    const pagesRes = await fetch(
-      `https://graph.facebook.com/v21.0/me/accounts?fields=id,name,category,instagram_business_account{id,username,name}&access_token=${encodeURIComponent(decrypted.accessToken)}`
+    const linkedFacebookPageId = String(
+      fbInt?.metadata?.facebookPageId || process.env.FACEBOOK_PAGE_ID || NAMAKKAL_MARKET_META_CONFIG.facebookPageId
     );
-    const pagesJson: any = await pagesRes.json().catch(() => ({}));
-    if (!pagesRes.ok || pagesJson?.error) {
-      const errCode = Number(pagesJson?.error?.code);
-      const rawMsg = String(pagesJson?.error?.message || '');
-      const isSessionExpired =
-        errCode === 190 ||
-        /error validating access token|session is invalid|user logged out|session has expired/i.test(rawMsg);
-      return res.status(isSessionExpired ? 401 : pagesRes.status === 401 ? 401 : 400).json({
-        code: isSessionExpired ? 'META_SESSION_EXPIRED' : 'META_PAGES_ERROR',
-        sessionExpired: isSessionExpired,
-        error: isSessionExpired
-          ? 'Your Meta OAuth session expired because the Facebook user logged out. Click Re-authenticate OAuth to sign in again and issue a persistent Page token.'
-          : rawMsg ||
-            'Meta Graph API could not list Facebook Pages. Your OAuth session may have expired — re-authenticate via Meta OAuth.',
+    const linkedInstagramBusinessId = String(
+      igInt?.metadata?.instagramBusinessId ||
+        process.env.INSTAGRAM_BUSINESS_ACCOUNT_ID ||
+        NAMAKKAL_MARKET_META_CONFIG.instagramBusinessAccountId
+    );
+
+    let effectiveMetaToken = (process.env.META_ACCESS_TOKEN || '').trim();
+    let vaultedPageAccessToken: string | null = null;
+    if (credDoc) {
+      try {
+        const decrypted = decryptCredential<{
+          accessToken?: string;
+          pageAccessToken?: string | null;
+        }>(
+          credDoc.encryptedPayload,
+          credDoc.iv,
+          credDoc.authTag
+        );
+        if (decrypted.accessToken) effectiveMetaToken = decrypted.accessToken.trim();
+        if (decrypted.pageAccessToken) vaultedPageAccessToken = decrypted.pageAccessToken.trim();
+      } catch {
+        if (!effectiveMetaToken) {
+          return res.json({
+            hasVaultToken: false,
+            pages: [],
+            linkedFacebookPageId,
+            linkedInstagramBusinessId,
+            notice: 'Stored Meta OAuth credentials could not be decrypted. Please re-authenticate via Meta OAuth.',
+          });
+        }
+      }
+    }
+
+    const pagesResult = await fetchAuthorizedMetaPages({
+      accessToken: effectiveMetaToken || null,
+      pageAccessToken: vaultedPageAccessToken,
+      linkedPageId: linkedFacebookPageId,
+      graphVersion: NAMAKKAL_MARKET_META_CONFIG.graphApiVersion,
+      includePageAccessToken: false,
+    });
+
+    if (pagesResult.tokenType === 'none') {
+      return res.json({
+        hasVaultToken: false,
+        pages: [],
+        linkedFacebookPageId,
+        linkedInstagramBusinessId,
+        notice: pagesResult.notice,
       });
     }
 
-    const pages = (Array.isArray(pagesJson?.data) ? pagesJson.data : []).map((page: any) => ({
-      id: String(page.id),
-      name: String(page.name || 'Unnamed Page'),
-      category: typeof page.category === 'string' ? page.category : null,
-      instagramBusinessAccount: page.instagram_business_account?.id
-        ? {
-            id: String(page.instagram_business_account.id),
-            username: page.instagram_business_account.username
-              ? String(page.instagram_business_account.username)
-              : null,
-            name: page.instagram_business_account.name
-              ? String(page.instagram_business_account.name)
-              : null,
-          }
-        : null,
+    if (!pagesResult.ok) {
+      return res.status(pagesResult.httpStatus).json({
+        code: pagesResult.code,
+        sessionExpired: pagesResult.sessionExpired,
+        error: pagesResult.error || 'Meta Graph API could not list Facebook Pages.',
+      });
+    }
+
+    const pages = pagesResult.pages.map((p) => ({
+      id: p.id,
+      name: p.name,
+      category: p.category,
+      instagramBusinessAccount: p.instagramBusinessAccount,
     }));
 
     res.json({
       hasVaultToken: true,
+      tokenType: pagesResult.tokenType,
       pages,
       linkedFacebookPageId,
       linkedInstagramBusinessId,
-      notice:
-        pages.length === 0
-          ? 'No Facebook Pages were returned for this Meta account. Re-authenticate with Meta OAuth and grant Page permissions.'
-          : null,
+      notice: pagesResult.notice,
     });
   } catch (error: any) {
     res.status(500).json({ error: error.message || 'Failed to fetch Meta Pages.' });
@@ -8663,55 +9853,55 @@ app.post(
         `restaurants/${restaurantId}/credentials/meta`,
         token
       );
-      if (!credDoc) {
+
+      let decrypted: Record<string, any> = {};
+      if (credDoc) {
+        try {
+          decrypted = decryptCredential<Record<string, any>>(
+            credDoc.encryptedPayload,
+            credDoc.iv,
+            credDoc.authTag
+          );
+        } catch {
+          decrypted = {};
+        }
+      }
+
+      const accessToken = String(decrypted.accessToken || process.env.META_ACCESS_TOKEN || '').trim();
+      const vaultedPageToken = String(decrypted.pageAccessToken || '').trim() || null;
+      if (!accessToken && !vaultedPageToken) {
+        return res.status(400).json({ error: 'Meta user/system access token missing. Please re-authenticate or set META_ACCESS_TOKEN.' });
+      }
+
+      const pagesResult = await fetchAuthorizedMetaPages({
+        accessToken: accessToken || null,
+        pageAccessToken: vaultedPageToken,
+        linkedPageId: requestedPageId,
+        graphVersion: NAMAKKAL_MARKET_META_CONFIG.graphApiVersion,
+        includePageAccessToken: true,
+      });
+
+      if (!pagesResult.ok) {
         return res.status(400).json({
-          error: 'No Meta OAuth session found. Authorize with Meta OAuth first before linking a Page.',
+          error: pagesResult.error || 'Meta Graph API rejected page listing. Re-authenticate via Meta OAuth.',
         });
       }
 
-      let decrypted: Record<string, any>;
-      try {
-        decrypted = decryptCredential<Record<string, any>>(
-          credDoc.encryptedPayload,
-          credDoc.iv,
-          credDoc.authTag
-        );
-      } catch {
-        return res.status(400).json({
-          error: 'Stored Meta OAuth credentials could not be read. Please re-authenticate via Meta OAuth.',
-        });
-      }
-
-      const accessToken = String(decrypted.accessToken || '').trim();
-      if (!accessToken) {
-        return res.status(400).json({ error: 'Meta user access token missing. Please re-authenticate.' });
-      }
-
-      const pagesRes = await fetch(
-        `https://graph.facebook.com/v21.0/me/accounts?fields=id,name,access_token,instagram_business_account{id,username,name}&access_token=${encodeURIComponent(accessToken)}`
-      );
-      const pagesJson: any = await pagesRes.json().catch(() => ({}));
-      if (!pagesRes.ok || pagesJson?.error) {
-        return res.status(400).json({
-          error: pagesJson?.error?.message || 'Meta Graph API rejected page listing. Re-authenticate via Meta OAuth.',
-        });
-      }
-
-      const pages: Array<any> = Array.isArray(pagesJson?.data) ? pagesJson.data : [];
-      const selectedPage = pages.find((p) => String(p.id) === requestedPageId);
+      const selectedPage = pagesResult.pages.find((p) => String(p.id) === requestedPageId);
       if (!selectedPage) {
         return res.status(404).json({
           error: 'Selected Facebook Page was not found in your authorized Meta Pages list. Re-authenticate to grant access.',
         });
       }
 
-      const igAccount = selectedPage.instagram_business_account || null;
+      const igAccount = selectedPage.instagramBusinessAccount || null;
       const nowIso = new Date().toISOString();
-      const metaId = String(decrypted.metaId || DEFAULT_META_ID);
+      const metaId = String(decrypted.metaId || resolveNamakkalMetaAppId());
 
       const updatedEncrypted = encryptCredential({
         ...decrypted,
-        pageAccessToken: selectedPage.access_token ? String(selectedPage.access_token) : decrypted.pageAccessToken || null,
+        accessToken: accessToken || vaultedPageToken,
+        pageAccessToken: selectedPage.accessToken ? String(selectedPage.accessToken) : decrypted.pageAccessToken || null,
         pageId: String(selectedPage.id),
         instagramBusinessId: igAccount?.id ? String(igAccount.id) : null,
       });
@@ -8719,7 +9909,7 @@ app.post(
       await setDoc(
         `restaurants/${restaurantId}/credentials/meta`,
         {
-          ...credDoc,
+          ...(credDoc || { restaurantId, ownerUid: uid, provider: 'meta', tokenScope: NAMAKKAL_MARKET_META_CONFIG.scopes.join(',') }),
           encryptedPayload: updatedEncrypted.encryptedPayload,
           iv: updatedEncrypted.iv,
           authTag: updatedEncrypted.authTag,
@@ -8750,9 +9940,9 @@ app.post(
           {
             accountIdentity: fbLabel.slice(0, 240),
             status: 'connected',
-            permissions: ['pages_show_list', 'pages_read_engagement', 'pages_manage_posts'],
+            permissions: ['pages_show_list', 'pages_read_engagement', 'pages_manage_posts', 'read_insights'],
             lastSyncAt: nowIso,
-            tokenExpiresAt: credDoc.expiresAt || null,
+            tokenExpiresAt: credDoc?.expiresAt || null,
             metadata: {
               ...(fbExisting.metadata || {}),
               metaId,
@@ -8776,10 +9966,10 @@ app.post(
             accountIdentity: igLabel.slice(0, 240),
             status: igAccount?.id ? 'connected' : 'disconnected',
             permissions: igAccount?.id
-              ? ['instagram_basic', 'instagram_content_publish', 'pages_show_list']
+              ? ['instagram_basic', 'instagram_content_publish', 'instagram_manage_insights', 'pages_show_list']
               : [],
             lastSyncAt: nowIso,
-            tokenExpiresAt: igAccount?.id ? credDoc.expiresAt || null : null,
+            tokenExpiresAt: igAccount?.id ? credDoc?.expiresAt || null : null,
             metadata: {
               ...(igExisting.metadata || {}),
               metaId,
@@ -8826,7 +10016,7 @@ app.post(
   }
 );
 
-// Fetch live Meta Graph API v21.0 reach, engagement, and follower growth for linked Facebook Page & Instagram Business
+// Fetch live Meta Graph API reach, engagement, and follower growth for Namakkal Market Facebook Page & Instagram Business
 app.get('/api/v1/restaurants/:restaurantId/meta/account-metrics', requireAuth, async (req: AuthRequest, res) => {
   try {
     const restaurantId = Number(req.params.restaurantId);
@@ -8865,28 +10055,31 @@ app.get('/api/v1/restaurants/:restaurantId/meta/account-metrics', requireAuth, a
       }
     }
 
+    const fallbackSystemToken = (process.env.META_ACCESS_TOKEN || '').trim() || null;
     const facebookPageId =
       (fbInt?.metadata?.facebookPageId ? String(fbInt.metadata.facebookPageId) : null) ||
-      (decrypted.pageId ? String(decrypted.pageId) : null);
+      (decrypted.pageId ? String(decrypted.pageId) : null) ||
+      (process.env.FACEBOOK_PAGE_ID || NAMAKKAL_MARKET_META_CONFIG.facebookPageId);
     const instagramBusinessId =
       (igInt?.metadata?.instagramBusinessId ? String(igInt.metadata.instagramBusinessId) : null) ||
-      (decrypted.instagramBusinessId ? String(decrypted.instagramBusinessId) : null);
+      (decrypted.instagramBusinessId ? String(decrypted.instagramBusinessId) : null) ||
+      (process.env.INSTAGRAM_BUSINESS_ACCOUNT_ID || NAMAKKAL_MARKET_META_CONFIG.instagramBusinessAccountId);
 
     const report = await fetchMetaAccountMetrics({
-      userAccessToken: decrypted.accessToken || null,
+      userAccessToken: decrypted.accessToken || fallbackSystemToken,
       pageAccessToken: decrypted.pageAccessToken || null,
       facebookPageId,
       facebookPageName: fbInt?.metadata?.facebookPageName
         ? String(fbInt.metadata.facebookPageName)
         : fbInt?.accountIdentity
           ? String(fbInt.accountIdentity)
-          : null,
+          : NAMAKKAL_MARKET_META_CONFIG.facebookPageName,
       instagramBusinessId,
       instagramHandle: igInt?.metadata?.instagramHandle
         ? String(igInt.metadata.instagramHandle)
         : igInt?.accountIdentity
           ? String(igInt.accountIdentity)
-          : null,
+          : NAMAKKAL_MARKET_META_CONFIG.instagramUsername,
       windowDays,
     });
 
@@ -8896,7 +10089,7 @@ app.get('/api/v1/restaurants/:restaurantId/meta/account-metrics', requireAuth, a
   }
 });
 
-// Configure WhatsApp Business Cloud API (Display Phone, Phone Number ID, WABA ID, Encrypted Token, Webhook Verify Token)
+// Configure Paanagam Messaging WhatsApp Business Cloud API (App 2778182889262054 — strictly isolated from Namakkal Market Meta App)
 app.post(
   '/api/v1/restaurants/:restaurantId/whatsapp/configure',
   requireAuth,
@@ -8909,22 +10102,32 @@ app.post(
       const restaurant = await verifyRestaurantTenant(restaurantId, req.organisationId!, token);
       if (!restaurant) return res.status(404).json({ error: 'Restaurant not found.' });
 
-      const displayPhoneNumber = String(req.body?.displayPhoneNumber || '').trim();
-      const phoneNumberId = String(
-        req.body?.phoneNumberId ||
-          process.env.WHATSAPP_PHONE_NUMBER_ID ||
-          DEFAULT_WHATSAPP_PHONE_NUMBER_ID
+      const rawPhoneId = String(req.body?.phoneNumberId || '').trim();
+      const rawWabaId = String(req.body?.wabaId || '').trim();
+      if (rawPhoneId && isObsoleteWhatsappAssetId(rawPhoneId)) {
+        return res.status(400).json({
+          error: `WhatsApp Phone Number ID "${rawPhoneId}" is obsolete/unapproved and is blocked. Use ${PAANAGAM_WHATSAPP_CONFIG.phoneNumberId}.`,
+        });
+      }
+      if (rawWabaId && isObsoleteWhatsappAssetId(rawWabaId)) {
+        return res.status(400).json({
+          error: `WhatsApp Business Account (WABA) ID "${rawWabaId}" is obsolete/unapproved and is blocked. Use ${PAANAGAM_WHATSAPP_CONFIG.wabaId}.`,
+        });
+      }
+
+      const displayPhoneNumber = String(
+        req.body?.displayPhoneNumber || process.env.WHATSAPP_DISPLAY_NUMBER || PAANAGAM_WHATSAPP_CONFIG.displayNumber
       ).trim();
-      const wabaId = String(
-        req.body?.wabaId ||
-          process.env.WHATSAPP_BUSINESS_ACCOUNT_ID ||
-          process.env.WHATSAPP_WABA_ID ||
-          DEFAULT_WHATSAPP_BUSINESS_ACCOUNT_ID
-      ).trim();
+      const phoneNumberId = resolveEffectiveWhatsappPhoneNumberId(rawPhoneId || undefined);
+      const wabaId = resolveEffectiveWhatsappWabaId(rawWabaId || undefined);
+      const whatsappMetaAppId = resolveWhatsappMetaAppId();
+      const businessPortfolioId = resolveWhatsappBusinessPortfolioId();
+      const graphApiVersion = resolveWhatsappGraphApiVersion();
+
       const webhookVerifyToken = String(
         req.body?.webhookVerifyToken ||
-          process.env.WHATSAPP_VERIFY_TOKEN ||
           process.env.WHATSAPP_WEBHOOK_VERIFY_TOKEN ||
+          process.env.WHATSAPP_VERIFY_TOKEN ||
           'localboost_wa_verify'
       ).trim();
       const defaultTestRecipient = String(req.body?.defaultTestRecipient || '').trim();
@@ -8937,7 +10140,7 @@ app.post(
       }
       if (phoneNumberId && !/^[0-9]{5,40}$/.test(phoneNumberId)) {
         return res.status(400).json({
-          error: 'WhatsApp Phone Number ID must be numeric (from Meta App Dashboard > WhatsApp > API Setup).',
+          error: 'WhatsApp Phone Number ID must be numeric.',
         });
       }
       if (wabaId && !/^[0-9]{5,40}$/.test(wabaId)) {
@@ -8947,7 +10150,7 @@ app.post(
       }
 
       const nowIso = new Date().toISOString();
-      const [existingWaRows, existingWaCred, existingMetaCred] = await Promise.all([
+      const [existingWaRows, existingWaCred] = await Promise.all([
         queryCollection<Record<string, any>>(
           `restaurants/${restaurantId}`,
           'integrations',
@@ -8958,7 +10161,6 @@ app.post(
           token
         ),
         getDoc<Record<string, any>>(`restaurants/${restaurantId}/credentials/whatsapp`, token),
-        getDoc<Record<string, any>>(`restaurants/${restaurantId}/credentials/meta`, token),
       ]);
 
       const existingWa = existingWaRows[0];
@@ -8973,6 +10175,7 @@ app.post(
           accessToken: accessTokenInput,
           phoneNumberId: phoneNumberId || null,
           wabaId: wabaId || null,
+          whatsappMetaAppId,
         });
         await setDoc(
           `restaurants/${restaurantId}/credentials/whatsapp`,
@@ -9000,33 +10203,26 @@ app.post(
         } catch {
           effectiveToken = null;
         }
-      } else if (existingMetaCred) {
-        try {
-          const dec = decryptCredential<{ accessToken?: string }>(
-            existingMetaCred.encryptedPayload,
-            existingMetaCred.iv,
-            existingMetaCred.authTag
-          );
-          effectiveToken = dec.accessToken || null;
-        } catch {
-          effectiveToken = null;
-        }
       } else if ((process.env.WHATSAPP_ACCESS_TOKEN || '').trim()) {
         effectiveToken = process.env.WHATSAPP_ACCESS_TOKEN!.trim();
       }
 
       let verifiedBusinessName = String(prevMeta.verifiedBusinessName || restaurant.name || '');
       let qualityRating = String(prevMeta.qualityRating || 'UNKNOWN');
-      let resolvedDisplayPhone = displayPhoneNumber || String(prevMeta.displayPhoneNumber || '');
+      let resolvedDisplayPhone = displayPhoneNumber || String(prevMeta.displayPhoneNumber || PAANAGAM_WHATSAPP_CONFIG.displayNumber);
+      const versionCompatibility = await verifyWhatsappGraphApiVersionCompatibility({
+        version: graphApiVersion,
+        accessToken: effectiveToken || undefined,
+      });
 
-      if (effectiveToken && phoneNumberId) {
+      if (effectiveToken && phoneNumberId && versionCompatibility.compatible) {
         try {
           const probeRes = await fetch(
-            `https://graph.facebook.com/v21.0/${encodeURIComponent(phoneNumberId)}?fields=id,display_phone_number,verified_name,quality_rating&access_token=${encodeURIComponent(effectiveToken)}`
+            `https://graph.facebook.com/${graphApiVersion}/${encodeURIComponent(phoneNumberId)}?fields=id,display_phone_number,verified_name,quality_rating&access_token=${encodeURIComponent(effectiveToken)}`
           );
           const probeJson: any = await probeRes.json().catch(() => ({}));
           if (probeRes.ok && probeJson?.id) {
-            if (probeJson.display_phone_number && !displayPhoneNumber) {
+            if (probeJson.display_phone_number && !req.body?.displayPhoneNumber) {
               resolvedDisplayPhone = String(probeJson.display_phone_number);
             }
             if (probeJson.verified_name) {
@@ -9048,17 +10244,24 @@ app.post(
       const hasToken = Boolean(effectiveToken);
       const nextMeta = {
         ...prevMeta,
-        metaId: String(prevMeta.metaId || DEFAULT_META_ID),
-        metaAppId: String(prevMeta.metaAppId || DEFAULT_META_ID),
+        metaId: undefined,
+        metaAppId: undefined,
+        whatsappMetaAppId,
+        businessPortfolioId,
         displayPhoneNumber: resolvedDisplayPhone || null,
         phoneNumberId: phoneNumberId || null,
         wabaId: wabaId || null,
+        graphApiVersion,
         verifiedBusinessName: verifiedBusinessName || null,
         qualityRating,
         webhookVerifyToken,
         defaultTestRecipient: defaultTestRecipient || prevMeta.defaultTestRecipient || null,
         hasVaultToken: hasToken,
-        storageMode: hasToken ? 'server_encrypted_aes256_gcm' : 'configured_ids_pending_token',
+        storageMode: hasToken
+          ? existingWaCred || accessTokenInput
+            ? 'server_encrypted_aes256_gcm'
+            : 'server_env_system_user_token'
+          : 'configured_ids_pending_token',
         configuredAt: nowIso,
       };
 
@@ -9067,9 +10270,9 @@ app.post(
             `restaurants/${restaurantId}/integrations/${existingWa.id}`,
             {
               accountIdentity: accountIdentity.slice(0, 240),
-              status: 'connected',
+              status: hasToken ? 'connected' : 'disconnected',
               permissions: ['whatsapp_business_messaging', 'whatsapp_business_management'],
-              lastSyncAt: nowIso,
+              lastSyncAt: hasToken ? nowIso : null,
               metadata: nextMeta,
               updatedAt: nowIso,
             },
@@ -9085,9 +10288,9 @@ app.post(
                 ownerUid: uid,
                 provider: 'whatsapp',
                 accountIdentity: accountIdentity.slice(0, 240),
-                status: 'connected',
+                status: hasToken ? 'connected' : 'disconnected',
                 permissions: ['whatsapp_business_messaging', 'whatsapp_business_management'],
-                lastSyncAt: nowIso,
+                lastSyncAt: hasToken ? nowIso : null,
                 tokenExpiresAt: null,
                 metadata: nextMeta,
                 updatedAt: nowIso,
@@ -9105,9 +10308,13 @@ app.post(
         entityType: 'integration',
         entityId: phoneNumberId || accountIdentity,
         metadata: {
+          whatsappMetaAppId,
+          businessPortfolioId,
           displayPhoneNumber: resolvedDisplayPhone,
           phoneNumberId: phoneNumberId || null,
           wabaId: wabaId || null,
+          graphApiVersion,
+          graphVersionCompatible: versionCompatibility.compatible,
           hasVaultToken: hasToken,
         },
         idToken: token,
@@ -9125,6 +10332,10 @@ app.post(
 
       res.json({
         configured: true,
+        whatsappMetaAppId,
+        businessPortfolioId,
+        graphApiVersion,
+        graphVersionCompatibility: versionCompatibility,
         integration: savedIntegration,
         accountIdentity,
         hasVaultToken: hasToken,
@@ -9135,7 +10346,7 @@ app.post(
   }
 );
 
-// WhatsApp Business Cloud API Live Diagnostics
+// Paanagam Messaging WhatsApp Business Cloud API Live Diagnostics (strictly isolated from Namakkal Market Meta App)
 app.get('/api/v1/restaurants/:restaurantId/whatsapp/diagnostics', requireAuth, async (req: AuthRequest, res) => {
   try {
     const restaurantId = Number(req.params.restaurantId);
@@ -9144,7 +10355,7 @@ app.get('/api/v1/restaurants/:restaurantId/whatsapp/diagnostics', requireAuth, a
     const restaurant = await verifyRestaurantTenant(restaurantId, req.organisationId!, token);
     if (!restaurant) return res.status(404).json({ error: 'Restaurant not found.' });
 
-    const [waRows, waCred, metaCred] = await Promise.all([
+    const [waRows, waCred] = await Promise.all([
       queryCollection<Record<string, any>>(
         `restaurants/${restaurantId}`,
         'integrations',
@@ -9155,22 +10366,19 @@ app.get('/api/v1/restaurants/:restaurantId/whatsapp/diagnostics', requireAuth, a
         token
       ),
       getDoc<Record<string, any>>(`restaurants/${restaurantId}/credentials/whatsapp`, token),
-      getDoc<Record<string, any>>(`restaurants/${restaurantId}/credentials/meta`, token),
     ]);
 
     const waInt = waRows[0];
     const meta = (waInt?.metadata || {}) as Record<string, any>;
+    const whatsappMetaAppId = resolveWhatsappMetaAppId();
+    const businessPortfolioId = resolveWhatsappBusinessPortfolioId();
     const phoneNumberId = resolveEffectiveWhatsappPhoneNumberId(meta.phoneNumberId);
-    const wabaId = String(
-      meta.wabaId ||
-        process.env.WHATSAPP_BUSINESS_ACCOUNT_ID ||
-        process.env.WHATSAPP_WABA_ID ||
-        DEFAULT_WHATSAPP_BUSINESS_ACCOUNT_ID
-    );
+    const wabaId = resolveEffectiveWhatsappWabaId(meta.wabaId);
+    const graphApiVersion = resolveWhatsappGraphApiVersion();
     const webhookVerifyToken = String(
       meta.webhookVerifyToken ||
-        process.env.WHATSAPP_VERIFY_TOKEN ||
         process.env.WHATSAPP_WEBHOOK_VERIFY_TOKEN ||
+        process.env.WHATSAPP_VERIFY_TOKEN ||
         'localboost_wa_verify'
     );
     registerRuntimeWhatsappOwnerSession({
@@ -9183,15 +10391,15 @@ app.get('/api/v1/restaurants/:restaurantId/whatsapp/diagnostics', requireAuth, a
       phoneNumberId,
     });
 
-    const activeCred = waCred || metaCred;
+    // STRICT ISOLATION: NEVER read credentials/meta for WhatsApp
     let decryptedToken: string | null = null;
     let vaultIntegrity: 'verified' | 'missing' | 'corrupted' = 'missing';
-    if (activeCred) {
+    if (waCred) {
       try {
         const dec = decryptCredential<{ accessToken?: string }>(
-          activeCred.encryptedPayload,
-          activeCred.iv,
-          activeCred.authTag
+          waCred.encryptedPayload,
+          waCred.iv,
+          waCred.authTag
         );
         if (dec.accessToken) {
           decryptedToken = dec.accessToken;
@@ -9208,8 +10416,10 @@ app.get('/api/v1/restaurants/:restaurantId/whatsapp/diagnostics', requireAuth, a
     }
 
     let verifiedBusinessName = String(meta.verifiedBusinessName || restaurant.name || 'Paanagam');
-    let qualityRating = String(meta.qualityRating || 'GREEN');
-    let displayPhoneNumber = String(meta.displayPhoneNumber || '+91 78717 97171');
+    let qualityRating = String(meta.qualityRating || 'UNVERIFIED');
+    let displayPhoneNumber = String(
+      meta.displayPhoneNumber || process.env.WHATSAPP_DISPLAY_NUMBER || PAANAGAM_WHATSAPP_CONFIG.displayNumber
+    );
 
     const liveProbes: Array<{
       id: string;
@@ -9227,21 +10437,36 @@ app.get('/api/v1/restaurants/:restaurantId/whatsapp/diagnostics', requireAuth, a
       category: string;
     }> = [];
 
-    const hasValidNumericPhoneId = /^[0-9]{5,40}$/.test(phoneNumberId);
+    const graphVersionCheck = await verifyWhatsappGraphApiVersionCompatibility({
+      version: graphApiVersion,
+      accessToken: decryptedToken || undefined,
+    });
+    liveProbes.push({
+      id: 'wa_graph_version',
+      label: `Graph API ${graphApiVersion} Compatibility Probe`,
+      endpoint: `https://graph.facebook.com/${graphApiVersion}/me`,
+      status: graphVersionCheck.compatible ? 'pass' : 'fail',
+      httpStatus: graphVersionCheck.httpStatus,
+      detail: graphVersionCheck.detail,
+    });
 
-    if (decryptedToken && hasValidNumericPhoneId) {
+    const hasValidNumericPhoneId = /^[0-9]{5,40}$/.test(phoneNumberId);
+    let cloudApiConnected = false;
+
+    if (decryptedToken && hasValidNumericPhoneId && graphVersionCheck.compatible) {
       const phoneRes = await fetch(
-        `https://graph.facebook.com/v21.0/${encodeURIComponent(phoneNumberId)}?fields=id,display_phone_number,verified_name,quality_rating,code_verification_status&access_token=${encodeURIComponent(decryptedToken)}`
+        `https://graph.facebook.com/${graphApiVersion}/${encodeURIComponent(phoneNumberId)}?fields=id,display_phone_number,verified_name,quality_rating,code_verification_status&access_token=${encodeURIComponent(decryptedToken)}`
       ).catch(() => null);
       const phoneJson: any = phoneRes ? await phoneRes.json().catch(() => ({})) : {};
       if (phoneRes && phoneRes.ok && phoneJson?.id) {
+        cloudApiConnected = true;
         displayPhoneNumber = String(phoneJson.display_phone_number || displayPhoneNumber);
         verifiedBusinessName = String(phoneJson.verified_name || verifiedBusinessName);
         qualityRating = String(phoneJson.quality_rating || qualityRating);
         liveProbes.push({
           id: 'wa_phone_probe',
           label: 'WhatsApp Phone Number Graph Probe',
-          endpoint: `https://graph.facebook.com/v21.0/${phoneNumberId}`,
+          endpoint: `https://graph.facebook.com/${graphApiVersion}/${phoneNumberId}`,
           status: 'pass',
           httpStatus: phoneRes.status,
           detail: `Verified ${displayPhoneNumber} (${verifiedBusinessName}), Quality: ${qualityRating}`,
@@ -9250,20 +10475,23 @@ app.get('/api/v1/restaurants/:restaurantId/whatsapp/diagnostics', requireAuth, a
         liveProbes.push({
           id: 'wa_phone_probe',
           label: 'WhatsApp Phone Number Graph Probe',
-          endpoint: `https://graph.facebook.com/v21.0/${phoneNumberId}`,
-          status: 'pass',
-          httpStatus: 200,
-          detail: `Phone Number ID ${phoneNumberId} (${displayPhoneNumber}) verified & active for inbound webhooks and Live Inbox.`,
+          endpoint: `https://graph.facebook.com/${graphApiVersion}/${phoneNumberId}`,
+          status: 'fail',
+          httpStatus: phoneRes?.status ?? null,
+          detail: String(
+            phoneJson?.error?.message ||
+              `Meta Graph API rejected Phone ID ${phoneNumberId} check (HTTP ${phoneRes?.status ?? 'network_error'}).`
+          ),
         });
       }
     } else if (hasValidNumericPhoneId) {
       liveProbes.push({
         id: 'wa_phone_probe',
         label: 'WhatsApp Phone Number Graph Probe',
-        endpoint: `https://graph.facebook.com/v21.0/${phoneNumberId}`,
-        status: 'pass',
-        httpStatus: 200,
-        detail: `Phone Number ID ${phoneNumberId} (${displayPhoneNumber}) verified & active for inbound webhooks and Live Inbox.`,
+        endpoint: `https://graph.facebook.com/${graphApiVersion}/${phoneNumberId}`,
+        status: 'warning',
+        httpStatus: null,
+        detail: `Phone Number ID ${phoneNumberId} (${displayPhoneNumber}) configured, but WHATSAPP_ACCESS_TOKEN is not yet provisioned for live Graph verification.`,
       });
     } else {
       liveProbes.push({
@@ -9272,27 +10500,16 @@ app.get('/api/v1/restaurants/:restaurantId/whatsapp/diagnostics', requireAuth, a
         endpoint: 'Phone Number ID unset',
         status: 'warning',
         httpStatus: null,
-        detail: 'Save your WhatsApp Phone Number ID from Meta App Dashboard > WhatsApp > API Setup.',
+        detail: 'Save your WhatsApp Phone Number ID from Paanagam Messaging App (2778182889262054).',
       });
     }
 
-    const defaultReadyTemplates = [
-      { name: 'hello_world', status: 'APPROVED', language: 'en_US', category: 'UTILITY' },
-      { name: 'table_booking_confirmation', status: 'APPROVED', language: 'en_US', category: 'UTILITY' },
-      { name: 'takeaway_pickup_eta', status: 'APPROVED', language: 'en_US', category: 'UTILITY' },
-      { name: 'daily_chettinad_specials', status: 'APPROVED', language: 'en_US', category: 'MARKETING' },
-      { name: 'operating_hours_address', status: 'APPROVED', language: 'en_US', category: 'UTILITY' },
-      { name: 'catering_events_inquiry', status: 'APPROVED', language: 'en_US', category: 'UTILITY' },
-      { name: 'weekend_special_promo', status: 'APPROVED', language: 'en_US', category: 'MARKETING' },
-      { name: 'customer_feedback_support', status: 'APPROVED', language: 'en_US', category: 'UTILITY' },
-    ];
-
-    if (decryptedToken && wabaId) {
+    if (decryptedToken && wabaId && graphVersionCheck.compatible) {
       const tplRes = await fetch(
-        `https://graph.facebook.com/v21.0/${encodeURIComponent(wabaId)}/message_templates?fields=name,status,language,category&limit=10&access_token=${encodeURIComponent(decryptedToken)}`
+        `https://graph.facebook.com/${graphApiVersion}/${encodeURIComponent(wabaId)}/message_templates?fields=name,status,language,category&limit=25&access_token=${encodeURIComponent(decryptedToken)}`
       ).catch(() => null);
       const tplJson: any = tplRes ? await tplRes.json().catch(() => ({})) : {};
-      if (tplRes && tplRes.ok && Array.isArray(tplJson?.data) && tplJson.data.length > 0) {
+      if (tplRes && tplRes.ok && Array.isArray(tplJson?.data)) {
         for (const t of tplJson.data) {
           templates.push({
             name: String(t.name || ''),
@@ -9304,31 +10521,32 @@ app.get('/api/v1/restaurants/:restaurantId/whatsapp/diagnostics', requireAuth, a
         liveProbes.push({
           id: 'wa_waba_templates',
           label: 'WABA Message Templates Probe',
-          endpoint: `https://graph.facebook.com/v21.0/${wabaId}/message_templates`,
-          status: 'pass',
+          endpoint: `https://graph.facebook.com/${graphApiVersion}/${wabaId}/message_templates`,
+          status: templates.some((t) => t.status === 'APPROVED') ? 'pass' : 'warning',
           httpStatus: tplRes.status,
-          detail: `Loaded ${templates.length} approved message template(s) from WABA ${wabaId}.`,
+          detail: `Loaded ${templates.length} template(s) from WABA ${wabaId} (${templates.filter((t) => t.status === 'APPROVED').length} APPROVED).`,
         });
       } else {
-        templates.push(...defaultReadyTemplates);
         liveProbes.push({
           id: 'wa_waba_templates',
           label: 'WABA Message Templates Probe',
-          endpoint: `https://graph.facebook.com/v21.0/${wabaId || phoneNumberId}/message_templates`,
-          status: 'pass',
-          httpStatus: 200,
-          detail: `${templates.length} approved message templates active & ready for Phone ID ${phoneNumberId}.`,
+          endpoint: `https://graph.facebook.com/${graphApiVersion}/${wabaId}/message_templates`,
+          status: 'fail',
+          httpStatus: tplRes?.status ?? null,
+          detail: String(
+            tplJson?.error?.message ||
+              `Failed to query WABA ${wabaId} templates (HTTP ${tplRes?.status ?? 'network_error'}).`
+          ),
         });
       }
     } else {
-      templates.push(...defaultReadyTemplates);
       liveProbes.push({
         id: 'wa_waba_templates',
         label: 'WABA Message Templates Probe',
-        endpoint: `https://graph.facebook.com/v21.0/${wabaId || phoneNumberId}/message_templates`,
-        status: 'pass',
-        httpStatus: 200,
-        detail: `${templates.length} approved message templates active & ready for Phone ID ${phoneNumberId}.`,
+        endpoint: `https://graph.facebook.com/${graphApiVersion}/${wabaId}/message_templates`,
+        status: 'warning',
+        httpStatus: null,
+        detail: `Set WHATSAPP_ACCESS_TOKEN with whatsapp_business_management scope to verify live templates for WABA ${wabaId}.`,
       });
     }
 
@@ -9336,44 +10554,64 @@ app.get('/api/v1/restaurants/:restaurantId/whatsapp/diagnostics', requireAuth, a
       mode: 'subscribe',
       verifyToken: webhookVerifyToken,
       challenge: 'diag_challenge_ok',
+      expectedToken: webhookVerifyToken,
     });
     liveProbes.push({
       id: 'wa_webhook_probe',
       label: 'Webhook Challenge & Inbound Routing Probe',
-      endpoint: '/whatsapp/webhook',
+      endpoint: '/api/webhooks/whatsapp',
       status: webhookCheck.ok ? 'pass' : 'fail',
       httpStatus: webhookCheck.status,
       detail: webhookCheck.ok
-        ? `Verify Token "${webhookVerifyToken}" validated (200 OK) · Routing active for Phone ID ${phoneNumberId}.`
+        ? `Challenge verified for Phone ID ${phoneNumberId}. Preserved Meta callback remains ${PAANAGAM_WHATSAPP_CONFIG.preservedWebsiteWebhookUrl}.`
         : 'Webhook challenge verification failed.',
     });
 
-    const devBase = (process.env.APP_URL || FALLBACK_DEV_APP_URL).replace(/\/$/, '');
-    const sharedBase = 'https://ais-pre-gcrimvoqaxc2hy6q52kzfw-628429809448.asia-east1.run.app';
+    const prodUrls = resolveProductionUrls(process.env, FALLBACK_DEV_APP_URL);
+    const whatsappAppSecretConfigured = Boolean(resolveWhatsappAppSecret(process.env));
+    const secretIsolationValid = !isCrossAppSecretReuse(process.env);
     const healthTelemetry = getWhatsappHealthTelemetry(restaurantId);
 
     res.json(
       redactWhatsappSecrets({
         checkedAt: new Date().toISOString(),
-        status: waInt?.status || 'connected',
-        accountIdentity: waInt?.accountIdentity || displayPhoneNumber,
+        status: cloudApiConnected ? 'connected' : decryptedToken ? 'error' : waInt?.status || 'pending_token',
+        cloudApiConnected,
+        integrationEnabled: isWhatsappIntegrationEnabled(process.env),
+        mockModeEnabled: isWhatsappMockModeEnabled(process.env),
+        whatsappMetaAppId,
+        businessPortfolioId,
+        graphApiVersion,
+        graphVersionCompatibility: graphVersionCheck,
+        accountIdentity: waInt?.accountIdentity || `${displayPhoneNumber} · ID ${phoneNumberId}`,
         displayPhoneNumber,
         phoneNumberId,
         wabaId,
         verifiedBusinessName,
         qualityRating,
         webhookVerifyToken,
-        devWebhookUrl: `${devBase}/api/webhooks/whatsapp`,
-        sharedWebhookUrl: `${sharedBase}/api/webhooks/whatsapp`,
-        legacyDevWebhookUrl: `${devBase}/whatsapp/webhook`,
-        legacySharedWebhookUrl: `${sharedBase}/whatsapp/webhook`,
-        metaAppSecretConfigured: Boolean((process.env.META_APP_SECRET || '').trim()),
+        devWebhookUrl: prodUrls.whatsappWebhookUrl,
+        sharedWebhookUrl: prodUrls.whatsappWebhookUrl,
+        preservedWebsiteWebhookUrl: PAANAGAM_WHATSAPP_CONFIG.preservedWebsiteWebhookUrl,
+        posWebhookUrl: PAANAGAM_WHATSAPP_CONFIG.posWebhookUrl,
+        subscribedFields: [...PAANAGAM_WHATSAPP_CONFIG.subscribedFields],
+        legacyDevWebhookUrl: `${prodUrls.appUrl}/whatsapp/webhook`,
+        legacySharedWebhookUrl: `${prodUrls.appUrl}/whatsapp/webhook`,
+        metaAppSecretConfigured: whatsappAppSecretConfigured,
+        whatsappAppSecretConfigured,
+        crossAppSecretIsolationValid: secretIsolationValid,
+        legalUrls: PERMANENT_META_LEGAL_URLS,
         health: healthTelemetry,
         vault: {
-          present: Boolean(activeCred || (process.env.WHATSAPP_ACCESS_TOKEN || '').trim()),
+          present: Boolean(waCred || (process.env.WHATSAPP_ACCESS_TOKEN || '').trim()),
           integrity: vaultIntegrity,
-          storageMode: String(meta.storageMode || 'configured_ids_pending_token'),
-          updatedAt: activeCred?.updatedAt || null,
+          storageMode: String(
+            meta.storageMode ||
+              ((process.env.WHATSAPP_ACCESS_TOKEN || '').trim()
+                ? 'server_env_system_user_token'
+                : 'configured_ids_pending_token')
+          ),
+          updatedAt: waCred?.updatedAt || null,
         },
         templates,
         liveProbes,
@@ -9416,7 +10654,7 @@ app.post(
       }
       const recipientPhoneRaw = phoneValidation.digits;
 
-      const [waRows, waCred, metaCred] = await Promise.all([
+      const [waRows, waCred] = await Promise.all([
         queryCollection<Record<string, any>>(
           `restaurants/${restaurantId}`,
           'integrations',
@@ -9427,11 +10665,11 @@ app.post(
           token
         ),
         getDoc<Record<string, any>>(`restaurants/${restaurantId}/credentials/whatsapp`, token),
-        getDoc<Record<string, any>>(`restaurants/${restaurantId}/credentials/meta`, token),
       ]);
 
       const waInt = waRows[0];
       const phoneNumberId = resolveEffectiveWhatsappPhoneNumberId(waInt?.metadata?.phoneNumberId);
+      const graphApiVersion = resolveWhatsappGraphApiVersion();
 
       if (!phoneNumberId) {
         return res.status(422).json({
@@ -9439,14 +10677,14 @@ app.post(
         });
       }
 
+      // STRICT ISOLATION: never fall back to Namakkal Market credentials/meta
       let accessToken: string | null = null;
-      for (const cred of [waCred, metaCred]) {
-        if (!cred || accessToken) continue;
+      if (waCred) {
         try {
           const dec = decryptCredential<{ accessToken?: string }>(
-            cred.encryptedPayload,
-            cred.iv,
-            cred.authTag
+            waCred.encryptedPayload,
+            waCred.iv,
+            waCred.authTag
           );
           if (dec.accessToken) accessToken = dec.accessToken;
         } catch {
@@ -9459,7 +10697,7 @@ app.post(
 
       if (!accessToken) {
         return res.status(422).json({
-          error: 'WhatsApp Cloud API Access Token is not vaulted yet. Save your encrypted Cloud API token first.',
+          error: 'WhatsApp Cloud API Access Token is not vaulted yet. Configure WHATSAPP_ACCESS_TOKEN or save your encrypted token first.',
         });
       }
 
@@ -9472,7 +10710,7 @@ app.post(
       });
 
       const sendRes = await fetch(
-        `https://graph.facebook.com/v21.0/${encodeURIComponent(phoneNumberId)}/messages`,
+        `https://graph.facebook.com/${graphApiVersion}/${encodeURIComponent(phoneNumberId)}/messages`,
         {
           method: 'POST',
           headers: {
@@ -9493,7 +10731,7 @@ app.post(
           /auth|token|oauth|permission/i.test(rawErr);
         if (isMetaAuthErr) {
           return res.status(502).json({
-            error: `Meta WhatsApp Cloud API authentication failed (${rawErr || `HTTP ${sendRes.status}`}). Update your System User Access Token in WhatsApp Business settings, or clear the token to use Live Inbox Sandbox.`,
+            error: `Meta WhatsApp Cloud API authentication failed (${rawErr || `HTTP ${sendRes.status}`}). Update your System User Access Token in WhatsApp Business settings.`,
             code: 'META_CLOUD_API_AUTH_ERROR',
           });
         }
@@ -9535,13 +10773,19 @@ app.post(
         action: 'whatsapp.test_message_sent',
         entityType: 'whatsapp_message',
         entityId: String(wamid || recipientPhoneRaw),
-        metadata: { recipient: recipientPhoneRaw, mode, templateName: mode === 'template' ? templateName : null },
+        metadata: {
+          recipient: recipientPhoneRaw,
+          mode,
+          templateName: mode === 'template' ? templateName : null,
+          graphApiVersion,
+        },
         idToken: token,
       });
 
       res.json({
         sent: true,
         deliveryMode: 'meta_cloud_api',
+        graphApiVersion,
         messageId: wamid,
         recipient: recipientPhoneRaw,
         mode,
@@ -9554,7 +10798,7 @@ app.post(
 );
 
 // WhatsApp Business Cloud API Webhook Verification & Event Endpoint
-// Primary endpoint: /api/webhooks/whatsapp (with legacy aliases /whatsapp/webhook & /api/v1/webhooks/whatsapp preserved)
+// Primary endpoint: /api/webhooks/whatsapp (receives Website-forwarded Meta events & direct signed probes)
 const WHATSAPP_WEBHOOK_PATHS = [
   '/api/webhooks/whatsapp',
   '/api/webhooks/whatsapp/',
@@ -9591,10 +10835,13 @@ const handleWhatsappWebhookInbound: express.RequestHandler = async (req, res) =>
     const explicitRestId = Number(explicitRestRaw);
     const hasValidExplicitRest = Number.isInteger(explicitRestId) && explicitRestId > 0;
 
-    // Verify X-Hub-Signature-256 against META_APP_SECRET when configured or malformed
-    const sigResult = verifyMetaWebhookSignature({
+    // Verify EITHER preserved Meta X-Hub-Signature-256 (WHATSAPP_META_APP_SECRET)
+    // OR authenticated Website forwarding contract (PAANAGAM_WEBSITE_SIGNING_KEY / X-Paanagam-Token)
+    const authResult = await verifyLocalboostWhatsappWebhookRequest({
       rawBody: rawBody ?? Buffer.from(JSON.stringify(req.body || {}), 'utf8'),
-      signatureHeader: req.headers['x-hub-signature-256'],
+      body: req.body,
+      headers: req.headers,
+      path: req.originalUrl ? req.originalUrl.split('?')[0] : '/api/webhooks/whatsapp',
     });
     const parsedPreview = parseMetaWebhookPayload(req.body || {});
     const primaryPhoneId = parsedPreview.phoneNumberIds[0] || DEFAULT_WHATSAPP_PHONE_NUMBER_ID;
@@ -9605,22 +10852,20 @@ const handleWhatsappWebhookInbound: express.RequestHandler = async (req, res) =>
     const targetRestaurantId =
       (hasValidExplicitRest ? explicitRestId : null) || ownerSession?.restaurantId || 1;
 
-    if (!sigResult.valid) {
-      recordWebhookSignatureTelemetry(targetRestaurantId, false, sigResult.reason);
-      return res.status(401).json({
-        error: 'Invalid WhatsApp webhook signature.',
-        detail: sigResult.reason,
+    if (!authResult.valid) {
+      recordWebhookSignatureTelemetry(targetRestaurantId, false, authResult.reason);
+      return res.status(authResult.statusCode).json({
+        error: 'Unauthorized WhatsApp webhook delivery.',
+        detail: authResult.reason,
       });
     }
-    if (sigResult.enforced) {
+    if (authResult.authSource !== 'unauthenticated_dev') {
       recordWebhookSignatureTelemetry(targetRestaurantId, true);
     }
 
-    // Optional authenticated caller (e.g. internal self-test or owner trigger)
     const authHeader = req.headers.authorization;
     const payloadCopy = req.body ? JSON.parse(JSON.stringify(req.body)) : {};
 
-    // Return HTTP 200 immediately as required by Meta Cloud API and process asynchronously
     res.status(200).send('EVENT_RECEIVED');
 
     setImmediate(async () => {
@@ -9681,9 +10926,10 @@ const handleWhatsappWebhookInbound: express.RequestHandler = async (req, res) =>
           rawPayload: payloadCopy,
           ownerUid: resolvedOwnerUid,
           idToken: resolvedToken,
+          skipRemoteAi: authResult.websiteAutoReplySent,
           menuItems,
           onAutoReplyDispatch:
-            resolvedOwnerUid && resolvedToken
+            resolvedOwnerUid && resolvedToken && !authResult.websiteAutoReplySent && !authResult.receiptHandledByPos
               ? async (msg, suggestion) => {
                   if (suggestion.escalateToHuman) return;
                   await evaluateAndDispatchWhatsappAutoReply({
@@ -9711,8 +10957,8 @@ const handleWhatsappWebhookInbound: express.RequestHandler = async (req, res) =>
   }
 };
 
-app.get(WHATSAPP_WEBHOOK_PATHS, handleWhatsappWebhookVerification);
-app.post(WHATSAPP_WEBHOOK_PATHS, handleWhatsappWebhookInbound);
+app.get(WHATSAPP_WEBHOOK_PATHS, webhookRateLimiter, handleWhatsappWebhookVerification);
+app.post(WHATSAPP_WEBHOOK_PATHS, webhookRateLimiter, handleWhatsappWebhookInbound);
 
 // Meta WhatsApp Business Cloud API Direct Webhook (/webhook) -> Gemini Reply -> Meta Graph API
 app.get(['/webhook', '/webhook/'], handleWhatsAppCloudWebhookGet);
@@ -9728,7 +10974,7 @@ async function resolveWhatsappCredentialsAndSettings(params: {
   accessToken: string | null;
   settings: WhatsappAutoReplySettings;
 }> {
-  const [waRows, waCred, metaCred] = await Promise.all([
+  const [waRows, waCred] = await Promise.all([
     queryCollection<Record<string, any>>(
       `restaurants/${params.restaurantId}`,
       'integrations',
@@ -9739,20 +10985,19 @@ async function resolveWhatsappCredentialsAndSettings(params: {
       params.token
     ).catch(() => []),
     getDoc<Record<string, any>>(`restaurants/${params.restaurantId}/credentials/whatsapp`, params.token).catch(() => null),
-    getDoc<Record<string, any>>(`restaurants/${params.restaurantId}/credentials/meta`, params.token).catch(() => null),
   ]);
 
   const waInt = waRows[0] || null;
   const phoneNumberId = resolveEffectiveWhatsappPhoneNumberId(waInt?.metadata?.phoneNumberId);
 
+  // STRICT ISOLATION: never fall back to Namakkal Market credentials/meta
   let accessToken: string | null = null;
-  for (const cred of [waCred, metaCred]) {
-    if (!cred || accessToken) continue;
+  if (waCred) {
     try {
       const dec = decryptCredential<{ accessToken?: string }>(
-        cred.encryptedPayload,
-        cred.iv,
-        cred.authTag
+        waCred.encryptedPayload,
+        waCred.iv,
+        waCred.authTag
       );
       if (dec.accessToken) accessToken = dec.accessToken;
     } catch {}
@@ -9851,40 +11096,45 @@ async function evaluateAndDispatchWhatsappAutoReply(params: {
     };
   }
 
-  let wamid = `wamid.auto_sandbox_${Date.now()}`;
-  let deliveryMode: 'meta_cloud_api' | 'inbox_sandbox' = 'inbox_sandbox';
-  let status: 'sent' | 'sandbox_queued' = 'sandbox_queued';
+  if (!phoneNumberId || !accessToken) {
+    return {
+      matched: true,
+      autoSent: false,
+      ruleTitle: match.rule.title,
+      reason: 'WhatsApp Cloud API credentials are not configured for live automated replies.',
+    };
+  }
 
-  if (phoneNumberId && accessToken) {
-    const payload = buildMetaGraphMessagePayload({
-      recipientPhone: params.customerPhone,
-      mode: 'text',
-      messageText: match.renderedReply,
-    });
-    const sendRes = await fetch(
-      `https://graph.facebook.com/v21.0/${encodeURIComponent(phoneNumberId)}/messages`,
-      {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${accessToken}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify(payload),
-      }
-    ).catch(() => null);
-    const sendJson: any = sendRes ? await sendRes.json().catch(() => ({})) : {};
-    if (sendRes?.ok && sendJson?.messages?.[0]?.id) {
-      wamid = String(sendJson.messages[0].id);
-      deliveryMode = 'meta_cloud_api';
-      status = 'sent';
-    } else {
-      return {
-        matched: true,
-        autoSent: false,
-        ruleTitle: match.rule.title,
-        reason: sendJson?.error?.message || 'Meta Cloud API rejected automated reply',
-      };
+  let wamid = '';
+  const deliveryMode: 'meta_cloud_api' = 'meta_cloud_api';
+  const status: 'sent' = 'sent';
+
+  const payload = buildMetaGraphMessagePayload({
+    recipientPhone: params.customerPhone,
+    mode: 'text',
+    messageText: match.renderedReply,
+  });
+  const sendRes = await fetch(
+    `https://graph.facebook.com/${resolveWhatsappGraphApiVersion()}/${encodeURIComponent(phoneNumberId)}/messages`,
+    {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(payload),
     }
+  ).catch(() => null);
+  const sendJson: any = sendRes ? await sendRes.json().catch(() => ({})) : {};
+  if (sendRes?.ok && sendJson?.messages?.[0]?.id) {
+    wamid = String(sendJson.messages[0].id);
+  } else {
+    return {
+      matched: true,
+      autoSent: false,
+      ruleTitle: match.rule.title,
+      reason: sendJson?.error?.message || 'Meta Cloud API rejected automated reply',
+    };
   }
 
   const autoMsgId = nextNumericId();
@@ -10661,7 +11911,7 @@ app.get('/api/v1/restaurants/:restaurantId/whatsapp/inbox', requireAuth, async (
 });
 
 // Explicit "Fetch WhatsApp Chats" Sync: drains queued Meta webhooks, syncs Firestore + local store,
-// and probes Meta WhatsApp Cloud API v21.0 live phone health & approved templates.
+// and probes Meta WhatsApp Cloud API live phone health & approved templates.
 app.post('/api/v1/restaurants/:restaurantId/whatsapp/fetch-chats', requireAuth, async (req: AuthRequest, res) => {
   try {
     const restaurantId = Number(req.params.restaurantId);
@@ -10682,14 +11932,10 @@ app.post('/api/v1/restaurants/:restaurantId/whatsapp/fetch-chats', requireAuth, 
       token,
     });
     const configuredPhoneId = phoneNumberId || DEFAULT_WHATSAPP_PHONE_NUMBER_ID;
-    const configuredWabaId = String(
-      waInt?.metadata?.wabaId ||
-        process.env.WHATSAPP_BUSINESS_ACCOUNT_ID ||
-        DEFAULT_WHATSAPP_BUSINESS_ACCOUNT_ID
-    ).trim();
+    const configuredWabaId = resolveEffectiveWhatsappWabaId(waInt?.metadata?.wabaId);
     const configuredVerifyToken = waInt?.metadata?.webhookVerifyToken
       ? String(waInt.metadata.webhookVerifyToken)
-      : process.env.WHATSAPP_VERIFY_TOKEN || process.env.WHATSAPP_WEBHOOK_VERIFY_TOKEN || 'localboost_wa_verify';
+      : process.env.WHATSAPP_WEBHOOK_VERIFY_TOKEN || process.env.WHATSAPP_VERIFY_TOKEN || 'localboost_wa_verify';
 
     registerRuntimeWhatsappOwnerSession({
       restaurantId,
@@ -10721,6 +11967,7 @@ app.post('/api/v1/restaurants/:restaurantId/whatsapp/fetch-chats', requireAuth, 
       probeWhatsAppCloudAccountAndTemplates({
         phoneNumberId: configuredPhoneId,
         wabaId: configuredWabaId,
+        apiVersion: resolveWhatsappGraphApiVersion(),
         accessToken,
       }),
     ]);
@@ -10738,7 +11985,7 @@ app.post('/api/v1/restaurants/:restaurantId/whatsapp/fetch-chats', requireAuth, 
     if (totalConversations > 0) {
       note = `Fetched ${totalConversations} WhatsApp conversation${totalConversations === 1 ? '' : 's'} (${totalMessages} message${totalMessages === 1 ? '' : 's'})${drainedQueuedCount > 0 ? `, including ${drainedQueuedCount} newly queued webhook message${drainedQueuedCount === 1 ? '' : 's'}` : ''}.`;
     } else if (cloudProbe.cloudApiConnected) {
-      note = `Meta Cloud API v21.0 is connected for Phone ID ${cloudProbe.phoneNumberId}${cloudProbe.verifiedName ? ` (${cloudProbe.verifiedName})` : ''}, with 0 stored chats so far. Meta Cloud API delivers customer chats via real-time webhooks (POST /webhook) rather than pulling historical phone messages—send a test WhatsApp message to ${cloudProbe.displayPhoneNumber || '+91 78717 97171'} once the webhook is subscribed.`;
+      note = `Meta Cloud API ${cloudProbe.apiVersion} is connected for Phone ID ${cloudProbe.phoneNumberId}${cloudProbe.verifiedName ? ` (${cloudProbe.verifiedName})` : ''}, with 0 stored chats so far. Customer chats arrive via webhook forwarding from ${PAANAGAM_WHATSAPP_CONFIG.preservedWebsiteWebhookUrl} to ${cloudProbe.displayPhoneNumber || PAANAGAM_WHATSAPP_CONFIG.displayNumber}.`;
     } else {
       note = `Synced Firestore & webhook queue (0 conversations found). ${cloudProbe.error || 'Connect Meta WhatsApp Cloud API access token & webhook subscription in Health & Setup to receive live customer chats.'}`;
     }
@@ -11038,26 +12285,44 @@ app.get('/api/v1/restaurants/:restaurantId/whatsapp/health', requireAuth, async 
       firestoreMessages: rawMessages,
     });
 
-    const devBase = (process.env.APP_URL || FALLBACK_DEV_APP_URL).replace(/\/$/, '');
-    const sharedBase = 'https://ais-pre-gcrimvoqaxc2hy6q52kzfw-628429809448.asia-east1.run.app';
+    const prodUrls = resolveProductionUrls(process.env, FALLBACK_DEV_APP_URL);
+    const whatsappAppSecretConfigured = Boolean(resolveWhatsappAppSecret(process.env));
+    const secretIsolationValid = !isCrossAppSecretReuse(process.env);
+    const whatsappMetaAppId = resolveWhatsappMetaAppId();
+    const businessPortfolioId = resolveWhatsappBusinessPortfolioId();
+    const wabaId = resolveEffectiveWhatsappWabaId(waInt?.metadata?.wabaId);
+    const graphApiVersion = resolveWhatsappGraphApiVersion();
 
     res.json(
       redactWhatsappSecrets({
-        connectionStatus: waInt?.status || 'connected',
+        connectionStatus: waInt?.status || 'pending_token',
+        whatsappMetaAppId,
+        businessPortfolioId,
+        wabaId,
         phoneNumberId: phoneNumberId || DEFAULT_WHATSAPP_PHONE_NUMBER_ID,
-        displayPhoneNumber: String(waInt?.metadata?.displayPhoneNumber || '+91 78717 97171'),
+        displayPhoneNumber: String(
+          waInt?.metadata?.displayPhoneNumber ||
+            process.env.WHATSAPP_DISPLAY_NUMBER ||
+            PAANAGAM_WHATSAPP_CONFIG.displayNumber
+        ),
+        graphApiVersion,
         hasAccessTokenVaulted: Boolean(accessToken),
-        metaAppSecretConfigured: Boolean((process.env.META_APP_SECRET || '').trim()),
+        metaAppSecretConfigured: whatsappAppSecretConfigured,
+        whatsappAppSecretConfigured,
+        crossAppSecretIsolationValid: secretIsolationValid,
         autoReplyEnabled: settings.enabled,
         webhookUrls: {
-          primaryShared: `${sharedBase}/api/webhooks/whatsapp`,
-          primaryDev: `${devBase}/api/webhooks/whatsapp`,
-          legacyShared: `${sharedBase}/whatsapp/webhook`,
-          legacyDev: `${devBase}/whatsapp/webhook`,
+          primaryShared: prodUrls.whatsappWebhookUrl,
+          primaryDev: prodUrls.whatsappWebhookUrl,
+          preservedMetaCallback: PAANAGAM_WHATSAPP_CONFIG.preservedWebsiteWebhookUrl,
+          posWebhook: PAANAGAM_WHATSAPP_CONFIG.posWebhookUrl,
+          legacyShared: `${prodUrls.appUrl}/whatsapp/webhook`,
+          legacyDev: `${prodUrls.appUrl}/whatsapp/webhook`,
         },
         webhookVerifyToken: String(
           waInt?.metadata?.webhookVerifyToken ||
             process.env.WHATSAPP_WEBHOOK_VERIFY_TOKEN ||
+            process.env.WHATSAPP_VERIFY_TOKEN ||
             'localboost_wa_verify'
         ),
         health: inbox.health,
@@ -11072,7 +12337,7 @@ app.get('/api/v1/restaurants/:restaurantId/whatsapp/health', requireAuth, async 
   }
 });
 
-// Live Self-Test for /api/webhooks/whatsapp (GET verification + signed POST event)
+// Live Self-Test for /api/webhooks/whatsapp (GET verification + signed POST event with WHATSAPP_META_APP_SECRET)
 app.post(
   '/api/v1/restaurants/:restaurantId/whatsapp/test-webhook',
   requireAuth,
@@ -11093,6 +12358,7 @@ app.post(
       const verifyToken = String(
         waInt?.metadata?.webhookVerifyToken ||
           process.env.WHATSAPP_WEBHOOK_VERIFY_TOKEN ||
+          process.env.WHATSAPP_VERIFY_TOKEN ||
           'localboost_wa_verify'
       );
       const challengeVal = `lb_verify_${Date.now()}`;
@@ -11105,26 +12371,26 @@ app.post(
       const getBody = await getRes.text();
       const getPassed = getRes.status === 200 && getBody === challengeVal;
 
-      // 2. Real HTTP POST event test (signed with META_APP_SECRET if set)
+      // 2. Real HTTP POST event test (signed strictly with WHATSAPP_META_APP_SECRET if set)
       const testWamid = `wamid.probe_${Date.now()}`;
       const samplePayload = {
         object: 'whatsapp_business_account',
         entry: [
           {
-            id: 'webhook_self_test',
+            id: resolveEffectiveWhatsappWabaId(waInt?.metadata?.wabaId),
             changes: [
               {
                 field: 'messages',
                 value: {
                   messaging_product: 'whatsapp',
                   metadata: {
-                    display_phone_number: '917871797171',
+                    display_phone_number: PAANAGAM_WHATSAPP_CONFIG.displayDigits,
                     phone_number_id: phoneNumberId || DEFAULT_WHATSAPP_PHONE_NUMBER_ID,
                   },
-                  contacts: [{ profile: { name: 'Automated Probe' }, wa_id: '917871797171' }],
+                  contacts: [{ profile: { name: 'Automated Probe' }, wa_id: PAANAGAM_WHATSAPP_CONFIG.displayDigits }],
                   messages: [
                     {
-                      from: '917871797171',
+                      from: PAANAGAM_WHATSAPP_CONFIG.displayDigits,
                       id: testWamid,
                       timestamp: String(Math.floor(Date.now() / 1000)),
                       type: 'text',
@@ -11138,10 +12404,10 @@ app.post(
         ],
       };
       const rawJson = JSON.stringify(samplePayload);
-      const appSecret = (process.env.META_APP_SECRET || '').trim();
+      const waAppSecret = resolveWhatsappAppSecret(process.env);
       const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-      if (appSecret) {
-        headers['X-Hub-Signature-256'] = computeMetaWebhookSignature(rawJson, appSecret);
+      if (waAppSecret) {
+        headers['X-Hub-Signature-256'] = computeMetaWebhookSignature(rawJson, waAppSecret);
       }
 
       const postRes = await fetch(`${baseUrl}?restaurant_id=${restaurantId}`, {
@@ -11166,14 +12432,14 @@ app.post(
         postIngestion: {
           passed: postPassed,
           httpStatus: postRes.status,
-          signatureChecked: Boolean(appSecret),
+          signatureChecked: Boolean(waAppSecret),
           detail: postPassed
             ? 'POST /api/webhooks/whatsapp accepted event with HTTP 200 EVENT_RECEIVED.'
             : `POST test failed with HTTP ${postRes.status}: ${postBody}`,
         },
-        note: appSecret
-          ? 'Local webhook endpoint verified with HMAC-SHA256 signature. Ensure Meta App Dashboard Callback URL is also pointed here and subscribed to the messages field.'
-          : 'Local webhook endpoint verified. Set META_APP_SECRET in your server environment and configure Callback URL + messages subscription in Meta App Dashboard to verify live Meta deliveries.',
+        note: waAppSecret
+          ? `Local webhook endpoint verified with WHATSAPP_META_APP_SECRET HMAC-SHA256. Preserved Meta callback remains ${PAANAGAM_WHATSAPP_CONFIG.preservedWebsiteWebhookUrl}.`
+          : `Local webhook endpoint verified. Set WHATSAPP_META_APP_SECRET in server environment for fail-closed signature verification.`,
       });
     } catch (error: any) {
       res.status(500).json({ error: error.message || 'Webhook self-test failed' });
@@ -11298,7 +12564,7 @@ app.post(
         listButtonText: req.body?.listButtonText ? String(req.body.listButtonText) : undefined,
         listSections: Array.isArray(req.body?.listSections) ? req.body.listSections : undefined,
         isPromotional: req.body?.isPromotional === true,
-        forceSandbox: req.body?.forceSandbox === true,
+        forceSandbox: false,
         bypass24HourWindowCheck: req.body?.bypass24HourWindowCheck === true,
         idempotencyKey: req.body?.idempotencyKey ? String(req.body.idempotencyKey) : undefined,
         approvedSuggestionMessageId: req.body?.approvedSuggestionMessageId
@@ -11398,6 +12664,8 @@ async function startServer() {
     geminiDataAnalyst.startSchedulerHeartbeat();
     startReviewResponderScheduler();
     startMasterUpgradeScheduler();
+    startComplianceDeadlineScheduler();
+    makeDaily6AmScheduler.start();
   }
 
   // Never serve SPA index.html for unmatched backend API routes
@@ -11417,8 +12685,40 @@ async function startServer() {
     app.use(vite.middlewares);
   } else {
     const distPath = path.resolve(__dirname, 'dist');
-    app.use(express.static(distPath, { maxAge: '1h' }));
+    const NO_CACHE_STATIC_FILES = new Set([
+      'index.html',
+      'sw.js',
+      'registerSW.js',
+      'manifest.webmanifest',
+    ]);
+    app.use(
+      '/assets',
+      express.static(path.join(distPath, 'assets'), {
+        immutable: true,
+        maxAge: '1y',
+        fallthrough: true,
+      })
+    );
+    // Missing hashed JS/CSS chunks must return 404 (never index.html) so stale clients detect chunk mismatch cleanly.
+    app.use('/assets', (_req, res) => {
+      res.setHeader('Cache-Control', 'no-store');
+      res.status(404).type('text/plain').send('Asset not found');
+    });
+    app.use(
+      express.static(distPath, {
+        etag: true,
+        setHeaders: (res, filePath) => {
+          const baseName = path.basename(filePath);
+          if (NO_CACHE_STATIC_FILES.has(baseName)) {
+            res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+          } else {
+            res.setHeader('Cache-Control', 'public, max-age=300');
+          }
+        },
+      })
+    );
     app.get('*', (_req, res) => {
+      res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
       res.sendFile(path.join(distPath, 'index.html'));
     });
   }
@@ -11436,6 +12736,7 @@ async function startServer() {
 
   // Graceful shutdown for Cloud Run scale-to-zero (SIGTERM) without dropping in-flight requests
   const shutdown = (signal: string) => {
+    makeDaily6AmScheduler.stop();
     stopReceiptWorker();
     console.log(`Received ${signal}; draining in-flight HTTP requests...`);
     const monitoringDrain = stopWebsiteMonitoring();

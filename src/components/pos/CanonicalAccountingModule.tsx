@@ -23,6 +23,7 @@ export function CanonicalAccountingModule({ organisationId, outletId = 'valayapa
       if (!Number.isSafeInteger(organisationId) || organisationId! <= 0) throw new Error('Load the verified organisation before viewing financial records.');
       const query = new URLSearchParams({outletId}); if(from)query.set('from',from);if(to)query.set('to',to);
       const result = await apiRequest<FinanceLedgerView>(`/api/v1/pbos/finance/ledger?${query}`, { headers: { 'X-Outlet-Id': outletId, 'X-Organisation-Id': String(organisationId) } });
+      if(!result?.scope)throw new Error('Financial ledger response was incomplete. Retry after refreshing.');
       if(result.scope.orgId !== organisationId || result.scope.outletId !== outletId)throw new Error('Ledger response belongs to a different workspace.');
       if(current === generation.current){setData(result);setStale(false);}
     } catch(e:any){if(current===generation.current)setError(e.message);}

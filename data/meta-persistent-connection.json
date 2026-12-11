@@ -1,0 +1,41 @@
+{
+  "encryptedTokenPayload": {
+    "encryptedPayload": "Zf5zuhWsJef+EZhFVbXprO8mkJoTUqrWeDw+1mbZ6Nz68Lldz0uAF6cOXHQ4tNlSoIeb2exr24eJ2wxOdsIc3g/zYSZ1qZjcFBCNwVM3zLfmMThApH93x41SXSlvXqz3FFFZvC/4zqJForxvZIcNqHi+83JaKGL7/I/8qpjDbnQ7YDlrA8g35Kkzf21C/erKBvDJY1hQLAR7zUxthkaJ3e3xCpaqIidRgIp8EHT+lz0mdKCO7wIXf9UpikoJzTe4yOcV/AXzI5LFqBf8cVf8YNRIck+wojsz8pZSEW6QVfoSIWkGxhZ0NyRIRwbR/XBJ6r9KL6Ppi/nNK4aeuFCTedCcTOeb54IjHRJSePc6jsA3y8sekeXEjvLbfz92cs8+29UZHIZfe9650Q/iuTYZNXMSJULO7jz3kZ7d6qWpcWvZzA+MMxaZj4GmHvlp5t1xaTYkzx7F04YWO2/ufvUgCHs3gQ4hpJgVaLcF3lU60Vnblod4WEEJ93PCJ3Gqtst1DzL9pIjGd4mfbwskY4x/U1HjvFhRjSBdhEB3s2C3+rVzlH+OYtQe3a1l7MkymQRBGVfvKksKAjdAak1XySBV5Y9QABTQXDXKu96yqyAubdTEgX4TXd+/tizpv0kBeNCA6w8dm4lnNwOLjWick33ZKND4buV385lCFUCXZzeS84K35cyZDHg1lB1Muou7WzH2D8WESx4sGxEiwKNlnKHSIY/EE3ruB3Lqmb1M3S3dz1ZrRTcXIe/ZWSbLixmybVbbAEphFh4Hz+CZDF7UNkIy6lcOducLGdLcbHVFmOtsKhgosFTiEGsN+jpwzuC2YxSqOQkhMtXxYo1aX3xh6DzMsFy+dXT+lxLYzDbwBDF4/V33Du27jYYz8quCYdfnavneVWW7v7ZiSC42AOAKvakCdYBaKmGw+q3EEzsoqlSblHKRygSkTvm/rNOuiOgDJ1BQlfsKYTbpKXKpmlRH2xortrK1QCcgwoxCLtVNrgSlv1zO7zgzX0YlB/doDzEmMZc0Jy0YQHvXKbks7CZzWWHPKesnX3J9Qtnw5ny36a22thJT1myiIn8CNrs0NuGc8FtzrAD78uAbiYO2ZufjniWJXlelv7hYfAckXeH1teSuNSL8h7Zv8i/wzzRdgw1BSkD/",
+    "iv": "RFFekYwRufIugNet",
+    "authTag": "ype6xtUQjEYDh8/Akrnsag=="
+  },
+  "tokenValidityStatus": "ACTIVE",
+  "tokenType": "SYSTEM_USER_NON_EXPIRING",
+  "tokenSource": "unconfigured",
+  "nonExpiring": true,
+  "expiresAt": null,
+  "lastRefreshedAt": "2026-12-09T14:50:14.437Z",
+  "lastHealthCheckAt": "2026-12-09T15:19:10.202Z",
+  "metaAppId": "29188659877407279",
+  "metaBusinessId": "5650861795028175",
+  "facebookPageId": "1461618607026081",
+  "facebookPageName": "Paanagam (பானகம்)",
+  "instagramBusinessId": "17841447844527005",
+  "instagramHandle": "@paanagam.cafe",
+  "verifiedScopes": [
+    "pages_show_list",
+    "pages_read_engagement",
+    "pages_manage_engagement",
+    "read_insights",
+    "instagram_basic",
+    "instagram_manage_insights",
+    "instagram_manage_comments"
+  ],
+  "healthLogs": [
+    {
+      "timestamp": "2026-12-09T15:05:21.160Z",
+      "status": "ACTIVE",
+      "event": "Meta Business System User Access Token verified ACTIVE (non-expiring, all 7 Graph API scopes enforced)."
+    },
+    {
+      "timestamp": "2026-12-09T14:50:14.437Z",
+      "status": "ACTIVE",
+      "event": "Meta Business System User Access Token verified ACTIVE (non-expiring, all 7 Graph API scopes enforced)."
+    }
+  ]
+}

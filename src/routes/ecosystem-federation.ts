@@ -647,7 +647,9 @@ ecosystemFederationRouter.put(
       // Validate authorized backend endpoint URL if provided
       if (parsed.config.authorizedBackendEndpoint) {
         const epCheck = validateExternalEndpointUrl(parsed.config.authorizedBackendEndpoint, {
-          allowLoopbackForTests: parsed.config.authorizedBackendEndpoint.startsWith('http://localhost:3000'),
+          allowLoopbackForTests:
+            process.env.NODE_ENV === 'test' &&
+            parsed.config.authorizedBackendEndpoint.startsWith('http://localhost:3000'),
         });
         if (!epCheck.valid) {
           return res.status(400).json({

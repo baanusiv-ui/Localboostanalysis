@@ -834,8 +834,9 @@ async function runAllTests() {
   await record(
     'LocalBoost Integration API: Handshake, Unauthorized Rejection, Read-Only Enforcement & All 12 Endpoints',
     async () => {
+      const { getGlobalEcosystemSigningSecret } = await import('../src/services/ecosystem-registry.ts');
       const baseUrl = 'http://localhost:3000/integration/localboost/v1';
-      const validApiKey = (process.env.LOCALBOOST_API_KEY || 'paanagam-localboost-secure-key-2026').trim();
+      const validApiKey = (process.env.LOCALBOOST_API_KEY || getGlobalEcosystemSigningSecret()).trim();
 
       // A. Unauthorized access rejection (missing or invalid API key)
       const unauthRes = await fetch(`${baseUrl}/health?restaurant_id=1`);

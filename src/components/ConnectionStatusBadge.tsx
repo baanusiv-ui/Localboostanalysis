@@ -10,6 +10,8 @@ export type CanonicalConnectionState =
   | 'SYNCING'
   | 'OFFLINE'
   | 'DISCONNECTED'
+  | 'ON_HOLD'
+  | 'EXCLUDED'
   | 'UNKNOWN';
 
 export type ExplicitConnectionDisplayStatus =
@@ -20,7 +22,9 @@ export type ExplicitConnectionDisplayStatus =
   | 'Connected — awaiting initial sync'
   | 'Connected — synchronized'
   | 'Degraded'
-  | 'Reauthorization required';
+  | 'Reauthorization required'
+  | 'On hold'
+  | 'Excluded';
 
 export function formatCanonicalStateLabel(state: string): string {
   // Pass through exact Phase 3 display statuses verbatim
@@ -38,6 +42,11 @@ export function formatCanonicalStateLabel(state: string): string {
   if (exactDisplaySet.has(trimmed)) return trimmed;
 
   switch (trimmed.toUpperCase()) {
+    case 'ON_HOLD':
+    case 'ON HOLD':
+      return 'On hold';
+    case 'EXCLUDED':
+      return 'Excluded';
     case 'CONNECTED_VERIFIED':
     case 'CONNECTED':
       return 'Connected — synchronized';

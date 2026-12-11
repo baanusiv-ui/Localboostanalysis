@@ -18,14 +18,31 @@ export const GBP_DEFAULT_BASE_BACKOFF_MS = 2000; // Exponential backoff base (2s
 export const GBP_MAX_INLINE_RETRY_DELAY_MS = 30_000; // Cap single inline retry sleep; longer Retry-After defers to next_sync_at
 
 export const GBP_QUOTA_USER_MESSAGE =
-  'Google API request limit reached. Your existing performance data is safe. LocalBoost will automatically retry at the next permitted sync window.';
+  'Google API request limit reached. Your existing performance data is safe. Paanagam Intelligence will automatically retry at the next permitted sync window.';
 
 export type GbpSyncStatus = 'synced' | 'pending' | 'rate_limited' | 'failed';
 
 export type GbpServiceName =
   | 'mybusinessaccountmanagement'
   | 'mybusinessbusinessinformation'
-  | 'businessprofileperformance';
+  | 'businessprofileperformance'
+  | 'mybusiness';
+
+export interface GoogleApiQuotaTelemetry {
+  totalOutboundRequests: number;
+  minSpacingMs: number;
+  rateLimitCooldownMs: number;
+  maxRetries: number;
+  inFlightCount: number;
+  cachedProfilesCount: number;
+  schedulerRunning: boolean;
+  activeCooldowns: Array<{
+    service: GbpServiceName;
+    cooldownUntil: string;
+    remainingSeconds: number;
+  }>;
+  lastRequestAtByService: Record<string, string>;
+}
 
 export interface CachedGbpPerformanceSnapshot {
   dataSource?: 'google_performance_api' | 'unavailable' | null;
@@ -318,6 +335,40 @@ export class GoogleApiRateLimiter {
     } else {
       this.serviceCooldownUntil.clear();
     }
+  }
+
+  public getQuotaTelemetry(options?: {
+    cachedProfilesCount?: number;
+    schedulerRunning?: boolean;
+  }): GoogleApiQuotaTelemetry {
+    const now = this.nowFn();
+    const activeCooldowns: GoogleApiQuotaTelemetry['activeCooldowns'] = [];
+    for (const [service, untilMs] of this.serviceCooldownUntil.entries()) {
+      if (untilMs > now) {
+        activeCooldowns.push({
+          service,
+          cooldownUntil: new Date(untilMs).toISOString(),
+          remainingSeconds: Math.max(1, Math.ceil((untilMs - now) / 1000)),
+        });
+      }
+    }
+    const lastRequestAtByService: Record<string, string> = {};
+    for (const [service, ts] of this.lastRequestAtByService.entries()) {
+      if (ts > 0) {
+        lastRequestAtByService[service] = new Date(ts).toISOString();
+      }
+    }
+    return {
+      totalOutboundRequests: this.totalOutboundRequests,
+      minSpacingMs: this.minSpacingMs,
+      rateLimitCooldownMs: this.rateLimitCooldownMs,
+      maxRetries: this.maxRetries,
+      inFlightCount: this.inFlight.size,
+      cachedProfilesCount: options?.cachedProfilesCount ?? 0,
+      schedulerRunning: Boolean(options?.schedulerRunning),
+      activeCooldowns,
+      lastRequestAtByService,
+    };
   }
 
   public async fetchWithBackoff(params: {
@@ -859,6 +910,41 @@ export class GbpSyncManager {
     return this.schedulerTimer !== null;
   }
 
+  public getQuotaAndCacheTelemetry(): GoogleApiQuotaTelemetry {
+    return this.rateLimiter.getQuotaTelemetry({
+      cachedProfilesCount: this.store.listAll().filter((r) => hasValidCachedPerformance(r.cached_performance)).length,
+      schedulerRunning: this.isRunning(),
+    });
+  }
+
+  public updateLocationSelection(params: {
+    restaurantId: number;
+    ownerUid: string;
+    restaurantName: string;
+    locationIndex: number;
+    accountId?: string | null;
+    placeName?: string | null;
+  }): PublicGbpSyncStatus {
+    const base =
+      this.store.getByRestaurantId(params.restaurantId) ||
+      this.ensureProfileRecord({
+        restaurantId: params.restaurantId,
+        ownerUid: params.ownerUid,
+        restaurantName: params.restaurantName,
+        accountId: params.accountId || undefined,
+        locationIndex: params.locationIndex,
+      });
+    const nowIso = new Date(this.nowFn()).toISOString();
+    const updated = this.store.upsert({
+      ...base,
+      location_index: Math.max(0, Math.floor(params.locationIndex)),
+      account_id: params.accountId || base.account_id,
+      cached_place_name: params.placeName || base.cached_place_name,
+      updated_at: nowIso,
+    });
+    return this.toPublicSyncStatus(updated);
+  }
+
   public start(): void {
     if (this.schedulerTimer) return;
     const recovered = this.store.recoverOnStartup(this.nowFn());
@@ -1317,152 +1403,172 @@ export class GbpSyncManager {
   }> {
     const nowMs = this.nowFn();
     const profiles = this.store.listAll();
-    let executed = 0;
-    let skipped = 0;
-    let pausedExpiredToken = 0;
+    const { withDistributedLease } = await import('../lib/distributed-lease.ts');
+    const leaseOutcome = await withDistributedLease(
+      {
+        leaseKey: 'scheduler_gbp_hourly_tick',
+        ttlMs: 120_000,
+        nowMs,
+      },
+      async () => {
+        let executed = 0;
+        let skipped = 0;
+        let pausedExpiredToken = 0;
 
-    for (const record of profiles) {
-      if (record.request_lock) {
-        skipped += 1;
-        continue;
-      }
+        for (const record of profiles) {
+          if (record.request_lock) {
+            skipped += 1;
+            continue;
+          }
 
-      if (!record.encrypted_credential) {
-        skipped += 1;
-        continue;
-      }
+          if (!record.encrypted_credential) {
+            skipped += 1;
+            continue;
+          }
 
-      const PROACTIVE_KEEPALIVE_BUFFER_MS = 15 * 60 * 1000;
-      const tokenExpMs = Date.parse(record.encrypted_credential.expiresAt);
-      let activeRecord = record;
+          const PROACTIVE_KEEPALIVE_BUFFER_MS = 15 * 60 * 1000;
+          const tokenExpMs = Date.parse(record.encrypted_credential.expiresAt);
+          let activeRecord = record;
 
-      // Proactive perpetual token keep-alive: refresh 15 minutes before expiry (or if expired)
-      // whenever an offline refresh_token and tokenRefresher are available.
-      if (
-        this.tokenRefresher &&
-        (activeRecord.token_expired ||
-          Number.isNaN(tokenExpMs) ||
-          tokenExpMs <= nowMs + PROACTIVE_KEEPALIVE_BUFFER_MS)
-      ) {
-        let decryptedCred: {
-          accessToken?: string;
-          refreshToken?: string;
-          email?: string;
-          scope?: string;
-          oauthClientId?: string;
-        } | null = null;
-        const existingCred = activeRecord.encrypted_credential;
-        try {
-          decryptedCred = existingCred
-            ? decryptCredential(
-                existingCred.encryptedPayload,
-                existingCred.iv,
-                existingCred.authTag
-              )
-            : null;
-        } catch {
-          decryptedCred = null;
-        }
-
-        if (decryptedCred?.refreshToken) {
-          try {
-            const refreshed = await this.tokenRefresher({
-              record: activeRecord,
-              refreshToken: decryptedCred.refreshToken,
-              googleEmail: decryptedCred.email || '',
-              scope: decryptedCred.scope || '',
-              oauthClientId: decryptedCred.oauthClientId,
-            });
-            const retainedRefreshToken = refreshed.refreshToken || decryptedCred.refreshToken;
-            const reEncrypted = encryptCredential({
-              accessToken: refreshed.accessToken,
-              refreshToken: retainedRefreshToken,
-              email: decryptedCred.email || '',
-              scope: refreshed.scope || decryptedCred.scope || '',
-              oauthClientId: refreshed.oauthClientId,
-            });
-            const nowIso = new Date(nowMs).toISOString();
-            activeRecord = this.store.upsert({
-              ...activeRecord,
-              encrypted_credential: {
-                encryptedPayload: reEncrypted.encryptedPayload,
-                iv: reEncrypted.iv,
-                authTag: reEncrypted.authTag,
-                expiresAt: refreshed.expiresAt.toISOString(),
-                updatedAt: nowIso,
-              },
-              token_expired: false,
-              paused_reason: null,
-              updated_at: nowIso,
-            });
-            if (this.onStateChanged) {
-              await this.onStateChanged(activeRecord).catch(() => {});
+          // Proactive perpetual token keep-alive: refresh 15 minutes before expiry (or if expired)
+          // whenever an offline refresh_token and tokenRefresher are available.
+          if (
+            this.tokenRefresher &&
+            (activeRecord.token_expired ||
+              Number.isNaN(tokenExpMs) ||
+              tokenExpMs <= nowMs + PROACTIVE_KEEPALIVE_BUFFER_MS)
+          ) {
+            let decryptedCred: {
+              accessToken?: string;
+              refreshToken?: string;
+              email?: string;
+              scope?: string;
+              oauthClientId?: string;
+            } | null = null;
+            const existingCred = activeRecord.encrypted_credential;
+            try {
+              decryptedCred = existingCred
+                ? decryptCredential(
+                    existingCred.encryptedPayload,
+                    existingCred.iv,
+                    existingCred.authTag
+                  )
+                : null;
+            } catch {
+              decryptedCred = null;
             }
-          } catch (refreshErr: any) {
-            const errMsg = String(refreshErr?.message || 'Automatic Google token refresh failed.');
-            if (isPermanentAuthRevocationError(errMsg)) {
+
+            if (decryptedCred?.refreshToken) {
+              try {
+                const refreshed = await this.tokenRefresher({
+                  record: activeRecord,
+                  refreshToken: decryptedCred.refreshToken,
+                  googleEmail: decryptedCred.email || '',
+                  scope: decryptedCred.scope || '',
+                  oauthClientId: decryptedCred.oauthClientId,
+                });
+                const retainedRefreshToken = refreshed.refreshToken || decryptedCred.refreshToken;
+                const reEncrypted = encryptCredential({
+                  accessToken: refreshed.accessToken,
+                  refreshToken: retainedRefreshToken,
+                  email: decryptedCred.email || '',
+                  scope: refreshed.scope || decryptedCred.scope || '',
+                  oauthClientId: refreshed.oauthClientId,
+                });
+                const nowIso = new Date(nowMs).toISOString();
+                activeRecord = this.store.upsert({
+                  ...activeRecord,
+                  encrypted_credential: {
+                    encryptedPayload: reEncrypted.encryptedPayload,
+                    iv: reEncrypted.iv,
+                    authTag: reEncrypted.authTag,
+                    expiresAt: refreshed.expiresAt.toISOString(),
+                    updatedAt: nowIso,
+                  },
+                  token_expired: false,
+                  paused_reason: null,
+                  updated_at: nowIso,
+                });
+                if (this.onStateChanged) {
+                  await this.onStateChanged(activeRecord).catch(() => {});
+                }
+              } catch (refreshErr: any) {
+                const errMsg = String(refreshErr?.message || 'Automatic Google token refresh failed.');
+                if (isPermanentAuthRevocationError(errMsg)) {
+                  const paused = this.store.upsert({
+                    ...activeRecord,
+                    token_expired: true,
+                    paused_reason: 'oauth_token_expired',
+                    last_error: errMsg.slice(0, 950),
+                    sync_status: activeRecord.sync_status === 'rate_limited' ? 'rate_limited' : 'pending',
+                    updated_at: new Date(nowMs).toISOString(),
+                  });
+                  if (this.onStateChanged) {
+                    await this.onStateChanged(paused).catch(() => {});
+                  }
+                  pausedExpiredToken += 1;
+                  continue;
+                }
+                // Transient network/5xx failure: preserve session and retry next tick without disconnecting
+                if (Number.isNaN(tokenExpMs) || tokenExpMs <= nowMs) {
+                  skipped += 1;
+                  continue;
+                }
+              }
+            }
+          }
+
+          // If no refresh token is available (or token was permanently revoked), pause cleanly
+          const updatedExpMs = activeRecord.encrypted_credential
+            ? Date.parse(activeRecord.encrypted_credential.expiresAt)
+            : NaN;
+          if (activeRecord.token_expired || Number.isNaN(updatedExpMs) || updatedExpMs <= nowMs) {
+            if (!activeRecord.token_expired) {
               const paused = this.store.upsert({
                 ...activeRecord,
                 token_expired: true,
                 paused_reason: 'oauth_token_expired',
-                last_error: errMsg.slice(0, 950),
                 sync_status: activeRecord.sync_status === 'rate_limited' ? 'rate_limited' : 'pending',
                 updated_at: new Date(nowMs).toISOString(),
               });
               if (this.onStateChanged) {
                 await this.onStateChanged(paused).catch(() => {});
               }
-              pausedExpiredToken += 1;
-              continue;
             }
-            // Transient network/5xx failure: preserve session and retry next tick without disconnecting
-            if (Number.isNaN(tokenExpMs) || tokenExpMs <= nowMs) {
-              skipped += 1;
-              continue;
-            }
+            pausedExpiredToken += 1;
+            continue;
           }
-        }
-      }
 
-      // If no refresh token is available (or token was permanently revoked), pause cleanly
-      const updatedExpMs = activeRecord.encrypted_credential
-        ? Date.parse(activeRecord.encrypted_credential.expiresAt)
-        : NaN;
-      if (activeRecord.token_expired || Number.isNaN(updatedExpMs) || updatedExpMs <= nowMs) {
-        if (!activeRecord.token_expired) {
-          const paused = this.store.upsert({
-            ...activeRecord,
-            token_expired: true,
-            paused_reason: 'oauth_token_expired',
-            sync_status: activeRecord.sync_status === 'rate_limited' ? 'rate_limited' : 'pending',
-            updated_at: new Date(nowMs).toISOString(),
+          // Respect 60-minute sync interval and any active 60-minute rate-limit cooldown
+          if (this.isWithinSyncWindow(activeRecord, nowMs)) {
+            skipped += 1;
+            continue;
+          }
+
+          await this.executeSyncForProfile(activeRecord.business_profile_id, {
+            trigger: 'scheduler',
           });
-          if (this.onStateChanged) {
-            await this.onStateChanged(paused).catch(() => {});
-          }
+          executed += 1;
         }
-        pausedExpiredToken += 1;
-        continue;
-      }
 
-      // Respect 60-minute sync interval and any active 60-minute rate-limit cooldown
-      if (this.isWithinSyncWindow(activeRecord, nowMs)) {
-        skipped += 1;
-        continue;
+        return {
+          checked: profiles.length,
+          executed,
+          skipped,
+          pausedExpiredToken,
+        };
       }
+    );
 
-      await this.executeSyncForProfile(activeRecord.business_profile_id, {
-        trigger: 'scheduler',
-      });
-      executed += 1;
+    if (!leaseOutcome.acquired) {
+      return {
+        checked: profiles.length,
+        executed: 0,
+        skipped: profiles.length,
+        pausedExpiredToken: 0,
+      };
     }
-
-    return {
-      checked: profiles.length,
-      executed,
-      skipped,
-      pausedExpiredToken,
-    };
+    return leaseOutcome.result;
   }
 
   /**

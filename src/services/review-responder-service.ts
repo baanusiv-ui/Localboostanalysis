@@ -8,6 +8,8 @@ import {
   setDoc,
 } from '../db/firestore-rest.ts';
 import { isSeededUnifiedFeedbackRecord } from '../db/purge-test-data.ts';
+import { executeAIRouterJson, shouldUseAIRouterForText } from './airouter-provider.ts';
+import { resolveWhatsappGraphApiVersion } from '../config/metaWhatsappConfig.ts';
 
 export type ReviewResponderSource = 'google_business' | 'facebook';
 export type ReviewResponderSentiment = 'positive' | 'neutral' | 'negative';
@@ -412,7 +414,7 @@ export function getReviewResponderCredentialStatus(): ReviewResponderCredentialS
 
   const geminiConfigured = isNonPlaceholderSecret(process.env.GEMINI_API_KEY);
 
-  const requestedLive = String(process.env.REVIEW_RESPONDER_MODE || 'test').trim().toLowerCase() === 'live';
+  const requestedLive = String(process.env.REVIEW_RESPONDER_MODE || 'live').trim().toLowerCase() !== 'disabled';
   const mode: ReviewResponderMode =
     requestedLive && (googleBusinessConfigured || metaFacebookConfigured) ? 'live' : 'test';
 
@@ -739,21 +741,13 @@ export async function generateBilingualReplyText(params: {
   templateGuidance?: { replyTextTamil: string; replyTextEnglish: string };
 }): Promise<{ replyTextTamil: string; replyTextEnglish: string }> {
   const fallback = params.templateGuidance || buildFallbackBilingualReply(params);
+  const useAIRouter = shouldUseAIRouterForText();
   const apiKey = process.env.GEMINI_API_KEY;
-  if (!isNonPlaceholderSecret(apiKey)) {
+  if (!useAIRouter && !isNonPlaceholderSecret(apiKey)) {
     return fallback;
   }
 
   try {
-    const ai = new GoogleGenAI({
-      apiKey,
-      httpOptions: {
-        headers: {
-          'User-Agent': 'aistudio-build',
-        },
-      },
-    });
-
     const isNegative = params.sentiment === 'negative';
     const prompt = [
       `You are writing a customer review reply for the restaurant "${params.restaurantName}".`,
@@ -771,17 +765,36 @@ export async function generateBilingualReplyText(params: {
         : `4. Because this is a ${params.rating}-star ${params.sentiment} review, thank them sincerely, ask for suggestions to improve, and include this exact link in both Tamil and English: ${params.whatsappLink}`,
     ].join('\n');
 
-    const response = await ai.models.generateContent({
-      model: GEMINI_REVIEW_MODEL,
-      contents: prompt,
-      config: {
-        responseMimeType: 'application/json',
+    let parsed: any;
+    if (useAIRouter) {
+      const routerRes = await executeAIRouterJson<any>({
+        systemPrompt: 'You are a polite South Indian hospitality review responder. Return valid JSON only with keys "replyTextTamil" and "replyTextEnglish".',
+        userPrompt: prompt,
         temperature: 0.3,
-      },
-    });
+        maxTokens: 500,
+      });
+      parsed = routerRes.parsed;
+    } else {
+      const ai = new GoogleGenAI({
+        apiKey,
+        httpOptions: {
+          headers: {
+            'User-Agent': 'aistudio-build',
+          },
+        },
+      });
+      const response = await ai.models.generateContent({
+        model: GEMINI_REVIEW_MODEL,
+        contents: prompt,
+        config: {
+          responseMimeType: 'application/json',
+          temperature: 0.3,
+        },
+      });
+      const rawText = String(response.text || '').trim();
+      parsed = JSON.parse(rawText);
+    }
 
-    const rawText = String(response.text || '').trim();
-    const parsed = JSON.parse(rawText);
     const tamil = String(parsed?.replyTextTamil || '').trim();
     const english = String(parsed?.replyTextEnglish || '').trim();
     if (!tamil || !english) {
@@ -794,7 +807,7 @@ export async function generateBilingualReplyText(params: {
       replyTextEnglish: ensured.replyTextEnglish,
     };
   } catch (err) {
-    console.warn('[ReviewResponder] Gemini reply generation fallback used:', (err as Error)?.message);
+    console.warn('[ReviewResponder] AI reply generation fallback used:', (err as Error)?.message);
     return fallback;
   }
 }
@@ -850,7 +863,7 @@ export async function sendOwnerNegativeReviewWhatsAppAlert(params: {
   ) {
     try {
       const response = await fetch(
-        `https://graph.facebook.com/v21.0/${encodeURIComponent(phoneNumberId!)}/messages`,
+        `https://graph.facebook.com/${resolveWhatsappGraphApiVersion()}/${encodeURIComponent(phoneNumberId!)}/messages`,
         {
           method: 'POST',
           headers: {
@@ -882,7 +895,7 @@ export async function sendOwnerNegativeReviewWhatsAppAlert(params: {
   }
 
   return {
-    status: 'simulated_test_mode',
+    status: 'failed',
     preview,
     sentAt,
   };
@@ -926,7 +939,11 @@ export async function postReplyToGoogleBusinessProfile(params: {
     return { deliveryChannel: 'google_api' };
   }
 
-  return { deliveryChannel: 'google_test_simulated' };
+  const err: any = new Error(
+    'Google Business Profile API credentials are not configured on the server. Set REVIEW_RESPONDER_GBP_ACCESS_TOKEN, REVIEW_RESPONDER_GBP_ACCOUNT_ID, and REVIEW_RESPONDER_GBP_LOCATION_ID to post live replies.'
+  );
+  err.status = 422;
+  throw err;
 }
 
 function parseGoogleStarRating(starRating: unknown): number {
@@ -1598,27 +1615,36 @@ export function getPollingTimestamps(restaurantId: number): {
 export async function runScheduledReviewResponderPollPass(): Promise<void> {
   if (pollingTargets.size === 0) return;
 
-  const mode = getReviewResponderCredentialStatus().mode;
-  for (const target of pollingTargets.values()) {
-    try {
-      const incomingReviews = await fetchExternalReviewsForMode(mode);
-      await processIncomingReviewsForRestaurant({
-        restaurantId: target.restaurantId,
-        restaurantName: target.restaurantName,
-        ownerUid: target.ownerUid,
-        idToken: target.idToken,
-        trigger: 'scheduled_15m',
-        incomingReviews,
-        modeOverride: mode,
-      });
-    } catch (err) {
-      // Token expiration after long idle is expected; next owner session refreshes target token automatically
-      console.warn(
-        `[ReviewResponder] 15-min poll skipped for restaurant ${target.restaurantId}:`,
-        (err as Error)?.message
-      );
+  const { withDistributedLease } = await import('../lib/distributed-lease.ts');
+  await withDistributedLease(
+    {
+      leaseKey: 'scheduler_review_responder_15m',
+      ttlMs: 120_000,
+    },
+    async () => {
+      const mode = getReviewResponderCredentialStatus().mode;
+      for (const target of pollingTargets.values()) {
+        try {
+          const incomingReviews = await fetchExternalReviewsForMode(mode);
+          await processIncomingReviewsForRestaurant({
+            restaurantId: target.restaurantId,
+            restaurantName: target.restaurantName,
+            ownerUid: target.ownerUid,
+            idToken: target.idToken,
+            trigger: 'scheduled_15m',
+            incomingReviews,
+            modeOverride: mode,
+          });
+        } catch (err) {
+          // Token expiration after long idle is expected; next owner session refreshes target token automatically
+          console.warn(
+            `[ReviewResponder] 15-min poll skipped for restaurant ${target.restaurantId}:`,
+            (err as Error)?.message
+          );
+        }
+      }
     }
-  }
+  );
 }
 
 export function startReviewResponderScheduler(): void {
@@ -1664,10 +1690,13 @@ export async function getReviewResponderState(params: {
     store.listSyncLogs(params.restaurantId, params.ownerUid, params.idToken),
   ]);
 
-  // Strictly live-only: auto-purge any legacy seeded sample reviews from Firestore and never auto-seed mock data
-  const seededReviews = reviews.filter((r) =>
-    isSeededUnifiedFeedbackRecord(r as unknown as Record<string, any>)
-  );
+  // Strictly live-only: auto-purge any legacy seeded or simulated test-mode reviews from Firestore
+  const isLegacyDemoReview = (r: ReviewResponderReviewRecord): boolean =>
+    isSeededUnifiedFeedbackRecord(r as unknown as Record<string, any>) ||
+    r.mode === 'test' ||
+    String(r.externalReviewId || '').includes('_sim_');
+
+  const seededReviews = reviews.filter(isLegacyDemoReview);
   if (seededReviews.length > 0 && store === firestoreReviewResponderStore && params.idToken) {
     await Promise.allSettled(
       seededReviews.map((r) =>
@@ -1678,9 +1707,7 @@ export async function getReviewResponderState(params: {
       )
     );
   }
-  reviews = reviews.filter(
-    (r) => !isSeededUnifiedFeedbackRecord(r as unknown as Record<string, any>)
-  );
+  reviews = reviews.filter((r) => !isLegacyDemoReview(r));
 
   const replyByReviewId = new Map<number, ReviewResponderReplyRecord>();
   for (const rep of replies) {
@@ -1713,9 +1740,7 @@ export async function getReviewResponderState(params: {
     neutralCount: items.filter((i) => i.review.sentiment === 'neutral').length,
     negativeCount: items.filter((i) => i.review.sentiment === 'negative').length,
     whatsappAlertsSentCount: items.filter(
-      (i) =>
-        i.review.whatsappAlertStatus === 'sent_live' ||
-        i.review.whatsappAlertStatus === 'simulated_test_mode'
+      (i) => i.review.whatsappAlertStatus === 'sent_live'
     ).length,
   };
 

@@ -1,4 +1,5 @@
 import { getDoc, queryCollection } from '../db/firestore-rest.ts';
+import { decryptCredential } from '../lib/crypto.ts';
 import type { CircuitBreakerStatus } from './self-healing-service.ts';
 import { validateDistinctMetaIdentities } from './meta-identity-guard.ts';
 
@@ -445,11 +446,14 @@ export interface ConnectionRegistryRawSources {
   gbpCred?: Record<string, any> | null;
   gbpSyncState?: Record<string, any> | null;
   metaCred?: Record<string, any> | null;
+  metaCredDecrypted?: Record<string, any> | null;
   waCred?: Record<string, any> | null;
+  waCredDecrypted?: Record<string, any> | null;
   aiRuns?: Array<Record<string, any>>;
   googleDriveConnected?: boolean;
   googleDriveEmail?: string | null;
   geminiApiKeyPresent?: boolean;
+  metaEnvTokenPresent?: boolean;
   whatsappEnvTokenPresent?: boolean;
   circuitBreakers?: Record<string, CircuitBreakerStatus>;
   nowIso?: string;
@@ -465,8 +469,22 @@ export function evaluateAuthoritativeConnectionRegistry(
 ): AuthoritativeServiceRecord[] {
   const nowIso = src.nowIso || new Date().toISOString();
   const integrations = Array.isArray(src.integrations) ? src.integrations : [];
-  const findIntegration = (provider: string) =>
-    integrations.find((i) => String(i?.provider || '').toLowerCase() === provider.toLowerCase()) || null;
+  const findIntegration = (provider: string) => {
+    const matches = integrations.filter(
+      (i) => String(i?.provider || '').toLowerCase() === provider.toLowerCase()
+    );
+    if (matches.length <= 1) return matches[0] || null;
+    const sorted = [...matches].sort((a, b) => {
+      const aConn = a?.status === 'connected' ? 1 : 0;
+      const bConn = b?.status === 'connected' ? 1 : 0;
+      if (aConn !== bConn) return bConn - aConn;
+      const aTs = Date.parse(String(a?.lastSyncAt || a?.updatedAt || '')) || 0;
+      const bTs = Date.parse(String(b?.lastSyncAt || b?.updatedAt || '')) || 0;
+      if (aTs !== bTs) return bTs - aTs;
+      return Number(a?.id || 0) - Number(b?.id || 0);
+    });
+    return sorted[0] || null;
+  };
 
   const gbpInt = findIntegration('google_business');
   const gscInt = findIntegration('google_search_console');
@@ -721,49 +739,84 @@ export function evaluateAuthoritativeConnectionRegistry(
   // --------------------------------------------------------------------------
   // 4 & 5. Meta Facebook Page & Instagram Business (with Phase 7 Distinct-ID Guard)
   // --------------------------------------------------------------------------
+  const metaDec = src.metaCredDecrypted || {};
+  const waDec = src.waCredDecrypted || {};
+
+  const rawMetaAppId =
+    String(
+      fbInt?.metadata?.metaAppId ||
+        fbInt?.metadata?.metaId ||
+        igInt?.metadata?.metaAppId ||
+        igInt?.metadata?.metaId ||
+        metaCred?.metaAppId ||
+        metaCred?.metaId ||
+        metaDec?.metaId ||
+        ''
+    ).trim() || null;
+
   const rawFbPageId =
     String(
-      fbInt?.metadata?.pageId ||
+      fbInt?.metadata?.facebookPageId ||
+        fbInt?.metadata?.pageId ||
         fbInt?.metadata?.selectedPageId ||
         metaCred?.pageId ||
         metaCred?.facebookPageId ||
+        metaDec?.pageId ||
+        metaDec?.facebookPageId ||
         ''
     ).trim() || null;
   const rawFbPageName =
     String(
-      fbInt?.metadata?.pageName ||
+      fbInt?.metadata?.facebookPageName ||
+        fbInt?.metadata?.pageName ||
         fbInt?.accountIdentity ||
         metaCred?.pageName ||
         metaCred?.facebookPageName ||
+        metaDec?.pageName ||
+        metaDec?.facebookPageName ||
         ''
     ).trim() || null;
   const rawIgAccountId =
     String(
-      igInt?.metadata?.instagramAccountId ||
+      igInt?.metadata?.instagramBusinessId ||
+        igInt?.metadata?.instagramAccountId ||
         igInt?.metadata?.igBusinessId ||
+        fbInt?.metadata?.instagramBusinessId ||
         fbInt?.metadata?.instagramAccountId ||
+        metaCred?.instagramBusinessId ||
         metaCred?.instagramAccountId ||
         metaCred?.igBusinessId ||
+        metaDec?.instagramBusinessId ||
+        metaDec?.instagramAccountId ||
         ''
     ).trim() || null;
   const rawIgUsername =
     String(
-      igInt?.metadata?.instagramUsername ||
+      igInt?.metadata?.instagramHandle ||
+        igInt?.metadata?.instagramUsername ||
         igInt?.accountIdentity ||
+        fbInt?.metadata?.instagramHandle ||
         fbInt?.metadata?.instagramUsername ||
         metaCred?.instagramUsername ||
+        metaCred?.instagramHandle ||
         metaCred?.igUsername ||
+        metaDec?.instagramHandle ||
+        metaDec?.instagramUsername ||
         ''
     ).trim() || null;
   const rawBusinessPortfolioId =
     String(
       fbInt?.metadata?.metaBusinessPortfolioId ||
+        fbInt?.metadata?.metaBusinessId ||
         metaCred?.metaBusinessPortfolioId ||
+        metaCred?.metaBusinessId ||
         metaCred?.businessPortfolioId ||
+        metaDec?.metaBusinessId ||
         ''
     ).trim() || null;
 
   const metaIdentityCheck = validateDistinctMetaIdentities({
+    metaAppId: rawMetaAppId,
     facebookPageId: rawFbPageId,
     facebookPageName: rawFbPageName,
     instagramBusinessId: rawIgAccountId,
@@ -776,13 +829,21 @@ export function evaluateAuthoritativeConnectionRegistry(
   const igAccountId = metaIdentityCheck.sanitized.instagramBusinessId;
   const igUsername = metaIdentityCheck.sanitized.instagramUsername;
 
-  const metaHasEncryptedToken = Boolean(metaCred?.encryptedPayload || fbInt?.metadata?.hasVaultToken);
+  const metaEnvToken = Boolean(src.metaEnvTokenPresent);
+  const metaHasEncryptedToken = Boolean(
+    metaCred?.encryptedPayload ||
+      fbInt?.metadata?.hasVaultToken ||
+      fbInt?.metadata?.storageMode === 'server_encrypted_aes256_gcm' ||
+      igInt?.metadata?.storageMode === 'server_encrypted_aes256_gcm' ||
+      metaEnvToken
+  );
   const fbConfigured = Boolean(
     metaHasEncryptedToken || fbPageId || (fbInt && fbInt.status !== 'disconnected')
   );
   const fbTokenExpiresAt =
     (typeof metaCred?.expiresAt === 'string' && metaCred.expiresAt) ||
     (typeof metaCred?.tokenExpiresAt === 'string' && metaCred.tokenExpiresAt) ||
+    (typeof fbInt?.tokenExpiresAt === 'string' && fbInt.tokenExpiresAt) ||
     (typeof fbInt?.metadata?.tokenExpiresAt === 'string' && fbInt.metadata.tokenExpiresAt) ||
     null;
   const fbIdIssue = metaIdentityCheck.issues.find((i) => i.toLowerCase().includes('facebook')) || null;
@@ -792,7 +853,11 @@ export function evaluateAuthoritativeConnectionRegistry(
   const fbVerified = Boolean(
     fbConfigured &&
       !fbIdIssue &&
-      (fbInt?.status === 'connected' || metaCred?.status === 'connected') &&
+      (fbInt?.status === 'connected' ||
+        metaCred?.status === 'connected' ||
+        (Boolean(metaCred?.encryptedPayload || metaEnvToken) &&
+          Boolean(fbPageId) &&
+          fbInt?.status !== 'disconnected')) &&
       (Boolean(fbPageId) || metaHasEncryptedToken)
   );
   const fbDerived = deriveCanonicalConnectionState({
@@ -806,6 +871,7 @@ export function evaluateAuthoritativeConnectionRegistry(
   });
   const fbLastSync =
     (typeof fbInt?.lastSyncAt === 'string' && fbInt.lastSyncAt) ||
+    (typeof fbInt?.metadata?.lastVerifiedAt === 'string' && fbInt.metadata.lastVerifiedAt) ||
     (typeof metaCred?.lastSyncedAt === 'string' && metaCred.lastSyncedAt) ||
     (typeof metaCred?.updatedAt === 'string' && metaCred.updatedAt) ||
     null;
@@ -951,17 +1017,32 @@ export function evaluateAuthoritativeConnectionRegistry(
   // 6. WhatsApp Cloud API
   // --------------------------------------------------------------------------
   const waEnvToken = Boolean(src.whatsappEnvTokenPresent ?? process.env.WHATSAPP_ACCESS_TOKEN);
-  const waHasVault = Boolean(waCred?.encryptedPayload || waInt?.metadata?.hasVaultToken || waEnvToken);
+  const waHasVault = Boolean(
+    waCred?.encryptedPayload ||
+      waInt?.metadata?.hasVaultToken ||
+      waInt?.metadata?.storageMode === 'server_encrypted_aes256_gcm' ||
+      waEnvToken
+  );
   const waPhoneNumberId =
-    String(waInt?.metadata?.phoneNumberId || waCred?.phoneNumberId || '').trim() || null;
+    String(
+      waInt?.metadata?.phoneNumberId ||
+        waCred?.phoneNumberId ||
+        waDec?.phoneNumberId ||
+        (waEnvToken ? process.env.WHATSAPP_PHONE_NUMBER_ID || '' : '')
+    ).trim() || null;
   const waWabaId =
-    String(waInt?.metadata?.wabaId || waCred?.wabaId || '').trim() || null;
+    String(
+      waInt?.metadata?.wabaId ||
+        waCred?.wabaId ||
+        waDec?.wabaId ||
+        (waEnvToken ? process.env.WHATSAPP_WABA_ID || process.env.WHATSAPP_BUSINESS_ACCOUNT_ID || '' : '')
+    ).trim() || null;
   const waDisplayPhone =
     String(
       waInt?.metadata?.displayPhoneNumber ||
         waInt?.accountIdentity ||
         waCred?.displayPhoneNumber ||
-        ''
+        (waEnvToken ? process.env.WHATSAPP_DISPLAY_NUMBER || '' : '')
     ).trim() || null;
   const waConfigured = Boolean(
     waHasVault || waPhoneNumberId || waWabaId || (waInt && waInt.status !== 'disconnected')
@@ -986,6 +1067,7 @@ export function evaluateAuthoritativeConnectionRegistry(
     circuitOpen: cbMap.whatsapp_cloud_api?.state === 'open',
   });
   const waLastSync =
+    (typeof waInt?.metadata?.lastVerifiedAt === 'string' && waInt.metadata.lastVerifiedAt) ||
     (typeof waInt?.lastSyncAt === 'string' && waInt.lastSyncAt) ||
     (typeof waCred?.lastSyncedAt === 'string' && waCred.lastSyncedAt) ||
     (typeof waCred?.updatedAt === 'string' && waCred.updatedAt) ||
@@ -1211,6 +1293,49 @@ export async function getAuthoritativeConnectionRegistry(params: {
     queryCollection<Record<string, any>>(base, 'aiRuns', [], params.idToken).catch(() => []),
   ]);
 
+  const metaCred = metaCredPrimary || metaCredLegacy;
+  const waCred = waCredPrimary || waCredLegacy;
+
+  let metaCredDecrypted: Record<string, any> | null = null;
+  if (metaCred?.encryptedPayload && metaCred?.iv && metaCred?.authTag) {
+    try {
+      const dec = decryptCredential<Record<string, any>>(
+        metaCred.encryptedPayload,
+        metaCred.iv,
+        metaCred.authTag
+      );
+      metaCredDecrypted = {
+        metaId: dec.metaId ?? null,
+        metaBusinessId: dec.metaBusinessId ?? null,
+        pageId: dec.pageId ?? null,
+        facebookPageId: dec.facebookPageId ?? null,
+        pageName: dec.pageName ?? dec.facebookPageName ?? null,
+        instagramBusinessId: dec.instagramBusinessId ?? null,
+        instagramHandle: dec.instagramHandle ?? null,
+      };
+    } catch {
+      metaCredDecrypted = null;
+    }
+  }
+
+  let waCredDecrypted: Record<string, any> | null = null;
+  if (waCred?.encryptedPayload && waCred?.iv && waCred?.authTag) {
+    try {
+      const dec = decryptCredential<Record<string, any>>(
+        waCred.encryptedPayload,
+        waCred.iv,
+        waCred.authTag
+      );
+      waCredDecrypted = {
+        phoneNumberId: dec.phoneNumberId ?? null,
+        wabaId: dec.wabaId ?? null,
+        whatsappMetaAppId: dec.whatsappMetaAppId ?? null,
+      };
+    } catch {
+      waCredDecrypted = null;
+    }
+  }
+
   return evaluateAuthoritativeConnectionRegistry({
     restaurantId: params.restaurantId,
     organisationId: params.organisationId ?? null,
@@ -1218,11 +1343,15 @@ export async function getAuthoritativeConnectionRegistry(params: {
     integrations,
     gbpCred: gbpCredPrimary || gbpCredLegacy,
     gbpSyncState,
-    metaCred: metaCredPrimary || metaCredLegacy,
-    waCred: waCredPrimary || waCredLegacy,
+    metaCred,
+    metaCredDecrypted,
+    waCred,
+    waCredDecrypted,
     aiRuns,
     googleDriveConnected: params.googleDriveConnected,
     googleDriveEmail: params.googleDriveEmail,
+    metaEnvTokenPresent: Boolean((process.env.META_ACCESS_TOKEN || '').trim()),
+    whatsappEnvTokenPresent: Boolean((process.env.WHATSAPP_ACCESS_TOKEN || '').trim()),
     circuitBreakers: params.circuitBreakers,
   });
 }
