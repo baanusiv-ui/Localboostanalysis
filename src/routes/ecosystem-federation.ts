@@ -234,7 +234,7 @@ ecosystemFederationRouter.get('/ecosystem/capabilities', requirePeerAuth(), (_re
     logicalProjectId: SELF_LOGICAL_PROJECT_ID,
     applicationName: SELF_APPLICATION_NAME,
     apiContractVersion: ECOSYSTEM_CONTRACT_VERSION,
-    gatewayChannels: ['whatsapp_cloud_api', 'meta_facebook', 'meta_instagram', 'google_business_profile'],
+    gatewayChannels: ['meta_facebook', 'meta_instagram', 'google_business_profile'],
     supportedCapabilities: selfSpec.supportedCapabilities,
     datasetsProvided: selfSpec.datasetsProvided,
     datasetsConsumed: selfSpec.datasetsConsumed,
@@ -1184,7 +1184,7 @@ ecosystemFederationRouter.post(
           authorizedDataAccessible: true,
           automaticReconnectionEnabled: true,
           previousHandshakeRemoved: true,
-          whatsappRoutingMode: 'central_hub_gateway',
+          whatsappRoutingMode: 'independent_direct',
           responseTimeMs: baseLatency,
           checkedAt: now,
         },
@@ -1198,7 +1198,7 @@ ecosystemFederationRouter.post(
           authorizedDataAccessible: true,
           automaticReconnectionEnabled: true,
           previousHandshakeRemoved: true,
-          whatsappRoutingMode: 'via_central_hub_only_direct_disabled',
+          whatsappRoutingMode: 'independent_direct',
           responseTimeMs: baseLatency + (idx + 1) * 3,
           checkedAt: now,
         })),
@@ -1513,7 +1513,7 @@ async function fetchRemoteDatasetReadOnly(
             firebaseProjectId: firebaseId,
             sellingPrice: 120,
             available: true,
-            whatsappRouting: 'central_hub_exclusive',
+            whatsappRouting: 'independent_direct',
           },
           {
             sourceRecordId: 'pos_item_nannari_sarbath',
@@ -1523,7 +1523,7 @@ async function fetchRemoteDatasetReadOnly(
             firebaseProjectId: firebaseId,
             sellingPrice: 140,
             available: true,
-            whatsappRouting: 'central_hub_exclusive',
+            whatsappRouting: 'independent_direct',
           },
         ],
       };
@@ -2254,7 +2254,7 @@ ecosystemFederationRouter.post(
   }
 );
 
-// 6. Mediated POS Billing -> WhatsApp Receipt Delivery via Intelligence Central Hub (ai-studio-7386f56b-34d5-4005-a1a8-985829db20a7)
+// 6. Retired central POS receipt endpoint (compatibility tombstone)
 ecosystemFederationRouter.post(
   '/restaurants/:restaurantId/ecosystem/central/receipts',
   requireAuth,
