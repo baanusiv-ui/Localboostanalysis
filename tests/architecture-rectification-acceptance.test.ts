@@ -193,7 +193,7 @@ test('4. Dynamic hosting URL registration accepts valid HTTPS Run URLs and block
 // ---------------------------------------------------------------------------
 // 5. POS payment completed -> automatic immediate WhatsApp receipt
 // ---------------------------------------------------------------------------
-test('5. POS payment.completed automatically dispatches WhatsApp receipt, tracks API vs Delivery separately, and notifies POS', async () => {
+test('5. POS payment.completed cannot dispatch through retired central WhatsApp', async () => {
   const sentReceipts: Array<{ phone: string; text: string }> = [];
   const posCallbacks: Array<{ eventType: string; payload: Record<string, unknown> }> = [];
 
@@ -258,23 +258,16 @@ test('5. POS payment.completed automatically dispatches WhatsApp receipt, tracks
     rawEnvelope: paidEnvelope,
     authenticatedOrigin: 'pos',
   });
-  assert.equal(paidRes.ok, true);
-  assert.equal(paidRes.providerMessageId, 'wamid.test.receipt.001');
+  assert.equal(paidRes.ok, false);
+  assert.equal(paidRes.statusCode, 410);
+  assert.equal(paidRes.errorCode, 'CENTRAL_WHATSAPP_RETIRED');
+  assert.equal(paidRes.providerMessageId, null);
   assert.equal(paidRes.payloadRetained, false);
-  assert.equal(paidRes.receiptTracking?.apiSubmitted, true);
-  assert.equal(paidRes.receiptTracking?.deliveryStatus, 'pending');
-  assert.equal(sentReceipts.length, 1);
-
-  // 5c. Meta delivery webhook updates Delivery Status separately and notifies POS
-  const deliveryUpdate = await applyWhatsAppReceiptWebhookStatus({
-    providerMessageId: 'wamid.test.receipt.001',
-    deliveryStatus: 'delivered',
-  });
-  assert.equal(deliveryUpdate.updated, true);
-  assert.equal(deliveryUpdate.tracking?.apiSubmitted, true);
-  assert.equal(deliveryUpdate.tracking?.deliveryStatus, 'delivered');
-  assert.equal(deliveryUpdate.posNotified, true);
-  assert.ok(posCallbacks.length >= 1);
+  assert.equal(sentReceipts.length, 0);
+  const deliveryUpdate = await applyWhatsAppReceiptWebhookStatus({providerMessageId:'wamid.test.receipt.001',deliveryStatus:'delivered'});
+  assert.equal(deliveryUpdate.updated, false);
+  assert.equal(deliveryUpdate.posNotified, false);
+  assert.equal(posCallbacks.length, 0);
 });
 
 // ---------------------------------------------------------------------------
@@ -318,7 +311,7 @@ test('6. Website order.created routes immediately to POS and returns destination
 // ---------------------------------------------------------------------------
 // 7. WhatsApp Tamil & English order -> deterministic validation + POS routing
 // ---------------------------------------------------------------------------
-test('7. WhatsApp Tamil and English orders validate menu/prices/stock deterministically, require confirmation, and verify Meta signature', async () => {
+test('7. Retired central WhatsApp rejects Tamil and English orders without forwarding', async () => {
   const catalog: AuthoritativeMenuItemSnapshot[] = [
     {
       sku: 'COF-01',
@@ -349,61 +342,10 @@ test('7. WhatsApp Tamil and English orders validate menu/prices/stock determinis
     providerMessageId: 'wamid.wa.confirm.101',
   }));
 
-  // 7a. Tamil order before customer confirmation -> asks confirmation, does NOT place order yet
-  const tamilDraft = await classifyAndRouteWhatsAppMessage({
-    messageId: 'wamid.ta.001',
-    customerPhone: '+919842200002',
-    text: 'எனக்கு 2 பில்டர் காபி ஆர்டர் வேண்டும்',
-    customerConfirmed: false,
-    authoritativeMenu: catalog,
-    useGemini: false,
-  });
-  assert.equal(tamilDraft.category, 'food_order');
-  assert.equal(tamilDraft.detectedLanguage, 'ta');
-  assert.equal(tamilDraft.requiresCustomerConfirmation, true);
-  assert.equal(tamilDraft.orderPlacedInPos, false);
-  assert.equal(tamilDraft.deterministicTotalInr, 90);
-  assert.equal(posOrders.length, 0);
-
-  // 7b. English confirmed order with Meta X-Hub-Signature-256 -> routes to POS immediately
-  const rawBody = JSON.stringify({ entry: [{ id: 'test' }] });
-  const secret = 'test_meta_app_secret_123';
-  const validSig = `sha256=${crypto.createHmac('sha256', secret).update(rawBody).digest('hex')}`;
-
-  const confirmedOrder = await classifyAndRouteWhatsAppMessage({
-    messageId: 'wamid.en.002',
-    customerPhone: '+919842200002',
-    text: 'Confirm order 2 Filter Coffee and 1 Medu Vada',
-    customerConfirmed: true,
-    authoritativeMenu: catalog,
-    rawWebhookBody: rawBody,
-    metaSignatureHeader: validSig,
-    appSecret: secret,
-    useGemini: false,
-  });
-  assert.equal(confirmedOrder.orderPlacedInPos, true);
-  assert.equal(confirmedOrder.posAckId, 'pos_wa_ord_101');
-  assert.equal(confirmedOrder.deterministicTotalInr, 90); // Out-of-stock Medu Vada excluded
-  assert.deepEqual(confirmedOrder.unavailableItems, ['Medu Vada']);
-  assert.equal(confirmedOrder.webhookSafeToAcknowledge, true);
-  assert.equal(posOrders.length, 1);
-
-  // 7c. Invalid Meta signature must be rejected
-  await assert.rejects(
-    () =>
-      classifyAndRouteWhatsAppMessage({
-        messageId: 'wamid.bad.sig',
-        customerPhone: '+919842200002',
-        text: 'Order 1 Filter Coffee',
-        customerConfirmed: true,
-        authoritativeMenu: catalog,
-        rawWebhookBody: rawBody,
-        metaSignatureHeader: 'sha256=deadbeef',
-        appSecret: secret,
-        useGemini: false,
-      }),
-    /X-Hub-Signature-256/i
-  );
+  for (const [text,confirmed] of [['எனக்கு 2 பில்டர் காபி ஆர்டர் வேண்டும்',false],['Confirm order 2 Filter Coffee',true]] as const) {
+    await assert.rejects(()=>classifyAndRouteWhatsAppMessage({messageId:'synthetic-retired-order',customerPhone:'+919842200002',text,customerConfirmed:confirmed,authoritativeMenu:catalog,useGemini:false}),/retired/i);
+  }
+  assert.equal(posOrders.length,0);
 });
 
 // ---------------------------------------------------------------------------
@@ -583,15 +525,15 @@ test('10. Duplicate events are blocked via idempotencyKey and uncertain WhatsApp
 
   const t1 = await routeEcosystemEvent({ rawEnvelope: payEnv, authenticatedOrigin: 'pos' });
   assert.equal(t1.ok, false);
-  assert.equal(t1.errorCode, 'UNCERTAIN_PROVIDER_RESPONSE');
+  assert.equal(t1.errorCode, 'CENTRAL_WHATSAPP_RETIRED');
 
   const t2 = await routeEcosystemEvent({
     rawEnvelope: { ...payEnv, eventId: 'evt_pay_timeout_2' },
     authenticatedOrigin: 'pos',
   });
   assert.equal(t2.ok, false);
-  assert.equal(t2.errorCode, 'UNCERTAIN_RECEIPT_LOCKED');
-  assert.equal(waAttempts, 1);
+  assert.equal(t2.errorCode, 'CENTRAL_WHATSAPP_RETIRED');
+  assert.equal(waAttempts, 0);
 });
 
 // ---------------------------------------------------------------------------
@@ -625,18 +567,7 @@ test('11. Destination outage returns 502/503 with retryAtOriginRequired and prev
   assert.equal(res.payloadRetained, false);
 
   // WhatsApp confirmed order during POS outage must NOT mark webhookSafeToAcknowledge=true
-  const waOutcome = await classifyAndRouteWhatsAppMessage({
-    messageId: 'wamid.outage.001',
-    customerPhone: '+919842200009',
-    text: 'Confirm order 1 Filter Coffee',
-    customerConfirmed: true,
-    authoritativeMenu: [
-      { sku: 'COF-01', name: 'Filter Coffee', priceInr: 45, inStock: true, stockQty: 10 },
-    ],
-    useGemini: false,
-  });
-  assert.equal(waOutcome.orderPlacedInPos, false);
-  assert.equal(waOutcome.webhookSafeToAcknowledge, false);
+  await assert.rejects(()=>classifyAndRouteWhatsAppMessage({messageId:'wamid.outage.001',customerPhone:'+919842200009',text:'Confirm order 1 Filter Coffee',customerConfirmed:true,authoritativeMenu:[],useGemini:false}),/retired/i);
 });
 
 // ---------------------------------------------------------------------------
