@@ -2145,7 +2145,7 @@ export function ConnectionsHubView({
           {isWhatsAppOnly && (
             <button
               type="button"
-              onClick={() => onNavigate('marketing:whatsapp')}
+              onClick={() => onNavigate('settings:whatsapp_inbox')}
               className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-md hover:bg-emerald-100 cursor-pointer whitespace-nowrap shrink-0"
             >
               <span>Open WhatsApp Inbox</span>
@@ -2189,7 +2189,7 @@ export function ConnectionsHubView({
         onRunDiagnostics={handleRunWaDiagnostics}
         diagnostics={waDiag}
         loadingDiagnostics={runningWaDiag}
-        onOpenInbox={() => onNavigate('marketing:whatsapp')}
+        onOpenInbox={() => onNavigate('settings:whatsapp_inbox')}
         onSendTestMessageClick={() => {
           setExpandedChannels((prev) => ({ ...prev, whatsapp: true }));
           window.setTimeout(() => {
