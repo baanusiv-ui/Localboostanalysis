@@ -22,6 +22,9 @@ test('Firebase CLI targets the SDK project and named database while emulators st
   assert.equal(local.firestore.rules, 'firestore.rules');
   assert.deepEqual(local.emulators.firestore, { host: '127.0.0.1', port: 8085 });
   assert.deepEqual(local.emulators.auth, { host: '127.0.0.1', port: 9099 });
+  const namedEmulator = read('firebase.named-emulator.json');
+  assert.deepEqual(namedEmulator.firestore, read('firebase.json').firestore);
+  assert.deepEqual(namedEmulator.emulators.firestore, { host: '127.0.0.1', port: 8186 });
 });
 
 test('Firebase client config passes only required public SDK fields and supports VITE_FIREBASE_* overrides', () => {
