@@ -1978,12 +1978,22 @@ export function resolveRecipeImagePlan(params: {
 // 10. Durable Outbox/Inbox Queue Engine (Loop-Safe, Idempotent, Offline-Safe)
 // ============================================================================
 
+/** Retired cross-app WhatsApp traffic must never be delivered or retried. */
+export function isRetiredCentralWhatsappEvent(event: Partial<EcosystemEventRecord>): boolean {
+  const type = String(event.eventType || '').toLowerCase();
+  const payload = event.payload || {};
+  return type.startsWith('whatsapp.') ||
+    (type === 'order.routed_to_pos' && String(payload.originChannel || payload.channel || '').toLowerCase() === 'whatsapp') ||
+    (type === 'publishing.approved_request' && String(payload.channel || '').toLowerCase() === 'whatsapp');
+}
+
 export function validateIncomingEcosystemEvent(params: {
   event: Partial<EcosystemEventRecord>;
   existingInbox: EcosystemEventRecord[];
 }):
   | { accept: true; duplicate: boolean; normalized: Omit<EcosystemEventRecord, 'restaurantId' | 'ownerUid'> }
   | { accept: false; statusCode: number; reason: string } {
+  if (isRetiredCentralWhatsappEvent(params.event)) return {accept:false,statusCode:410,reason:'Central WhatsApp routing is retired. Use the originating application’s independent connection.'};
   const sourceId = String(params.event.sourceProjectId || '') as ParticipatingProjectId;
   const destId = String(params.event.destinationProjectId || '') as ParticipatingProjectId;
   if (!(sourceId in PARTICIPATING_APPLICATIONS)) {
@@ -2108,6 +2118,10 @@ export async function drainPendingOutboxEvents(params: {
 
   for (const evt of params.events) {
     if (evt.status !== 'pending' && evt.status !== 'retrying') continue;
+    if (isRetiredCentralWhatsappEvent(evt)) {
+      deadLettered.push({...evt,status:'failed_dlq',nextRetryAt:null,lastError:'Central WhatsApp routing retired; preserved for audit, not dispatched.',updatedAt:new Date().toISOString()});
+      continue;
+    }
     const conn = connById.get(evt.destinationProjectId as RemoteProjectId);
     const now = new Date().toISOString();
 
@@ -2404,6 +2418,7 @@ export async function processGatewayCommunicationEvent(params: {
   legacyDirectStandaloneWhatsappRemoved: true;
   detail: string;
 }> {
+  if (isRetiredCentralWhatsappEvent(params.event)) throw Error('Central WhatsApp routing is retired.');
   const dryRun = params.dryRun !== false || process.env.NODE_ENV === 'test';
 
   if (params.event.eventType === 'whatsapp.receipt_request') {
@@ -2793,6 +2808,7 @@ export function createMediatedOrderForPos(params: {
   outboxEvent: EcosystemEventRecord;
   orderStatus: 'queued_for_pos' | 'already_routed_to_pos';
 } {
+  if (params.originChannel === 'whatsapp') throw Error('Central WhatsApp order routing is retired.');
   const cleanOrderNo = String(params.orderNumber || '').trim();
   if (!cleanOrderNo) {
     throw new Error('orderNumber is required to route an order to Paanagam POS.');
