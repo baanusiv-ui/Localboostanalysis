@@ -4,7 +4,7 @@ const HANDSHAKE_PATH = '/api/v1/intelligence-export/handshake';
 const TENANT_SCOPE = 'paanagam-cafe:valayapatty-namakkal';
 
 export type PosHandshakeResult =
-  | { status: 'Verified connected'; errorCode: null; errorMessage: null }
+  | { status: 'Verified connected'; errorCode: null; errorMessage: null; salesExport: 'unavailable' | 'unverified' }
   | { status: 'Configuration required' | 'Permission required' | 'Offline' | 'Error'; errorCode: string; errorMessage: string };
 
 function trustedOrigin(value: string): string | null {
@@ -53,7 +53,7 @@ export async function probePosExportHandshake(params: {
         data.outletId !== 'valayapatty-namakkal' || data.currency !== 'INR' || data.timezone !== 'Asia/Kolkata' || data.monetaryUnit !== 'integer_paise') {
       return { status: 'Error', errorCode: 'POS_IDENTITY_MISMATCH', errorMessage: 'POS handshake response did not match the expected identity and outlet contract.' };
     }
-    return { status: 'Verified connected', errorCode: null, errorMessage: null };
+    return { status: 'Verified connected', errorCode: null, errorMessage: null, salesExport: data.salesExport?.status === 'unavailable' ? 'unavailable' : 'unverified' };
   } catch {
     return { status: 'Offline', errorCode: 'POS_HANDSHAKE_UNREACHABLE', errorMessage: 'POS authenticated handshake could not be reached.' };
   }
