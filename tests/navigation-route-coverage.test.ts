@@ -96,6 +96,12 @@ function runNavigationRouteCoverageTests() {
   assert.equal(PAANAGAM_BRAND_COLORS.warmIvory, '#FFF8E7');
   assert.equal(PAANAGAM_BRAND_COLORS.darkWalnut, '#3E2723');
 
+  // Operational modules are preserved in source but must not be renderable from the PBOS shell.
+  for (const prefix of ['orders', 'finance', 'billing', 'inventory_purchases', 'recipes_sop', 'staff_operations', 'facilities_utilities', 'whatsapp_communications']) {
+    assert.ok(!appSource.includes(`case '${prefix}:`), `Removed operational route remains in shell: ${prefix}`);
+  }
+  assert.ok(!appSource.includes('/facilities/compliance-alerts'), 'Removed facility alerts must not be fetched by the shell');
+
   // 2. Verify every configured route is present in ROUTE_REGISTRY and explicitly handled in App.tsx
   for (const route of configuredRoutes) {
     const reg = ROUTE_REGISTRY[route.routeId];
@@ -154,8 +160,11 @@ function runNavigationRouteCoverageTests() {
     ['business_analysis', 'data_intelligence', 'executive_dashboard:data_intelligence'],
     ['business_analysis', 'financial_economics', 'business_intelligence:data_intelligence'],
     ['business_analysis', 'menu_engineering', 'executive_dashboard:data_intelligence'],
-    ['business_analysis', 'new_menu_lab', 'executive_dashboard:data_intelligence'],
-    ['communication', 'whatsapp_inbox', 'executive_dashboard:business_summary'],
+    ['business_analysis', 'new_menu_lab', 'business_intelligence:new_menu_lab'],
+    ['communication', 'whatsapp_inbox', 'settings:whatsapp_setup'],
+    ['whatsapp_communications', 'whatsapp_inbox', 'settings:whatsapp_setup'],
+    ['marketing', 'whatsapp', 'settings:whatsapp_setup'],
+    ['analysis', 'new_menu_lab', 'business_intelligence:new_menu_lab'],
     ['communication', 'receipts', 'executive_dashboard:business_summary'],
     ['communication', 'whatsapp_setup', 'settings:whatsapp_setup'],
     ['local_visibility', 'gbp', 'seo_geo:gbp'],
