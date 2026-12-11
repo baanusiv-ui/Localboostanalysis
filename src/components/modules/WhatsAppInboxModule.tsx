@@ -260,7 +260,9 @@ export function WhatsAppInboxView({
   workspace,
   userRole,
   onNavigate,
+  initialTab = 'inbox',
 }: {
+  initialTab?: 'inbox' | 'insights' | 'analytics' | 'automations' | 'qr';
   workspace: WorkspaceData;
   userRole: 'owner' | 'manager' | 'operator';
   onNavigate: (moduleId: string) => void;
@@ -273,7 +275,7 @@ export function WhatsAppInboxView({
   );
   const canManage = userRole === 'owner' || userRole === 'manager';
 
-  const [activeTab, setActiveTab] = useState<'inbox' | 'insights' | 'analytics' | 'automations' | 'qr'>('inbox');
+  const [activeTab, setActiveTab] = useState<'inbox' | 'insights' | 'analytics' | 'automations' | 'qr'>(initialTab);
   const [messages, setMessages] = useState<InboxMessage[]>([]);
   const [conversations, setConversations] = useState<ConversationSummary[]>([]);
   const [automations, setAutomations] = useState<AutomationConfig[]>([]);
