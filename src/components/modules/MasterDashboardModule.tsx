@@ -1,3 +1,4 @@
+import { ChartCard, KpiCard, KpiGrid, StateBlock } from '../ui/primitives';
 import { useCallback, useEffect, useState } from 'react';
 import {
   AlertTriangle,
@@ -226,38 +227,9 @@ export function MasterDashboardModule({
     }
   }, [subTab, briefing, briefingLoading, loadDailyBriefing]);
 
-  if (loading && !data) {
-    return (
-      <div className="space-y-4">
-        <div className="h-36 rounded-xl bg-[#FFF8E7] dark:bg-[#221712] border border-[#E8DEC8] dark:border-[#3E2B21] animate-pulse" />
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-          {[1, 2, 3, 4].map((n) => (
-            <div
-              key={n}
-              className="h-24 rounded-xl bg-[#FFF8E7] dark:bg-[#221712] border border-[#E8DEC8] dark:border-[#3E2B21] animate-pulse"
-            />
-          ))}
-        </div>
-      </div>
-    );
-  }
-
-  if (error && !data) {
-    return (
-      <div className="rounded-xl border border-red-300 dark:border-red-900 bg-red-50 dark:bg-red-950/40 p-5 text-sm text-red-800 dark:text-red-200 flex items-center justify-between gap-4">
-        <span>{error}</span>
-        <button
-          type="button"
-          onClick={() => void loadDashboard()}
-          className="px-3 py-2 rounded-lg bg-[#3B261C] text-[#FFF8E7] text-xs font-medium cursor-pointer"
-        >
-          Retry
-        </button>
-      </div>
-    );
-  }
-
-  if (!data) return null;
+  if (loading && !data) return <StateBlock kind="loading" title="Loading executive dashboard" />;
+  if (error && !data) return <StateBlock kind="error" title="Dashboard unavailable" message={error} onRetry={() => void loadDashboard()} />;
+  if (!data) return <StateBlock kind="unavailable" title="Dashboard data unavailable" />;
 
   const totalSentimentCount = data.sentimentBreakdown.reduce((acc, s) => acc + s.value, 0);
   const pos = data.posPerformance;
@@ -289,6 +261,8 @@ export function MasterDashboardModule({
             <div className="flex items-center gap-1.5">
               <input
                 type="date"
+                aria-label="Start date"
+                max={customTo || undefined}
                 value={customFrom}
                 onChange={(e) => setCustomFrom(e.target.value)}
                 className="px-2 py-1.5 text-xs rounded-lg border border-[#E8DEC8] dark:border-[#3E2B21] bg-white dark:bg-[#221712] text-[#3B261C] dark:text-[#FFF8E7]"
@@ -296,6 +270,8 @@ export function MasterDashboardModule({
               <span className="text-xs text-[#6B5142]">to</span>
               <input
                 type="date"
+                aria-label="End date"
+                min={customFrom || undefined}
                 value={customTo}
                 onChange={(e) => setCustomTo(e.target.value)}
                 className="px-2 py-1.5 text-xs rounded-lg border border-[#E8DEC8] dark:border-[#3E2B21] bg-white dark:bg-[#221712] text-[#3B261C] dark:text-[#FFF8E7]"
@@ -360,44 +336,14 @@ export function MasterDashboardModule({
             </div>
 
             {pos?.available ? (
-              <div className="grid grid-cols-2 lg:grid-cols-6 gap-3 text-xs tabular-nums">
-                <div className="rounded-lg bg-[#FFF8E7]/70 dark:bg-[#2C1E17] p-3">
-                  <p className="text-[#6B5142] dark:text-[#D4C2AD]">Sales</p>
-                  <p className="mt-1 font-display text-lg font-bold text-[#3B261C] dark:text-[#FFF8E7]">
-                    {formatInrOrUnavailable(pos.todaySalesInr)}
-                  </p>
-                </div>
-                <div className="rounded-lg bg-[#FFF8E7]/70 dark:bg-[#2C1E17] p-3">
-                  <p className="text-[#6B5142] dark:text-[#D4C2AD]">Net Profit</p>
-                  <p className="mt-1 font-display text-lg font-bold text-emerald-700 dark:text-emerald-400">
-                    {formatInrOrUnavailable(pos.todayProfitInr)}
-                  </p>
-                </div>
-                <div className="rounded-lg bg-[#FFF8E7]/70 dark:bg-[#2C1E17] p-3">
-                  <p className="text-[#6B5142] dark:text-[#D4C2AD]">Expenses</p>
-                  <p className="mt-1 font-display text-lg font-bold text-[#3B261C] dark:text-[#FFF8E7]">
-                    {formatInrOrUnavailable(pos.todayExpensesInr)}
-                  </p>
-                </div>
-                <div className="rounded-lg bg-[#FFF8E7]/70 dark:bg-[#2C1E17] p-3">
-                  <p className="text-[#6B5142] dark:text-[#D4C2AD]">Orders / Avg Bill</p>
-                  <p className="mt-1 font-display text-lg font-bold text-[#3B261C] dark:text-[#FFF8E7]">
-                    {pos.ordersCount ?? '—'} · {formatInrOrUnavailable(pos.averageBillInr)}
-                  </p>
-                </div>
-                <div className="rounded-lg bg-[#FFF8E7]/70 dark:bg-[#2C1E17] p-3">
-                  <p className="text-[#6B5142] dark:text-[#D4C2AD]">Food Cost</p>
-                  <p className="mt-1 font-display text-lg font-bold text-[#3B261C] dark:text-[#FFF8E7]">
-                    {pos.foodCostPct !== null ? `${pos.foodCostPct.toFixed(1)}%` : '—'}
-                  </p>
-                </div>
-                <div className="rounded-lg bg-[#FFF8E7]/70 dark:bg-[#2C1E17] p-3">
-                  <p className="text-[#6B5142] dark:text-[#D4C2AD]">Wastage</p>
-                  <p className="mt-1 font-display text-lg font-bold text-[#3B261C] dark:text-[#FFF8E7]">
-                    {formatInrOrUnavailable(pos.wastageInr)}
-                  </p>
-                </div>
-              </div>
+              <KpiGrid>
+                <KpiCard label="Sales" value={formatInrOrUnavailable(pos.todaySalesInr)} />
+                <KpiCard label="Net Profit" value={formatInrOrUnavailable(pos.todayProfitInr)} />
+                <KpiCard label="Expenses" value={formatInrOrUnavailable(pos.todayExpensesInr)} />
+                <KpiCard label="Orders / Avg Bill" value={`${pos.ordersCount ?? '—'} · ${formatInrOrUnavailable(pos.averageBillInr)}`} />
+                <KpiCard label="Food Cost" value={pos.foodCostPct == null ? null : `${pos.foodCostPct.toFixed(1)}%`} />
+                <KpiCard label="Wastage" value={formatInrOrUnavailable(pos.wastageInr)} />
+              </KpiGrid>
             ) : (
               <div className="rounded-lg border border-dashed border-[#E8DEC8] dark:border-[#3E2B21] bg-[#FFFBF2] dark:bg-[#1C130E] px-4 py-3.5 text-xs text-[#6B5142] dark:text-[#D4C2AD] flex flex-wrap items-center justify-between gap-2">
                 <span>
@@ -486,18 +432,7 @@ export function MasterDashboardModule({
             />
 
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
-              <div className="rounded-xl border border-[#E8DEC8] dark:border-[#3E2B21] bg-white dark:bg-[#221712] p-5">
-                <div className="flex items-center justify-between gap-2">
-                  <h3 className="font-display text-sm font-semibold text-[#3B261C] dark:text-[#FFF8E7]">
-                    2. Review Sentiment Split
-                  </h3>
-                  <span className="text-xs font-mono tabular-nums text-[#6B5142] dark:text-[#D4C2AD]">
-                    {data.kpis.reviewsInRange} in range
-                  </span>
-                </div>
-                <p className="text-xs text-[#6B5142] dark:text-[#D4C2AD] mb-4">
-                  {data.kpis.pendingReplyDrafts} draft(s) awaiting approval · {data.kpis.totalReviews} total synced
-                </p>
+              <ChartCard title="Review sentiment" description={`${data.kpis.reviewsInRange} in range · ${data.kpis.pendingReplyDrafts} drafts awaiting approval · ${data.kpis.totalReviews} total synced`} summary={totalSentimentCount ? data.sentimentBreakdown.map((item) => `${item.name}: ${item.value}`).join(', ') : 'No rated reviews in the selected window'}>
                 {totalSentimentCount === 0 ? (
                   <div className="h-52 flex items-center justify-center text-xs text-[#6B5142] dark:text-[#D4C2AD]">
                     No rated reviews in selected window
@@ -533,7 +468,7 @@ export function MasterDashboardModule({
                     </div>
                   ))}
                 </div>
-              </div>
+              </ChartCard>
 
               {/* 3. Meta Performance (Facebook & Instagram) */}
               <div className="lg:col-span-2 rounded-xl border border-[#E8DEC8] dark:border-[#3E2B21] bg-white dark:bg-[#221712] p-5 space-y-4">
