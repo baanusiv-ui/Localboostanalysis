@@ -1,4 +1,5 @@
 import { NAV_SECTIONS, type NavSectionId } from './navigation.ts';
+import { canAccessPbosSection, hasPbosPermission, type PbosPermission } from '../lib/pbos-rbac';
 
 export type PrimarySectionId = NavSectionId;
 
@@ -8,6 +9,7 @@ export interface RouteRegistryEntry {
   subTab: string;
   label: string;
   mappedComponents: string[];
+  requiredPermission?: PbosPermission;
 }
 
 /**
@@ -15,6 +17,34 @@ export interface RouteRegistryEntry {
  * Maps every configured `section:subTab` across all 12 main sections to its React components.
  */
 export const ROUTE_REGISTRY: Record<string, RouteRegistryEntry> = {
+  'business_intelligence:cctv_vision': {
+    routeId: 'business_intelligence:cctv_vision', section: 'business_intelligence', subTab: 'cctv_vision',
+    label: 'CCTV & Vision', mappedComponents: ['ComplianceFacilitiesModule'], requiredPermission: 'settings:read',
+  },
+  'business_intelligence:workforce_intelligence': {
+    routeId: 'business_intelligence:workforce_intelligence', section: 'business_intelligence', subTab: 'workforce_intelligence',
+    label: 'Workforce Intelligence', mappedComponents: ['ComplianceFacilitiesModule'], requiredPermission: 'settings:read',
+  },
+  'business_intelligence:energy_management': {
+    routeId: 'business_intelligence:energy_management', section: 'business_intelligence', subTab: 'energy_management',
+    label: 'Energy Management', mappedComponents: ['ComplianceFacilitiesModule'], requiredPermission: 'settings:read',
+  },
+  'reports_alerts:compliance_licences': {
+    routeId: 'reports_alerts:compliance_licences', section: 'reports_alerts', subTab: 'compliance_licences',
+    label: 'Statutory Licences', mappedComponents: ['ComplianceFacilitiesModule'], requiredPermission: 'settings:read',
+  },
+  'reports_alerts:compliance_audit': {
+    routeId: 'reports_alerts:compliance_audit', section: 'reports_alerts', subTab: 'compliance_audit',
+    label: 'Compliance Audit', mappedComponents: ['ComplianceFacilitiesModule'], requiredPermission: 'settings:read',
+  },
+  'reports_alerts:equipment_maintenance': {
+    routeId: 'reports_alerts:equipment_maintenance', section: 'reports_alerts', subTab: 'equipment_maintenance',
+    label: 'Equipment Maintenance', mappedComponents: ['ComplianceFacilitiesModule'], requiredPermission: 'settings:read',
+  },
+  'reports_alerts:housekeeping': {
+    routeId: 'reports_alerts:housekeeping', section: 'reports_alerts', subTab: 'housekeeping',
+    label: 'Housekeeping & Hygiene', mappedComponents: ['ComplianceFacilitiesModule'], requiredPermission: 'settings:read',
+  },
   // 1. Executive Dashboard (4)
   'executive_dashboard:business_summary': {
     routeId: 'executive_dashboard:business_summary',
@@ -311,11 +341,24 @@ export interface ResolvedNavTarget {
 
 const VALID_ROUTE_IDS = new Set(Object.keys(ROUTE_REGISTRY));
 
+export function canAccessPbosRoute(role: string | null | undefined, target: ResolvedNavTarget): boolean {
+  const entry = ROUTE_REGISTRY[`${target.section}:${target.subTab}`];
+  return Boolean(entry && canAccessPbosSection(role, entry.section) &&
+    (!entry.requiredPermission || hasPbosPermission(role, entry.requiredPermission)));
+}
+
 /**
  * Full backward-compatible redirect map covering all previous 9-section and 5-section
  * bookmarks, module `onNavigate` calls, and deep links into the 12-section PBOS hierarchy.
  */
 export const LEGACY_ROUTE_REDIRECTS: Record<string, ResolvedNavTarget> = {
+  'facilities_utilities:cctv_vision': { section: 'business_intelligence', subTab: 'cctv_vision' },
+  'facilities_utilities:workforce_intelligence': { section: 'business_intelligence', subTab: 'workforce_intelligence' },
+  'facilities_utilities:energy_management': { section: 'business_intelligence', subTab: 'energy_management' },
+  'facilities_utilities:compliance_licences': { section: 'reports_alerts', subTab: 'compliance_licences' },
+  'facilities_utilities:compliance_audit': { section: 'reports_alerts', subTab: 'compliance_audit' },
+  'facilities_utilities:equipment_maintenance': { section: 'reports_alerts', subTab: 'equipment_maintenance' },
+  'facilities_utilities:housekeeping': { section: 'reports_alerts', subTab: 'housekeeping' },
   'whatsapp_communications:whatsapp_inbox': { section: 'settings', subTab: 'whatsapp_inbox' },
   'whatsapp_communications:receipts': { section: 'business_intelligence', subTab: 'data_intelligence' },
   whatsapp_communications: { section: 'settings', subTab: 'whatsapp_inbox' },
@@ -427,7 +470,7 @@ export const LEGACY_ROUTE_REDIRECTS: Record<string, ResolvedNavTarget> = {
   inventory_purchases: { section: 'executive_dashboard', subTab: 'business_summary' },
   recipes_sop: { section: 'executive_dashboard', subTab: 'business_summary' },
   staff_operations: { section: 'executive_dashboard', subTab: 'business_summary' },
-  facilities_utilities: { section: 'executive_dashboard', subTab: 'business_summary' },
+  facilities_utilities: { section: 'reports_alerts', subTab: 'compliance_licences' },
 
   // Single-token legacy module identifiers
   command_center: { section: 'executive_dashboard', subTab: 'business_summary' },
