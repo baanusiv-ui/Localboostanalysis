@@ -1880,7 +1880,7 @@ export function ConnectionsHubView({
     displayPhoneNumber: String(waInt?.metadata?.displayPhoneNumber || waInt?.accountIdentity || ''),
     phoneNumberId: String(waInt?.metadata?.phoneNumberId || ''),
     wabaId: String(waInt?.metadata?.wabaId || ''),
-    webhookVerifyToken: String(waInt?.metadata?.webhookVerifyToken || ''),
+    webhookVerifyToken: '',
     defaultTestRecipient: String(waInt?.metadata?.defaultTestRecipient || ''),
     accessToken: '',
   });
@@ -1926,7 +1926,6 @@ export function ConnectionsHubView({
       ),
       phoneNumberId: String(waInt?.metadata?.phoneNumberId || prev.phoneNumberId || ''),
       wabaId: String(waInt?.metadata?.wabaId || prev.wabaId || ''),
-      webhookVerifyToken: String(waInt?.metadata?.webhookVerifyToken || prev.webhookVerifyToken || ''),
       defaultTestRecipient: String(waInt?.metadata?.defaultTestRecipient || prev.defaultTestRecipient || ''),
     }));
   }, [
@@ -1935,7 +1934,6 @@ export function ConnectionsHubView({
     waInt?.metadata?.displayPhoneNumber,
     waInt?.metadata?.phoneNumberId,
     waInt?.metadata?.wabaId,
-    waInt?.metadata?.webhookVerifyToken,
     waInt?.metadata?.defaultTestRecipient,
   ]);
 
@@ -1953,13 +1951,13 @@ export function ConnectionsHubView({
             displayPhoneNumber: waForm.displayPhoneNumber.trim(),
             phoneNumberId: waForm.phoneNumberId.trim(),
             wabaId: waForm.wabaId.trim(),
-            webhookVerifyToken: waForm.webhookVerifyToken.trim(),
+            webhookVerifyToken: waForm.webhookVerifyToken.trim() || undefined,
             defaultTestRecipient: waForm.defaultTestRecipient.trim(),
             accessToken: waForm.accessToken.trim() || undefined,
           }),
         }
       );
-      setWaForm((prev) => ({ ...prev, accessToken: '' }));
+      setWaForm((prev) => ({ ...prev, accessToken: '', webhookVerifyToken: '' }));
       await onRefresh();
       setStatusMsg({
         type: 'ok',
@@ -1988,11 +1986,11 @@ export function ConnectionsHubView({
           displayPhoneNumber: waForm.displayPhoneNumber.trim(),
           phoneNumberId: waForm.phoneNumberId.trim(),
           wabaId: waForm.wabaId.trim(),
-          webhookVerifyToken: waForm.webhookVerifyToken.trim(),
+          webhookVerifyToken: waForm.webhookVerifyToken.trim() || undefined,
           clearAccessToken: true,
         }),
       });
-      setWaForm((prev) => ({ ...prev, accessToken: '' }));
+      setWaForm((prev) => ({ ...prev, accessToken: '', webhookVerifyToken: '' }));
       await onRefresh();
       setStatusMsg({
         type: 'ok',
@@ -2191,7 +2189,6 @@ export function ConnectionsHubView({
         onRunDiagnostics={handleRunWaDiagnostics}
         diagnostics={waDiag}
         loadingDiagnostics={runningWaDiag}
-        savedVerifyToken={waForm.webhookVerifyToken}
         onOpenInbox={() => onNavigate('marketing:whatsapp')}
         onSendTestMessageClick={() => {
           setExpandedChannels((prev) => ({ ...prev, whatsapp: true }));
@@ -2400,21 +2397,12 @@ export function ConnectionsHubView({
         {(!waConnected || expandedChannels['whatsapp']) && (
           <div className="pt-4 border-t border-slate-200 space-y-2.5 text-xs">
             <p className="font-semibold text-slate-900">
-              WhatsApp Webhook Forwarding &amp; Verify Token (App 2778182889262054)
+              Dedicated PBOS WhatsApp Callback
             </p>
             <div className="divide-y divide-slate-100">
-              <div className="py-2 first:pt-0 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
-                <div className="min-w-0">
-                  <p className="font-medium text-slate-800">Preserved Meta Callback (Paanagam Website)</p>
-                  <p className="font-mono text-[11px] text-slate-600 break-all">https://96degree.co.in/api/webhooks/whatsapp</p>
-                </div>
-                <span className="text-[11px] font-medium text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded whitespace-nowrap self-start sm:self-center">
-                  Preserved Active
-                </span>
-              </div>
               <div className="py-2 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
                 <div className="min-w-0">
-                  <p className="font-medium text-slate-800">Localboost Webhook Forwarding Target</p>
+                  <p className="font-medium text-slate-800">PBOS Direct Webhook Callback</p>
                   <p className="font-mono text-[11px] text-slate-600 break-all">{currentOriginWebhookUrl}</p>
                 </div>
                 <button
@@ -2426,24 +2414,7 @@ export function ConnectionsHubView({
                   <span>{copiedField === 'wa_active_hook' ? 'Copied' : 'Copy Webhook URL'}</span>
                 </button>
               </div>
-              <div className="py-2 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
-                <div className="min-w-0">
-                  <p className="font-medium text-slate-800">Configured Webhook Verify Token</p>
-                  <p className="font-mono text-[11px] text-slate-600 break-all">
-                    {waForm.webhookVerifyToken || 'Not configured yet'}
-                  </p>
-                </div>
-                {waForm.webhookVerifyToken && (
-                  <button
-                    type="button"
-                    onClick={() => handleCopyValue('wa_verify_token', waForm.webhookVerifyToken)}
-                    className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-md hover:bg-slate-50 cursor-pointer whitespace-nowrap shrink-0 self-start sm:self-center"
-                  >
-                    <Copy className="w-3 h-3" />
-                    <span>{copiedField === 'wa_verify_token' ? 'Copied' : 'Copy Verify Token'}</span>
-                  </button>
-                )}
-              </div>
+              <p className="py-2 text-slate-600">Existing webhook verify token is managed server-side and is not displayed. Leave replacement blank to preserve it.</p>
             </div>
           </div>
         )}
