@@ -419,3 +419,13 @@ test('8. Connection registry aligns with server.ts Meta OAuth field names (faceb
   assert.equal(ig.accountName, '@paanagam.cafe');
 });
 
+
+
+test('Connection diagnostics redact webhook verification query values', () => {
+  const value = 'synthetic-verification-value';
+  for (const key of ['hub.verify_token', 'webhookVerifyToken', 'verify_token']) {
+    const cleaned = sanitizeSecretText(`${key}=${value}&status=ok`);
+    assert.ok(!cleaned.includes(value));
+    assert.ok(cleaned.includes('status=ok'));
+  }
+});
