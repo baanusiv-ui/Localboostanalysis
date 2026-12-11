@@ -16,7 +16,7 @@ import {
 import type { PbosNavSectionId, PbosRole } from '../lib/pbos-rbac';
 
 /**
- * Paanagam Business OS (PBOS) — Unified 14-Section Navigation Hierarchy
+ * Paanagam Business OS (PBOS) — Unified 12-Section Navigation Hierarchy
  *
  * Brand Palette:
  *   - Background: Warm Ivory (#FFF8E7)
@@ -238,12 +238,6 @@ export const NAV_SECTIONS: NavSectionConfig[] = [
         shortLabel: 'AI Marketing OS',
         description: '20-Skill Gemini Router, Brand Guardian, Transactional Outbox & 10 Make Scenarios',
       },
-      {
-        id: 'meta_connections',
-        label: 'Meta Connections',
-        shortLabel: 'Setup',
-        description: 'Facebook Page and Instagram Business account configuration',
-      },
     ],
   },
   {
@@ -324,12 +318,6 @@ export const NAV_SECTIONS: NavSectionConfig[] = [
         label: 'Digital Growth Hub',
         shortLabel: 'Growth Hub',
         description: 'Unified 19-discipline Growth, Search, GEO/AEO, Voice, CRO, ORM & Retention Engine',
-      },
-      {
-        id: 'google_services',
-        label: 'Google Connections',
-        shortLabel: 'Setup',
-        description: 'Google OAuth and verified Business Profile accounts',
       },
     ],
   },
@@ -417,6 +405,24 @@ export const NAV_SECTIONS: NavSectionConfig[] = [
         label: 'Business & Outlet Profile',
         shortLabel: 'Profile',
         description: 'Paanagam Café identity, outlets, opening hours, and brand colors',
+      },
+      {
+        id: 'meta_connections',
+        label: 'Meta Connections',
+        shortLabel: 'Meta',
+        description: 'Facebook and Instagram account configuration',
+      },
+      {
+        id: 'google_services',
+        label: 'Google Connections',
+        shortLabel: 'Google',
+        description: 'Google OAuth and verified Business Profile accounts',
+      },
+      {
+        id: 'whatsapp_setup',
+        label: 'PBOS WhatsApp',
+        shortLabel: 'WhatsApp',
+        description: 'Direct PBOS WhatsApp Cloud API credentials and diagnostics',
       },
       {
         id: 'users_and_permissions',
