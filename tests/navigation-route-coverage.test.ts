@@ -9,6 +9,7 @@ import {
 import {
   ROUTE_REGISTRY,
   LEGACY_ROUTE_REDIRECTS,
+  canAccessPbosRoute,
   getAllConfiguredRoutes,
   resolveNavigationTarget,
 } from '../src/config/routeRegistry';
@@ -143,6 +144,31 @@ function runNavigationRouteCoverageTests() {
   assert.deepEqual(resolveNavigationTarget('constructor'), { section: 'executive_dashboard', subTab: 'business_summary' });
   assert.deepEqual(resolveNavigationTarget('whatsapp_communications', 'whatsapp_inbox'), { section: 'settings', subTab: 'whatsapp_inbox' });
   assert.deepEqual(resolveNavigationTarget('finance', 'financial_economics'), { section: 'sales_intelligence', subTab: 'sales_analytics' });
+  // Restored facilities tabs retain the original restricted settings permission.
+  const facilitiesRoutes = [
+    ['business_intelligence', 'cctv_vision'],
+    ['business_intelligence', 'workforce_intelligence'],
+    ['business_intelligence', 'energy_management'],
+    ['reports_alerts', 'compliance_licences'],
+    ['reports_alerts', 'compliance_audit'],
+    ['reports_alerts', 'equipment_maintenance'],
+    ['reports_alerts', 'housekeeping'],
+  ] as const;
+  for (const [section, subTab] of facilitiesRoutes) {
+    const routeId = `${section}:${subTab}`;
+    const target = { section, subTab };
+    assert.ok(configuredIds.has(routeId));
+    assert.deepEqual(ROUTE_REGISTRY[routeId].mappedComponents, ['ComplianceFacilitiesModule']);
+    assert.deepEqual(resolveNavigationTarget('facilities_utilities', subTab), target);
+    assert.ok(appSource.includes(`mode="${subTab}"`));
+    for (const role of ['owner', 'administrator']) assert.equal(canAccessPbosRoute(role, target), true);
+    for (const role of ['manager', 'viewer', 'marketing_staff', 'cashier', 'operator', 'customer']) {
+      assert.equal(canAccessPbosRoute(role, target), false, `Unauthorized facilities route: ${role} ${routeId}`);
+    }
+  }
+  const facilitiesApi = fs.readFileSync(path.resolve(process.cwd(), 'src/routes/compliance-facilities.ts'), 'utf-8');
+  const facilitiesHandlers = [...facilitiesApi.matchAll(/complianceFacilitiesRouter\.(?:get|post|patch|delete|put)\(\s*'[^']+',\s*requireAuth,\s*requireRestaurantTenant,\s*requireRole\(/g)];
+  assert.equal(facilitiesHandlers.length, [...facilitiesApi.matchAll(/complianceFacilitiesRouter\.(?:get|post|patch|delete|put)\(/g)].length, 'Every facilities endpoint must check authentication, tenant and role');
   // 4. Verify ModuleErrorBoundary, non-blank default fallback, and Warm Ivory / Dark Walnut palette in App.tsx
   assert.ok(
     appSource.includes('<ModuleErrorBoundary'),
