@@ -245,6 +245,13 @@ export const ROUTE_REGISTRY: Record<string, RouteRegistryEntry> = {
     label: 'PBOS WhatsApp',
     mappedComponents: ['ConnectionsHubView'],
   },
+  'settings:whatsapp_inbox': {
+    routeId: 'settings:whatsapp_inbox',
+    section: 'settings',
+    subTab: 'whatsapp_inbox',
+    label: 'PBOS WhatsApp Inbox',
+    mappedComponents: ['WhatsAppInboxView'],
+  },
   // Settings
   'settings:business_profile': {
     routeId: 'settings:business_profile',
@@ -308,7 +315,12 @@ const VALID_ROUTE_IDS = new Set(Object.keys(ROUTE_REGISTRY));
  * Full backward-compatible redirect map covering all previous 9-section and 5-section
  * bookmarks, module `onNavigate` calls, and deep links into the 12-section PBOS hierarchy.
  */
-const LEGACY_ROUTE_REDIRECTS: Record<string, ResolvedNavTarget> = {
+export const LEGACY_ROUTE_REDIRECTS: Record<string, ResolvedNavTarget> = {
+  'whatsapp_communications:whatsapp_inbox': { section: 'settings', subTab: 'whatsapp_inbox' },
+  'whatsapp_communications:receipts': { section: 'business_intelligence', subTab: 'data_intelligence' },
+  whatsapp_communications: { section: 'settings', subTab: 'whatsapp_inbox' },
+  'finance:financial_economics': { section: 'sales_intelligence', subTab: 'sales_analytics' },
+  'orders:live_queue': { section: 'sales_intelligence', subTab: 'sales_analytics' },
   'marketing:meta_connections': { section: 'settings', subTab: 'meta_connections' },
   'seo_geo:google_services': { section: 'settings', subTab: 'google_services' },
   'whatsapp_communications:whatsapp_setup': { section: 'settings', subTab: 'whatsapp_setup' },
@@ -341,7 +353,7 @@ const LEGACY_ROUTE_REDIRECTS: Record<string, ResolvedNavTarget> = {
   business_analysis: { section: 'executive_dashboard', subTab: 'data_intelligence' },
 
   // Previous 9-section Communication -> WhatsApp and Communications
-  'communication:whatsapp_inbox': { section: 'executive_dashboard', subTab: 'business_summary' },
+  'communication:whatsapp_inbox': { section: 'settings', subTab: 'whatsapp_inbox' },
   'communication:receipts': { section: 'executive_dashboard', subTab: 'business_summary' },
   'communication:whatsapp_setup': { section: 'settings', subTab: 'whatsapp_setup' },
   communication: { section: 'executive_dashboard', subTab: 'business_summary' },
@@ -361,7 +373,7 @@ const LEGACY_ROUTE_REDIRECTS: Record<string, ResolvedNavTarget> = {
   'marketing:seo': { section: 'seo_geo', subTab: 'seo' },
   'marketing:gmb': { section: 'seo_geo', subTab: 'gbp' },
   'marketing:meta': { section: 'marketing', subTab: 'meta_social' },
-  'marketing:whatsapp_marketing': { section: 'executive_dashboard', subTab: 'business_summary' },
+  'marketing:whatsapp_marketing': { section: 'settings', subTab: 'whatsapp_inbox' },
   'marketing:loyalty_crm': { section: 'customers_loyalty', subTab: 'crm' },
   'marketing:content_studio': { section: 'marketing', subTab: 'meta_social' },
   'marketing:campaigns': { section: 'marketing', subTab: 'meta_social' },
@@ -390,7 +402,7 @@ const LEGACY_ROUTE_REDIRECTS: Record<string, ResolvedNavTarget> = {
   search_ai: { section: 'seo_geo', subTab: 'geo' },
   'customers:crm': { section: 'customers_loyalty', subTab: 'crm' },
   'customers:reviews': { section: 'seo_geo', subTab: 'gbp' },
-  'customers:whatsapp': { section: 'executive_dashboard', subTab: 'business_summary' },
+  'customers:whatsapp': { section: 'settings', subTab: 'whatsapp_inbox' },
   'customers:loyalty': { section: 'customers_loyalty', subTab: 'loyalty' },
   'customers:win_back': { section: 'customers_loyalty', subTab: 'win_back' },
   customers: { section: 'customers_loyalty', subTab: 'crm' },
@@ -427,14 +439,14 @@ const LEGACY_ROUTE_REDIRECTS: Record<string, ResolvedNavTarget> = {
   meta_accounts: { section: 'settings', subTab: 'meta_connections' },
   google_business: { section: 'seo_geo', subTab: 'gbp' },
   reviews_intelligence: { section: 'seo_geo', subTab: 'gbp' },
-  whatsapp_inbox: { section: 'executive_dashboard', subTab: 'business_summary' },
+  whatsapp_inbox: { section: 'settings', subTab: 'whatsapp_inbox' },
   crm: { section: 'customers_loyalty', subTab: 'crm' },
   local_seo: { section: 'seo_geo', subTab: 'seo' },
   competitors: { section: 'seo_geo', subTab: 'seo' },
   connections_hub: { section: 'executive_dashboard', subTab: 'connection_health' },
   governance: { section: 'settings', subTab: 'users_and_permissions' },
   digital_growth: { section: 'seo_geo', subTab: 'digital_growth' },
-  'marketing:whatsapp': { section: 'executive_dashboard', subTab: 'business_summary' },
+  'marketing:whatsapp': { section: 'settings', subTab: 'whatsapp_inbox' },
   restaurant_profile: { section: 'settings', subTab: 'business_profile' },
   connections: { section: 'executive_dashboard', subTab: 'connection_health' },
   channel_connections: { section: 'executive_dashboard', subTab: 'connection_health' },
@@ -477,10 +489,10 @@ export function resolveNavigationTarget(
     return { section: entry.section, subTab: entry.subTab };
   }
 
-  if (LEGACY_ROUTE_REDIRECTS[combinedKey]) {
+  if (Object.prototype.hasOwnProperty.call(LEGACY_ROUTE_REDIRECTS, combinedKey)) {
     return LEGACY_ROUTE_REDIRECTS[combinedKey];
   }
-  if (LEGACY_ROUTE_REDIRECTS[candidateSection]) {
+  if (Object.prototype.hasOwnProperty.call(LEGACY_ROUTE_REDIRECTS, candidateSection)) {
     return LEGACY_ROUTE_REDIRECTS[candidateSection];
   }
 
