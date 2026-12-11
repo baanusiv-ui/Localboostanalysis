@@ -749,6 +749,22 @@ export async function routeEcosystemEvent(params: {
   }
 
   const envelope = validation.envelope;
+  const kind = envelope.canonicalEventType || normalizeToCanonicalEventType(envelope.eventType);
+  // POS sends its own receipts and delivery updates through its direct Meta integration.
+  // Historical federation events are not a messaging transport.
+  const channel = String(envelope.payload.channel || envelope.payload.originChannel || '').toLowerCase();
+  if (kind === 'receipt.requested' || kind === 'payment.confirmed' ||
+      (kind === 'order.requested' && channel === 'whatsapp') ||
+      (kind === 'campaign.publish.requested' && channel === 'whatsapp')) {
+    return {
+      ok: false, statusCode: 410, duplicate: false,
+      eventId: envelope.eventId, eventType: envelope.eventType, originApp: envelope.originApp,
+      destinationApp: envelope.destinationApp, destinationAckId: null, providerMessageId: null,
+      errorCode: 'CENTRAL_WHATSAPP_RETIRED',
+      error: 'Central WhatsApp routing is retired. Use the originating application’s independent connection.',
+      payloadRetained: false, retryAtOriginRequired: false,
+    };
+  }
   if (!checkOriginRateLimit(envelope.originApp)) {
     return {
       ok: false,
@@ -810,14 +826,6 @@ export async function routeEcosystemEvent(params: {
       payloadRetained: false,
       retryAtOriginRequired: false,
     };
-  }
-
-  // SPECIALIZED IMMEDIATE HANDLER 1: Automatic WhatsApp Receipt on POS Payment Confirmation
-  if (
-    (canonicalType === 'payment.confirmed' || canonicalType === 'receipt.requested') &&
-    envelope.destinationApp === 'intelligence'
-  ) {
-    return handleAutomaticWhatsAppReceipt({ envelope, startedAt, timeoutMs });
   }
 
   // SPECIALIZED IMMEDIATE HANDLER 2: Forward immediately to Destination App (POS, Website, or SOP)
@@ -1305,31 +1313,8 @@ export async function applyWhatsAppReceiptWebhookStatus(params: {
   }
   saveRoutingMeta(meta);
 
-  // Route delivery status notification back to POS automatically (if POS endpoint or test transport exists)
-  let posNotified = false;
-  const registry = loadRegistryStore();
-  if (customDestinationTransport || registry.apps.pos?.webhookUrl || registry.apps.pos?.deploymentUrl) {
-    const statusEvent: RoutingEventEnvelope = {
-      eventId: `evt_rcpt_status_${crypto.randomBytes(6).toString('hex')}`,
-      eventType: 'receipt.requested',
-      originApp: 'intelligence',
-      destinationApp: 'pos',
-      timestamp: nowIso,
-      schemaVersion: '2.0',
-      idempotencyKey: `rcpt-status:${params.providerMessageId}:${params.deliveryStatus}`,
-      payload: {
-        orderOrInvoiceId: tracking.orderOrInvoiceId,
-        providerMessageId: params.providerMessageId,
-        apiSubmitted: tracking.apiSubmitted,
-        deliveryStatus: params.deliveryStatus,
-        updatedAt: nowIso,
-      },
-    };
-    const res = await routeEcosystemEvent({ rawEnvelope: statusEvent, authenticatedOrigin: 'intelligence' });
-    posNotified = res.ok;
-    tracking.posNotifiedOfStatus = posNotified;
-    saveRoutingMeta(meta);
-  }
+  // Historical status remains visible locally; never forward it to POS.
+  const posNotified = false;
 
   return { updated: true, tracking, posNotified };
 }
