@@ -172,6 +172,7 @@ const GovernanceAndAuditView = lazy(() =>
     default: m.GovernanceAndAuditView,
   }))
 );
+const WhatsAppInboxView = lazy(() => import('./components/modules/WhatsAppInboxModule').then(m => ({ default: m.WhatsAppInboxView })));
 const SocialIntelligenceView = lazy(() =>
   import('./components/modules/SocialIntelligenceModule').then((m) => ({
     default: m.SocialIntelligenceView,
@@ -372,14 +373,14 @@ function AuthenticatedApp() {
     typeof navigator !== 'undefined' &&
     /mac|iphone|ipad|ipod/i.test(navigator.platform || navigator.userAgent || '');
 
+  const role: WorkspaceRole = me?.user?.role || 'customer';
   const navigateTo = useCallback((section: MainSectionId | string, subTab?: string) => {
     const resolved = resolveNavigationTarget(section, subTab);
-
-    setRoute((prev) => {
-      if (prev.section === resolved.section && prev.subTab === resolved.subTab) return prev;
-      setHistoryStack((h) => [...h.slice(-15), prev]);
-      return resolved;
-    });
+    if (!canAccessPbosSection(role, resolved.section)) return;
+    if (route.section !== resolved.section || route.subTab !== resolved.subTab) {
+      setHistoryStack((h) => [...h.slice(-15), route]);
+      setRoute(resolved);
+    }
 
     if (resolved.section === 'marketing' && resolved.subTab === 'meta_social') {
       const requestedToken = `${section}:${subTab || ''}`.toLowerCase();
@@ -390,18 +391,18 @@ function AuthenticatedApp() {
       }
     }
     setMobileMenuOpen(false);
-  }, []);
+  }, [role, route]);
 
   const handleGoBack = useCallback(() => {
-    setHistoryStack((prev) => {
-      if (prev.length === 0) return prev;
-      const last = prev[prev.length - 1];
-      setRoute(last);
-      return prev.slice(0, -1);
-    });
-  }, []);
-
-  const role: WorkspaceRole = me?.user?.role || 'customer';
+    let index = historyStack.length - 1;
+    while (index >= 0 && !canAccessPbosSection(role, historyStack[index].section)) index -= 1;
+    if (index < 0) {
+      setHistoryStack([]);
+      return;
+    }
+    setRoute(historyStack[index]);
+    setHistoryStack(historyStack.slice(0, index));
+  }, [historyStack, role]);
 
   const visibleSections = useMemo(() => {
     return role === 'owner'
@@ -411,6 +412,18 @@ function AuthenticatedApp() {
         }).filter((s): s is (typeof NAV_SECTIONS)[number] => Boolean(s))
       : NAV_SECTIONS.filter((sec) => canAccessPbosSection(role, sec.id));
   }, [role]);
+
+  useEffect(() => {
+    if (!me || visibleSections.length === 0) return;
+    const section = visibleSections.find((item) => item.id === route.section);
+    if (!section) {
+      const first = visibleSections[0];
+      setRoute({ section: first.id, subTab: first.defaultSubTab });
+      setHistoryStack([]);
+    } else if (!section.subTabs.some((tab) => tab.id === route.subTab)) {
+      setRoute({ section: section.id, subTab: section.defaultSubTab });
+    }
+  }, [me, visibleSections, route]);
 
   // Authoritative compatibility bridge for module callbacks, dashboard shortcuts & Command Palette
   const handleLegacyOrPaletteNavigate = useCallback(
@@ -795,6 +808,9 @@ function AuthenticatedApp() {
 
   const renderActiveRouteContent = () => {
     if (!workspace) return null;
+    if (!visibleSections.some((section) => section.id === route.section && section.subTabs.some((tab) => tab.id === route.subTab))) {
+      return <p role="status" className="text-sm">This module is not available for your assigned role.</p>;
+    }
     const restaurantId = workspace.restaurant.id;
     const legacyRole = toLegacyModuleRole(role);
     const canManage = role === 'owner' || role === 'administrator' || role === 'manager';
@@ -1034,6 +1050,8 @@ function AuthenticatedApp() {
           />
         );
 
+      case 'settings:whatsapp_inbox':
+        return <WhatsAppInboxView workspace={workspace} userRole={legacyRole} onNavigate={handleLegacyOrPaletteNavigate} />;
       case 'settings:whatsapp_setup':
         return <ConnectionsHubView workspace={workspace} userRole={legacyRole} onRefresh={refreshWorkspace} onNavigate={handleLegacyOrPaletteNavigate} providerScope="whatsapp" />;
       // 14. SETTINGS (7 sub-tabs)
