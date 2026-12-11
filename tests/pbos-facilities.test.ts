@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   getFacilitiesWorkspace,
   upsertFacilitiesEquipment,
+  isLegacyFacilitiesRecord,
   recordEbReading,
   upsertSmartPlug,
   upsertCctvCamera,
@@ -203,4 +204,17 @@ test('6. Cross-organisation and cross-outlet record overwrites are transactional
       }),
     /CROSS_TENANT_OVERWRITE_DENIED/
   );
+});
+
+test('shared facilities collections distinguish legacy registers from maintenance and compliance records', () => {
+  assert.equal(isLegacyFacilitiesRecord('pbosFacilitiesEquipment',{id:'a',name:'Brewer',category:'Coffee',condition:'good'}),true);
+  assert.equal(isLegacyFacilitiesRecord('pbosFacilitiesEquipment',{id:'b',equipmentName:'Brewer',taskType:'Inspection',nextDueAt:'2026-12-27'}),false);
+  assert.equal(isLegacyFacilitiesRecord('pbosFacilitiesEbReadings',{id:'a',meterNumber:'EB-1',readingDate:'2026-12-11',kwhConsumed:0,estimatedBillPaise:0,allocatedDailyPaise:0}),true);
+  assert.equal(isLegacyFacilitiesRecord('pbosFacilitiesEbReadings',{id:'b',name:'Brewer',dailyKwh:1}),false);
+  assert.equal(isLegacyFacilitiesRecord('pbosFacilitiesGasWater',{id:'a',utilityType:'water',label:'Water',recordedDate:'2026-12-11',pricePaise:0}),true);
+  assert.equal(isLegacyFacilitiesRecord('pbosFacilitiesGasWater',{id:'b',recordKind:'checklist',title:'Hygiene'}),false);
+  assert.equal(isLegacyFacilitiesRecord('pbosFacilitiesCompliance',{id:'a',licenceType:'FSSAI',registrationNumber:'fixture',expiryDate:'2027-01-01'}),true);
+  assert.equal(isLegacyFacilitiesRecord('pbosFacilitiesCompliance',{id:'b',name:'FSSAI',licenceNumber:'fixture',expiryDate:'2027-01-01'}),false);
+  assert.equal(isLegacyFacilitiesRecord('pbosFacilitiesCctv',{id:'a',cameraName:'Entry',location:'Entrance',gatewayStatus:'unverified'}),true);
+  assert.equal(isLegacyFacilitiesRecord('pbosFacilitiesCctv',{id:'b',name:'Entry',zone:'Entrance',gatewayStatus:'REQUIRES_LOCAL_GATEWAY'}),false);
 });
