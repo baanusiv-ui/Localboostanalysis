@@ -86,7 +86,8 @@ export async function fetchProject2Data(
     process.env.SUPPLIER_DISPATCH_URL ||
     'https://96degree.co.in/api/v1/project2/dispatch';
   const handshakeSecret =
-    config.handshakeSecret || process.env.HANDSHAKE_SECRET || 'paanagam-project1-project2-handshake-secret';
+    config.handshakeSecret || process.env.HANDSHAKE_SECRET;
+  if (!handshakeSecret) throw new Error('Project 2 handshake credential is not configured.');
   const ttlMs =
     Number(config.cacheTtlMs) || Number(process.env.CACHE_TTL_MS) || 300000; // default 5 minutes
 
