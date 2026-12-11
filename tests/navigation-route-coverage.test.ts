@@ -8,6 +8,7 @@ import {
 } from '../src/config/navigation';
 import {
   ROUTE_REGISTRY,
+  canAccessFacilityRoute,
   getAllConfiguredRoutes,
   resolveNavigationTarget,
 } from '../src/config/routeRegistry';
@@ -96,11 +97,20 @@ function runNavigationRouteCoverageTests() {
   assert.equal(PAANAGAM_BRAND_COLORS.warmIvory, '#FFF8E7');
   assert.equal(PAANAGAM_BRAND_COLORS.darkWalnut, '#3E2723');
 
-  // Operational modules are preserved in source but must not be renderable from the PBOS shell.
+  // Excluded operational modules remain detached; facilities are retained within intelligence and reports.
   for (const prefix of ['orders', 'finance', 'billing', 'inventory_purchases', 'recipes_sop', 'staff_operations', 'facilities_utilities', 'whatsapp_communications']) {
     assert.ok(!appSource.includes(`case '${prefix}:`), `Removed operational route remains in shell: ${prefix}`);
   }
   assert.ok(!appSource.includes('/facilities/compliance-alerts'), 'Removed facility alerts must not be fetched by the shell');
+
+  for (const routeId of ["business_intelligence:cctv_vision","business_intelligence:workforce_intelligence","business_intelligence:energy_management","reports_alerts:equipment_maintenance","reports_alerts:compliance_licences","reports_alerts:compliance_audit","reports_alerts:housekeeping"]) {
+    assert.ok(ROUTE_REGISTRY[routeId], `Missing retained facility route ${routeId}`);
+    assert.ok(canAccessFacilityRoute('owner', routeId));
+    assert.ok(canAccessFacilityRoute('administrator', routeId));
+    assert.ok(canAccessFacilityRoute('manager', routeId));
+    assert.equal(canAccessFacilityRoute('viewer', routeId), false);
+    assert.equal(canAccessFacilityRoute('customer', routeId), false);
+  }
 
   // 2. Verify every configured route is present in ROUTE_REGISTRY and explicitly handled in App.tsx
   for (const route of configuredRoutes) {
@@ -189,6 +199,13 @@ function runNavigationRouteCoverageTests() {
     ['finance', 'daily_expenses', 'business_intelligence:data_intelligence'],
     ['finance', 'capital_assets', 'business_intelligence:data_intelligence'],
     ['finance', 'bank_reconciliation', 'business_intelligence:data_intelligence'],
+    ['facilities_utilities', 'cctv_vision', 'business_intelligence:cctv_vision'],
+    ['facilities_utilities', 'workforce_intelligence', 'business_intelligence:workforce_intelligence'],
+    ['facilities_utilities', 'energy_management', 'business_intelligence:energy_management'],
+    ['facilities_utilities', 'equipment_maintenance', 'reports_alerts:equipment_maintenance'],
+    ['facilities_utilities', 'compliance_licences', 'reports_alerts:compliance_licences'],
+    ['facilities_utilities', 'compliance_audit', 'reports_alerts:compliance_audit'],
+    ['facilities_utilities', 'housekeeping', 'reports_alerts:housekeeping'],
     ['unknown_section', 'unknown_subtab', 'executive_dashboard:business_summary'],
   ];
 
