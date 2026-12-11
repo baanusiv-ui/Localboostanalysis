@@ -1,14 +1,16 @@
 /** Existing facilities records must match all tenant and outlet dimensions. */
 export function belongsToFacilitiesScope(
-  doc: Record<string, unknown> | null,
+  doc: object | null | undefined,
   ownerUid: string,
   organisationId: number,
   restaurantId: number,
   outletId: string
 ): boolean {
-  return Boolean(doc && doc.ownerUid === ownerUid &&
-    Number(doc.organisationId) === organisationId &&
-    Number(doc.restaurantId) === restaurantId && doc.outletId === outletId);
+  if (!doc) return false;
+  const d = doc as Record<string, unknown>;
+  return d.ownerUid === ownerUid &&
+    Number(d.organisationId) === organisationId &&
+    Number(d.restaurantId) === restaurantId && d.outletId === outletId;
 }
 
 export type ComplianceLicenceStatus = 'ACTIVE' | 'EXPIRING_SOON' | 'EXPIRED';
