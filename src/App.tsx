@@ -22,6 +22,7 @@ import {
   type WorkspaceData,
   type WorkspaceRole,
 } from './lib/api';
+import { SubTabNav } from './components/ui/SubTabNav';
 import { useDialogA11y } from './hooks/useDialogA11y';
 import { canAccessPbosSection } from './lib/pbos-rbac';
 import { AuthGate } from './components/AuthGate';
@@ -48,6 +49,7 @@ import {
   INTELLIGENCE_SIDEBAR_ITEMS,
   MOBILE_PRIMARY_SECTIONS,
   MOBILE_TAB_LABELS,
+  SUBTAB_GROUPS,
   NAV_GROUPS,
   NAV_SECTIONS,
   resolveDefaultWorkspaceForRole,
@@ -1288,33 +1290,13 @@ function AuthenticatedApp() {
             </div>
           </header>
 
-          {/* Clean Underline Sub-Tab Bar (only shown when section has multiple views) */}
-          {activeSectionDef.subTabs.length > 1 && (
-            <div className="bg-white dark:bg-[#1E140F] border-b border-[#E8DEC8] dark:border-[#3E2B21] px-4 sm:px-6 overflow-x-auto">
-              <div className="flex items-center gap-1 min-w-max" role="tablist" aria-label={activeSectionDef.label}>
-                {activeSectionDef.subTabs.map((tab) => {
-                  const active = route.subTab === tab.id;
-                  return (
-                    <button
-                      key={tab.id}
-                      type="button"
-                      role="tab"
-                      aria-selected={active}
-                      title={tab.description}
-                      onClick={() => navigateTo(activeSectionDef.id, tab.id)}
-                      className={`px-3 py-2.5 min-h-[42px] border-b-2 text-[13px] transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#D6A437] ${
-                        active
-                          ? 'border-[#3E2723] text-[#3E2723] dark:border-[#D6A437] dark:text-[#FFF8E7] font-semibold'
-                          : 'border-transparent text-[#6B5142] dark:text-[#C5AE96] hover:text-[#3E2723] dark:hover:text-[#FFF8E7] hover:bg-[#FFF8E7]/70 dark:hover:bg-[#2C1E17]/60 rounded-t-md font-medium'
-                      }`}
-                    >
-                      {tab.shortLabel || tab.label}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          )}
+          <SubTabNav key={activeSectionDef.id}
+            tabs={activeSectionDef.subTabs}
+            activeId={route.subTab}
+            onSelect={(id) => navigateTo(activeSectionDef.id, id)}
+            ariaLabel={activeSectionDef.label}
+            groups={SUBTAB_GROUPS[activeSectionDef.id]}
+          />
 
           {/* Active Workspace Content */}
           <main className="flex-1 p-4 sm:p-6 lg:p-8 pb-20 lg:pb-8 max-w-7xl w-full mx-auto">
