@@ -520,6 +520,8 @@ export async function exchangeGoogleAuthorizationCode(
   };
 }
 
+const googleRefreshes = new WeakMap<typeof fetch, Map<string, Promise<GoogleOAuthTokenResponse>>>();
+
 export async function refreshGoogleAccessToken(
   refreshToken: string,
   options?: {
@@ -542,6 +544,31 @@ export async function refreshGoogleAccessToken(
   }
 
   const fetchImpl = options?.fetchImpl || fetch;
+  const grantKey = crypto.createHash('sha256')
+    .update(JSON.stringify([cfg.clientId, cfg.clientSecret, trimmedRefresh]))
+    .digest('hex');
+  let active = googleRefreshes.get(fetchImpl);
+  if (!active) {
+    active = new Map();
+    googleRefreshes.set(fetchImpl, active);
+  }
+  const pending = active.get(grantKey);
+  if (pending) return pending;
+
+  const request = requestGoogleTokenRefresh(fetchImpl, cfg, trimmedRefresh);
+  active.set(grantKey, request);
+  try {
+    return await request;
+  } finally {
+    active.delete(grantKey);
+  }
+}
+
+async function requestGoogleTokenRefresh(
+  fetchImpl: typeof fetch,
+  cfg: { clientId: string; clientSecret: string },
+  trimmedRefresh: string,
+): Promise<GoogleOAuthTokenResponse> {
   const body = new URLSearchParams({
     refresh_token: trimmedRefresh,
     client_id: cfg.clientId,
@@ -553,13 +580,14 @@ export async function refreshGoogleAccessToken(
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
     body: body.toString(),
-  });
+    signal: AbortSignal.timeout(15_000),
+  }).catch(() => { throw new Error('Google OAuth token refresh service is unavailable.'); });
 
   const json: any = await resp.json().catch(() => ({}));
   if (!resp.ok || !json?.access_token) {
-    const errCode = String(json?.error || `HTTP_${resp.status}`);
-    const errDesc = String(json?.error_description || 'Google OAuth2 token refresh failed.');
-    throw new Error(`${errCode}: ${errDesc}`);
+    const classifications = ['invalid_grant', 'invalid_client', 'unauthorized_client', 'deleted_client'];
+    const errCode = classifications.includes(json?.error) ? json.error : `HTTP_${resp.status}`;
+    throw new Error(`${errCode}: Google OAuth token refresh failed.`);
   }
 
   return {
