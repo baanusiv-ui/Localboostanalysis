@@ -5,3 +5,7 @@
 84a6a3b8d5a46321371b1ede8f5d5e573ff77754:tests/integration.test.ts:generic-api-key:280
 84a6a3b8d5a46321371b1ede8f5d5e573ff77754:tests/openrouter-integration.test.ts:generic-api-key:168
 84a6a3b8d5a46321371b1ede8f5d5e573ff77754:tests/openrouter-integration.test.ts:generic-api-key:342
+
+# Reviewed historical AES-256-GCM authentication tag (16 bytes), not a token or encryption key.
+# Exact commit/path/rule/line only. Encrypted record provenance and live key custody are separate checks.
+69fec77844e0baa77a6a43544e6400e996ca21ee:data/meta-persistent-connection.json:generic-api-key:5

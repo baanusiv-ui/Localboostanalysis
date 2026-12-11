@@ -9,3 +9,6 @@ coverage/
 .vault_key
 .data/
 .pbos-test-runs/
+
+# Runtime Meta connection state must never be tracked.
+/data/meta-persistent-connection.json

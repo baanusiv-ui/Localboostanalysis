@@ -4,6 +4,7 @@ import {
   PROJECT_1_SYSTEM_INSTRUCTION,
   fetchProject2Data,
   enrichProject2Payload,
+  reconcileProject1Enrichment,
   clearProject1Cache,
   type Project2Payload,
 } from '../src/services/project1Consumer.ts';
@@ -65,34 +66,46 @@ test('fetchProject2Data caches and respects TTL', async () => {
   }
 });
 
-test('enrichProject2Payload preserves exact ids and titles and adheres to schema contract', async () => {
+test('Project 1 enrichment preserves exact IDs, titles, order, and supports missing AI items offline', () => {
   const samplePayload: Project2Payload = {
     generatedAt: '2026-12-09T12:00:00Z',
     items: [
       { id: 'p2-001', title: 'Coffee Bean Batch A', category: 'Inventory' },
       { id: 'p2-002', title: 'POS Receipt Terminal 3', category: 'Hardware' },
+      { id: 3, title: 'Numerically identified item' },
     ],
   };
+  const output = reconcileProject1Enrichment(samplePayload, {
+    executiveBrief: 'Verified synthetic analysis',
+    recommendedActions: ['Review supplied figures'],
+    enrichedItems: [
+      { id: 'p2-002', title: 'Untrusted renamed title', tier: 'Tier 1', rationale: 'Second item enriched' },
+      { id: 'p2-001', title: 'Another incorrect title', tier: 'Tier 2', rationale: 'First item enriched' },
+    ],
+  });
+  assert.equal(output.executiveBrief, 'Verified synthetic analysis');
+  assert.deepEqual(output.recommendedActions, ['Review supplied figures']);
+  assert.deepEqual(output.enrichedItems.map(item => [item.id, item.title]), [
+    ['p2-001', 'Coffee Bean Batch A'],
+    ['p2-002', 'POS Receipt Terminal 3'],
+    [3, 'Numerically identified item'],
+  ]);
+  assert.deepEqual(output.enrichedItems.map(item => item.tier), ['Tier 2', 'Tier 1', 'Standard']);
+  assert.equal(output.enrichedItems[2].rationale, 'Analyzed via Project 1 pipeline.');
+});
 
-  // If GEMINI_API_KEY is not set in test environment, we test fallback/mock handling or skip actual network call unless api key exists
-  if (!process.env.GEMINI_API_KEY) {
-    process.env.GEMINI_API_KEY = 'AIzaSyTestApiKeyForUnitTest1234567890';
-  }
-
-  // We can mock globalThis.fetch for GoogleGenAI if needed, but since GoogleGenAI uses its own client transport,
-  // let's verify that enrichProject2Payload handles errors or correctly builds parameters.
-  // To avoid failing unit test if API key is invalid, we can wrap in try/catch or test structure.
+test('Project 1 enrichment rejects missing credentials without making a network request', async () => {
+  const priorKey = process.env.GEMINI_API_KEY;
+  const originalFetch = globalThis.fetch;
   try {
-    const enriched = await enrichProject2Payload(samplePayload, { apiKey: 'AIzaSyTestKey' });
-    assert.ok(enriched.executiveBrief);
-    assert.ok(Array.isArray(enriched.recommendedActions));
-    assert.equal(enriched.enrichedItems.length, 2);
-    assert.equal(enriched.enrichedItems[0].id, 'p2-001');
-    assert.equal(enriched.enrichedItems[0].title, 'Coffee Bean Batch A');
-    assert.equal(enriched.enrichedItems[1].id, 'p2-002');
-    assert.equal(enriched.enrichedItems[1].title, 'POS Receipt Terminal 3');
-  } catch (err: any) {
-    // If network / API call fails due to dummy key, verify error is from AI client
-    assert.ok(err.message.includes('API') || err.message.includes('Project 1') || err.message.includes('Key') || err.message.includes('fetch'));
+    delete process.env.GEMINI_API_KEY;
+    await assert.rejects(
+      enrichProject2Payload({ items: [{ id: 'one', title: 'Synthetic' }] }),
+      /Missing GEMINI_API_KEY/,
+    );
+    assert.equal(globalThis.fetch, originalFetch);
+  } finally {
+    if (priorKey === undefined) delete process.env.GEMINI_API_KEY;
+    else process.env.GEMINI_API_KEY = priorKey;
   }
 });
