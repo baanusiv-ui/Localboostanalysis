@@ -1,4 +1,3 @@
-import { fetchWebsiteAdminOverview } from '../services/website-admin-bridge.ts';
 import { getFacilitiesWorkspace, upsertFacilitiesEquipment, recordEbReading, upsertSmartPlug, recordGasWaterUtility } from '../services/pbos-facilities-service.ts';
 import { publicStorefrontRateLimiter } from '../middleware/rate-limit.ts';
 import { getReceiptEngagementOptions, recordReceiptEngagement, submitReceiptFeedback, getReceiptRetentionIntelligence } from '../services/pbos-receipt-engagement.ts';
@@ -240,15 +239,6 @@ pbosProtectedRouter.post('/facilities/gas-water',requirePbosPermission('settings
 });
 // Legacy CCTV and licence records are included read-only in the workspace.
 // Registration remains in the already restored ComplianceFacilitiesModule.
-
-// Website remains the authoritative admin data source; only the mapped PBOS owner may read it.
-pbosProtectedRouter.get('/website/admin-overview',requirePbosPermission('website:manage'),async(req:AuthRequest,res:Response)=>{
-  res.setHeader('Cache-Control','no-store');
-  if(req.memberRole!=='owner'||!req.user?.uid||!req.organisationId) return res.status(403).json({error:'Verified owner required'});
-  const result=await fetchWebsiteAdminOverview({uid:req.user.uid,organisationId:req.organisationId});
-  if(result.state==='access_denied') return res.status(403).json({error:'Website owner mapping does not match'});
-  return res.json(result);
-});
 
 // 1. Unified PBOS Operational Overview (role-filtered: strips financial balances for non-finance roles!)
 pbosProtectedRouter.get('/overview', async (req: AuthRequest, res: Response) => {
