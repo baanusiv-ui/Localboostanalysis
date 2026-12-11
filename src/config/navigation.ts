@@ -200,7 +200,7 @@ export const NAV_SECTIONS: NavSectionConfig[] = [
     group: 'growth',
     label: 'Website Management',
     shortLabel: 'Website',
-    subtitle: 'Live Bilingual Storefront & Menu',
+    subtitle: 'Digital Administration & Public Preview',
     accentHex: PAANAGAM_BRAND_COLORS.website,
     icon: Globe,
     defaultSubTab: 'storefront_manager',
@@ -209,8 +209,8 @@ export const NAV_SECTIONS: NavSectionConfig[] = [
       {
         id: 'storefront_manager',
         label: 'Storefront & Live Menu',
-        shortLabel: 'Storefront',
-        description: 'Manage Tamil/English public website (/web), live availability, and offers',
+        shortLabel: 'Digital Admin',
+        description: 'Native PBOS communication, QR tools, campaigns and independent connections',
       },
       {
         id: 'public_preview',
