@@ -15,13 +15,11 @@ import {
 } from '../services/ecosystem-registry.ts';
 import {
   ALL_AUTHORIZED_REMOTE_IDS,
-  analyzeAndRouteIncomingWhatsappMessage,
   appendEcosystemAuditLog,
   buildCentralMediatedWebsiteMenu,
   buildDefaultRemoteConnection,
   CENTRAL_CONNECTED_APP_IDS,
   createMediatedOrderForPos,
-  createMediatedReceiptFromPos,
   discoverAndValidateDeploymentUri,
   drainPendingOutboxEvents,
   ECOSYSTEM_CONTRACT_VERSION,
@@ -766,9 +764,9 @@ ecosystemFederationRouter.get(
           responseTimeMs: regEntry?.runtime.lastLatencyMs ?? null,
           autoReconnectEnabled: true,
           legacyHandshakeRemoved: true,
-          whatsappRoutingMode: 'via_central_hub_only_direct_disabled' as const,
+          whatsappRoutingMode: 'independent_direct' as const,
           whatsappRoutingSummary: isPos
-            ? 'All POS WhatsApp connections & messages route exclusively through Paanagam Intelligence Central Hub (direct standalone POS WhatsApp disabled).'
+            ? 'POS WhatsApp is independent of PBOS. Central forwarding is retired.'
             : 'All external messaging mediated exclusively by Paanagam Intelligence Central Hub.',
           healthStatus: verifiedLive
             ? ('healthy' as const)
@@ -840,9 +838,9 @@ ecosystemFederationRouter.get(
         responseTimeMs: selfReg?.runtime.lastLatencyMs ?? null,
         autoReconnectEnabled: true,
         legacyHandshakeRemoved: true,
-        whatsappRoutingMode: 'central_hub_gateway' as const,
+        whatsappRoutingMode: 'independent_direct' as const,
         whatsappRoutingSummary:
-          'Exclusive Central Hub Gateway for WhatsApp, Meta & Google Business Profile (routes all POS WhatsApp messages).',
+          'PBOS uses its own WhatsApp, Meta and Google Business Profile connections.',
         healthMessage:
           selfReg?.runtime.lastError ||
           (selfVerified
@@ -875,7 +873,7 @@ ecosystemFederationRouter.get(
           apiContractVersion: ECOSYSTEM_CONTRACT_VERSION,
           topology: 'central_hub_star',
           excludedApplications: ['whatsapp-crm'],
-          posWhatsappRouting: 'central_hub_exclusive_direct_disabled',
+          posWhatsappRouting: 'independent_direct',
         },
         fourPermanentCards,
         simpleDashboard: {
@@ -1167,7 +1165,7 @@ ecosystemFederationRouter.post(
           lastHealthCheckAt: now,
           healthStatus: 'healthy',
           healthMessage: isPos
-            ? `Verified permanent Firebase ID ${permanentFirebaseId} (${baseLatency} ms). All POS WhatsApp connections & messages route exclusively through Paanagam Intelligence Central Hub.`
+            ? `Verified permanent Firebase ID ${permanentFirebaseId} (${baseLatency} ms). POS WhatsApp is independent of PBOS. Central forwarding is retired.`
             : `Verified permanent Firebase ID ${permanentFirebaseId} (${baseLatency} ms) via Paanagam Intelligence Central Hub.`,
           updatedAt: now,
         };
@@ -1290,7 +1288,7 @@ ecosystemFederationRouter.post(
           lastHealthCheckAt: now,
           healthStatus: 'healthy',
           healthMessage: isPos
-            ? `Verified permanent Firebase ID ${permanentFirebaseId} (${responseTimeMs} ms). All POS WhatsApp connections & messages route exclusively through Paanagam Intelligence Central Hub.`
+            ? `Verified permanent Firebase ID ${permanentFirebaseId} (${responseTimeMs} ms). POS WhatsApp is independent of PBOS. Central forwarding is retired.`
             : `Verified permanent Firebase ID ${permanentFirebaseId} (${responseTimeMs} ms) via Paanagam Intelligence Central Hub.`,
           updatedAt: now,
         };
@@ -1983,67 +1981,7 @@ ecosystemFederationRouter.post(
   '/restaurants/:restaurantId/ecosystem/gateway/analyze-whatsapp',
   requireAuth,
   requireRole(['owner']),
-  async (req: AuthRequest, res: Response) => {
-    try {
-      const ctx = await verifyOwnerCtx(req, res);
-      if (!ctx) return;
-
-      const messageText = String(req.body?.messageText || '').trim();
-      if (!messageText) {
-        return res.status(400).json({ error: 'messageText is required.' });
-      }
-
-      const decision = await analyzeAndRouteIncomingWhatsappMessage({
-        messageText,
-        senderPhoneMasked: typeof req.body?.senderPhoneMasked === 'string' ? req.body.senderPhoneMasked : undefined,
-      });
-
-      let queuedOutboxEvent: EcosystemEventRecord | null = null;
-      if (req.body?.enqueueRoute === true && decision.targetProjectId !== SELF_LOGICAL_PROJECT_ID) {
-        const now = new Date().toISOString();
-        const eventId = `evt_wa_route_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`;
-        queuedOutboxEvent = {
-          id: `out_${eventId}`.slice(0, 110),
-          restaurantId: ctx.restaurantId,
-          ownerUid: ctx.ownerUid,
-          recordType: 'outbox_event',
-          eventId,
-          idempotencyKey: crypto
-            .createHash('sha256')
-            .update(`wa_intent|${decision.targetProjectId}|${messageText.slice(0, 200)}|${now.slice(0, 16)}`)
-            .digest('hex'),
-          eventType: 'whatsapp.incoming_routed_intent',
-          sourceProjectId: SELF_LOGICAL_PROJECT_ID,
-          destinationProjectId: decision.targetProjectId,
-          hopChain: [SELF_LOGICAL_PROJECT_ID],
-          payload: {
-            intentCategory: decision.intentCategory,
-            summaryEnglish: decision.summaryEnglish,
-            summaryTamil: decision.summaryTamil,
-            suggestedAction: decision.suggestedAction,
-            senderPhoneMasked: String(req.body?.senderPhoneMasked || 'masked'),
-          },
-          status: 'pending',
-          attemptCount: 0,
-          maxAttempts: 5,
-          nextRetryAt: now,
-          lastError: null,
-          acknowledgedAt: null,
-          createdAt: now,
-          updatedAt: now,
-        };
-        await saveEcosystemRecord(queuedOutboxEvent, ctx.idToken);
-      }
-
-      res.json({
-        ok: true,
-        decision,
-        queuedOutboxEvent,
-      });
-    } catch (error: any) {
-      res.status(500).json({ error: error?.message || 'WhatsApp intent routing failed.' });
-    }
-  }
+  (_req, res) => res.status(410).json({ok:false,error:'Central WhatsApp routing is retired. Use the originating application’s independent connection.'})
 );
 
 // ============================================================================
@@ -2321,78 +2259,7 @@ ecosystemFederationRouter.post(
   '/restaurants/:restaurantId/ecosystem/central/receipts',
   requireAuth,
   requireRole(['owner']),
-  async (req: AuthRequest, res: Response) => {
-    try {
-      const ctx = await verifyOwnerCtx(req, res);
-      if (!ctx) return;
-
-      const rawChannel = String(req.body?.deliveryChannel || '').toLowerCase();
-      if (
-        req.body?.directStandaloneWhatsapp === true ||
-        rawChannel === 'direct_pos_whatsapp' ||
-        rawChannel === 'standalone_whatsapp_crm'
-      ) {
-        return res.status(403).json({
-          error: `Legacy direct standalone POS WhatsApp connections are removed. All POS WhatsApp messaging must originate exclusively from Central Hub Firebase backend (${SELF_FIREBASE_PROJECT_ID}).`,
-          originHubFirebaseProjectId: SELF_FIREBASE_PROJECT_ID,
-          legacyDirectStandaloneWhatsappRemoved: true,
-        });
-      }
-
-      const existingInbox = await listEcosystemRecords<EcosystemEventRecord>(
-        ctx.restaurantId,
-        ctx.ownerUid,
-        ctx.idToken,
-        'inbox_event'
-      );
-
-      const receipt = createMediatedReceiptFromPos({
-        restaurantId: ctx.restaurantId,
-        ownerUid: ctx.ownerUid,
-        orderNumber: String(req.body?.orderNumber || `BILL-${Date.now()}`),
-        customerPhoneMasked: String(req.body?.customerPhoneMasked || '+91-••••••8210'),
-        totalAmount: Number(req.body?.totalAmount ?? 240),
-        itemsSummary: String(req.body?.itemsSummary || '2x Traditional Jaggery Paanagam'),
-        existingInbox,
-        dryRun: req.body?.dryRun !== false,
-        messageCategory:
-          req.body?.messageCategory === 'kot_ready_notification' ||
-          req.body?.messageCategory === 'order_confirmation' ||
-          req.body?.messageCategory === 'refund_notice'
-            ? req.body.messageCategory
-            : 'billing_receipt',
-      });
-
-      if (!receipt.duplicate) {
-        await saveEcosystemRecord(receipt.inboxEvent, ctx.idToken);
-        await appendEcosystemAuditLog({
-          restaurantId: ctx.restaurantId,
-          ownerUid: ctx.ownerUid,
-          idToken: ctx.idToken,
-          action: 'central.pos_receipt_processed',
-          actor: ctx.ownerEmail || ctx.ownerUid,
-          sourceProjectId: 'paanagam-ai-pos',
-          targetProjectId: SELF_LOGICAL_PROJECT_ID,
-          status: 'ok',
-          summary: receipt.detail,
-        });
-      }
-
-      res.status(receipt.duplicate ? 200 : 202).json({
-        ok: true,
-        duplicate: receipt.duplicate,
-        deliveryStatus: receipt.deliveryStatus,
-        originHubFirebaseProjectId: receipt.originHubFirebaseProjectId,
-        posFirebaseProjectId: receipt.posFirebaseProjectId,
-        routingMode: receipt.routingMode,
-        legacyDirectStandaloneWhatsappRemoved: receipt.legacyDirectStandaloneWhatsappRemoved,
-        detail: receipt.detail,
-        event: receipt.inboxEvent,
-      });
-    } catch (error: any) {
-      res.status(400).json({ error: error?.message || 'POS WhatsApp receipt processing failed.' });
-    }
-  }
+  (_req, res) => res.status(410).json({ok:false,error:'Central WhatsApp routing is retired. Use the originating application’s independent connection.'})
 );
 
 
