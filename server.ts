@@ -43,7 +43,9 @@ import {
   authRateLimiter,
   webhookRateLimiter,
 } from './src/middleware/rate-limit.ts';
-import { adminAuth } from './src/lib/firebase-admin.ts';
+import { adminAuth, getMasterFirestore } from './src/lib/firebase-admin.ts';
+import { createFirestoreAdminPbosAdapter } from './src/services/pbos-firestore-store.ts';
+import { extractPbosWhatsappEvents, stagePbosWhatsappEvents } from './src/services/pbos-whatsapp-inbox.ts';
 import {
   generateCampaignCaptionAndPrompt,
   generateGrowthRecommendations,
@@ -10861,10 +10863,27 @@ const handleWhatsappWebhookInbound: express.RequestHandler = async (req, res) =>
             String(change?.value?.metadata?.phone_number_id || '').trim() !== binding.phoneNumberId))) {
       return res.status(403).json({ error: 'Webhook does not belong to the configured PBOS messaging identity.' });
     }
+    // Ingestion is authenticated by the dedicated Meta signature and the server-side
+    // service identity, not an expiring browser token. Verify the configured tenant
+    // before accepting any customer event into the private durable inbox.
+    const tenantSnapshot = await getMasterFirestore().collection('restaurants').doc(String(binding.restaurantId)).get();
+    const tenantOrganisationId = Number(tenantSnapshot.data()?.organisationId);
+    if (!tenantSnapshot.exists || !Number.isSafeInteger(tenantOrganisationId) || tenantOrganisationId <= 0) {
+      return res.status(503).json({ error: 'PBOS WhatsApp tenant binding is unavailable.' });
+    }
+    let events;
+    try {
+      events = extractPbosWhatsappEvents({ ...binding, organisationId: tenantOrganisationId }, req.body);
+    } catch {
+      return res.status(400).json({ error: 'Invalid PBOS WhatsApp event payload.' });
+    }
+    await stagePbosWhatsappEvents(createFirestoreAdminPbosAdapter(), events);
+
     const session = resolveRuntimeWhatsappOwnerSession({ phoneNumberId: binding.phoneNumberId });
     if (!session || session.phoneNumberId !== binding.phoneNumberId || session.restaurantId !== binding.restaurantId ||
-        !session.organisationId) {
-      // Retry rather than routing to another outlet or silently dropping on restart.
+        session.organisationId !== tenantOrganisationId) {
+      // The event is already staged, but the downstream processor still needs a session.
+      // Retry rather than acknowledging an event that has not reached the existing inbox UI.
       return res.status(503).json({ error: 'PBOS WhatsApp tenant session unavailable. Retry delivery.' });
     }
     recordWebhookSignatureTelemetry(binding.restaurantId, true);
@@ -10911,7 +10930,7 @@ const handleWhatsappWebhookInbound: express.RequestHandler = async (req, res) =>
     if (parsed.messages.some(m => !m.wamid.startsWith('wamid.probe_') && !handled.has(m.wamid))) {
       return res.status(503).json({ error: 'PBOS WhatsApp processing incomplete. Retry delivery.' });
     }
-    // This is processing acknowledgement, not proof of durable cross-restart persistence.
+    // Durable staging has succeeded. Legacy inbox processing is still session-bound.
     return res.status(200).send('EVENT_RECEIVED');
   } catch {
     return res.status(503).json({ error: 'PBOS WhatsApp processing unavailable. Retry delivery.' });
