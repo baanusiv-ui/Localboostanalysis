@@ -46,6 +46,7 @@ import {
 import { adminAuth, getMasterFirestore } from './src/lib/firebase-admin.ts';
 import { createFirestoreAdminPbosAdapter } from './src/services/pbos-firestore-store.ts';
 import { claimPbosWhatsappAutoReply, extractPbosWhatsappEvents, stagePbosWhatsappEvents } from './src/services/pbos-whatsapp-inbox.ts';
+import { startPbosWhatsappInboxWorker } from './src/services/pbos-whatsapp-inbox-worker.ts';
 import {
   generateCampaignCaptionAndPrompt,
   generateGrowthRecommendations,
@@ -10879,6 +10880,12 @@ const handleWhatsappWebhookInbound: express.RequestHandler = async (req, res) =>
     }
     const inboxAdapter = createFirestoreAdminPbosAdapter();
     await stagePbosWhatsappEvents(inboxAdapter, events);
+    // Explicit opt-in to the service-authenticated, projection-only consumer.
+    // In this mode no session-dependent CRM or automatic reply path runs.
+    if (process.env.PBOS_WHATSAPP_INBOX_WORKER_ENABLED === '1') {
+      recordWebhookSignatureTelemetry(binding.restaurantId, true);
+      return res.status(200).send('EVENT_RECEIVED');
+    }
 
     const session = resolveRuntimeWhatsappOwnerSession({ phoneNumberId: binding.phoneNumberId });
     if (!session || session.phoneNumberId !== binding.phoneNumberId || session.restaurantId !== binding.restaurantId ||
@@ -12707,16 +12714,21 @@ async function startServer() {
     (process.env.NODE_ENV === 'production' && process.env.PBOS_RECEIPT_WORKER_ENABLED !== '0');
   const stopReceiptWorker = workerEnabled ? startPbosReceiptRecoveryWorker() : () => {};
 
+  const stopWhatsappInboxWorker = process.env.PBOS_WHATSAPP_INBOX_WORKER_ENABLED === '1'
+    ? startPbosWhatsappInboxWorker(getMasterFirestore(), getPbosWebhookBinding)
+    : async () => {};
+
   const stopWebsiteMonitoring = startConfiguredWebsiteMonitoring(process.env);
 
   // Graceful shutdown for Cloud Run scale-to-zero (SIGTERM) without dropping in-flight requests
   const shutdown = (signal: string) => {
     makeDaily6AmScheduler.stop();
     stopReceiptWorker();
+    const whatsappDrain = stopWhatsappInboxWorker();
     console.log(`Received ${signal}; draining in-flight HTTP requests...`);
     const monitoringDrain = stopWebsiteMonitoring();
     server.close(() => {
-      void monitoringDrain.finally(() => process.exit(0));
+      void Promise.allSettled([monitoringDrain, whatsappDrain]).finally(() => process.exit(0));
     });
     setTimeout(() => process.exit(0), 8000).unref();
   };
