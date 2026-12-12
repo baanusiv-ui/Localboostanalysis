@@ -9173,7 +9173,6 @@ app.post(
       } else if (req.body?.useServerSystemToken === true && req.memberRole === 'owner') {
         accessToken = String(process.env.META_ACCESS_TOKEN || '').trim();
       }
-      let expiresInSec = 5184000; // Updated using provider evidence below.
 
       if (code && !accessToken) {
         const appSecret = (process.env.META_APP_SECRET || '').trim();
@@ -9197,16 +9196,14 @@ app.post(
         if (!tokenRes.ok || !tokenJson.access_token) {
           return res.status(400).json({
             error:
-              tokenJson?.error?.message ||
-              'Meta Graph API rejected authorization code exchange. Verify META_APP_ID, META_APP_SECRET, and callback URL.',
+              'Meta Graph API rejected authorization code exchange. Verify app credentials and callback URL.',
           });
         }
         accessToken = String(tokenJson.access_token);
-        expiresInSec = Number(tokenJson.expires_in) || expiresInSec;
       }
 
       if (!accessToken) {
-        return res.status(400).json({ error: 'Meta OAuth authorization code or access token is required.' });
+        return res.status(400).json({ error: 'Meta OAuth authorization code or owner-approved server token is required.' });
       }
 
       const exchangeSecret = (process.env.META_APP_SECRET || '').trim();
@@ -9224,9 +9221,6 @@ app.post(
           const llJson: any = await llRes.json().catch(() => ({}));
           if (llRes.ok && typeof llJson?.access_token === 'string' && llJson.access_token.trim()) {
             accessToken = llJson.access_token.trim();
-            if (Number(llJson.expires_in) > 0) {
-              expiresInSec = Number(llJson.expires_in);
-            }
           }
         } catch {
           // Continue with valid direct/short-lived token if exchange unavailable
@@ -9258,8 +9252,6 @@ app.post(
         if (!basicMeRes.ok || basicMeJson?.error) {
           return res.status(401).json({
             error:
-              basicMeJson?.error?.message ||
-              meJson?.error?.message ||
               'Meta Graph API rejected the access token.',
           });
         }
