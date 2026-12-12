@@ -3004,52 +3004,51 @@ gbpSyncManager.setClientConfigResolver(async (restaurantId, idToken) =>
 );
 
 gbpSyncManager.setTokenRefresher(async (ctx) => {
-  const clientOverride = await loadWorkspaceGoogleOAuthClientConfig(
-    ctx.record.restaurant_id,
-    ctx.idToken
-  );
+  // Background renewal must read the current dedicated vault; a cached grant
+  // may have been revoked or replaced while another instance was running.
+  const restaurantId = ctx.record.restaurant_id;
+  const ownerUid = ctx.record.owner_uid;
+  const db = getMasterFirestore();
+  const restaurantRef = db.collection('restaurants').doc(String(restaurantId));
+  const credentialRef = restaurantRef.collection('credentials').doc('google_business');
+  const configRef = restaurantRef.collection('credentials').doc('google_oauth_client_config');
+  const [tenant, snapshot, configSnapshot] = await Promise.all([restaurantRef.get(), credentialRef.get(), configRef.get()]);
+  const row = snapshot.data();
+  if (!tenant.exists || tenant.data()?.ownerUid !== ownerUid || !row || row.ownerUid !== ownerUid ||
+      Number(row.restaurantId) !== restaurantId || row.provider !== 'google_business') {
+    throw new Error('GBP stored grant no longer belongs to the configured restaurant owner.');
+  }
+  const stored = decryptCredential<{ refreshToken?: string; accessToken?: string; email?: string; scope?: string; oauthClientId?: string }>(
+    row.encryptedPayload, row.iv, row.authTag);
+  const config = configSnapshot.data();
+  let clientOverride: GoogleOAuthClientOverride | null = null;
+  if (config) {
+    if (config.ownerUid !== ownerUid || Number(config.restaurantId) !== restaurantId) throw new Error('GBP OAuth client configuration identity mismatch.');
+    clientOverride = decryptCredential<GoogleOAuthClientOverride>(config.encryptedPayload, config.iv, config.authTag);
+  }
   const cfg = getGoogleOAuthBackendConfig(null, clientOverride);
-  if (!cfg.configured) {
-    throw new Error('GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET are not configured on the backend.');
+  if (!cfg.configured || !stored.refreshToken || !stored.oauthClientId || stored.oauthClientId !== cfg.clientId ||
+      (ctx.oauthClientId && ctx.oauthClientId !== stored.oauthClientId) || stored.refreshToken !== ctx.refreshToken) {
+    throw new Error('GBP offline grant changed or OAuth client mismatch; reload the current vault.');
   }
-  const refreshed = await refreshGoogleAccessToken(ctx.refreshToken, { clientOverride });
-  const effectiveRefreshToken = refreshed.refreshToken || ctx.refreshToken;
+  const refreshed = await refreshGoogleAccessToken(stored.refreshToken, { clientOverride });
+  const effectiveRefreshToken = refreshed.refreshToken || stored.refreshToken;
   const expiresAt = new Date(Date.now() + refreshed.expiresIn * 1000);
-  const scope = refreshed.scope || ctx.scope || 'https://www.googleapis.com/auth/business.manage';
-
-  if (ctx.idToken) {
-    const encrypted = encryptCredential({
-      accessToken: refreshed.accessToken,
-      ...(effectiveRefreshToken ? { refreshToken: effectiveRefreshToken } : {}),
-      email: ctx.googleEmail,
-      scope,
-      oauthClientId: cfg.clientId,
-    });
-    await setDoc(
-      `restaurants/${ctx.record.restaurant_id}/credentials/google_business`,
-      {
-        restaurantId: ctx.record.restaurant_id,
-        ownerUid: ctx.record.owner_uid,
-        provider: 'google_business',
-        encryptedPayload: encrypted.encryptedPayload,
-        iv: encrypted.iv,
-        authTag: encrypted.authTag,
-        tokenScope: scope,
-        expiresAt: expiresAt.toISOString(),
-        updatedAt: new Date().toISOString(),
-      },
-      ctx.idToken
-    ).catch(() => {});
-  }
-  clearGmbConnectionStatusCache(ctx.record.restaurant_id);
-
-  return {
-    accessToken: refreshed.accessToken,
-    refreshToken: effectiveRefreshToken,
-    expiresAt,
-    scope,
-    oauthClientId: cfg.clientId,
-  };
+  const scope = refreshed.scope || stored.scope || ctx.scope;
+  if (!String(scope).split(/\s+/).includes('https://www.googleapis.com/auth/business.manage')) throw new Error('GBP scope could not be verified.');
+  const encrypted = encryptCredential({ accessToken: refreshed.accessToken, refreshToken: effectiveRefreshToken,
+    email: stored.email || ctx.googleEmail, scope, oauthClientId: cfg.clientId });
+  // Compare against the original snapshots to avoid resurrecting a disconnected or superseded grant.
+  await db.runTransaction(async tx => {
+    const [current, currentConfig, currentTenant] = await Promise.all([tx.get(credentialRef), tx.get(configRef), tx.get(restaurantRef)]);
+    if (!current.exists || !current.updateTime?.isEqual(snapshot.updateTime!) ||
+        currentConfig.exists !== configSnapshot.exists ||
+        (currentConfig.exists && !currentConfig.updateTime?.isEqual(configSnapshot.updateTime!)) ||
+        currentTenant.data()?.ownerUid !== ownerUid) throw new Error('GBP grant changed during refresh; retry with current credentials.');
+    tx.update(credentialRef, { ...encrypted, tokenScope: scope, expiresAt: expiresAt.toISOString(), updatedAt: new Date().toISOString() });
+  });
+  clearGmbConnectionStatusCache(restaurantId);
+  return { accessToken: refreshed.accessToken, refreshToken: effectiveRefreshToken, expiresAt, scope, oauthClientId: cfg.clientId };
 });
 
 gbpSyncManager.setOnStateChanged(async (record, idToken) => {
@@ -3338,7 +3337,7 @@ app.get('/api/v1/restaurants/:restaurantId/google/connection-status', requireAut
     }
 
     const [credRow, intRows, profileRows] = await Promise.all([
-      getDoc<Record<string, any>>(`restaurants/${restaurantId}/credentials/google_business`, token).catch(() => null),
+      getDoc<Record<string, any>>(`restaurants/${restaurantId}/credentials/google_business`, token),
       queryCollection<Record<string, any>>(
         `restaurants/${restaurantId}`,
         'integrations',
@@ -3406,40 +3405,8 @@ app.get('/api/v1/restaurants/:restaurantId/google/connection-status', requireAut
       }
     }
 
-    // Fallback to gbpSyncManager's encrypted credential vault if Firestore credRow was unavailable
-    if (!storedSession) {
-      const syncCred = gbpSyncManager.store.getByRestaurantId(restaurantId)?.encrypted_credential;
-      if (syncCred?.encryptedPayload && syncCred?.iv && syncCred?.authTag) {
-        try {
-          const decrypted = decryptCredential<{
-            accessToken?: string;
-            refreshToken?: string;
-            email?: string;
-            scope?: string;
-            oauthClientId?: string;
-          }>(syncCred.encryptedPayload, syncCred.iv, syncCred.authTag);
-          if (decrypted?.accessToken || decrypted?.refreshToken) {
-            storedSession = {
-              accessToken: decrypted.accessToken || '',
-              refreshToken: decrypted.refreshToken || null,
-              email: decrypted.email || null,
-              scope: decrypted.scope || null,
-              oauthClientId: decrypted.oauthClientId || null,
-              expiresAt: typeof syncCred.expiresAt === 'string' ? syncCred.expiresAt : null,
-            };
-            latestEncryptedCred = {
-              encryptedPayload: String(syncCred.encryptedPayload),
-              iv: String(syncCred.iv),
-              authTag: String(syncCred.authTag),
-              expiresAt: typeof syncCred.expiresAt === 'string' ? syncCred.expiresAt : new Date().toISOString(),
-              updatedAt: typeof syncCred.updatedAt === 'string' ? syncCred.updatedAt : new Date().toISOString(),
-            };
-          }
-        } catch {
-          storedSession = null;
-        }
-      }
-    }
+    // The GBP-specific server vault is authoritative. Do not revive a deleted grant from local scheduler state.
+    if (!storedSession) gbpSyncManager.clearOAuthSession(restaurantId);
 
     const existingLocations = Array.isArray(integration?.metadata?.locations)
       ? integration.metadata.locations
