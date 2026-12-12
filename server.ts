@@ -12555,13 +12555,16 @@ app.get('/api/v1/system/db-diagnostics', requireAuth, async (req: AuthRequest, r
 
 // Vite / Static Frontend Serving
 async function startServer() {
+  // A tagged zero-traffic revision can still execute startup code. Disable known
+  // automatic jobs explicitly during candidate smoke testing; normal production is unchanged.
+  const candidateMode = process.env.PBOS_CANDIDATE_MODE === '1';
   validateAiConfigAtStartup();
 
   // Automatically register this Intelligence instance's live production endpoint if configured
   const configuredProductionUrl = String(
     process.env.PRODUCTION_APP_URL || process.env.PAANAGAM_INTELLIGENCE_URL || ''
   ).trim();
-  if (configuredProductionUrl) {
+  if (!candidateMode && configuredProductionUrl) {
     try {
       const { registerDynamicAppEndpoint } = await import('./src/services/ecosystem-registry.ts');
       registerDynamicAppEndpoint({
@@ -12586,7 +12589,7 @@ async function startServer() {
   }
 
   // Start centralized server-side 1-hour Google Business Profile sync scheduler (survives restarts)
-  if (!(process.env.NODE_ENV === 'test' && process.env.PBOS_TEST_HARNESS === '1')) {
+  if (!candidateMode && !(process.env.NODE_ENV === 'test' && process.env.PBOS_TEST_HARNESS === '1')) {
     gbpSyncManager.start();
     geminiDataAnalyst.startSchedulerHeartbeat();
     startReviewResponderScheduler();
@@ -12655,15 +12658,15 @@ async function startServer() {
       `Paanagam Intelligence API & Owner Dashboard listening on port ${PORT} (NODE_ENV=${process.env.NODE_ENV || 'development'})`
     );
   });
-  const workerEnabled = process.env.PBOS_RECEIPT_WORKER_ENABLED === '1' ||
-    (process.env.NODE_ENV === 'production' && process.env.PBOS_RECEIPT_WORKER_ENABLED !== '0');
+  const workerEnabled = !candidateMode && (process.env.PBOS_RECEIPT_WORKER_ENABLED === '1' ||
+    (process.env.NODE_ENV === 'production' && process.env.PBOS_RECEIPT_WORKER_ENABLED !== '0'));
   const stopReceiptWorker = workerEnabled ? startPbosReceiptRecoveryWorker() : () => {};
 
-  const stopWhatsappInboxWorker = process.env.PBOS_WHATSAPP_INBOX_WORKER_ENABLED === '1'
+  const stopWhatsappInboxWorker = !candidateMode && process.env.PBOS_WHATSAPP_INBOX_WORKER_ENABLED === '1'
     ? startPbosWhatsappInboxWorker(getMasterFirestore(), getPbosWebhookBinding)
     : async () => {};
 
-  const stopWebsiteMonitoring = startConfiguredWebsiteMonitoring(process.env);
+  const stopWebsiteMonitoring = candidateMode ? async () => {} : startConfiguredWebsiteMonitoring(process.env);
 
   // Graceful shutdown for Cloud Run scale-to-zero (SIGTERM) without dropping in-flight requests
   const shutdown = (signal: string) => {
