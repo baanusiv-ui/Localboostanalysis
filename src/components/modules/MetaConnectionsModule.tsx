@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { ConnectionStatusBadge } from '../ConnectionStatusBadge';
 import {
   Area,
   AreaChart,
@@ -248,6 +249,21 @@ export function MetaConnectionsView({
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [notice, setNotice] = useState<{ type: 'ok' | 'warn' | 'err'; text: string } | null>(null);
 
+  const [registry, setRegistry] = useState<{ restaurantId: number; services: Array<{provider: string; canonicalState?: string; displayStatus?: string; healthMessage?: string}> } | null>(null);
+  useEffect(() => {
+    setRegistry(null);
+    const request = new AbortController();
+    apiRequest<{services: Array<{provider: string; canonicalState?: string; displayStatus?: string; healthMessage?: string}>}>(
+      `/api/v1/restaurants/${restaurantId}/master/connection-registry?group=meta`,
+      {signal: request.signal}
+    ).then(({services}) => {
+      if (!request.signal.aborted) setRegistry({restaurantId,services});
+    }).catch(() => {
+      if (!request.signal.aborted) setRegistry(null);
+    });
+    return () => request.abort();
+  }, [restaurantId, fbInt?.status, igInt?.status, fbInt, igInt, diagnostics, notice]);
+  
   const processedCallbackTsRef = useRef<number | null>(null);
 
   useEffect(() => {
@@ -791,6 +807,9 @@ export function MetaConnectionsView({
       {/* Linked Facebook & Instagram Status Grid (Single-elevation flat panels) */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         {channels.map(({ provider, title, brandHex, icon: Icon, integration, health, primaryIdLabel, primaryIdValue, idWarning }) => {
+          const registryService = registry?.restaurantId === restaurantId
+            ? registry.services.find(s => s.provider === (provider === 'facebook' ? 'meta_facebook' : 'meta_instagram'))
+            : undefined;
           const permissions = integration?.permissions || [];
           const isDisconnecting = disconnectingProvider === provider;
           return (
@@ -809,7 +828,7 @@ export function MetaConnectionsView({
                       </p>
                     </div>
                   </div>
-                  {renderHealthIndicator(health)}
+                  <ConnectionStatusBadge canonicalState={registryService?.canonicalState || 'UNKNOWN'} displayStatus={registryService?.displayStatus} />
                 </div>
 
                 {idWarning && (
@@ -818,7 +837,7 @@ export function MetaConnectionsView({
                   </div>
                 )}
 
-                <p className="text-xs text-slate-600 leading-relaxed">{health.detail}</p>
+                <p className="text-xs text-slate-600 leading-relaxed">{registryService?.healthMessage || 'Connection verification pending.'}</p>
 
                 <dl className="grid grid-cols-2 gap-x-4 gap-y-2.5 text-xs pt-1">
                   <div>
