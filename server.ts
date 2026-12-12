@@ -18,8 +18,6 @@ import { decryptCredential, encryptCredential } from './src/lib/crypto.ts';
 import { readWhatsappWebhookToken as readStoredWhatsappWebhookToken } from './src/lib/whatsappWebhookCredential.ts';
 import {
   buildGoogleAuthorizationUrl,
-  consumeGoogleOAuthState,
-  createGoogleOAuthState,
   evaluateGmbConnectionStatus,
   exchangeGoogleAuthorizationCode,
   FIREBASE_APPLET_OAUTH_CLIENT_ID,
@@ -46,6 +44,7 @@ import {
 import { adminAuth, getMasterFirestore } from './src/lib/firebase-admin.ts';
 import { createFirestoreAdminPbosAdapter } from './src/services/pbos-firestore-store.ts';
 import { resolveTrustedMetaRedirect, issuePbosMetaOAuthState, consumePbosMetaOAuthState } from './src/services/pbos-meta-oauth-state.ts';
+import { issuePbosGoogleOAuthState, consumePbosGoogleOAuthState } from './src/services/pbos-google-oauth-state.ts';
 import { claimPbosWhatsappAutoReply, extractPbosWhatsappEvents, stagePbosWhatsappEvents } from './src/services/pbos-whatsapp-inbox.ts';
 import { startPbosWhatsappInboxWorker } from './src/services/pbos-whatsapp-inbox-worker.ts';
 import {
@@ -3598,14 +3597,15 @@ app.post('/api/v1/restaurants/:restaurantId/google/oauth/authorize-url', require
       null;
     const locationIndex = Number(req.body?.locationIndex ?? intRows[0]?.metadata?.selectedLocationIndex ?? 0);
 
-    const stateRecord = createGoogleOAuthState({
+    const stateRecord = await issuePbosGoogleOAuthState(createFirestoreAdminPbosAdapter(), {
+      clientId: cfg.clientId,
       restaurantId,
       ownerUid: uid,
       organisationId: req.organisationId!,
       idToken: token,
       locationIndex: Number.isFinite(locationIndex) ? locationIndex : 0,
       loginHint: existingEmail,
-      originCandidate: requestOrigin,
+      originCandidate: cfg.activeOrigin,
     });
 
     const { url, redirectUri, scopes } = buildGoogleAuthorizationUrl({
@@ -3645,7 +3645,7 @@ const handleGoogleOAuthCallback = async (req: express.Request, res: express.Resp
       );
     }
 
-    const pending = consumeGoogleOAuthState(stateParam);
+    const pending = await consumePbosGoogleOAuthState(createFirestoreAdminPbosAdapter(), stateParam);
     if (!pending) {
       return res.status(400).send(
         renderGoogleOAuthCallbackHtml({
@@ -3655,11 +3655,19 @@ const handleGoogleOAuthCallback = async (req: express.Request, res: express.Resp
       );
     }
 
+    if (!codeParam) return res.status(400).send(renderGoogleOAuthCallbackHtml({ ok: false, message: 'Google authorization code missing.' }));
+    const verifiedActor = await adminAuth.verifyIdToken(pending.idToken, true);
+    if (verifiedActor.uid !== pending.ownerUid || !await verifyRestaurantTenant(pending.restaurantId, pending.organisationId, pending.idToken)) {
+      return res.status(403).send(renderGoogleOAuthCallbackHtml({ ok: false, message: 'Google authorization workspace is no longer valid.' }));
+    }
     const clientOverride = await loadWorkspaceGoogleOAuthClientConfig(
       pending.restaurantId,
       pending.idToken
     );
     const cfg = getGoogleOAuthBackendConfig(pending.origin, clientOverride);
+    if (cfg.clientId !== pending.clientId || cfg.redirectUri !== pending.redirectUri) {
+      return res.status(409).send(renderGoogleOAuthCallbackHtml({ ok: false, message: 'Google OAuth configuration changed. Please start authorization again.' }));
+    }
     if (!cfg.configured) {
       return res.status(503).send(
         renderGoogleOAuthCallbackHtml({
