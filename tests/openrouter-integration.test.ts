@@ -166,7 +166,7 @@ async function runOpenRouterAcceptanceSuite() {
     // TEST 3: Valid model selection & per-task model overrides
     // ------------------------------------------------------------------------
     {
-      process.env.OPENROUTER_API_KEY = 'sk-or-v1-validkey99998888777766665555';
+      process.env.OPENROUTER_API_KEY = 'fixture-key';
       const validCheck1 = validateModelIdForProvider('openrouter', 'openai/gpt-oss-20b');
       const validCheck2 = validateModelIdForProvider('openrouter', 'google/gemini-2.5-flash');
       const validCheck3 = validateModelIdForProvider('openrouter', 'anthropic/claude-3.7-sonnet');
@@ -340,7 +340,7 @@ async function runOpenRouterAcceptanceSuite() {
     // TEST 7: Tamil content generation (Task B: tamil_english_content routing)
     // ------------------------------------------------------------------------
     {
-      process.env.OPENROUTER_API_KEY = 'sk-or-v1-validkey99998888777766665555';
+      process.env.OPENROUTER_API_KEY = 'fixture-key';
       await updateRestaurantAiConfig({
         restaurantId: 9101,
         ownerUid: 'uid-or-test',
