@@ -91,7 +91,8 @@ export type AuthoritativeProviderKey =
   | 'meta_facebook'
   | 'meta_instagram'
   | 'whatsapp_cloud_api'
-  | 'gemini_ai';
+  | 'gemini_ai'
+  | 'airouter';
 
 export type ProviderGroup = 'google' | 'meta' | 'whatsapp' | 'ai';
 
@@ -453,6 +454,7 @@ export interface ConnectionRegistryRawSources {
   googleDriveConnected?: boolean;
   googleDriveEmail?: string | null;
   geminiApiKeyPresent?: boolean;
+  airouterApiKeyPresent?: boolean;
   metaEnvTokenPresent?: boolean;
   whatsappEnvTokenPresent?: boolean;
   circuitBreakers?: Record<string, CircuitBreakerStatus>;
@@ -1147,7 +1149,9 @@ export function evaluateAuthoritativeConnectionRegistry(
     src.geminiApiKeyPresent ?? (process.env.GEMINI_API_KEY || process.env.API_KEY)
   );
   const aiRuns = Array.isArray(src.aiRuns) ? src.aiRuns : [];
-  const sortedRuns = [...aiRuns].sort((a, b) => {
+  // Legacy AI runs without a provider remain supported; explicitly non-Gemini runs cannot verify Gemini.
+  const geminiRuns = aiRuns.filter((run) => !run.provider || String(run.provider).toLowerCase().includes('gemini'));
+  const sortedRuns = [...geminiRuns].sort((a, b) => {
     const ta = Date.parse(String(a?.createdAt || a?.timestamp || '')) || 0;
     const tb = Date.parse(String(b?.createdAt || b?.timestamp || '')) || 0;
     return tb - ta;
@@ -1181,7 +1185,7 @@ export function evaluateAuthoritativeConnectionRegistry(
 
   const geminiDerived = deriveCanonicalConnectionState({
     configured: geminiConfigured,
-    verifiedLive: geminiConfigured && !latestFailed && !(cbGemini?.state === 'open'),
+    verifiedLive: geminiConfigured && Boolean(lastSuccessRun) && !latestFailed && !(cbGemini?.state === 'open'),
     errorMessage: geminiError,
     circuitOpen: cbGemini?.state === 'open',
   });
@@ -1201,7 +1205,7 @@ export function evaluateAuthoritativeConnectionRegistry(
     canonicalState: geminiDerived.canonicalState,
     configured: geminiConfigured,
     apiReachable: geminiApiReachable,
-    lastSyncedAt: lastAiSuccessAt || (geminiConfigured && !latestFailed ? nowIso : null),
+    lastSyncedAt: lastAiSuccessAt,
     tokenRequired: false,
     hasToken: geminiConfigured,
     lastError: geminiError,
@@ -1224,7 +1228,7 @@ export function evaluateAuthoritativeConnectionRegistry(
     apiReachable: geminiApiReachable,
     accountName: `${activeTextModel} · ${activeImageModel}`,
     accountId: 'server-side-gemini',
-    lastVerifiedAt: lastAiSuccessAt || (geminiConfigured && !latestFailed ? nowIso : null),
+    lastVerifiedAt: lastAiSuccessAt,
     lastSyncedAt: lastAiSuccessAt,
     tokenExpiresAt: null,
     tokenExpiryHint: 'Managed server-side secret',
@@ -1236,7 +1240,9 @@ export function evaluateAuthoritativeConnectionRegistry(
         ? 'Gemini quota limit reached (HTTP 429). Cached data remains available; AI generation will resume automatically when quota resets.'
         : geminiError
           ? `Gemini AI degraded: ${geminiError}`
-          : `Built-in server-side Gemini active (${activeTextModel}).`,
+          : geminiDerived.canonicalState === 'CONNECTED_VERIFIED'
+            ? `Built-in server-side Gemini active (${activeTextModel}).`
+            : 'Gemini configured; successful runtime verification pending.',
     hideCredentialForm: true,
     canSyncNow: false,
     canTestConnection: geminiConfigured,
@@ -1253,7 +1259,27 @@ export function evaluateAuthoritativeConnectionRegistry(
     },
   };
 
-  return [gbpRecord, gscRecord, driveRecord, fbRecord, igRecord, waRecord, geminiRecord];
+  // Presence of a server key is configuration evidence, never authentication or live API evidence.
+  const airouterConfigured = src.airouterApiKeyPresent ?? Boolean(String(process.env.AIROUTER_API_KEY || '').trim());
+  const airouterState = deriveCanonicalConnectionState({ configured: airouterConfigured, verifiedLive: false });
+  const airouterDimensions = deriveDisplayStatusAndDimensions({
+    canonicalState: airouterState.canonicalState, configured: airouterConfigured,
+    apiReachable: null, lastSyncedAt: null, tokenRequired: false, hasToken: airouterConfigured, lastError: null,
+  });
+  const airouterRecord: AuthoritativeServiceRecord = {
+    provider: 'airouter', providerGroup: 'ai', label: 'AIRouter', tenantId: src.organisationId ?? null,
+    restaurantId: src.restaurantId, configured: airouterConfigured,
+    canonicalState: airouterState.canonicalState, displayStatus: airouterDimensions.displayStatus,
+    dimensions: airouterDimensions.dimensions, state: airouterState.legacyState,
+    authStatus: airouterState.authStatus, operationalHealth: airouterState.operationalHealth,
+    permissionStatus: airouterState.permissionStatus, apiReachable: null, accountName: null, accountId: null,
+    lastVerifiedAt: null, lastSyncedAt: null, tokenExpiresAt: null, tokenExpiryHint: 'Managed server-side secret',
+    webhookStatus: 'not_applicable', lastError: null,
+    healthMessage: airouterConfigured ? 'AIRouter configured; verify using AI preferences.' : 'AIRouter server configuration is missing.',
+    hideCredentialForm: true, canSyncNow: false, canTestConnection: false, canDisconnect: false,
+    serverConfigured: airouterConfigured,
+  };
+  return [gbpRecord, gscRecord, driveRecord, fbRecord, igRecord, waRecord, geminiRecord, airouterRecord];
 }
 
 /**

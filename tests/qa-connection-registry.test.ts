@@ -143,6 +143,19 @@ test('2. Authoritative registry reads real Firestore integrations/* and credenti
   assert.equal(byId.get('gemini_ai')?.canonicalState, 'CONNECTED_VERIFIED');
 });
 
+test('AI registry never promotes a configured key or another provider run to verified Gemini', () => {
+  const services = evaluateAuthoritativeConnectionRegistry({
+    restaurantId: 1, geminiApiKeyPresent: true, airouterApiKeyPresent: true,
+    aiRuns: [{ provider: 'airouter', status: 'success', createdAt: new Date().toISOString() }],
+  });
+  for (const provider of ['gemini_ai', 'airouter']) {
+    const row = services.find(s => s.provider === provider);
+    assert.equal(row?.canonicalState, 'CONFIGURED_UNVERIFIED');
+    assert.equal(row?.lastVerifiedAt, null);
+    assert.equal(row?.lastSyncedAt, null);
+  }
+});
+
 test('3. Expired tokens and Gemini HTTP 429 quota exhaustion transition truthfully out of Healthy', () => {
   const pastIso = new Date(Date.now() - 60 * 60 * 1000).toISOString();
   const recentIso = new Date(Date.now() - 2 * 60 * 1000).toISOString();

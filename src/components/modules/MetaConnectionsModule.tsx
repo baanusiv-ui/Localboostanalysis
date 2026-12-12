@@ -325,7 +325,7 @@ export function MetaConnectionsView({
   }, [redirectUri, restaurantId]);
 
   const loadAccountMetrics = useCallback(
-    async (days: MetaMetricsWindowDays = metricsWindow) => {
+    async (days: MetaMetricsWindowDays) => {
       setLoadingMetrics(true);
       setMetricsError(null);
       try {
@@ -339,7 +339,7 @@ export function MetaConnectionsView({
         setLoadingMetrics(false);
       }
     },
-    [metricsWindow, restaurantId]
+    [restaurantId]
   );
 
   useEffect(() => {
@@ -347,9 +347,6 @@ export function MetaConnectionsView({
     void runDiagnostics();
   }, [loadDiscoveredPages, runDiagnostics]);
 
-  useEffect(() => {
-    void loadAccountMetrics(metricsWindow);
-  }, [loadAccountMetrics, metricsWindow]);
 
   // The server binds a single-use state to this user, restaurant, app and callback.
   useEffect(() => {
@@ -368,7 +365,9 @@ export function MetaConnectionsView({
           });
         if (!exchangeRes.connected) throw new Error('Meta connection was not confirmed.');
         await onRefresh();
-        await Promise.all([loadDiscoveredPages(), runDiagnostics(), loadAccountMetrics(metricsWindow)]);
+        setMetricsReport(null);
+        setMetricsError(null);
+        await Promise.all([loadDiscoveredPages(), runDiagnostics()]);
         setNotice({ type: 'ok', text: 'Meta authorization verified by the server. Review the linked Page and Instagram account.' });
       } catch (err: any) {
         setNotice({ type: 'err', text: err?.message || 'Meta OAuth exchange failed.' });
@@ -376,7 +375,7 @@ export function MetaConnectionsView({
     };
     window.addEventListener('message', handleMessage);
     return () => window.removeEventListener('message', handleMessage);
-  }, [restaurantId, onRefresh, loadDiscoveredPages, runDiagnostics, loadAccountMetrics, metricsWindow]);
+  }, [restaurantId, onRefresh, loadDiscoveredPages, runDiagnostics]);
 
   const handleStartOAuth = async (forceRerequest: boolean) => {
     if (!canManage) return;
@@ -433,7 +432,9 @@ export function MetaConnectionsView({
       });
       setLinkedPageId(res.facebookPageId);
       await onRefresh();
-      await Promise.all([runDiagnostics(), loadAccountMetrics(metricsWindow)]);
+      setMetricsReport(null);
+      setMetricsError(null);
+      await runDiagnostics();
       setNotice({
         type: 'ok',
         text: `Linked ${res.facebookIdentity}${
@@ -461,7 +462,9 @@ export function MetaConnectionsView({
         body: JSON.stringify({}),
       });
       await onRefresh();
-      await Promise.all([loadDiscoveredPages(), runDiagnostics(), loadAccountMetrics(metricsWindow)]);
+      setMetricsReport(null);
+      setMetricsError(null);
+      await Promise.all([loadDiscoveredPages(), runDiagnostics()]);
       setNotice({
         type: 'ok',
         text: `Disconnected ${provider === 'facebook' ? 'Facebook Page' : 'Instagram Business'} and cleared Meta session credentials.`,
@@ -592,7 +595,6 @@ export function MetaConnectionsView({
                 onRefresh(),
                 loadDiscoveredPages(),
                 runDiagnostics(),
-                loadAccountMetrics(metricsWindow),
               ]);
             }}
             className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded-md border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 disabled:opacity-50 cursor-pointer whitespace-nowrap shrink-0"
@@ -788,13 +790,13 @@ export function MetaConnectionsView({
             <div className="flex items-center gap-2">
               <BarChart3 className="w-4 h-4 text-slate-700 shrink-0" />
               <h3 className="text-sm font-semibold text-slate-900">
-                Linked Account Reach, Engagement &amp; Follower Growth
+                Optional Insights Permission Diagnostics
               </h3>
             </div>
             <p className="text-xs text-slate-500 mt-0.5">
               {metricsReport
                 ? `${metricsReport.windowDays}-day window (${metricsReport.startDate} to ${metricsReport.endDate}) · Meta Graph API v21.0 · Synced ${formatDateTime(metricsReport.fetchedAt)}`
-                : 'Live Facebook Page and Instagram Business insights fetched directly from Meta Graph API v21.0.'}
+                : 'Use this on-demand check for Insights permissions. Routine analytics belong in Marketing.'}
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -803,7 +805,8 @@ export function MetaConnectionsView({
                 <button
                   key={days}
                   type="button"
-                  onClick={() => setMetricsWindow(days)}
+                  onClick={() => { setMetricsWindow(days); void loadAccountMetrics(days); }}
+                  disabled={loadingMetrics}
                   className={`px-2.5 py-1 text-xs font-medium rounded transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
                     metricsWindow === days
                       ? 'bg-white text-slate-900 shadow-sm'
@@ -851,7 +854,12 @@ export function MetaConnectionsView({
               <span>Retry</span>
             </button>
           </div>
-        ) : !metricsReport || metricsReport.status === 'oauth_required' ? (
+        ) : !metricsReport ? (
+          <div className="p-5 text-xs text-slate-600 flex flex-wrap items-center justify-between gap-3">
+            <span>No on-demand diagnostics requested. Use Marketing for routine social analytics.</span>
+            <button type="button" className="min-h-[44px] rounded-md border px-3 py-2" onClick={() => void loadAccountMetrics(metricsWindow)}>Check Insights permissions</button>
+          </div>
+        ) : metricsReport.status === 'oauth_required' ? (
           (() => {
             const isSessionExpired = Boolean(
               metricsReport?.notice &&

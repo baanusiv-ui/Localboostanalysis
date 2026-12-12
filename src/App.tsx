@@ -1009,6 +1009,7 @@ function AuthenticatedApp() {
       case 'settings:meta_connections':
         return (
           <MetaConnectionsView
+            key={restaurantId}
             workspace={workspace}
             userRole={legacyRole}
             onRefresh={refreshWorkspace}
@@ -1036,6 +1037,7 @@ function AuthenticatedApp() {
       case 'seo_geo:digital_growth':
         return (
           <DigitalGrowthDashboard
+            key={restaurantId}
             restaurantId={restaurantId}
             workspace={workspace}
             userRole={legacyRole}

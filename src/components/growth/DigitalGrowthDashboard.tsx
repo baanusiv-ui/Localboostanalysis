@@ -45,9 +45,6 @@ import {
 } from '../../lib/api';
 import { auth } from '../../lib/firebase';
 import { ResponsiveTableContainer } from '../ResponsiveTableContainer';
-import { CompetitorWatchView, GoogleBusinessView } from '../modules/VisibilityAndReputation';
-import { ReviewsIntelligenceView } from '../modules/ReviewsIntelligenceModule';
-import { SocialIntelligenceView } from '../modules/SocialIntelligenceModule';
 
 export type GrowthStatusState =
   | 'healthy'
@@ -515,7 +512,6 @@ const GROWTH_SUBTABS: Array<{
   { id: 'ai_visibility', label: 'AI Visibility', icon: Bot },
   { id: 'local_intelligence', label: 'Local Intelligence', icon: MapPin },
   { id: 'voice_search', label: 'Voice Search', icon: Mic },
-  { id: 'competitor_intelligence', label: 'Competitor Intelligence', icon: LineChartIcon },
   { id: 'social_content', label: 'Social & Content', icon: Instagram },
   { id: 'conversion_intelligence', label: 'Conversion Intelligence', icon: Sparkles },
   { id: 'reputation_sentiment', label: 'Reputation & Sentiment', icon: MessageSquareHeart },
@@ -590,7 +586,11 @@ export function DigitalGrowthDashboard({
   onGmbConnectionStatusChange,
   initialSubTab = 'growth_overview',
 }: DigitalGrowthDashboardProps) {
-  const [activeSubTab, setActiveSubTab] = useState<GrowthSubTabId>(initialSubTab);
+  const [activeSubTab, setActiveSubTab] = useState<GrowthSubTabId>(initialSubTab === 'competitor_intelligence' ? 'growth_overview' : initialSubTab);
+  const openGrowthSubTab = (tab: GrowthSubTabId) => {
+    if (tab === 'competitor_intelligence') onNavigate('competitor_intelligence', 'competitor_radar');
+    else setActiveSubTab(tab);
+  };
   const [dateRange, setDateRange] = useState<GrowthDateRangePreset>('weekly');
   const [customStart, setCustomStart] = useState<string>('');
   const [customEnd, setCustomEnd] = useState<string>('');
@@ -902,7 +902,7 @@ export function DigitalGrowthDashboard({
           </div>
         </div>
 
-        {/* Subtab Bar — 14 Organized Digital Growth Subtabs */}
+        {/* Growth-specific evidence tabs; shared full modules live at canonical routes. */}
         <div className="mt-4 pt-3 border-t border-[#E8DEC8] dark:border-[#3E2B21] flex flex-wrap gap-1.5">
           {GROWTH_SUBTABS.map((tab) => {
             const Icon = tab.icon;
@@ -1137,7 +1137,7 @@ export function DigitalGrowthDashboard({
                         <td className="py-2.5 text-right">
                           <button
                             type="button"
-                            onClick={() => setActiveSubTab(disc.targetSubTab)}
+                            onClick={() => openGrowthSubTab(disc.targetSubTab)}
                             className="text-[#3478C9] hover:underline font-medium"
                           >
                             {disc.primaryAction}
@@ -1487,14 +1487,9 @@ export function DigitalGrowthDashboard({
                 </div>
               </div>
 
-              <GoogleBusinessView
-                workspace={workspace}
-                userRole={userRole}
-                onRefresh={async () => { await onRefresh(); }}
-                onNavigate={onNavigate}
-                gmbConnectionStatus={gmbConnectionStatus}
-                onGmbConnectionStatusChange={onGmbConnectionStatusChange}
-              />
+              <button type="button" className="min-h-[44px] rounded-lg border px-3 py-2 text-xs font-medium" onClick={() => onNavigate('seo_geo', 'gbp')}>
+                Open Google Business Profile
+              </button>
             </div>
           )}
 
@@ -1559,26 +1554,6 @@ export function DigitalGrowthDashboard({
                 </table>
                 </ResponsiveTableContainer>
               </div>
-            </div>
-          )}
-
-          {/* 6. COMPETITOR INTELLIGENCE */}
-          {activeSubTab === 'competitor_intelligence' && (
-            <div className="space-y-4">
-              <div className={cardClass}>
-                <h3 className="font-display text-sm font-bold">
-                  Local & AI Competitor Benchmarking Guardrail
-                </h3>
-                <p className="text-xs text-[#6B5142] dark:text-[#D4C2AD] mt-1">
-                  Uses only workspace-tracked and authorized Google Business Profile competitor signals near Valayapatty & Namakkal. No fabricated traffic estimates.
-                </p>
-              </div>
-              <CompetitorWatchView
-                workspace={workspace}
-                userRole={userRole}
-                onRefresh={async () => { await onRefresh(); }}
-                onNavigate={onNavigate}
-              />
             </div>
           )}
 
@@ -1787,12 +1762,9 @@ export function DigitalGrowthDashboard({
                 </div>
               </div>
 
-              <SocialIntelligenceView
-                workspace={workspace}
-                userRole={userRole}
-                onRefresh={async () => { await onRefresh(); }}
-                onNavigate={onNavigate}
-              />
+              <button type="button" className="min-h-[44px] rounded-lg border px-3 py-2 text-xs font-medium" onClick={() => onNavigate('marketing', 'meta_social')}>
+                Open Facebook & Instagram insights
+              </button>
             </div>
           )}
 
@@ -1967,12 +1939,9 @@ export function DigitalGrowthDashboard({
                 </div>
               </div>
 
-              <ReviewsIntelligenceView
-                workspace={workspace}
-                userRole={userRole}
-                onRefresh={async () => { await onRefresh(); }}
-                onNavigate={onNavigate}
-              />
+              <button type="button" className="min-h-[44px] rounded-lg border px-3 py-2 text-xs font-medium" onClick={() => onNavigate('seo_geo', 'review_intelligence')}>
+                Open Review Intelligence
+              </button>
             </div>
           )}
 
@@ -2352,7 +2321,7 @@ export function DigitalGrowthDashboard({
                     <div className="flex flex-wrap items-center gap-2 pt-1">
                       <button
                         type="button"
-                        onClick={() => setActiveSubTab(rec.targetSubTab)}
+                        onClick={() => openGrowthSubTab(rec.targetSubTab)}
                         className="text-[#3478C9] hover:underline font-medium"
                       >
                         Open Related Tab
@@ -2430,7 +2399,7 @@ export function DigitalGrowthDashboard({
                         </div>
                         <button
                           type="button"
-                          onClick={() => setActiveSubTab(al.targetSubTab)}
+                          onClick={() => openGrowthSubTab(al.targetSubTab)}
                           className="text-[#3478C9] hover:underline font-medium shrink-0"
                         >
                           Inspect
