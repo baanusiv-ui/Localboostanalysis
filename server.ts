@@ -45,6 +45,7 @@ import {
 } from './src/middleware/rate-limit.ts';
 import { adminAuth, getMasterFirestore } from './src/lib/firebase-admin.ts';
 import { createFirestoreAdminPbosAdapter } from './src/services/pbos-firestore-store.ts';
+import { resolveTrustedMetaRedirect, issuePbosMetaOAuthState, consumePbosMetaOAuthState } from './src/services/pbos-meta-oauth-state.ts';
 import { claimPbosWhatsappAutoReply, extractPbosWhatsappEvents, stagePbosWhatsappEvents } from './src/services/pbos-whatsapp-inbox.ts';
 import { startPbosWhatsappInboxWorker } from './src/services/pbos-whatsapp-inbox-worker.ts';
 import {
@@ -8874,25 +8875,8 @@ const dataDeletionRecords = new Map<
   { confirmationCode: string; app: string; userId: string | null; requestedAt: string; status: string }
 >();
 
-function resolveMetaRedirectUri(clientRedirectUri?: unknown): string {
-  const explicit = String(process.env.META_REDIRECT_URI || '').trim();
-  if (explicit) {
-    return explicit;
-  }
-  if (typeof clientRedirectUri === 'string' && clientRedirectUri.trim()) {
-    try {
-      const parsed = new URL(clientRedirectUri.trim());
-      if (
-        (parsed.protocol === 'https:' || parsed.protocol === 'http:') &&
-        (parsed.pathname === '/auth/meta/callback' || parsed.pathname === '/auth/meta/callback/')
-      ) {
-        return `${parsed.origin}/auth/meta/callback`;
-      }
-    } catch {
-      // Fallback to resolved production/APP_URL below
-    }
-  }
-  return resolveProductionUrls(process.env, FALLBACK_DEV_APP_URL).metaRedirectUri;
+function resolveMetaRedirectUri(_clientRedirectUri?: unknown): string {
+  return resolveTrustedMetaRedirect(process.env);
 }
 
 // Permanent Meta Data Deletion Callback (supports both Namakkal Market & Paanagam Messaging signed_request)
@@ -8934,72 +8918,27 @@ app.get(['/api/meta/data-deletion/status', '/api/v1/meta/data-deletion/status'],
   return res.json(record);
 });
 
-// 3P OAuth Popup Callback Bridge (handles ?code=... and #access_token=... across desktop popups & mobile tabs)
+// Authorization code only; no token fragments, browser storage or wildcard target origins.
 app.get(['/auth/meta/callback', '/auth/meta/callback/'], (_req, res) => {
   res.setHeader('Content-Type', 'text/html; charset=utf-8');
-  res.send(`<!doctype html>
-<html lang="en">
-  <head>
-    <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Meta Business Authorization — LocalBoost</title>
-  </head>
-  <body style="font-family: system-ui, -apple-system, sans-serif; padding: 24px; color: #0f172a;">
-    <p id="status" style="font-size: 14px;">Completing Meta Business authorization... This window will close automatically.</p>
-    <script>
-      (function () {
-        var searchParams = new URLSearchParams(window.location.search || '');
-        var hashRaw = window.location.hash ? window.location.hash.replace(/^#/, '') : '';
-        var hashParams = new URLSearchParams(hashRaw);
-
-        var payload = {
-          type: 'META_OAUTH_CALLBACK',
-          ts: Date.now(),
-          code: searchParams.get('code') || null,
-          accessToken: hashParams.get('access_token') || searchParams.get('access_token') || null,
-          expiresIn: Number(hashParams.get('expires_in') || searchParams.get('expires_in') || 0) || null,
-          state: searchParams.get('state') || hashParams.get('state') || null,
-          error: searchParams.get('error') || hashParams.get('error') || null,
-          errorDescription:
-            searchParams.get('error_description') ||
-            hashParams.get('error_description') ||
-            null
-        };
-
-        try {
-          if (typeof BroadcastChannel !== 'undefined') {
-            var bc = new BroadcastChannel('localboost_meta_oauth');
-            bc.postMessage(payload);
-            bc.close();
-          }
-        } catch (e) {}
-
-        try {
-          localStorage.setItem('localboost_meta_oauth_result', JSON.stringify(payload));
-        } catch (e) {}
-
-        if (window.opener) {
-          try {
-            window.opener.postMessage(payload, '*');
-          } catch (e) {}
-          setTimeout(function () { window.close(); }, 200);
-        } else {
-          setTimeout(function () { window.close(); }, 300);
-          setTimeout(function () {
-            var el = document.getElementById('status');
-            if (el) {
-              el.textContent = 'Authorization received. You may close this tab and return to LocalBoost.';
-            }
-          }, 600);
-        }
-      })();
-    </script>
-  </body>
-</html>`);
+  res.setHeader('Cache-Control', 'no-store');
+  res.setHeader('Referrer-Policy', 'no-referrer');
+  res.send(`<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Meta authorization</title></head>
+<body><p>Return to PBOS to finish authorization.</p><script>
+(function () {
+  var params = new URLSearchParams(window.location.search);
+  var payload = { type: 'META_OAUTH_CALLBACK', code: params.get('code'), state: params.get('state'), error: params.get('error') };
+  window.history.replaceState(null, '', window.location.pathname);
+  if (window.opener) {
+    window.opener.postMessage(payload, window.location.origin);
+    window.close();
+  }
+})();
+</script></body></html>`);
 });
 
 // Construct Namakkal Market Meta OAuth Provider URL (Facebook Login for Business Config ID 1445505124333564)
-app.get('/api/v1/restaurants/:restaurantId/meta/oauth/url', requireAuth, async (req: AuthRequest, res) => {
+app.get('/api/v1/restaurants/:restaurantId/meta/oauth/url', requireAuth, requireRole(['owner', 'manager']), async (req: AuthRequest, res) => {
   try {
     const restaurantId = Number(req.params.restaurantId);
     const token = req.idToken!;
@@ -9007,32 +8946,16 @@ app.get('/api/v1/restaurants/:restaurantId/meta/oauth/url', requireAuth, async (
     const restaurant = await verifyRestaurantTenant(restaurantId, req.organisationId!, token);
     if (!restaurant) return res.status(404).json({ error: 'Restaurant not found.' });
 
-    const existingRows = await queryCollection<Record<string, any>>(
-      `restaurants/${restaurantId}`,
-      'integrations',
-      [
-        { field: 'ownerUid', op: 'EQUAL', value: uid },
-        { field: 'provider', op: 'EQUAL', value: 'facebook' },
-      ],
-      token
-    );
-
-    const savedMetaId = String(existingRows[0]?.metadata?.metaAppId || existingRows[0]?.metadata?.metaId || '').trim();
-    const requestedMetaId = String(req.query.metaId || '').trim();
-    const metaAppId = requestedMetaId || savedMetaId || resolveNamakkalMetaAppId();
+    const metaAppId = resolveNamakkalMetaAppId();
     const metaConfigId = resolveNamakkalMetaConfigId();
     const metaBusinessId = resolveNamakkalMetaBusinessId();
-    const redirectUri = resolveMetaRedirectUri(req.query.redirectUri);
+    const redirectUri = resolveMetaRedirectUri();
     const hasAppSecret = Boolean((process.env.META_APP_SECRET || '').trim());
-    const requestedFlow = String(req.query.flow || 'auto').trim();
-    const responseType =
-      requestedFlow === 'code'
-        ? 'code'
-        : requestedFlow === 'token'
-          ? 'token'
-          : hasAppSecret
-            ? 'code'
-            : 'token';
+    if (!hasAppSecret) return res.status(503).json({ error: 'Meta OAuth app secret is not configured.' });
+    const responseType = 'code';
+    const state = await issuePbosMetaOAuthState(createFirestoreAdminPbosAdapter(), {
+      uid, organisationId: req.organisationId!, restaurantId, appId: metaAppId, redirectUri,
+    });
 
     // Strictly Namakkal Market FB/IG/Ads scopes (WhatsApp scopes belong to Paanagam Messaging App 2778182889262054)
     const scopes = [...NAMAKKAL_MARKET_META_CONFIG.scopes];
@@ -9042,7 +8965,7 @@ app.get('/api/v1/restaurants/:restaurantId/meta/oauth/url', requireAuth, async (
     const params = new URLSearchParams({
       client_id: metaAppId,
       redirect_uri: redirectUri,
-      state: String(restaurantId),
+      state,
       response_type: responseType,
       scope: scopes.join(','),
     });
@@ -9056,6 +8979,7 @@ app.get('/api/v1/restaurants/:restaurantId/meta/oauth/url', requireAuth, async (
     const authUrl = `https://www.facebook.com/${NAMAKKAL_MARKET_META_CONFIG.graphApiVersion}/dialog/oauth?${params.toString()}`;
     res.json({
       url: authUrl,
+      state,
       metaAppId,
       metaConfigId,
       metaBusinessId,
@@ -9232,16 +9156,24 @@ app.post(
       const restaurant = await verifyRestaurantTenant(restaurantId, req.organisationId!, token);
       if (!restaurant) return res.status(404).json({ error: 'Restaurant not found.' });
 
-      const metaId = String(req.body?.metaId || resolveNamakkalMetaAppId()).trim();
+      const metaId = resolveNamakkalMetaAppId();
       const metaConfigId = resolveNamakkalMetaConfigId();
       const metaBusinessId = resolveNamakkalMetaBusinessId();
-      const redirectUri = resolveMetaRedirectUri(req.body?.redirectUri);
+      const redirectUri = resolveMetaRedirectUri();
       const code = typeof req.body?.code === 'string' ? req.body.code.trim() : '';
-      let accessToken = typeof req.body?.accessToken === 'string' ? req.body.accessToken.trim() : '';
-      if (!code && !accessToken && req.body?.useServerSystemToken === true) {
+      if (req.body?.accessToken || (req.body?.metaId && String(req.body.metaId) !== metaId)) {
+        return res.status(400).json({ error: 'Use the dedicated server-authorized Meta code flow.' });
+      }
+      let accessToken = '';
+      if (code) {
+        const validState = await consumePbosMetaOAuthState(createFirestoreAdminPbosAdapter(), req.body?.state, {
+          uid, organisationId: req.organisationId!, restaurantId, appId: metaId, redirectUri,
+        });
+        if (!validState) return res.status(403).json({ error: 'Meta OAuth state is missing, expired, replayed or mismatched.' });
+      } else if (req.body?.useServerSystemToken === true && String((req as any).role || '') === 'owner') {
         accessToken = String(process.env.META_ACCESS_TOKEN || '').trim();
       }
-      let expiresInSec = Number(req.body?.expiresIn) || 5184000; // 60 days default
+      let expiresInSec = 5184000; // Updated using provider evidence below.
 
       if (code && !accessToken) {
         const appSecret = (process.env.META_APP_SECRET || '').trim();
