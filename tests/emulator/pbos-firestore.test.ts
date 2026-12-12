@@ -143,6 +143,30 @@ test('PBOS WhatsApp durable inbox projects once without browser identity; client
   const results = await Promise.all([projectPbosWhatsappEvent(db, binding, event.id), projectPbosWhatsappEvent(db, binding, event.id)]);
   assert.equal(results.filter(x => x === 'projected').length, 1);
   assert.equal((await restaurant.collection('whatsappMessages').where('wamid', '==', event.providerMessageId).get()).size, 1);
+  const projected = (await restaurant.collection('whatsappMessages').where('wamid', '==', event.providerMessageId).get()).docs[0].data();
+  assert.equal(projected.aiSuggestion.approvalStatus, 'pending_approval');
+  assert.equal(projected.aiSuggestion.source, 'deterministic_fallback');
+  assert.ok(projected.customerId > 0);
+  const customer = restaurant.collection('customers').doc(String(projected.customerId));
+  assert.equal((await customer.get()).data()?.normalizedPhone, '15550000001');
+  const prefs = await restaurant.collection('communicationPreferences').where('customerId', '==', projected.customerId).get();
+  assert.equal(prefs.size, 1);
+  assert.equal(prefs.docs[0].data().whatsappOptIn, false);
+  assert.equal((await restaurant.collection('customerActivities').get()).size, 1);
+  await prefs.docs[0].ref.update({ doNotContact: true });
+  const complaint = extractPbosWhatsappEvents(binding, envelope({ messages: [{
+    id: 'wamid.synthetic-worker-complaint', from: '15550000001', type: 'text', text: { body: 'Refund complaint' }, timestamp: '1700000002'
+  }] }))[0];
+  await stagePbosWhatsappEvents(adapter, [complaint]);
+  assert.equal(await projectPbosWhatsappEvent(db, binding, complaint.id), 'projected');
+  const complaintRecord = (await restaurant.collection('whatsappMessages').where('wamid', '==', complaint.providerMessageId).get()).docs[0].data();
+  assert.equal(complaintRecord.customerId, projected.customerId);
+  assert.equal(complaintRecord.escalated, true);
+  assert.equal(complaintRecord.aiSuggestion.approvalStatus, 'pending_approval');
+  assert.equal((await restaurant.collection('customers').get()).size, 1);
+  assert.equal((await prefs.docs[0].ref.get()).data()?.doNotContact, true);
+  assert.equal((await prefs.docs[0].ref.get()).data()?.whatsappOptIn, false);
+  assert.equal((await restaurant.collection('customerActivities').get()).size, 2);
   assert.equal((await adapter.getDoc<any>(PBOS_WHATSAPP_INBOX, event.id))?.state, 'projected');
   assert.equal(await projectPbosWhatsappEvent(db, binding, event.id), 'skipped');
   for (const context of [env.unauthenticatedContext(), env.authenticatedContext('whatsapp-test-owner', {
