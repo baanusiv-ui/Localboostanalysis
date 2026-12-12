@@ -168,6 +168,7 @@ export function MasterDashboardModule({
 
   const [briefing, setBriefing] = useState<DailyBriefingData | null>(null);
   const [briefingLoading, setBriefingLoading] = useState(false);
+  const [briefingError, setBriefingError] = useState<string | null>(null);
 
   const loadDashboard = useCallback(async () => {
     setLoading(true);
@@ -195,6 +196,7 @@ export function MasterDashboardModule({
   const loadDailyBriefing = useCallback(
     async (bypassCache = false) => {
       setBriefingLoading(true);
+      setBriefingError(null);
       try {
         const res = await apiRequest<{ briefing: DailyBriefingData }>(
           `/api/v1/restaurants/${restaurantId}/master/ai/daily-briefing`,
@@ -208,7 +210,7 @@ export function MasterDashboardModule({
         );
         setBriefing(res.briefing);
       } catch (err: any) {
-        setError(err?.message || 'Unable to generate Paanagam AI Daily Briefing.');
+        setBriefingError(err?.message || 'Unable to generate Paanagam AI Daily Briefing.');
       } finally {
         setBriefingLoading(false);
       }
@@ -221,10 +223,10 @@ export function MasterDashboardModule({
   }, [loadDashboard]);
 
   useEffect(() => {
-    if (subTab === 'daily_briefing' && !briefing && !briefingLoading) {
+    if (subTab === 'daily_briefing' && data?.range.label) {
       void loadDailyBriefing(false);
     }
-  }, [subTab, briefing, briefingLoading, loadDailyBriefing]);
+  }, [subTab, data?.range.label, loadDailyBriefing]);
 
   if (loading && !data) {
     return (
@@ -596,7 +598,7 @@ export function MasterDashboardModule({
                 </h3>
                 <button
                   type="button"
-                  onClick={() => onNavigateTarget('executive_dashboard', 'data_intelligence')}
+                  onClick={() => onNavigateTarget('ai_advisor', 'advisor_brief')}
                   className="text-xs font-medium text-[#C66A32] dark:text-[#D6A437] hover:underline cursor-pointer"
                 >
                   Open Daily Briefing →
@@ -690,6 +692,7 @@ export function MasterDashboardModule({
               </button>
             </div>
 
+            {briefingError && <p role="alert" className="text-xs text-red-700 dark:text-red-300">{briefingError} Use Regenerate Briefing to retry.</p>}
             {briefing ? (
               <div className="space-y-5">
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -787,7 +790,7 @@ export function MasterDashboardModule({
               </div>
             ) : (
               <p className="text-xs text-[#6B5142] dark:text-[#D4C2AD]">
-                Loading grounded Tamil &amp; English executive briefing...
+                {briefingLoading ? 'Loading Tamil & English executive briefing…' : 'No briefing available yet.'}
               </p>
             )}
           </div>
