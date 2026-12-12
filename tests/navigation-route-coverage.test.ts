@@ -137,6 +137,16 @@ function runNavigationRouteCoverageTests() {
     );
   }
 
+  // Dedicated route owners: do not mount analytics and reports together on multiple routes.
+  assert.deepEqual(ROUTE_REGISTRY['sales_intelligence:sales_analytics'].mappedComponents, ['SalesIntelligenceModule']);
+  assert.deepEqual(ROUTE_REGISTRY['business_intelligence:data_intelligence'].mappedComponents, ['DataIntelligenceView']);
+  assert.deepEqual(ROUTE_REGISTRY['reports_alerts:scheduled_reports'].mappedComponents, ['MasterReportsModule']);
+  const salesCase = appSource.split("case 'sales_intelligence:sales_analytics':")[1]?.split("case '")[0] || '';
+  assert.ok(salesCase.includes('<SalesIntelligenceModule'));
+  assert.ok(!salesCase.includes('<DataIntelligenceView') && !salesCase.includes('<MasterReportsModule'));
+  const executiveCase = appSource.split("case 'executive_dashboard:data_intelligence':")[1]?.split("case '")[0] || '';
+  assert.ok(!executiveCase.includes('<DataIntelligenceView') && !executiveCase.includes('<MasterReportsModule'));
+
   // 3. Verify ROUTE_REGISTRY has no orphan entries outside NAV_SECTIONS
   const configuredIds = new Set(configuredRoutes.map((r) => r.routeId));
   for (const regId of Object.keys(ROUTE_REGISTRY)) {
