@@ -14,29 +14,58 @@ export function signedPosExportRequest(origin: string, secret: string, dataset: 
   return {url:target.toString(),headers:{Accept:'application/json','x-timestamp':String(timestamp),'x-nonce':nonce,'x-key-id':keyId,'x-tenant-scope':SCOPE,'x-signature':createHmac('sha256',secret.trim()).update(canonical).digest('hex')}};
 }
 
+const noStore = (r: Response) => /(?:^|,)\s*no-store(?:\s*,|$)/i.test(r.headers.get('cache-control') ?? '');
+async function readContractJson(response: Response): Promise<any> {
+  if (!response.body || !/^application\/json(?:\s*;|$)/i.test(response.headers.get('content-type') ?? '')) {
+    await response.body?.cancel().catch(() => undefined);
+    throw Error('Unexpected POS response type.');
+  }
+  const reader = response.body.getReader();
+  const chunks: Buffer[] = [];
+  let size = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      if (size > 65536) throw Error('POS diagnostic response too large.');
+      chunks.push(Buffer.from(value));
+    }
+    return JSON.parse(Buffer.concat(chunks).toString('utf8'));
+  } finally {
+    await reader.cancel().catch(() => undefined);
+    reader.releaseLock();
+  }
+}
 export async function probePosExport(origin: string, secret: string, request: typeof fetch = fetch) {
   const call = async (dataset: Dataset) => {
     const {url,headers} = signedPosExportRequest(origin,secret,dataset);
     return request(url,{method:'GET',headers,redirect:'error',signal:AbortSignal.timeout(6000),cache:'no-store'});
   };
   const handshake = await call('handshake');
-  if (!handshake.ok) {
+  const unavailable = {handshakeVerified:false,handshakeHttpStatus:handshake.status,salesHttpStatus:null,inventoryHttpStatus:null,salesUnavailableVerified:false,inventoryUnavailableVerified:false,replayProtection:'unverified',authoritativeExportsVerified:false};
+  if (handshake.status !== 200 || !noStore(handshake)) {
     await handshake.body?.cancel().catch(() => undefined);
-    return {handshakeVerified:false,handshakeHttpStatus:handshake.status,salesHttpStatus:null,inventoryHttpStatus:null};
+    return unavailable;
   }
-  const identity = await handshake.json();
-  if (identity?.status !== 'ok' || identity?.service !== 'paanagam-ai-pos' || identity?.orgId !== 'paanagam-cafe' || identity?.outletId !== 'valayapatty-namakkal' || identity?.currency !== 'INR' || identity?.monetaryUnit !== 'integer_paise' || identity?.timezone !== 'Asia/Kolkata') throw Error('Unexpected POS export identity.');
-  // Keep each dataset's HTTP evidence independent even if its peer times out.
-  const statusOf = async (dataset: 'sales' | 'inventory'): Promise<number | null> => {
+  const identity = await readContractJson(handshake);
+  if (identity?.status !== 'ok' || identity?.service !== 'paanagam-ai-pos' || identity?.orgId !== 'paanagam-cafe' || identity?.outletId !== 'valayapatty-namakkal' || identity?.currency !== 'INR' || identity?.monetaryUnit !== 'integer_paise' || identity?.timezone !== 'Asia/Kolkata' || identity?.readOnly !== true || identity?.exportContractVersion !== 1 || identity?.authentication?.scheme !== 'HMAC-SHA256' || identity?.authentication?.keyId !== 'pbos-pos-export-v1' || identity?.authentication?.timestampToleranceSeconds !== 300) throw Error('Unexpected POS export identity or contract.');
+  // Preserve transport status even when the declared unavailable contract is invalid.
+  const statusOf = async (dataset: 'sales' | 'inventory') => {
+    let httpStatus: number | null = null;
     try {
       const response = await call(dataset);
+      httpStatus = response.status;
+      const capability = identity[dataset + 'Export'];
+      if (httpStatus === 503 && noStore(response) && capability?.status === 'unavailable' && capability?.authoritative === false) {
+        const body = await readContractJson(response);
+        return {httpStatus,unavailableVerified:body?.status === 'unavailable' && body?.dataset === dataset};
+      }
       await response.body?.cancel().catch(() => undefined);
-      return response.status;
-    } catch {
-      return null;
-    }
+    } catch { /* HTTP status is evidence, not record validation. */ }
+    return {httpStatus,unavailableVerified:false};
   };
-  const [salesHttpStatus,inventoryHttpStatus] = await Promise.all([statusOf('sales'),statusOf('inventory')]);
-  // Response availability only; never infer that records are reconciled or imported.
-  return {handshakeVerified:true,handshakeHttpStatus:handshake.status,salesHttpStatus,inventoryHttpStatus};
+  const [sales,inventory] = await Promise.all([statusOf('sales'),statusOf('inventory')]);
+  // V1 has no approved authoritative payload schema. Never certify 200 as usable data.
+  return {handshakeVerified:true,handshakeHttpStatus:handshake.status,salesHttpStatus:sales.httpStatus,inventoryHttpStatus:inventory.httpStatus,salesUnavailableVerified:sales.unavailableVerified,inventoryUnavailableVerified:inventory.unavailableVerified,replayProtection:identity.authentication.replayProtection === 'instance_local' ? 'instance_local' : 'unverified',authoritativeExportsVerified:false};
 }
