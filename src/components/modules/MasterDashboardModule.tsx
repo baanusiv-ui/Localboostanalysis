@@ -30,6 +30,8 @@ import { getGoogleDriveAccessToken } from '../../lib/firebase';
 import { PlaceCard, type PlaceCardData } from '../PlaceCard';
 import { ApplicationHealthSummary } from '../ApplicationHealthSummary';
 import { DemandForecastChart } from '../DemandForecastChart';
+import { DailyActivityHeatmap } from '../DailyActivityHeatmap';
+import { ModuleErrorBoundary } from '../ErrorBoundary';
 import {
   ConnectionStatusBadge,
   type CanonicalConnectionState,
@@ -400,6 +402,21 @@ export function MasterDashboardModule({
             onNavigateTarget={onNavigateTarget}
             sectionHeading="7-Day Predictive Demand Forecast"
           />
+
+          {/* Restore the corrected engagement heatmap on the active overview route. */}
+          {workspace && workspace.restaurant.id === restaurantId && (
+            <ModuleErrorBoundary moduleLabel="Daily Customer Engagement Heatmap" resetKey={`heatmap:${restaurantId}`}>
+              <DailyActivityHeatmap
+                key={restaurantId}
+                workspace={workspace}
+                onNavigate={(target) => {
+                  if (target === 'studio') onNavigateTarget('marketing', 'content_studio');
+                  else if (target === 'growth_suite') onNavigateTarget('seo_geo', 'digital_growth');
+                  else if (target === 'connections') onNavigateTarget('executive_dashboard', 'connection_health');
+                }}
+              />
+            </ModuleErrorBoundary>
+          )}
 
           {/* 2. Google Business Profile Performance */}
           <section className="space-y-4">
