@@ -90,3 +90,17 @@ test('rejects oversized handshake response before dataset requests',async()=>{
   await assert.rejects(probePosExport(origin,secret,request),/too large/);
   assert.equal(calls,1);
 });
+
+test('reported shared replay mode remains diagnostic evidence, not authoritative clearance',async()=>{
+  for(const [mode,expected] of [['firestore_atomic','firestore_atomic'],['unknown','unverified']]){
+    const request:typeof fetch=async(input)=>{
+      const url=String(input);
+      if(url.endsWith('/handshake'))return json({...identity,authentication:{...identity.authentication,replayProtection:mode}});
+      return json({status:'unavailable',dataset:url.split('/').at(-1)},503);
+    };
+    const result=await probePosExport(origin,secret,request);
+    assert.equal(result.replayProtection,expected);
+    assert.equal(result.handshakeVerified,true);
+    assert.equal(result.authoritativeExportsVerified,false);
+  }
+});
