@@ -15,6 +15,7 @@ import {
   setDoc,
 } from './src/db/firestore-rest.ts';
 import { decryptCredential, encryptCredential } from './src/lib/crypto.ts';
+import { readWhatsappWebhookToken as readStoredWhatsappWebhookToken } from './src/lib/whatsappWebhookCredential.ts';
 import {
   buildGoogleAuthorizationUrl,
   consumeGoogleOAuthState,
@@ -218,19 +219,7 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 function readWhatsappWebhookToken(stored: unknown): string {
-  const strict = process.env.NODE_ENV === 'production' && !isWhatsappMockModeEnabled(process.env);
-  const usable = (value: unknown) => typeof value === 'string' && value.trim() !== '[REDACTED]' &&
-    (!strict || value.trim() !== 'localboost_wa_verify') ? value.trim() : '';
-  if (stored && typeof stored === 'object') {
-    const record = stored as Record<string, unknown>;
-    if (typeof record.encryptedPayload !== 'string' || typeof record.iv !== 'string' || typeof record.authTag !== 'string') return '';
-    try {
-      const decoded = decryptCredential<{verifyToken?: string}>(record.encryptedPayload, record.iv, record.authTag);
-      return usable(decoded.verifyToken);
-    } catch { return ''; }
-  }
-  return usable(stored) || usable(process.env.WHATSAPP_WEBHOOK_VERIFY_TOKEN) ||
-    usable(process.env.WHATSAPP_VERIFY_TOKEN) || (strict ? '' : 'localboost_wa_verify');
+  return readStoredWhatsappWebhookToken(stored, process.env.NODE_ENV === 'production' && !isWhatsappMockModeEnabled(process.env));
 }
 
 const app = express();
