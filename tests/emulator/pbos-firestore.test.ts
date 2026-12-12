@@ -197,3 +197,37 @@ test('PBOS WhatsApp durable inbox projects once without browser identity; client
   await projectPbosWhatsappEvent(db, binding, sent.id);
   assert.equal((await outbound.get()).data()?.status, 'read');
 });
+
+test('credential, location and integration writes bind the restaurant field to its path', async () => {
+  const uid = 'tenant-binding-owner';
+  const rid = 999903;
+  const foreignRid = 999904;
+  await db.doc(`restaurants/${rid}`).set({ id: rid, ownerUid: uid });
+  await db.doc(`restaurants/${foreignRid}`).set({ id: foreignRid, ownerUid: 'other-tenant' });
+  const client = env.authenticatedContext(uid, { email: 'binding@example.test', email_verified: true }).firestore();
+  const now = '2026-01-01T00:00:00Z';
+  const fixtures = [
+    { col: 'credentials', id: 'test_provider', data: { restaurantId: rid, ownerUid: uid, provider: 'test_provider', encryptedPayload: 'fixture', iv: 'fixture', authTag: 'fixture', updatedAt: now } },
+    { col: 'locations', id: '123', data: { id: 123, restaurantId: rid, ownerUid: uid, name: 'Fixture', address: 'Test', city: 'Test' } },
+    { col: 'integrations', id: '123', data: { id: 123, restaurantId: rid, ownerUid: uid, provider: 'test_provider', status: 'disconnected' } },
+  ];
+  for (const fixture of fixtures) {
+    const ref = doc(client, 'restaurants', String(rid), fixture.col, fixture.id);
+    await assertFails(setDoc(ref, { ...fixture.data, restaurantId: foreignRid }));
+    await assertSucceeds(setDoc(ref, fixture.data));
+    await assertFails(updateDoc(ref, { restaurantId: foreignRid }));
+    await assertFails(getDoc(doc(env.authenticatedContext('other-tenant', { email: 'other@example.test', email_verified: true }).firestore(), ref.path)));
+    await assertFails(setDoc(doc(client, 'restaurants', String(foreignRid), fixture.col, fixture.id), { ...fixture.data, restaurantId: foreignRid }));
+  }
+});
+
+test('Google OAuth pending state is server-only even for a verified owner', async () => {
+  const ref = 'pbosGoogleOAuthStates/synthetic-state';
+  await db.doc(ref).set({ expiresAt: 1000, encryptedPayload: 'fixture', iv: 'fixture', authTag: 'fixture' });
+  for (const context of [env.unauthenticatedContext(), env.authenticatedContext('tenant-binding-owner', { email: 'binding@example.test', email_verified: true, pbos_role: 'owner' })]) {
+    const client = context.firestore();
+    await assertFails(getDoc(doc(client, ref)));
+    await assertFails(setDoc(doc(client, ref), { expiresAt: 2000 }));
+    await assertFails(deleteDoc(doc(client, ref)));
+  }
+});
