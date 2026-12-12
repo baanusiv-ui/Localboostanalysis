@@ -18,9 +18,17 @@ Use existing approved credentials from the server secret store; do not paste val
 - All four webhook aliases reject unsigned requests, and only accept matching signed PBOS WABA and phone identity.
 - Reject mixed/foreign identities and incorrect signatures; verify no query/body tenant override.
 - Valid signed event must reach only the configured PBOS tenant; no POS receipt reconciliation.
-- Missing/expired runtime owner session currently yields HTTP 503, not an acknowledgement or fallback tenant. Implement restart-safe service identity and a durable, idempotent event inbox before production. Existing local storage and Firestore best-effort writes are not durable acknowledgement proof.
+- Missing/expired runtime owner session currently yields HTTP 503 after durable staging, not an acknowledgement or fallback tenant. The Admin SDK now verifies the restaurant organisation and stages events without browser authentication. Downstream processing is still session-bound; implement a service-authenticated consumer before production. Existing local storage and Firestore best-effort writes are not durable processing proof.
 - Confirm all outbound PBOS paths use only the approved identity and credential vault; manual/campaign paths require separate audit.
 - Retired shared forwarding helpers and receipt UI source remain for follow-up cleanup; audit other routing endpoints and remove active cross-app receipt dispatch before declaring complete isolation.
 - Test provider callbacks, retry behavior, concurrent duplicate events, restart recovery and direct delivery status correlation without sending real customer messages.
 
 Do not merge or deploy with open mandatory checks or incomplete operational gates.
+
+## Durable ingestion candidate
+
+A new private collection, `pbosWhatsappEventInbox`, is used only through the server Admin adapter. No browser rule was added. Verify anonymous and authenticated client denial and the deployed runtime's existing Admin IAM before release; no Firebase IAM or rules changes were made.
+
+Each signed, identity-matched message/status is split and stored transactionally using a tenant + WABA + phone + provider message ID + event type/status digest. Replays and regrouped batches do not overwrite previously saved payloads. Automatic reply callback obtains a permanent transactional claim before invoking the existing dispatch flow; a claim is not proof of provider acceptance, and must not trigger automatic resend after an uncertain failure. Other automations and outbound paths are not yet covered.
+
+The inbox is currently an ingestion journal, not a complete consumer queue. No unattended replay worker is enabled, no processed-state reconciliation or retention policy is implemented. Raw event data may contain customer information; restrict service IAM, define retention/deletion policy, and verify encryption and client denial before deployment. The existing webhook returns 503 if its downstream session is unavailable, allowing provider retry. Verify real Firestore transactions and concurrent claims under emulator and production-like runtime before release.
