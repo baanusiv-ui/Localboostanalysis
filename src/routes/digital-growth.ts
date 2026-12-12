@@ -15,6 +15,7 @@ import {
   decideGrowthContentQueueItem,
   generateGrowthAiContent,
   generateGrowthCsvReport,
+  getOrCreateGrowthConfig,
   runLiveTechnicalWebsiteAudit,
   updateGrowthConfig,
   updateRecommendationStatus,
@@ -141,6 +142,19 @@ digitalGrowthRouter.post(
   }
 );
 
+digitalGrowthRouter.get(
+  '/growth/config',
+  requirePbosPermission('seo_geo:read'),
+  async (req: AuthRequest, res: Response) => {
+    try {
+      const config = await getOrCreateGrowthConfig({ outletId: req.outletId!, idToken: req.idToken });
+      res.json({ config });
+    } catch {
+      res.status(503).json({ error: 'Growth settings are unavailable.' });
+    }
+  }
+);
+
 digitalGrowthRouter.patch(
   '/growth/config',
   requirePbosPermission('seo_geo:manage'),
@@ -148,7 +162,11 @@ digitalGrowthRouter.patch(
     try {
       const updated = await updateGrowthConfig({
         outletId: req.outletId!,
-        patch: req.body || {},
+        patch: Object.fromEntries(
+          ['publicWebsiteUrl', 'searchConsoleSiteUrl', 'bingSiteUrl', 'autoAuditFrequency', 'alertThresholds']
+            .filter(key => Object.prototype.hasOwnProperty.call(req.body || {}, key))
+            .map(key => [key, req.body[key]])
+        ),
         actorUid: req.user!.uid,
         adapter: resolvePbosPersistenceAdapter(req.idToken),
         idToken: req.idToken,
