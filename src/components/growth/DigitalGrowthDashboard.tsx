@@ -616,13 +616,6 @@ export function DigitalGrowthDashboard({
   // Recommendation filter
   const [recDisciplineFilter, setRecDisciplineFilter] = useState<string>('ALL');
 
-  // Settings form
-  const [cfgPublicUrl, setCfgPublicUrl] = useState<string>('');
-  const [cfgGscSiteUrl, setCfgGscSiteUrl] = useState<string>('');
-  const [cfgBingUrl, setCfgBingUrl] = useState<string>('');
-  const [cfgGscConnected, setCfgGscConnected] = useState<boolean>(false);
-  const [cfgBingConnected, setCfgBingConnected] = useState<boolean>(false);
-  const [cfgSaving, setCfgSaving] = useState<boolean>(false);
   const [dispatchingMakeId, setDispatchingMakeId] = useState<string | null>(null);
 
   // Copy feedback
@@ -645,11 +638,6 @@ export function DigitalGrowthDashboard({
       );
       setGrowthData(res);
       setAuditUrlInput((prev) => prev || res.technicalAudit.configuredUrl || res.businessIdentity.canonicalUrl);
-      setCfgPublicUrl(res.config.publicWebsiteUrl);
-      setCfgGscSiteUrl(res.config.searchConsoleSiteUrl);
-      setCfgBingUrl(res.config.bingSiteUrl);
-      setCfgGscConnected(res.config.googleSearchConsoleConnected);
-      setCfgBingConnected(res.config.bingWebmasterConnected);
     } catch (err: any) {
       setErrorMsg(err?.message || 'Unable to load Digital Growth Intelligence workspace.');
     } finally {
@@ -779,30 +767,6 @@ export function DigitalGrowthDashboard({
       setBannerMsg({ kind: 'error', text: err?.message || 'Could not dispatch to Make.' });
     } finally {
       setDispatchingMakeId(null);
-    }
-  };
-
-  const handleSaveConfig = async () => {
-    if (!canManage) return;
-    setCfgSaving(true);
-    setBannerMsg(null);
-    try {
-      await apiRequest('/api/v1/pbos/growth/config', {
-        method: 'PATCH',
-        body: JSON.stringify({
-          publicWebsiteUrl: cfgPublicUrl.trim(),
-          searchConsoleSiteUrl: cfgGscSiteUrl.trim(),
-          bingSiteUrl: cfgBingUrl.trim(),
-          googleSearchConsoleConnected: cfgGscConnected,
-          bingWebmasterConnected: cfgBingConnected,
-        }),
-      });
-      setBannerMsg({ kind: 'success', text: 'Digital Growth settings saved securely.' });
-      await loadWorkspace();
-    } catch (err: any) {
-      setBannerMsg({ kind: 'error', text: err?.message || 'Failed to save Digital Growth settings.' });
-    } finally {
-      setCfgSaving(false);
     }
   };
 
@@ -2482,71 +2446,11 @@ export function DigitalGrowthDashboard({
           {/* 14. SETTINGS AND CONNECTIONS */}
           {activeSubTab === 'settings_connections' && (
             <div className="space-y-5">
-              <div className={cardClass}>
-                <h3 className="font-display text-sm font-bold mb-2">
-                  Website URL, Google Search Console & Bing Webmaster Configuration
-                </h3>
-                <p className="text-xs text-[#6B5142] dark:text-[#D4C2AD] mb-4">
-                  Configure the verified public website URL inspected by the Technical Audit engine and authorize external search connectors.
-                </p>
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
-                  <label className="space-y-1">
-                    <span className="font-medium">Public Website URL (Live Audit Target)</span>
-                    <input
-                      type="url"
-                      value={cfgPublicUrl}
-                      onChange={(e) => setCfgPublicUrl(e.target.value)}
-                      className="w-full px-3 py-2 rounded-lg border border-[#E8DEC8] dark:border-[#3E2B21] bg-[#FFF8E7] dark:bg-[#19110D]"
-                    />
-                  </label>
-                  <label className="space-y-1">
-                    <span className="font-medium">Google Search Console Property URL</span>
-                    <input
-                      type="url"
-                      value={cfgGscSiteUrl}
-                      onChange={(e) => setCfgGscSiteUrl(e.target.value)}
-                      className="w-full px-3 py-2 rounded-lg border border-[#E8DEC8] dark:border-[#3E2B21] bg-[#FFF8E7] dark:bg-[#19110D]"
-                    />
-                  </label>
-                  <label className="space-y-1">
-                    <span className="font-medium">Bing Webmaster Property URL</span>
-                    <input
-                      type="url"
-                      value={cfgBingUrl}
-                      onChange={(e) => setCfgBingUrl(e.target.value)}
-                      className="w-full px-3 py-2 rounded-lg border border-[#E8DEC8] dark:border-[#3E2B21] bg-[#FFF8E7] dark:bg-[#19110D]"
-                    />
-                  </label>
-                  <div className="flex flex-col justify-end gap-2">
-                    <label className="flex items-center gap-2">
-                      <input
-                        type="checkbox"
-                        checked={cfgGscConnected}
-                        onChange={(e) => setCfgGscConnected(e.target.checked)}
-                      />
-                      <span>Google Search Console Authorized</span>
-                    </label>
-                    <label className="flex items-center gap-2">
-                      <input
-                        type="checkbox"
-                        checked={cfgBingConnected}
-                        onChange={(e) => setCfgBingConnected(e.target.checked)}
-                      />
-                      <span>Bing Webmaster Authorized</span>
-                    </label>
-                  </div>
-                </div>
-                {canManage && (
-                  <button
-                    type="button"
-                    disabled={cfgSaving}
-                    onClick={() => void handleSaveConfig()}
-                    className="mt-4 px-4 py-2 rounded-lg bg-[#3E2723] text-[#FFF8E7] dark:bg-[#D97706] text-xs font-semibold disabled:opacity-60"
-                  >
-                    {cfgSaving ? 'Saving...' : 'Save Growth Configuration'}
-                  </button>
-                )}
-              </div>
+              <section className={cardClass}>
+                <h3 className="font-display text-sm font-bold">Website and search properties</h3>
+                <p className="text-xs mt-2">Property addresses and connection verification are managed centrally in Settings &amp; Connections. A saved address is not proof of authorization.</p>
+                <button type="button" onClick={() => onNavigate('settings', 'google_services')} className="mt-3 rounded-lg border px-3 py-2 min-h-[44px] text-xs font-medium">Manage growth properties</button>
+              </section>
 
               <section className={cardClass} aria-label="Provider connection settings">
                 <h3 className="font-display text-sm font-bold">Provider connections</h3>
