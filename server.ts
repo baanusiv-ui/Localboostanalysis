@@ -6172,7 +6172,7 @@ app.get('/api/v1/restaurants/:restaurantId/pos/export-health', requireAuth, requ
     const secret = process.env.PAANAGAM_POS_EXPORT_HMAC_SECRET?.trim();
     if (!origin || !secret) return res.status(503).json({ status: 'unconfigured' });
     const result = await probePosExport(origin, secret);
-    const reachable = result.handshakeVerified && result.salesHttpStatus === 200 && result.inventoryHttpStatus === 200;
+    const reachable = result.handshakeVerified && result.authoritativeExportsVerified && result.salesHttpStatus === 200 && result.inventoryHttpStatus === 200;
     return res.status(reachable ? 200 : 503).json({ status: reachable ? 'endpoints_responding' : 'unavailable', ...result, recordsReconciled: false, recordsImported: false });
   } catch {
     return res.status(503).json({ status: 'unavailable', error: 'POS export probe could not be verified.' });
