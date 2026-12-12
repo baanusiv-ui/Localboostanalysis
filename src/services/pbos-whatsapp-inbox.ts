@@ -16,7 +16,7 @@ export interface PbosWhatsappEvent {
   status: string | null;
   payload: Record<string, any>;
   receivedAt: string;
-  state: 'pending';
+  state: 'pending' | 'projected' | 'awaiting_correlation' | 'quarantined' | 'ignored';
   autoReplyClaimedAt?: string;
 }
 
