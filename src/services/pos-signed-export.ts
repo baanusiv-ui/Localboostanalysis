@@ -20,11 +20,23 @@ export async function probePosExport(origin: string, secret: string, request: ty
     return request(url,{method:'GET',headers,redirect:'error',signal:AbortSignal.timeout(6000),cache:'no-store'});
   };
   const handshake = await call('handshake');
-  if (!handshake.ok) return {handshakeVerified:false,handshakeHttpStatus:handshake.status,salesHttpStatus:null,inventoryHttpStatus:null};
+  if (!handshake.ok) {
+    await handshake.body?.cancel().catch(() => undefined);
+    return {handshakeVerified:false,handshakeHttpStatus:handshake.status,salesHttpStatus:null,inventoryHttpStatus:null};
+  }
   const identity = await handshake.json();
   if (identity?.status !== 'ok' || identity?.service !== 'paanagam-ai-pos' || identity?.orgId !== 'paanagam-cafe' || identity?.outletId !== 'valayapatty-namakkal' || identity?.currency !== 'INR' || identity?.monetaryUnit !== 'integer_paise' || identity?.timezone !== 'Asia/Kolkata') throw Error('Unexpected POS export identity.');
-  const [sales,inventory] = await Promise.all([call('sales'),call('inventory')]);
+  // Keep each dataset's HTTP evidence independent even if its peer times out.
+  const statusOf = async (dataset: 'sales' | 'inventory'): Promise<number | null> => {
+    try {
+      const response = await call(dataset);
+      await response.body?.cancel().catch(() => undefined);
+      return response.status;
+    } catch {
+      return null;
+    }
+  };
+  const [salesHttpStatus,inventoryHttpStatus] = await Promise.all([statusOf('sales'),statusOf('inventory')]);
   // Response availability only; never infer that records are reconciled or imported.
-  await Promise.all([sales.body?.cancel(),inventory.body?.cancel()]);
-  return {handshakeVerified:true,handshakeHttpStatus:handshake.status,salesHttpStatus:sales.status,inventoryHttpStatus:inventory.status};
+  return {handshakeVerified:true,handshakeHttpStatus:handshake.status,salesHttpStatus,inventoryHttpStatus};
 }
