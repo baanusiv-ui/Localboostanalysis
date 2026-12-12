@@ -38,7 +38,7 @@ export const PAANAGAM_BRAND_COLORS = {
   darkWalnut: '#3E2723',
 } as const;
 
-export type NavGroupId = 'core' | 'growth' | 'system';
+export type NavGroupId = 'my_business' | 'growth' | 'ai_management' | 'settings';
 
 export interface NavGroupConfig {
   id: NavGroupId;
@@ -46,9 +46,10 @@ export interface NavGroupConfig {
 }
 
 export const NAV_GROUPS: readonly NavGroupConfig[] = [
-  { id: 'core', label: 'Core' },
-  { id: 'growth', label: 'Growth & Channels' },
-  { id: 'system', label: 'System' },
+  { id: 'my_business', label: 'My Business' },
+  { id: 'growth', label: 'Growth' },
+  { id: 'ai_management', label: 'AI & Management' },
+  { id: 'settings', label: 'Settings' },
 ] as const;
 
 export interface SubTabConfig {
@@ -74,10 +75,10 @@ export interface NavSectionConfig {
 export const NAV_SECTIONS: NavSectionConfig[] = [
   {
     id: 'executive_dashboard',
-    group: 'core',
+    group: 'my_business',
     label: 'Executive Dashboard',
-    shortLabel: 'Overview',
-    subtitle: 'KPIs, Gemini AI & Priority Alerts',
+    shortLabel: 'Today',
+    subtitle: 'Sales, orders and what needs attention',
     accentHex: PAANAGAM_BRAND_COLORS.intelligence,
     icon: LayoutDashboard,
     defaultSubTab: 'business_summary',
@@ -111,10 +112,10 @@ export const NAV_SECTIONS: NavSectionConfig[] = [
   },
   {
     id: 'business_intelligence',
-    group: 'core',
+    group: 'my_business',
     label: 'Business Intelligence',
-    shortLabel: 'BI',
-    subtitle: 'Executive Analytics & Menu Lab',
+    shortLabel: 'Business Insights',
+    subtitle: 'How the café is performing',
     accentHex: PAANAGAM_BRAND_COLORS.intelligence,
     icon: BarChart3,
     defaultSubTab: 'data_intelligence',
@@ -154,10 +155,10 @@ export const NAV_SECTIONS: NavSectionConfig[] = [
   },
   {
     id: 'sales_intelligence',
-    group: 'core',
+    group: 'my_business',
     label: 'Sales Intelligence',
-    shortLabel: 'Sales BI',
-    subtitle: 'Revenue Trends & Channel Mix (Analytics Only)',
+    shortLabel: 'Sales',
+    subtitle: 'Revenue trends and busy hours',
     accentHex: PAANAGAM_BRAND_COLORS.intelligence,
     icon: TrendingUp,
     defaultSubTab: 'sales_analytics',
@@ -176,7 +177,7 @@ export const NAV_SECTIONS: NavSectionConfig[] = [
     group: 'growth',
     label: 'Website Management',
     shortLabel: 'Website',
-    subtitle: 'Live Bilingual Storefront & Menu',
+    subtitle: 'Your online menu and storefront',
     accentHex: PAANAGAM_BRAND_COLORS.website,
     icon: Globe,
     defaultSubTab: 'storefront_manager',
@@ -198,10 +199,10 @@ export const NAV_SECTIONS: NavSectionConfig[] = [
   },
   {
     id: 'customers_loyalty',
-    group: 'growth',
+    group: 'my_business',
     label: 'Customers & Loyalty',
     shortLabel: 'Customers',
-    subtitle: 'CRM, Rewards & Win-Back',
+    subtitle: 'Regulars, rewards and win-backs',
     accentHex: PAANAGAM_BRAND_COLORS.intelligence,
     icon: Users,
     defaultSubTab: 'crm',
@@ -232,7 +233,7 @@ export const NAV_SECTIONS: NavSectionConfig[] = [
     group: 'growth',
     label: 'Marketing Intelligence',
     shortLabel: 'Marketing',
-    subtitle: 'Meta Social, Calendar & Content',
+    subtitle: 'Social posts and campaigns',
     accentHex: '#E1306C',
     icon: Megaphone,
     defaultSubTab: 'meta_social',
@@ -275,7 +276,7 @@ export const NAV_SECTIONS: NavSectionConfig[] = [
     group: 'growth',
     label: 'Competitor Intelligence',
     shortLabel: 'Competitors',
-    subtitle: 'Local Benchmarking & Market Signals',
+    subtitle: 'What nearby cafés are doing',
     accentHex: PAANAGAM_BRAND_COLORS.intelligence,
     icon: Target,
     defaultSubTab: 'competitor_radar',
@@ -291,10 +292,10 @@ export const NAV_SECTIONS: NavSectionConfig[] = [
   },
   {
     id: 'ai_advisor',
-    group: 'growth',
+    group: 'ai_management',
     label: 'AI Business Advisor',
     shortLabel: 'AI Advisor',
-    subtitle: 'AIRouter Executive Recommendations',
+    subtitle: 'Daily advice for your café',
     accentHex: PAANAGAM_BRAND_COLORS.intelligence,
     icon: Bot,
     defaultSubTab: 'advisor_brief',
@@ -312,8 +313,8 @@ export const NAV_SECTIONS: NavSectionConfig[] = [
     id: 'seo_geo',
     group: 'growth',
     label: 'Digital Growth Intelligence',
-    shortLabel: 'Digital Growth',
-    subtitle: 'All 19 Disciplines, GBP, SEO & GEO',
+    shortLabel: 'Google & Reviews',
+    subtitle: 'Google profile, reviews and search',
     accentHex: '#4285F4',
     icon: Search,
     defaultSubTab: 'growth_overview',
@@ -365,10 +366,10 @@ export const NAV_SECTIONS: NavSectionConfig[] = [
   },
   {
     id: 'automations',
-    group: 'system',
+    group: 'ai_management',
     label: 'Automation Centre',
     shortLabel: 'Automations',
-    subtitle: '9 PBOS Flows & Self-Healing',
+    subtitle: 'Automatic tasks and their status',
     accentHex: PAANAGAM_BRAND_COLORS.sop,
     icon: Workflow,
     defaultSubTab: 'internal_workflows',
@@ -408,10 +409,10 @@ export const NAV_SECTIONS: NavSectionConfig[] = [
   },
   {
     id: 'reports_alerts',
-    group: 'system',
+    group: 'my_business',
     label: 'Reports & Alerts',
-    shortLabel: 'Reports',
-    subtitle: 'Scheduled Digests & Priority Alerts',
+    shortLabel: 'Reports & Alerts',
+    subtitle: 'Alerts, reports and compliance',
     accentHex: PAANAGAM_BRAND_COLORS.intelligence,
     icon: Bell,
     defaultSubTab: 'priority_alerts',
@@ -457,10 +458,10 @@ export const NAV_SECTIONS: NavSectionConfig[] = [
   },
   {
     id: 'settings',
-    group: 'system',
+    group: 'settings',
     label: 'Settings & Connections',
     shortLabel: 'Settings',
-    subtitle: 'Provider Connections, Roles, Backups & Audit',
+    subtitle: 'Profile, connections and team',
     accentHex: PAANAGAM_BRAND_COLORS.darkWalnut,
     icon: Settings,
     defaultSubTab: 'business_profile',
@@ -568,6 +569,20 @@ export const MOBILE_TAB_LABELS: Partial<Record<NavSectionId, string>> = {
   ai_advisor: 'AI Advisor',
   reports_alerts: 'Alerts',
 };
+
+/** Mobile bottom bar: Home, Growth, AI (+ More, which opens the full menu). */
+export interface MobileTabConfig {
+  id: 'home' | 'growth' | 'ai';
+  label: string;
+  group: NavGroupId;
+  preferredSection: NavSectionId;
+}
+
+export const MOBILE_BOTTOM_TABS: readonly MobileTabConfig[] = [
+  { id: 'home', label: 'Home', group: 'my_business', preferredSection: 'executive_dashboard' },
+  { id: 'growth', label: 'Growth', group: 'growth', preferredSection: 'seo_geo' },
+  { id: 'ai', label: 'AI', group: 'ai_management', preferredSection: 'ai_advisor' },
+] as const;
 
 export function resolveDefaultWorkspaceForRole(role: PbosRole | string | undefined): PbosWorkspaceId {
   return role === 'owner' ? 'intelligence' : 'pos';
