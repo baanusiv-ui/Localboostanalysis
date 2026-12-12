@@ -147,6 +147,25 @@ function runNavigationRouteCoverageTests() {
   const executiveCase = appSource.split("case 'executive_dashboard:data_intelligence':")[1]?.split("case '")[0] || '';
   assert.ok(!executiveCase.includes('<DataIntelligenceView') && !executiveCase.includes('<MasterReportsModule'));
 
+  // Marketing and reputation workspaces mount only their designated feature.
+  const dedicatedRoutes = [
+    ['marketing:content_studio', 'ContentStudioView'],
+    ['marketing:content_calendar', 'MasterScheduledPostsView'],
+    ['marketing:publishing_approvals', 'ApprovalsAndPublishingView'],
+    ['seo_geo:gbp', 'GoogleBusinessView'],
+    ['seo_geo:review_intelligence', 'ReviewsIntelligenceView'],
+    ['seo_geo:review_responder', 'ReviewResponderView'],
+  ] as const;
+  for (const [routeId, component] of dedicatedRoutes) {
+    assert.deepEqual(ROUTE_REGISTRY[routeId].mappedComponents, [component]);
+    const routeCase = appSource.split("case '" + routeId + "':")[1]?.split("case '")[0] || '';
+    assert.ok(routeCase.includes('<' + component), routeId + ' must render ' + component);
+  }
+  assert.deepEqual(resolveNavigationTarget('studio'), {section:'marketing', subTab:'content_studio'});
+  assert.deepEqual(resolveNavigationTarget('campaigns'), {section:'marketing', subTab:'content_studio'});
+  assert.deepEqual(resolveNavigationTarget('approvals'), {section:'marketing', subTab:'publishing_approvals'});
+  assert.deepEqual(resolveNavigationTarget('reviews_intelligence'), {section:'seo_geo', subTab:'review_intelligence'});
+
   // 3. Verify ROUTE_REGISTRY has no orphan entries outside NAV_SECTIONS
   const configuredIds = new Set(configuredRoutes.map((r) => r.routeId));
   for (const regId of Object.keys(ROUTE_REGISTRY)) {
