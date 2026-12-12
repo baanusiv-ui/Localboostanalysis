@@ -56,7 +56,7 @@ export const ROUTE_REGISTRY: Record<string, RouteRegistryEntry> = {
     section: 'business_intelligence',
     subTab: 'data_intelligence',
     label: 'Data Intelligence',
-    mappedComponents: ['DataIntelligenceView', 'MasterReportsModule'],
+    mappedComponents: ['DataIntelligenceView'],
   },
   'business_intelligence:new_menu_lab': {
     routeId: 'business_intelligence:new_menu_lab',
@@ -70,7 +70,7 @@ export const ROUTE_REGISTRY: Record<string, RouteRegistryEntry> = {
     section: 'sales_intelligence',
     subTab: 'sales_analytics',
     label: 'Sales Analytics',
-    mappedComponents: ['DataIntelligenceView'],
+    mappedComponents: ['SalesIntelligenceModule'],
   },
   'competitor_intelligence:competitor_radar': {
     routeId: 'competitor_intelligence:competitor_radar',
@@ -105,7 +105,7 @@ export const ROUTE_REGISTRY: Record<string, RouteRegistryEntry> = {
     section: 'executive_dashboard',
     subTab: 'data_intelligence',
     label: 'Data Intelligence & Reports',
-    mappedComponents: ['DataIntelligenceView', 'MasterReportsModule'],
+    mappedComponents: ['Intelligence & reports shortcuts'],
   },
   'executive_dashboard:priority_alerts': {
     routeId: 'executive_dashboard:priority_alerts',
