@@ -606,7 +606,7 @@ masterUpgradeRouter.get(
             const orderCount = Math.max(0, Math.round(Number(raw.orderCount || 0)));
             const grossSales = Math.max(0, Number(raw.grossSales || 0));
             const netRaw = Number(raw.netSales);
-            const netSales = Math.max(0, Number.isFinite(netRaw) && netRaw > 0 ? netRaw : grossSales);
+            const netSales = Math.max(0, raw.netSales != null && Number.isFinite(netRaw) && netRaw >= 0 ? netRaw : grossSales);
             if (orderCount === 0 && netSales === 0) continue;
             const prev = byDate.get(periodDate);
             const mergedOrders = (prev?.orderCount || 0) + orderCount;
