@@ -11,7 +11,7 @@ type ExportHealth = {
  recordsImported?: boolean;
 };
 
-const displayStatus = (code?:number|null) => typeof code==='number' ? 'HTTP '+code : 'Not checked';
+const displayStatus = (code?:number|null, attempted = false) => typeof code==='number' ? 'HTTP '+code : attempted ? 'No HTTP response' : 'Not checked';
 
 export function PosSignedExportPanel({restaurantId}:{restaurantId:number}){
  const [result,setResult]=useState<ExportHealth|null>(null);
@@ -53,8 +53,8 @@ export function PosSignedExportPanel({restaurantId}:{restaurantId:number}){
     <dl className="grid grid-cols-[1fr_auto] gap-x-3 gap-y-2">
      <dt>Verified POS identity</dt><dd>{result.handshakeVerified===true?'Verified':result.handshakeVerified===false?'Not verified':'Not checked'}</dd>
      <dt>Handshake</dt><dd>{displayStatus(result.handshakeHttpStatus)}</dd>
-     <dt>Sales export</dt><dd>{displayStatus(result.salesHttpStatus)}</dd>
-     <dt>Inventory export</dt><dd>{displayStatus(result.inventoryHttpStatus)}</dd>
+     <dt>Sales export</dt><dd>{displayStatus(result.salesHttpStatus,result.handshakeVerified===true)}</dd>
+     <dt>Inventory export</dt><dd>{displayStatus(result.inventoryHttpStatus,result.handshakeVerified===true)}</dd>
     </dl>
     <p className="opacity-75">No records imported or reconciled by this check.</p>
    </>}
