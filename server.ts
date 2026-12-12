@@ -146,7 +146,6 @@ import {
   resolveRuntimeWhatsappOwnerSession,
   sanitizeAutoReplyKeywords,
   validateE164Digits,
-  verifyLocalboostWhatsappWebhookRequest,
   verifyMetaWebhookSignature,
   verifyWebhookChallenge,
   type WhatsappAutoReplyRecord,
@@ -175,8 +174,6 @@ import {
   verifyWhatsappGraphApiVersionCompatibility,
 } from './src/config/metaWhatsappConfig.ts';
 import {
-  handleWhatsAppCloudWebhookGet,
-  handleWhatsAppCloudWebhookPost,
   probeWhatsAppCloudAccountAndTemplates,
 } from './src/services/whatsapp-cloud-webhook.ts';
 import {
@@ -10563,7 +10560,7 @@ app.get('/api/v1/restaurants/:restaurantId/whatsapp/diagnostics', requireAuth, a
       status: webhookCheck.ok ? 'pass' : 'fail',
       httpStatus: webhookCheck.status,
       detail: webhookCheck.ok
-        ? `Challenge verified for Phone ID ${phoneNumberId}. Preserved Meta callback remains ${PAANAGAM_WHATSAPP_CONFIG.preservedWebsiteWebhookUrl}.`
+        ? `Challenge verified for Phone ID ${phoneNumberId}. PBOS uses its own direct callback.`
         : 'Webhook challenge verification failed.',
     });
 
@@ -10797,8 +10794,7 @@ app.post(
   }
 );
 
-// WhatsApp Business Cloud API Webhook Verification & Event Endpoint
-// Primary endpoint: /api/webhooks/whatsapp (receives Website-forwarded Meta events & direct signed probes)
+// PBOS direct Meta WhatsApp webhook. All compatibility paths use this one handler.
 const WHATSAPP_WEBHOOK_PATHS = [
   '/api/webhooks/whatsapp',
   '/api/webhooks/whatsapp/',
@@ -10806,163 +10802,122 @@ const WHATSAPP_WEBHOOK_PATHS = [
   '/whatsapp/webhook/',
   '/api/v1/webhooks/whatsapp',
   '/api/v1/webhooks/whatsapp/',
+  '/webhook',
+  '/webhook/',
 ];
 
+function getPbosWebhookBinding() {
+  const phoneNumberId = String(process.env.WHATSAPP_PHONE_NUMBER_ID || '').trim();
+  const wabaId = String(process.env.WHATSAPP_WABA_ID || process.env.WHATSAPP_BUSINESS_ACCOUNT_ID || '').trim();
+  const restaurantId = Number(process.env.PBOS_WHATSAPP_RESTAURANT_ID);
+  if (!/^\d+$/.test(phoneNumberId) || !/^\d+$/.test(wabaId) ||
+      !Number.isSafeInteger(restaurantId) || restaurantId <= 0 ||
+      isObsoleteWhatsappAssetId(phoneNumberId) || isObsoleteWhatsappAssetId(wabaId)) return null;
+  return { phoneNumberId, wabaId, restaurantId };
+}
+
 const handleWhatsappWebhookVerification: express.RequestHandler = (req, res) => {
+  const binding = getPbosWebhookBinding();
+  const strict = process.env.NODE_ENV === 'production';
+  // Production verification must work without a browser session and must not accept public defaults.
+  const configuredToken = String(process.env.WHATSAPP_WEBHOOK_VERIFY_TOKEN || process.env.WHATSAPP_VERIFY_TOKEN || '').trim();
   const challengeResult = verifyWebhookChallenge({
     mode: req.query['hub.mode'],
     verifyToken: req.query['hub.verify_token'],
     challenge: req.query['hub.challenge'],
+    ...(strict ? { expectedToken: binding && configuredToken !== 'localboost_wa_verify' ? configuredToken : '' } : {}),
   });
-  const explicitRestId = Number(req.query.restaurant_id);
-  const ownerSession = resolveRuntimeWhatsappOwnerSession({
-    explicitRestaurantId: Number.isInteger(explicitRestId) && explicitRestId > 0 ? explicitRestId : null,
-    phoneNumberId: DEFAULT_WHATSAPP_PHONE_NUMBER_ID,
-  });
-  recordWebhookVerificationTelemetry(
-    (Number.isInteger(explicitRestId) && explicitRestId > 0 ? explicitRestId : null) ||
-      ownerSession?.restaurantId ||
-      1,
-    challengeResult.ok
-  );
+  if (binding) recordWebhookVerificationTelemetry(binding.restaurantId, challengeResult.ok);
   return res.status(challengeResult.status).type('text/plain').send(challengeResult.body);
 };
 
 const handleWhatsappWebhookInbound: express.RequestHandler = async (req, res) => {
   try {
+    // No website signing keys, forwarding tokens or caller-supplied tenant selection.
     const rawBody: Buffer | undefined = (req as any).rawBody;
-    const explicitRestRaw = req.query.restaurant_id ?? req.body?.restaurantId;
-    const explicitRestId = Number(explicitRestRaw);
-    const hasValidExplicitRest = Number.isInteger(explicitRestId) && explicitRestId > 0;
-
-    // Verify EITHER preserved Meta X-Hub-Signature-256 (WHATSAPP_META_APP_SECRET)
-    // OR authenticated Website forwarding contract (PAANAGAM_WEBSITE_SIGNING_KEY / X-Paanagam-Token)
-    const authResult = await verifyLocalboostWhatsappWebhookRequest({
-      rawBody: rawBody ?? Buffer.from(JSON.stringify(req.body || {}), 'utf8'),
-      body: req.body,
-      headers: req.headers,
-      path: req.originalUrl ? req.originalUrl.split('?')[0] : '/api/webhooks/whatsapp',
-    });
-    const parsedPreview = parseMetaWebhookPayload(req.body || {});
-    const primaryPhoneId = parsedPreview.phoneNumberIds[0] || DEFAULT_WHATSAPP_PHONE_NUMBER_ID;
-    const ownerSession = resolveRuntimeWhatsappOwnerSession({
-      explicitRestaurantId: hasValidExplicitRest ? explicitRestId : null,
-      phoneNumberId: primaryPhoneId,
-    });
-    const targetRestaurantId =
-      (hasValidExplicitRest ? explicitRestId : null) || ownerSession?.restaurantId || 1;
-
-    if (!authResult.valid) {
-      recordWebhookSignatureTelemetry(targetRestaurantId, false, authResult.reason);
-      return res.status(authResult.statusCode).json({
-        error: 'Unauthorized WhatsApp webhook delivery.',
-        detail: authResult.reason,
-      });
+    const appSecret = resolveWhatsappAppSecret(process.env);
+    if (isCrossAppSecretReuse(process.env)) {
+      return res.status(503).json({ error: 'PBOS WhatsApp app secret isolation is not configured.' });
     }
-    if (authResult.authSource !== 'unauthenticated_dev') {
-      recordWebhookSignatureTelemetry(targetRestaurantId, true);
+    const signature = verifyMetaWebhookSignature({
+      rawBody,
+      signatureHeader: req.headers['x-hub-signature-256'],
+      appSecret,
+      requireSecret: true,
+    });
+    if (!signature.valid) return res.status(401).json({ error: 'Unauthorized WhatsApp webhook delivery.' });
+
+    const binding = getPbosWebhookBinding();
+    if (!binding) return res.status(503).json({ error: 'PBOS WhatsApp identity binding is not configured.' });
+
+    // Validate every entry and change BEFORE the existing parser can supply a fallback phone ID.
+    const entries = req.body?.entry;
+    if (req.body?.object !== 'whatsapp_business_account' || !Array.isArray(entries) || entries.length === 0 ||
+        entries.some((entry: any) =>
+          String(entry?.id || '').trim() !== binding.wabaId ||
+          !Array.isArray(entry?.changes) || entry.changes.length === 0 ||
+          entry.changes.some((change: any) =>
+            change?.field !== 'messages' ||
+            String(change?.value?.metadata?.phone_number_id || '').trim() !== binding.phoneNumberId))) {
+      return res.status(403).json({ error: 'Webhook does not belong to the configured PBOS messaging identity.' });
     }
-
-    const authHeader = req.headers.authorization;
-    const payloadCopy = req.body ? JSON.parse(JSON.stringify(req.body)) : {};
-
-    res.status(200).send('EVENT_RECEIVED');
-
-    setImmediate(async () => {
-      try {
-        let resolvedRestaurantId = targetRestaurantId;
-        let resolvedOwnerUid = ownerSession?.uid;
-        let resolvedToken = ownerSession?.token;
-        let resolvedRestaurantName = ownerSession?.restaurantName || 'Paanagam';
-        let resolvedOrgId = ownerSession?.organisationId;
-        let menuItems: Array<{ name: string; price?: string; category?: string }> = [];
-
-        if (authHeader && authHeader.startsWith('Bearer ')) {
-          try {
-            const bearerToken = authHeader.split('Bearer ')[1];
-            const decoded = await adminAuth.verifyIdToken(bearerToken);
-            resolvedOwnerUid = decoded.uid;
-            resolvedToken = bearerToken;
-            if (!hasValidExplicitRest) {
-              const ownedRestaurants = await queryCollection<Record<string, any>>(
-                null,
-                'restaurants',
-                [{ field: 'ownerUid', op: 'EQUAL', value: decoded.uid }],
-                bearerToken
-              ).catch(() => []);
-              if (ownedRestaurants[0]?.id) {
-                resolvedRestaurantId = Number(ownedRestaurants[0].id);
-                resolvedRestaurantName = String(ownedRestaurants[0].name || resolvedRestaurantName);
-                resolvedOrgId = Number(ownedRestaurants[0].organisationId || 0) || resolvedOrgId;
-              }
-            }
-          } catch {
-            // Fall back cleanly to cached owner session or persistent webhook store
-          }
-        }
-
-        if (resolvedOwnerUid && resolvedToken && resolvedRestaurantId > 0) {
-          const [restDoc, rawMenu] = await Promise.all([
-            getDoc<Record<string, any>>(`restaurants/${resolvedRestaurantId}`, resolvedToken).catch(() => null),
-            queryCollection<Record<string, any>>(
-              `restaurants/${resolvedRestaurantId}`,
-              'menuItems',
-              [{ field: 'ownerUid', op: 'EQUAL', value: resolvedOwnerUid }],
-              resolvedToken
-            ).catch(() => []),
-          ]);
-          if (restDoc?.name) resolvedRestaurantName = String(restDoc.name);
-          if (restDoc?.organisationId) resolvedOrgId = Number(restDoc.organisationId);
-          menuItems = rawMenu.map((m) => ({
-            name: String(m.name || ''),
-            price: m.price ? String(m.price) : undefined,
-            category: m.category ? String(m.category) : undefined,
-          }));
-        }
-
-        await processMetaWebhookPayload({
-          restaurantId: resolvedRestaurantId,
-          restaurantName: resolvedRestaurantName,
-          rawPayload: payloadCopy,
-          ownerUid: resolvedOwnerUid,
-          idToken: resolvedToken,
-          skipRemoteAi: authResult.websiteAutoReplySent,
-          menuItems,
-          onAutoReplyDispatch:
-            resolvedOwnerUid && resolvedToken && !authResult.websiteAutoReplySent && !authResult.receiptHandledByPos
-              ? async (msg, suggestion) => {
-                  if (suggestion.escalateToHuman) return;
-                  await evaluateAndDispatchWhatsappAutoReply({
-                    organisationId: resolvedOrgId,
-                    restaurantId: resolvedRestaurantId,
-                    restaurantName: resolvedRestaurantName,
-                    uid: resolvedOwnerUid!,
-                    token: resolvedToken!,
-                    customerPhone: msg.customerPhone,
-                    customerName: msg.customerName,
-                    inboundBody: msg.body,
-                  });
-                }
-              : undefined,
+    const session = resolveRuntimeWhatsappOwnerSession({ phoneNumberId: binding.phoneNumberId });
+    if (!session || session.phoneNumberId !== binding.phoneNumberId || session.restaurantId !== binding.restaurantId ||
+        !session.organisationId) {
+      // Retry rather than routing to another outlet or silently dropping on restart.
+      return res.status(503).json({ error: 'PBOS WhatsApp tenant session unavailable. Retry delivery.' });
+    }
+    recordWebhookSignatureTelemetry(binding.restaurantId, true);
+    const payload = req.body;
+    const [restDoc, rawMenu] = await Promise.all([
+      getDoc<Record<string, any>>(`restaurants/${binding.restaurantId}`, session.token),
+      queryCollection<Record<string, any>>(
+        `restaurants/${binding.restaurantId}`, 'menuItems',
+        [{ field: 'ownerUid', op: 'EQUAL', value: session.uid }], session.token
+      ).catch(() => []),
+    ]);
+    if (!restDoc || Number(restDoc.organisationId) !== session.organisationId) {
+      return res.status(503).json({ error: 'PBOS WhatsApp tenant could not be verified.' });
+    }
+    const result = await processMetaWebhookPayload({
+      restaurantId: binding.restaurantId,
+      restaurantName: String(restDoc.name || session.restaurantName),
+      rawPayload: payload,
+      ownerUid: session.uid,
+      idToken: session.token,
+      menuItems: rawMenu.map((m) => ({
+        name: String(m.name || ''),
+        price: m.price ? String(m.price) : undefined,
+        category: m.category ? String(m.category) : undefined,
+      })),
+      onAutoReplyDispatch: async (msg, suggestion) => {
+        if (suggestion.escalateToHuman) return;
+        await evaluateAndDispatchWhatsappAutoReply({
+          organisationId: session.organisationId,
+          restaurantId: binding.restaurantId,
+          restaurantName: String(restDoc.name || session.restaurantName),
+          uid: session.uid,
+          token: session.token,
+          customerPhone: msg.customerPhone,
+          customerName: msg.customerName,
+          inboundBody: msg.body,
         });
-      } catch (asyncErr) {
-        console.error('WhatsApp async webhook worker error:', asyncErr);
-      }
+      },
     });
-  } catch (err) {
-    console.error('WhatsApp webhook processing error:', err);
-    if (!res.headersSent) {
-      return res.status(200).send('EVENT_RECEIVED');
+    const parsed = parseMetaWebhookPayload(payload);
+    const handled = new Set([...result.duplicateWamids, ...result.processedMessages.map(m => m.wamid)]);
+    if (parsed.messages.some(m => !m.wamid.startsWith('wamid.probe_') && !handled.has(m.wamid))) {
+      return res.status(503).json({ error: 'PBOS WhatsApp processing incomplete. Retry delivery.' });
     }
+    // This is processing acknowledgement, not proof of durable cross-restart persistence.
+    return res.status(200).send('EVENT_RECEIVED');
+  } catch {
+    return res.status(503).json({ error: 'PBOS WhatsApp processing unavailable. Retry delivery.' });
   }
 };
 
 app.get(WHATSAPP_WEBHOOK_PATHS, webhookRateLimiter, handleWhatsappWebhookVerification);
 app.post(WHATSAPP_WEBHOOK_PATHS, webhookRateLimiter, handleWhatsappWebhookInbound);
-
-// Meta WhatsApp Business Cloud API Direct Webhook (/webhook) -> Gemini Reply -> Meta Graph API
-app.get(['/webhook', '/webhook/'], handleWhatsAppCloudWebhookGet);
-app.post(['/webhook', '/webhook/'], handleWhatsAppCloudWebhookPost);
 
 async function resolveWhatsappCredentialsAndSettings(params: {
   restaurantId: number;
