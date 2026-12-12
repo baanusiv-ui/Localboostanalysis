@@ -102,6 +102,9 @@ const MasterSystemHealthModule = lazy(() =>
     default: m.MasterSystemHealthModule,
   }))
 );
+const SalesIntelligenceModule = lazy(() =>
+  import('./components/modules/SalesIntelligenceModule').then((m) => ({ default: m.SalesIntelligenceModule }))
+);
 const MasterReportsModule = lazy(() =>
   import('./components/modules/MasterReportsModule').then((m) => ({
     default: m.MasterReportsModule,
@@ -876,19 +879,22 @@ function AuthenticatedApp() {
           />
         );
       case 'sales_intelligence:sales_analytics':
+        return <SalesIntelligenceModule key={restaurantId} workspace={workspace} onNavigate={handleLegacyOrPaletteNavigate} />;
       case 'reports_alerts:scheduled_reports':
+        return <MasterReportsModule key={restaurantId} restaurantId={restaurantId} periodTab="daily" />;
       case 'business_intelligence:data_intelligence':
+        return <DataIntelligenceView workspace={workspace} userRole={legacyRole} onRefresh={refreshWorkspace} onNavigate={handleLegacyOrPaletteNavigate} />;
       case 'executive_dashboard:data_intelligence':
         return (
-          <div className="space-y-6">
-            <DataIntelligenceView
-              workspace={workspace}
-              userRole={legacyRole}
-              onRefresh={refreshWorkspace}
-              onNavigate={handleLegacyOrPaletteNavigate}
-            />
-            <MasterReportsModule restaurantId={restaurantId} periodTab="daily" />
-          </div>
+          <section className="rounded-xl border border-[#E8DEC8] dark:border-[#3E2B21] bg-white dark:bg-[#221712] p-4 space-y-3">
+            <h2 className="text-sm font-semibold">Intelligence &amp; reports</h2>
+            <p className="text-xs">Open the dedicated workspace to review analytics or generate reports.</p>
+            <div className="flex flex-wrap gap-2">
+              <button type="button" className="min-h-[44px] px-3 rounded-lg border" onClick={() => navigateTo('business_intelligence', 'data_intelligence')}>Business Intelligence</button>
+              <button type="button" className="min-h-[44px] px-3 rounded-lg border" onClick={() => navigateTo('sales_intelligence', 'sales_analytics')}>Sales Intelligence</button>
+              <button type="button" className="min-h-[44px] px-3 rounded-lg border" onClick={() => navigateTo('reports_alerts', 'scheduled_reports')}>Reports</button>
+            </div>
+          </section>
         );
       case 'reports_alerts:priority_alerts':
       case 'executive_dashboard:priority_alerts':
