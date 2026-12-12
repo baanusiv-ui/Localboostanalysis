@@ -506,7 +506,7 @@ async function runWhatsAppTests() {
     const envVerify = (process.env.WHATSAPP_WEBHOOK_VERIFY_TOKEN || process.env.WHATSAPP_VERIFY_TOKEN || '').trim();
     const expectedVerify = envVerify || 'localboost_wa_verify';
 
-    for (const webhookPath of ['/whatsapp/webhook', '/api/v1/webhooks/whatsapp']) {
+    for (const webhookPath of ['/api/webhooks/whatsapp', '/whatsapp/webhook', '/api/v1/webhooks/whatsapp', '/webhook']) {
       const challengeRes = await fetch(
         `${baseUrl}${webhookPath}?hub.mode=subscribe&hub.verify_token=${encodeURIComponent(expectedVerify)}&hub.challenge=live_probe_777`
       );
@@ -570,7 +570,7 @@ async function runWhatsAppTests() {
         }),
       });
       assert.ok(
-        hookPostRes.status === 200 || hookPostRes.status === 401,
+        hookPostRes.status === 401,
         `Unexpected webhook POST status ${hookPostRes.status} on ${webhookPath}`
       );
     }
@@ -600,7 +600,7 @@ async function runWhatsAppTests() {
       assert.strictEqual(res.status, 401, `Expected 401 on unauthenticated ${r.method} ${r.path}, got ${res.status}`);
     }
 
-    return `Verified GET webhook 200/403 challenge, POST EVENT_RECEIVED, and 401 auth locks across all ${protectedRoutes.length} protected WhatsApp endpoints`;
+    return `Verified GET webhook 200/403 challenge, unsigned POST rejection on every alias, and 401 auth locks across all ${protectedRoutes.length} protected WhatsApp endpoints`;
   });
 
   const failed = results.filter((r) => !r.passed);
