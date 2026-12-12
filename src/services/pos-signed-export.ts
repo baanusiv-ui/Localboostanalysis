@@ -66,6 +66,9 @@ export async function probePosExport(origin: string, secret: string, request: ty
     return {httpStatus,unavailableVerified:false};
   };
   const [sales,inventory] = await Promise.all([statusOf('sales'),statusOf('inventory')]);
+  // A reported mode is not proof that the deployed store rejects cross-instance replays.
+  const replayMode=identity.authentication.replayProtection;
+  const replayProtection=replayMode==='firestore_atomic'?'firestore_atomic':replayMode==='instance_local'?'instance_local':'unverified';
   // V1 has no approved authoritative payload schema. Never certify 200 as usable data.
-  return {handshakeVerified:true,handshakeHttpStatus:handshake.status,salesHttpStatus:sales.httpStatus,inventoryHttpStatus:inventory.httpStatus,salesUnavailableVerified:sales.unavailableVerified,inventoryUnavailableVerified:inventory.unavailableVerified,replayProtection:identity.authentication.replayProtection === 'instance_local' ? 'instance_local' : 'unverified',authoritativeExportsVerified:false};
+  return {handshakeVerified:true,handshakeHttpStatus:handshake.status,salesHttpStatus:sales.httpStatus,inventoryHttpStatus:inventory.httpStatus,salesUnavailableVerified:sales.unavailableVerified,inventoryUnavailableVerified:inventory.unavailableVerified,replayProtection,authoritativeExportsVerified:false};
 }
