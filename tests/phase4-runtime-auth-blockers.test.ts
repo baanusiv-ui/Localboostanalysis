@@ -182,3 +182,18 @@ test('Phase 4 regression: firestore.rules binds member create/update organisatio
     `Expected at least 2 organisationId == orgId member rule checks, found ${matches.length}`
   );
 });
+
+test('Candidate revision explicitly gates known automatic startup jobs without disabling production defaults', () => {
+  const source = fs.readFileSync(path.resolve(process.cwd(), 'server.ts'), 'utf8');
+  const startup = source.slice(source.indexOf('async function startServer()'));
+  assert.match(startup, /const candidateMode = process\.env\.PBOS_CANDIDATE_MODE === '1'/);
+  assert.match(startup, /if \(!candidateMode && configuredProductionUrl\)/);
+  const schedulers = startup.match(/if \(!candidateMode && !\(process\.env\.NODE_ENV === 'test' && process\.env\.PBOS_TEST_HARNESS === '1'\)\) \{([\s\S]*?)\n  \}/);
+  assert.ok(schedulers);
+  for (const call of ['gbpSyncManager.start()', 'geminiDataAnalyst.startSchedulerHeartbeat()', 'startReviewResponderScheduler()', 'startMasterUpgradeScheduler()', 'startComplianceDeadlineScheduler()', 'makeDaily6AmScheduler.start()']) {
+    assert.ok(schedulers[1].includes(call), call);
+  }
+  assert.match(startup, /const workerEnabled = !candidateMode && \(/);
+  assert.match(startup, /const stopWhatsappInboxWorker = !candidateMode &&/);
+  assert.match(startup, /const stopWebsiteMonitoring = candidateMode \? async \(\) => \{\} : startConfiguredWebsiteMonitoring\(process.env\)/);
+});
