@@ -9170,7 +9170,7 @@ app.post(
           uid, organisationId: req.organisationId!, restaurantId, appId: metaId, redirectUri,
         });
         if (!validState) return res.status(403).json({ error: 'Meta OAuth state is missing, expired, replayed or mismatched.' });
-      } else if (req.body?.useServerSystemToken === true && String((req as any).role || '') === 'owner') {
+      } else if (req.body?.useServerSystemToken === true && req.memberRole === 'owner') {
         accessToken = String(process.env.META_ACCESS_TOKEN || '').trim();
       }
       let expiresInSec = 5184000; // Updated using provider evidence below.
@@ -9233,6 +9233,19 @@ app.post(
         }
       }
 
+      // Check the token against the configured marketing app before writing any credentials.
+      if (!exchangeSecret) return res.status(503).json({ error: 'Meta app verification unavailable.' });
+      const debug = new URL(`https://graph.facebook.com/${NAMAKKAL_MARKET_META_CONFIG.graphApiVersion}/debug_token`);
+      debug.searchParams.set('input_token', accessToken);
+      const debugRes = await fetch(debug, { headers: { Authorization: `Bearer ${metaId}|${exchangeSecret}` } });
+      const evidence = (await debugRes.json().catch(() => ({})))?.data;
+      if (!debugRes.ok || evidence?.is_valid !== true || String(evidence.app_id) !== metaId) {
+        return res.status(401).json({ error: 'Meta token does not belong to the configured marketing application.' });
+      }
+      const verifiedScopes: string[] = Array.isArray(evidence.scopes) ? evidence.scopes.filter((scope: unknown) => typeof scope === 'string') : [];
+      if (!verifiedScopes.includes('pages_show_list') && !verifiedScopes.includes('pages_read_engagement')) {
+        return res.status(403).json({ error: 'Meta Page permissions could not be verified.' });
+      }
       const meRes = await fetch(
         `https://graph.facebook.com/${NAMAKKAL_MARKET_META_CONFIG.graphApiVersion}/me?fields=id,name,instagram_business_account{id,username}&access_token=${encodeURIComponent(accessToken)}`
       );
@@ -9267,27 +9280,29 @@ app.post(
       ]);
       const pagesJson: any = await pagesRes.json().catch(() => ({}));
       const pages: Array<any> = Array.isArray(pagesJson?.data) ? pagesJson.data : [];
-      const configuredPageId = String(
-        process.env.FACEBOOK_PAGE_ID || NAMAKKAL_MARKET_META_CONFIG.facebookPageId
-      ).trim();
-      let primaryPage =
-        pages.find((p) => String(p.id) === configuredPageId) ||
-        pages.find((p) => String(p.id) === metaId) ||
-        pages[0] ||
-        null;
-      if (!primaryPage && meJson?.id && (meJson?.instagram_business_account || !pagesRes.ok)) {
-        primaryPage = {
-          id: meJson.id,
-          name: meJson.name,
-          access_token: accessToken,
-          instagram_business_account: meJson.instagram_business_account || null,
-        };
+      // Never replace a saved Page with the first unrelated authorized account.
+      const previousRows = await queryCollection<Record<string, any>>(
+        `restaurants/${restaurantId}`, 'integrations',
+        [{ field: 'ownerUid', op: 'EQUAL', value: uid }], token
+      );
+      const savedPageId = String(previousRows.find(row => row.provider === 'facebook')?.metadata?.facebookPageId || '').trim();
+      const configuredPageId = savedPageId || String(process.env.FACEBOOK_PAGE_ID || NAMAKKAL_MARKET_META_CONFIG.facebookPageId).trim();
+      const primaryPage = pages.find(p => String(p.id) === configuredPageId);
+      if (!pagesRes.ok || !primaryPage || !primaryPage.access_token || String(primaryPage.id) === metaId) {
+        return res.status(409).json({ error: 'The existing Facebook Page could not be verified. Existing credentials were preserved.' });
       }
-      const igAccount = primaryPage?.instagram_business_account || meJson?.instagram_business_account || null;
-
+      const igAccount = primaryPage.instagram_business_account || null;
+      const savedIgId = String(previousRows.find(row => row.provider === 'instagram')?.metadata?.instagramBusinessId || '').trim();
+      if (savedIgId && String(igAccount?.id || '') !== savedIgId) {
+        return res.status(409).json({ error: 'The existing Instagram account could not be verified. Existing credentials were preserved.' });
+      }
       const nowIso = new Date().toISOString();
-      const expiresAtIso = new Date(Date.now() + Math.max(300, expiresInSec) * 1000).toISOString();
-      const scopeStr = NAMAKKAL_MARKET_META_CONFIG.scopes.join(',');
+      const expiry = Number(evidence.expires_at);
+      if (!Number.isFinite(expiry) || expiry < 0 || (expiry > 0 && expiry * 1000 <= Date.now())) {
+        return res.status(401).json({ error: 'Meta token expiry could not be verified.' });
+      }
+      const expiresAtIso = expiry === 0 ? null : new Date(expiry * 1000).toISOString();
+      const scopeStr = verifiedScopes.join(',');
 
       const encrypted = encryptCredential({
         accessToken,
@@ -9298,12 +9313,7 @@ app.post(
         metaUserId: String(meJson.id || ''),
         metaUserName: String(meJson.name || ''),
         pageId: primaryPage?.id ? String(primaryPage.id) : configuredPageId,
-        instagramBusinessId: igAccount?.id
-          ? String(igAccount.id)
-          : String(
-              process.env.INSTAGRAM_BUSINESS_ACCOUNT_ID ||
-                NAMAKKAL_MARKET_META_CONFIG.instagramBusinessAccountId
-            ),
+        instagramBusinessId: igAccount?.id ? String(igAccount.id) : null,
         adAccountId: adAccountDiscovery.primaryAdAccount?.id || null,
         adAccountName: adAccountDiscovery.primaryAdAccount?.name || null,
       });
@@ -9336,18 +9346,13 @@ app.post(
 
       const resolvedPageId = primaryPage?.id ? String(primaryPage.id) : configuredPageId;
       const resolvedPageName = primaryPage?.name || NAMAKKAL_MARKET_META_CONFIG.facebookPageName;
-      const resolvedIgId = igAccount?.id
-        ? String(igAccount.id)
-        : String(
-            process.env.INSTAGRAM_BUSINESS_ACCOUNT_ID ||
-              NAMAKKAL_MARKET_META_CONFIG.instagramBusinessAccountId
-          );
+      const resolvedIgId = igAccount?.id ? String(igAccount.id) : null;
       const resolvedIgUsername = igAccount?.username
         ? `@${igAccount.username}`
         : NAMAKKAL_MARKET_META_CONFIG.instagramUsername;
 
       const fbLabel = `${resolvedPageName} (Page ${resolvedPageId})`;
-      const igLabel = `${resolvedIgUsername} (IG ${resolvedIgId})`;
+      const igLabel = resolvedIgId ? `${resolvedIgUsername} (IG ${resolvedIgId})` : 'No verified Instagram account';
 
       if (fbExisting) {
         await patchDoc(
@@ -9355,7 +9360,7 @@ app.post(
           {
             accountIdentity: fbLabel.slice(0, 240),
             status: 'connected',
-            permissions: [...NAMAKKAL_MARKET_META_CONFIG.scopes],
+            permissions: verifiedScopes,
             lastSyncAt: nowIso,
             tokenExpiresAt: expiresAtIso,
             metadata: {
@@ -9376,6 +9381,7 @@ app.post(
               })),
               storageMode: 'server_encrypted_aes256_gcm',
               lastOAuthExchangeAt: nowIso,
+              lastVerifiedAt: nowIso,
             },
             updatedAt: nowIso,
           },
@@ -9388,8 +9394,8 @@ app.post(
           `restaurants/${restaurantId}/integrations/${igExisting.id}`,
           {
             accountIdentity: igLabel.slice(0, 240),
-            status: 'connected',
-            permissions: ['instagram_basic', 'instagram_content_publish', 'instagram_manage_insights', 'pages_show_list'],
+            status: resolvedIgId ? 'connected' : 'disconnected',
+            permissions: resolvedIgId ? verifiedScopes.filter(scope => scope.startsWith('instagram_') || scope === 'pages_show_list') : [],
             lastSyncAt: nowIso,
             tokenExpiresAt: expiresAtIso,
             metadata: {
@@ -9404,6 +9410,7 @@ app.post(
               instagramUsername: resolvedIgUsername,
               storageMode: 'server_encrypted_aes256_gcm',
               lastOAuthExchangeAt: nowIso,
+              lastVerifiedAt: resolvedIgId ? nowIso : null,
             },
             updatedAt: nowIso,
           },
@@ -9446,7 +9453,7 @@ app.post(
         adAccounts: adAccountDiscovery.adAccounts,
       });
     } catch (error: any) {
-      res.status(500).json({ error: error.message || 'Meta OAuth token exchange failed' });
+      res.status(500).json({ error: 'Meta OAuth token exchange failed. Existing authorization may require verification.' });
     }
   }
 );
