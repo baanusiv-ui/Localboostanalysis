@@ -57,6 +57,9 @@ jobs:
         id: build
         if: always()
         run: npm run build
+      - name: Verify production dashboard heatmap parity
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: node scripts/check-dashboard-heatmap-bundle.mjs dist/assets
       - name: Scan browser assets for private credentials
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: node scripts/check-public-artifacts.mjs dist/assets
