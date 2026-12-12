@@ -129,6 +129,10 @@ pbosProtectedRouter.use((req: AuthRequest, res, next) => {
   }
   next();
 });
+// Retired transaction endpoints must not fall through to another router or the SPA.
+pbosProtectedRouter.use(['/pos', '/bills', '/cashier-shifts', '/finance/ledger', '/finance/expenses', '/finance/capital', '/finance/bank-accounts'], (_req, res) => {
+  res.status(410).json({ok:false,code:'PBOS_TRANSACTION_MODULE_RETIRED',error:'Transaction operations belong to the independent POS application.'});
+});
 // Monitoring configuration is restricted to verified owner/admin and registered websites.
 function monitoringContext(req:AuthRequest){
  const store=resolvePbosPersistenceAdapter(req.idToken);

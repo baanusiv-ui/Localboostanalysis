@@ -24,7 +24,6 @@ import {
   acknowledgeRoutedEvent,
   applyWhatsAppReceiptWebhookStatus,
   CANONICAL_ECOSYSTEM_EVENTS,
-  classifyAndRouteWhatsAppMessage,
   getRoutingMonitorSnapshot,
   LEGACY_TO_CANONICAL_EVENT_MAP,
   routeEcosystemEvent,
@@ -640,47 +639,8 @@ ecosystemRoutingRouter.get(
 ecosystemRoutingRouter.post(
   '/restaurants/:restaurantId/routing/whatsapp/classify-order',
   requireAuth,
-  async (req: AuthRequest, res: Response) => {
-    try {
-      const ctx = await verifyOwnerCtx(req, res);
-      if (!ctx) return;
-
-      const text = String(req.body?.text || '').trim();
-      const customerPhone = String(req.body?.customerPhone || '').trim();
-      if (!text || !customerPhone) {
-        return res.status(400).json({ error: 'text and customerPhone are required.' });
-      }
-
-      const menuDocs = await queryCollection<Record<string, any>>(
-        `restaurants/${ctx.restaurantId}`,
-        'menuItems',
-        [{ field: 'ownerUid', op: 'EQUAL', value: ctx.ownerUid }],
-        ctx.idToken
-      ).catch(() => []);
-
-      const authoritativeMenu = menuDocs.map((m) => ({
-        sku: String(m.sku || m.id || ''),
-        name: String(m.name || ''),
-        tamilName: m.tamilName ? String(m.tamilName) : undefined,
-        priceInr: Number(String(m.price || '0').replace(/[^\d.]/g, '')) || 0,
-        inStock: m.inStock !== false,
-      }));
-
-      const outcome = await classifyAndRouteWhatsAppMessage({
-        messageId: String(req.body?.messageId || `wa_${Date.now()}`),
-        customerPhone,
-        customerName: req.body?.customerName ? String(req.body.customerName) : null,
-        text,
-        customerConfirmed: Boolean(req.body?.customerConfirmed),
-        authoritativeMenu,
-        useGemini: req.body?.useGemini !== false,
-      });
-
-      res.json({ ok: true, outcome });
-    } catch (err: any) {
-      res.status(500).json({ error: err?.message || 'WhatsApp order classification failed.' });
-    }
-  }
+  requireRole(['owner']),
+  (_req, res) => res.status(410).json({ok:false,error:'Central WhatsApp order routing is retired. Use the originating application’s independent connection.'})
 );
 
 /**

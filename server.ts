@@ -112,6 +112,7 @@ import { startMasterUpgradeScheduler } from './src/services/self-healing-service
 import { normalizeCompetitorVerifiedFields } from './src/services/competitor-insights-agent.ts';
 import { geminiDataAnalyst } from './src/services/gemini-data-analyst.ts';
 import { LOCAL_EXPRESS_PORT, getPaanagamHandshakeSecret } from './src/lib/pos-handshake.ts';
+import { probePosExport } from './src/services/pos-signed-export.ts';
 import {
   fetchAuthorizedMetaPages,
   fetchMetaAccountMetrics,
@@ -6155,6 +6156,28 @@ async function executeLivePosSync(params: {
     ordersCount,
   };
 }
+
+// Separate owner-only diagnostic; never mutates integration or sales records.
+app.get('/api/v1/restaurants/:restaurantId/pos/export-health', requireAuth, requireRole(['owner']), async (req: AuthRequest, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  try {
+    const restaurantId = Number(req.params.restaurantId);
+    const restaurant = await verifyRestaurantTenant(restaurantId, req.organisationId!, req.idToken!);
+    if (!restaurant) return res.status(404).json({ error: 'Restaurant not found.' });
+    const boundRestaurant = process.env.PAANAGAM_POS_EXPORT_RESTAURANT_ID?.trim();
+    if (!Number.isSafeInteger(restaurantId) || restaurantId <= 0 || boundRestaurant !== String(restaurantId)) {
+      return res.status(503).json({ status: 'unconfigured', error: 'POS export not configured for this restaurant.' });
+    }
+    const origin = process.env.PAANAGAM_POS_EXPORT_BASE_URL?.trim();
+    const secret = process.env.PAANAGAM_POS_EXPORT_HMAC_SECRET?.trim();
+    if (!origin || !secret) return res.status(503).json({ status: 'unconfigured' });
+    const result = await probePosExport(origin, secret);
+    const reachable = result.handshakeVerified && result.authoritativeExportsVerified && result.salesHttpStatus === 200 && result.inventoryHttpStatus === 200;
+    return res.status(reachable ? 200 : 503).json({ status: reachable ? 'endpoints_responding' : 'unavailable', ...result, recordsReconciled: false, recordsImported: false });
+  } catch {
+    return res.status(503).json({ status: 'unavailable', error: 'POS export probe could not be verified.' });
+  }
+});
 
 // Connect & test POS REST API with encrypted credential vaulting
 app.post('/api/v1/restaurants/:restaurantId/pos/connect', requireAuth, requireRole(['owner', 'manager']), async (req: AuthRequest, res) => {

@@ -1,4 +1,5 @@
 import { MetaOrganicInsightsPanel } from './components/modules/MetaOrganicInsightsPanel';
+import { PosSignedExportPanel } from './components/modules/PosSignedExportPanel';
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { onIdTokenChanged, signOut, type User } from 'firebase/auth';
 import {
@@ -1243,11 +1244,14 @@ function AuthenticatedApp() {
       // 14. SETTINGS (7 sub-tabs)
       case 'settings:business_profile':
         return (
-          <RestaurantProfileView
-            workspace={workspace}
-            userRole={legacyRole}
-            onRefresh={refreshWorkspace}
-          />
+          <div className="space-y-4">
+            <RestaurantProfileView
+              workspace={workspace}
+              userRole={legacyRole}
+              onRefresh={refreshWorkspace}
+            />
+            {role === 'owner' && restaurantId > 0 && <PosSignedExportPanel key={restaurantId} restaurantId={restaurantId} />}
+          </div>
         );
       case 'settings:firebase_migration':
         return <PbosOperationsHubModule mode="firebase_migration" userRole={role} />;

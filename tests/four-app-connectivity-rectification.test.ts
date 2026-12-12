@@ -426,11 +426,17 @@ test('4. All 13 canonical events route cleanly, legacy aliases deduplicate witho
         payload: ev.payload,
       },
     });
-    assert.equal(res.ok, true, `Expected ${ev.type} to succeed: ${res.error}`);
+    if (ev.type === 'payment.confirmed' || ev.type === 'receipt.requested') {
+      assert.equal(res.statusCode,410);
+      assert.equal(res.ok,false);
+      assert.equal(res.errorCode,'CENTRAL_WHATSAPP_RETIRED');
+    } else {
+      assert.equal(res.ok, true, `Expected ${ev.type} to succeed: ${res.error}`);
+    }
     assert.equal(res.payloadRetained, false);
   }
 
-  assert.equal(sentWhatsApp.length, 2); // payment.confirmed + receipt.requested
+  assert.equal(sentWhatsApp.length, 0); // independent POS sends receipts itself
   // Verify zero business payload strings persisted in routing-meta.json on disk
   const diskContent = fs.readFileSync(ROUTING_META_PATH, 'utf8');
   assert.equal(diskContent.includes('Authentic filter coffee!'), false);

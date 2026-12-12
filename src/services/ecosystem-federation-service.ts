@@ -66,7 +66,7 @@ export interface ParticipatingAppSpec {
   aiStudioEditorUrl: string;
   role: string;
   description: string;
-  whatsappRoutingMode: 'central_hub_gateway' | 'via_central_hub_only_direct_disabled';
+  whatsappRoutingMode: 'independent_direct';
   defaultPermissions: string[];
   supportedCapabilities: string[];
   datasetsProvided: string[];
@@ -81,7 +81,7 @@ export interface ParticipatingAppSpec {
  *   - Paanagam Website (ai-studio-cf7da1e1-7700-40d2-bc10-3afa6ecc57e6)
  *   - Paanagam SOP (ai-studio-dd9adc72-1974-4039-826d-4f71518d8031)
  * - POS, Website, and SOP connect ONLY to Paanagam Intelligence via permanent Firebase identity.
- * - Direct standalone WhatsApp connections in POS are disabled; all POS WhatsApp messages & receipts route exclusively through Paanagam Intelligence.
+ * - POS and PBOS use independent direct WhatsApp connections.
  * - Standalone WhatsApp CRM is completely excluded.
  */
 export const PARTICIPATING_APPLICATIONS: Record<ParticipatingProjectId, ParticipatingAppSpec> = {
@@ -92,12 +92,11 @@ export const PARTICIPATING_APPLICATIONS: Record<ParticipatingProjectId, Particip
     permanentFirebaseProjectId: PERMANENT_ECOSYSTEM_APPS.intelligence.firebaseProjectId,
     aiStudioAppletId: '7386f56b-34d5-4005-a1a8-985829db20a7',
     aiStudioEditorUrl: 'https://aistudio.google.com/u/0/apps/7386f56b-34d5-4005-a1a8-985829db20a7',
-    role: 'Permanent Central Connection Hub — Mediator, AI Routing & Exclusive WhatsApp/Meta/GBP Gateway',
+    role: 'Permanent Central Connection Hub — Mediator, AI Routing & Independent PBOS WhatsApp and Meta/GBP connections',
     description:
-      'Permanent central hub of the Paanagam ecosystem. Mediates all data exchange between POS, Website, and SOP by permanent Firebase Project ID, and exclusively manages all WhatsApp Cloud API, Meta (Facebook/Instagram), and Google Business Profile connections.',
-    whatsappRoutingMode: 'central_hub_gateway',
+      'Permanent central hub of the Paanagam ecosystem. Mediates all data exchange between POS, Website, and SOP by permanent Firebase Project ID, and manages its own WhatsApp Cloud API, Meta (Facebook/Instagram), and Google Business Profile connections.',
+    whatsappRoutingMode: 'independent_direct',
     defaultPermissions: [
-      'gateway:whatsapp.dispatch',
       'gateway:meta.publish',
       'gateway:gbp.manage',
       'analytics:read',
@@ -107,10 +106,8 @@ export const PARTICIPATING_APPLICATIONS: Record<ParticipatingProjectId, Particip
     supportedCapabilities: [
       'permanent_firebase_identity_hub',
       'central_connection_hub',
-      'whatsapp_cloud_gateway',
       'meta_publishing_gateway',
       'google_business_gateway',
-      'gemini_whatsapp_intent_router',
       'recipe_image_proposal_sync',
       'read_only_analytics_catalogue',
       'durable_event_outbox_inbox',
@@ -139,14 +136,13 @@ export const PARTICIPATING_APPLICATIONS: Record<ParticipatingProjectId, Particip
     permanentFirebaseProjectId: PERMANENT_ECOSYSTEM_APPS.pos.firebaseProjectId,
     aiStudioAppletId: 'fe1fa3f9-6c42-491a-9794-17c6c0726ae3',
     aiStudioEditorUrl: 'https://aistudio.google.com/u/3/apps/fe1fa3f9-6c42-491a-9794-17c6c0726ae3',
-    role: 'Master for Selling Prices, Availability, Inventory, Billing, Orders & Finance (WhatsApp Routed via Central Hub)',
+    role: 'Master for Selling Prices, Availability, Inventory, Billing, Orders & Finance',
     description:
-      'Permanently connected to Paanagam Intelligence via Firebase ID ai-studio-fe1fa3f9-6c42-491a-9794-17c6c0726ae3. Direct standalone POS WhatsApp connections are disabled — all POS WhatsApp receipts, order notifications, and messages route exclusively through Paanagam Intelligence Central Hub.',
-    whatsappRoutingMode: 'via_central_hub_only_direct_disabled',
+      'Permanently connected to Paanagam Intelligence via Firebase ID ai-studio-fe1fa3f9-6c42-491a-9794-17c6c0726ae3. POS uses its own independent WhatsApp connection.',
+    whatsappRoutingMode: 'independent_direct',
     defaultPermissions: [
       'dataset:pos_sales_summaries:read',
       'dataset:pos_menu_items:read',
-      'gateway:whatsapp.receipt_request',
       'events:receive_order_inquiry',
       'hub:receive_sop_recipes',
       'hub:receive_routed_orders',
@@ -154,8 +150,6 @@ export const PARTICIPATING_APPLICATIONS: Record<ParticipatingProjectId, Particip
     supportedCapabilities: [
       'pos_billing_offline_resilient',
       'fifo_inventory_costing',
-      'central_hub_whatsapp_receipt_routing',
-      'direct_whatsapp_disabled',
       'sop_recipe_consumer',
       'read_only_sales_catalogue',
       'website_order_processor',
@@ -173,10 +167,9 @@ export const PARTICIPATING_APPLICATIONS: Record<ParticipatingProjectId, Particip
     role: 'Public Storefront, Customer Bot & Online Order Submitter',
     description:
       'Permanently connected to Paanagam Intelligence via Firebase ID ai-studio-cf7da1e1-7700-40d2-bc10-3afa6ecc57e6. Receives product names, prices, SOP-approved images, and availability from POS via Intelligence, and submits online customer orders through Intelligence.',
-    whatsappRoutingMode: 'via_central_hub_only_direct_disabled',
+    whatsappRoutingMode: 'independent_direct',
     defaultPermissions: [
       'dataset:website_menu_catalogue:read',
-      'gateway:whatsapp.customer_communication',
       'events:receive_menu_inquiry',
       'hub:submit_website_order',
       'hub:query_business_info',
@@ -201,7 +194,7 @@ export const PARTICIPATING_APPLICATIONS: Record<ParticipatingProjectId, Particip
     role: 'Master for Recipes, Ingredients, Preparation SOPs, Training, Quality Checks & Recipe Images',
     description:
       'Permanently connected to Paanagam Intelligence via Firebase ID ai-studio-dd9adc72-1974-4039-826d-4f71518d8031. Supplies approved recipes, ingredients, preparation instructions, quality checks, and official recipe images to POS via Intelligence.',
-    whatsappRoutingMode: 'via_central_hub_only_direct_disabled',
+    whatsappRoutingMode: 'independent_direct',
     defaultPermissions: [
       'dataset:sop_approved_recipes:read',
       'dataset:sop_approved_images:read',
@@ -228,7 +221,7 @@ export const PARTICIPATING_APPLICATIONS: Record<ParticipatingProjectId, Particip
     role: 'Internal Campaign Module & Approved Publishing Submitter',
     description:
       'Submits approved publishing requests to Paanagam Intelligence durable IST publishing queue.',
-    whatsappRoutingMode: 'via_central_hub_only_direct_disabled',
+    whatsappRoutingMode: 'independent_direct',
     defaultPermissions: [
       'dataset:campaign_approved_schedules:read',
       'gateway:meta.publish_request',
@@ -1142,7 +1135,7 @@ export async function runOwnFirebaseDiagnostics(params: {
     key: 'whatsapp_crm_excluded',
     label: 'Standalone WhatsApp CRM Exclusion',
     ok: true,
-    detail: 'WhatsApp CRM is completely excluded; Paanagam Intelligence acts as the sole communication gateway.',
+    detail: 'Cross-app WhatsApp routing is retired; applications maintain independent messaging connections.',
   });
 
   const allOk = checks.every((c) => c.ok);
@@ -1345,7 +1338,7 @@ export async function getOrInitRemoteConnections(
         lastHealthCheckAt: now,
         healthStatus: 'healthy',
         healthMessage: isPos
-          ? `Permanently connected via Firebase ID ${permanentFirebaseId}. All POS WhatsApp connections & receipts route exclusively through Paanagam Intelligence Central Hub (direct POS WhatsApp disabled).`
+          ? `Permanently connected via Firebase ID ${permanentFirebaseId}. POS WhatsApp is independent; central forwarding is retired.`
           : `Permanently connected to Paanagam Intelligence Central Hub via verified Firebase Project ID ${permanentFirebaseId}.`,
         activeSessionExpiresAt:
           current.activeSessionExpiresAt ||
@@ -1978,12 +1971,22 @@ export function resolveRecipeImagePlan(params: {
 // 10. Durable Outbox/Inbox Queue Engine (Loop-Safe, Idempotent, Offline-Safe)
 // ============================================================================
 
+/** Retired cross-app WhatsApp traffic must never be delivered or retried. */
+export function isRetiredCentralWhatsappEvent(event: Partial<EcosystemEventRecord>): boolean {
+  const type = String(event.eventType || '').toLowerCase();
+  const payload = event.payload || {};
+  return type.startsWith('whatsapp.') ||
+    (type === 'order.routed_to_pos' && String(payload.originChannel || payload.channel || '').toLowerCase() === 'whatsapp') ||
+    (type === 'publishing.approved_request' && String(payload.channel || '').toLowerCase() === 'whatsapp');
+}
+
 export function validateIncomingEcosystemEvent(params: {
   event: Partial<EcosystemEventRecord>;
   existingInbox: EcosystemEventRecord[];
 }):
   | { accept: true; duplicate: boolean; normalized: Omit<EcosystemEventRecord, 'restaurantId' | 'ownerUid'> }
   | { accept: false; statusCode: number; reason: string } {
+  if (isRetiredCentralWhatsappEvent(params.event)) return {accept:false,statusCode:410,reason:'Central WhatsApp routing is retired. Use the originating application’s independent connection.'};
   const sourceId = String(params.event.sourceProjectId || '') as ParticipatingProjectId;
   const destId = String(params.event.destinationProjectId || '') as ParticipatingProjectId;
   if (!(sourceId in PARTICIPATING_APPLICATIONS)) {
@@ -2108,6 +2111,10 @@ export async function drainPendingOutboxEvents(params: {
 
   for (const evt of params.events) {
     if (evt.status !== 'pending' && evt.status !== 'retrying') continue;
+    if (isRetiredCentralWhatsappEvent(evt)) {
+      deadLettered.push({...evt,status:'failed_dlq',nextRetryAt:null,lastError:'Central WhatsApp routing retired; preserved for audit, not dispatched.',updatedAt:new Date().toISOString()});
+      continue;
+    }
     const conn = connById.get(evt.destinationProjectId as RemoteProjectId);
     const now = new Date().toISOString();
 
@@ -2379,8 +2386,8 @@ export const POS_WHATSAPP_CENTRAL_HUB_ROUTING_POLICY = {
   originApplicationId: SELF_LOGICAL_PROJECT_ID,
   originApplicationName: 'Paanagam Intelligence — Central Hub',
   posFirebaseProjectId: PERMANENT_FIREBASE_PROJECT_IDS['paanagam-ai-pos'],
-  routingMode: 'central_hub_firebase_exclusive' as const,
-  legacyDirectStandaloneWhatsappRemoved: true as const,
+  routingMode: 'independent_direct' as const,
+  legacyDirectStandaloneWhatsappRemoved: false as const,
 };
 
 /**
@@ -2401,53 +2408,11 @@ export async function processGatewayCommunicationEvent(params: {
   mode: 'dry_run_safe' | 'queued';
   originHubFirebaseProjectId: string;
   posFirebaseProjectId: string;
-  legacyDirectStandaloneWhatsappRemoved: true;
+  legacyDirectStandaloneWhatsappRemoved: false;
   detail: string;
 }> {
+  if (isRetiredCentralWhatsappEvent(params.event)) throw Error('Central WhatsApp routing is retired.');
   const dryRun = params.dryRun !== false || process.env.NODE_ENV === 'test';
-
-  if (params.event.eventType === 'whatsapp.receipt_request') {
-    if (params.event.sourceProjectId !== 'paanagam-ai-pos') {
-      throw new Error('Only paanagam-ai-pos may submit whatsapp.receipt_request events.');
-    }
-    const rawChannel = String(params.event.payload.deliveryChannel || '').toLowerCase();
-    if (
-      params.event.payload.directStandaloneWhatsapp === true ||
-      rawChannel === 'direct_pos_whatsapp' ||
-      rawChannel === 'standalone_whatsapp_crm'
-    ) {
-      throw new Error(
-        `Legacy direct standalone POS WhatsApp connections are removed. All POS WhatsApp messaging must originate exclusively from Central Hub Firebase backend (${SELF_FIREBASE_PROJECT_ID}).`
-      );
-    }
-    const orderRef = String(params.event.payload.orderNumber || params.event.payload.orderId || 'unknown');
-    return {
-      handled: true,
-      gatewayChannel: 'whatsapp_cloud_api',
-      mode: dryRun ? 'dry_run_safe' : 'queued',
-      originHubFirebaseProjectId: SELF_FIREBASE_PROJECT_ID,
-      posFirebaseProjectId: PERMANENT_FIREBASE_PROJECT_IDS['paanagam-ai-pos'],
-      legacyDirectStandaloneWhatsappRemoved: true,
-      detail: dryRun
-        ? `Receipt #${orderRef} validated and originated from Central Hub Firebase (${SELF_FIREBASE_PROJECT_ID}) WhatsApp gateway (dry-run safe; legacy direct standalone POS WhatsApp removed).`
-        : `Receipt #${orderRef} queued for dispatch originating exclusively from Central Hub Firebase (${SELF_FIREBASE_PROJECT_ID}) WhatsApp Cloud API.`,
-    };
-  }
-
-  if (params.event.eventType === 'whatsapp.customer_communication') {
-    if (params.event.sourceProjectId !== 'paanagam-website') {
-      throw new Error('Only paanagam-website may submit whatsapp.customer_communication events.');
-    }
-    return {
-      handled: true,
-      gatewayChannel: 'whatsapp_cloud_api',
-      mode: dryRun ? 'dry_run_safe' : 'queued',
-      originHubFirebaseProjectId: SELF_FIREBASE_PROJECT_ID,
-      posFirebaseProjectId: PERMANENT_FIREBASE_PROJECT_IDS['paanagam-ai-pos'],
-      legacyDirectStandaloneWhatsappRemoved: true,
-      detail: `Website customer communication validated and staged exclusively by Central Hub Firebase (${SELF_FIREBASE_PROJECT_ID}) gateway.`,
-    };
-  }
 
   if (params.event.eventType === 'publishing.approved_request') {
     if (params.event.sourceProjectId !== 'paanagam-campaign') {
@@ -2476,7 +2441,7 @@ export async function processGatewayCommunicationEvent(params: {
       mode: dryRun ? 'dry_run_safe' : 'queued',
       originHubFirebaseProjectId: SELF_FIREBASE_PROJECT_ID,
       posFirebaseProjectId: PERMANENT_FIREBASE_PROJECT_IDS['paanagam-ai-pos'],
-      legacyDirectStandaloneWhatsappRemoved: true,
+      legacyDirectStandaloneWhatsappRemoved: false,
       detail: 'Approved campaign publishing request accepted into Paanagam Intelligence durable IST queue.',
     };
   }
@@ -2487,7 +2452,7 @@ export async function processGatewayCommunicationEvent(params: {
     mode: 'queued',
     originHubFirebaseProjectId: SELF_FIREBASE_PROJECT_ID,
     posFirebaseProjectId: PERMANENT_FIREBASE_PROJECT_IDS['paanagam-ai-pos'],
-    legacyDirectStandaloneWhatsappRemoved: true,
+    legacyDirectStandaloneWhatsappRemoved: false,
     detail: `Event ${params.event.eventType} recorded in Paanagam Intelligence Central Hub (${SELF_FIREBASE_PROJECT_ID}) inbox.`,
   };
 }
@@ -2793,6 +2758,7 @@ export function createMediatedOrderForPos(params: {
   outboxEvent: EcosystemEventRecord;
   orderStatus: 'queued_for_pos' | 'already_routed_to_pos';
 } {
+  if (params.originChannel === 'whatsapp') throw Error('Central WhatsApp order routing is retired.');
   const cleanOrderNo = String(params.orderNumber || '').trim();
   if (!cleanOrderNo) {
     throw new Error('orderNumber is required to route an order to Paanagam POS.');
@@ -2880,95 +2846,10 @@ export function createMediatedReceiptFromPos(params: {
   deliveryStatus: 'staged_test_safe' | 'queued_whatsapp_cloud_api' | 'duplicate_skipped';
   originHubFirebaseProjectId: typeof SELF_FIREBASE_PROJECT_ID;
   posFirebaseProjectId: string;
-  routingMode: 'central_hub_firebase_exclusive';
-  legacyDirectStandaloneWhatsappRemoved: true;
+  routingMode: 'independent_direct';
+  legacyDirectStandaloneWhatsappRemoved: false;
   detail: string;
 } {
-  if (
-    params.directStandaloneWhatsapp === true ||
-    params.deliveryChannel === 'direct_pos_whatsapp' ||
-    params.deliveryChannel === 'standalone_whatsapp_crm'
-  ) {
-    throw new Error(
-      `Legacy direct standalone POS WhatsApp connections are removed. All POS WhatsApp messaging must originate exclusively from Central Hub Firebase backend (${SELF_FIREBASE_PROJECT_ID}).`
-    );
-  }
-
-  const cleanOrderNo = String(params.orderNumber || '').trim();
-  if (!cleanOrderNo) {
-    throw new Error('orderNumber is required for POS WhatsApp receipt delivery.');
-  }
-  const messageCategory = params.messageCategory || 'billing_receipt';
-  const dryRun = params.dryRun !== false || process.env.NODE_ENV === 'test';
-  const idempotencyKey = crypto
-    .createHash('sha256')
-    .update(`central.pos_whatsapp_receipt|${cleanOrderNo}|${messageCategory}`)
-    .digest('hex');
-
-  const existing = params.existingInbox.find((e) => e.idempotencyKey === idempotencyKey);
-  if (existing) {
-    return {
-      duplicate: true,
-      inboxEvent: existing,
-      deliveryStatus: 'duplicate_skipped',
-      originHubFirebaseProjectId: SELF_FIREBASE_PROJECT_ID,
-      posFirebaseProjectId: PERMANENT_FIREBASE_PROJECT_IDS['paanagam-ai-pos'],
-      routingMode: 'central_hub_firebase_exclusive',
-      legacyDirectStandaloneWhatsappRemoved: true,
-      detail: `Duplicate POS WhatsApp message (${messageCategory}) for order #${cleanOrderNo} prevented at Central Hub (${SELF_FIREBASE_PROJECT_ID}).`,
-    };
-  }
-
-  const now = new Date().toISOString();
-  const eventId = `evt_rcpt_${cleanOrderNo.replace(/[^a-zA-Z0-9_-]/g, '_')}`;
-  const inboxEvent: EcosystemEventRecord = {
-    id: `inb_${eventId}`.slice(0, 110),
-    restaurantId: params.restaurantId,
-    ownerUid: params.ownerUid,
-    recordType: 'inbox_event',
-    eventId,
-    idempotencyKey,
-    eventType: 'whatsapp.receipt_request',
-    sourceProjectId: 'paanagam-ai-pos',
-    destinationProjectId: SELF_LOGICAL_PROJECT_ID,
-    hopChain: ['paanagam-ai-pos', SELF_LOGICAL_PROJECT_ID],
-    payload: {
-      orderNumber: cleanOrderNo,
-      messageCategory,
-      customerPhoneMasked: params.customerPhoneMasked.slice(0, 32),
-      totalAmount: Number(params.totalAmount) || 0,
-      itemsSummary: params.itemsSummary.slice(0, 300),
-      deliveryChannel: 'whatsapp_cloud_api',
-      originHubFirebaseProjectId: SELF_FIREBASE_PROJECT_ID,
-      originHubFirestoreDatabaseId: SELF_FIREBASE_PROJECT_ID,
-      originApplicationId: SELF_LOGICAL_PROJECT_ID,
-      posSourceFirebaseProjectId: PERMANENT_FIREBASE_PROJECT_IDS['paanagam-ai-pos'],
-      routingMode: 'central_hub_firebase_exclusive',
-      legacyDirectStandaloneWhatsappRemoved: true,
-      dryRun,
-    },
-    status: 'processed',
-    attemptCount: 1,
-    maxAttempts: 5,
-    nextRetryAt: null,
-    lastError: null,
-    acknowledgedAt: now,
-    createdAt: now,
-    updatedAt: now,
-  };
-
-  return {
-    duplicate: false,
-    inboxEvent,
-    deliveryStatus: dryRun ? 'staged_test_safe' : 'queued_whatsapp_cloud_api',
-    originHubFirebaseProjectId: SELF_FIREBASE_PROJECT_ID,
-    posFirebaseProjectId: PERMANENT_FIREBASE_PROJECT_IDS['paanagam-ai-pos'],
-    routingMode: 'central_hub_firebase_exclusive',
-    legacyDirectStandaloneWhatsappRemoved: true,
-    detail: dryRun
-      ? `POS WhatsApp ${messageCategory} #${cleanOrderNo} originated from Central Hub Firebase (${SELF_FIREBASE_PROJECT_ID}) gateway (test-safe mode: no real WhatsApp message sent; legacy direct POS WhatsApp removed).`
-      : `POS WhatsApp ${messageCategory} #${cleanOrderNo} originated from Central Hub Firebase (${SELF_FIREBASE_PROJECT_ID}) and queued for WhatsApp Cloud API delivery.`,
-  };
+  void params;
+  throw Error('Central WhatsApp receipt routing is retired. POS must send through its own direct connection.');
 }
-
-

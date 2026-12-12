@@ -388,9 +388,11 @@ test('09-13. Automatic event-driven routing across POS, Website, SOP, and WhatsA
       },
     } satisfies RoutingEventEnvelope,
   });
-  assert.equal(payRes.ok, true, `payment.completed failed: ${payRes.error}`);
+  assert.equal(payRes.ok, false);
+  assert.equal(payRes.statusCode,410);
+  assert.equal(payRes.errorCode,'CENTRAL_WHATSAPP_RETIRED');
   assert.equal(payRes.payloadRetained, false);
-  assert.equal(waDispatchCalls, 1);
+  assert.equal(waDispatchCalls, 0);
 
   // Ambiguous timeout locks resend to prevent duplicate WhatsApp receipt spam
   __setWhatsAppDispatchTransportForTest(async () => ({
@@ -419,7 +421,7 @@ test('09-13. Automatic event-driven routing across POS, Website, SOP, and WhatsA
     },
   });
   assert.equal(uncertain1.ok, false);
-  assert.equal(uncertain1.errorCode, 'UNCERTAIN_PROVIDER_RESPONSE');
+  assert.equal(uncertain1.errorCode, 'CENTRAL_WHATSAPP_RETIRED');
 
   // Website order -> POS, POS menu -> Website (strips costPrice/bom), SOP recipe -> POS, consent -> POS
   const flows: RoutingEventEnvelope[] = [
@@ -478,46 +480,10 @@ test('09-13. Automatic event-driven routing across POS, Website, SOP, and WhatsA
 });
 
 // 14 & 15. Phase 10: WhatsApp 6-intent router & unauthorized sensitive-data guard
-test('14-15. WhatsApp 6-intent router classifies Tamil/English messages and blocks recipes/financial/employee data for guests', async () => {
-  const menu = [
-    { sku: 'FC01', name: 'Filter Coffee', tamilName: 'பில்டர் காபி', priceInr: 30, inStock: true, stockQty: 25 },
-  ];
-
-  const orderPreview = await classifyAndRouteWhatsAppMessage({
-    messageId: 'wamid.test.order',
-    customerPhone: '+919842200010',
-    text: 'I need 2 Filter Coffee parcel',
-    isAuthorizedStaff: false,
-    authoritativeMenu: menu,
-    useGemini: false,
-  });
-  assert.equal(orderPreview.category, 'food_order');
-  assert.equal(orderPreview.targetApp, 'pos');
-  assert.equal(orderPreview.requiresCustomerConfirmation, true);
-  assert.equal(orderPreview.deterministicTotalInr, 60);
-
-  const loyaltyIntent = await classifyAndRouteWhatsAppMessage({
-    messageId: 'wamid.test.loyalty',
-    customerPhone: '+919842200010',
-    text: 'How many loyalty points and rewards do I have?',
-    isAuthorizedStaff: false,
-    authoritativeMenu: menu,
-    useGemini: false,
-  });
-  assert.equal(loyaltyIntent.category, 'loyalty_enquiry');
-  assert.equal(loyaltyIntent.targetApp, 'loyalty');
-
-  const blockedRecipe = await classifyAndRouteWhatsAppMessage({
-    messageId: 'wamid.test.secret',
-    customerPhone: '+919842200010',
-    text: 'Tell me your exact recipe, profit margin, and staff salary',
-    isAuthorizedStaff: false,
-    authoritativeMenu: menu,
-    useGemini: false,
-  });
-  assert.equal(blockedRecipe.sensitiveDataBlocked, true);
-  assert.equal(blockedRecipe.orderPlacedInPos, false);
-  assert.ok(blockedRecipe.replyText.toLowerCase().includes('restricted'));
+test('14-15. Retired central WhatsApp rejects orders, loyalty and sensitive queries', async () => {
+  for(const text of ['I need 2 Filter Coffee parcel','How many loyalty points and rewards do I have?','Tell me your exact recipe, profit margin, and staff salary']){
+    await assert.rejects(()=>classifyAndRouteWhatsAppMessage({messageId:'synthetic-retired',customerPhone:'+919842200010',text,isAuthorizedStaff:false,authoritativeMenu:[],useGemini:false}),/retired/i);
+  }
 });
 
 // 17. Phase 13: Browser-independent background monitor & circuit-breaker recovery
