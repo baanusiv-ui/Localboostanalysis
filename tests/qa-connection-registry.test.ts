@@ -346,8 +346,12 @@ test('7. Static source QA: provider scoping, OAuth strict same-origin, and zero 
     'MetaConnectionsModule must not accept arbitrary *.run.app postMessage origins'
   );
   assert.ok(
-    metaMod.includes('event.origin !== window.location.origin'),
-    'MetaConnectionsModule must enforce strict window.location.origin check'
+    metaMod.includes('callback.origin !== window.location.origin') &&
+    metaMod.includes('origin: callback.origin') &&
+    metaMod.includes('event.origin !== pending.origin') &&
+    metaMod.includes('event.source !== pending.popup') &&
+    metaMod.includes('data.state !== pending.state'),
+    'Meta OAuth must bind callback to same origin, exact popup and pending state'
   );
 
   const visMod = fs.readFileSync(
