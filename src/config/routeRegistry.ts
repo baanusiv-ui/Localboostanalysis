@@ -295,7 +295,7 @@ export const ROUTE_REGISTRY: Record<string, RouteRegistryEntry> = {
     section: 'settings',
     subTab: 'business_profile',
     label: 'Business & Outlet Profile',
-    mappedComponents: ['RestaurantProfileView'],
+    mappedComponents: ['RestaurantProfileView', 'PosSignedExportPanel'],
   },
   'settings:firebase_migration': {
     routeId: 'settings:firebase_migration',
