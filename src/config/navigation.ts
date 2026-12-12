@@ -22,9 +22,9 @@ import type { PbosNavSectionId, PbosRole } from '../lib/pbos-rbac';
  *   - Background: Warm Ivory (#FFF8E7)
  *   - Primary Text / Chrome: Dark Walnut (#3E2723)
  *   - Intelligence / Executive / Loyalty: Amber (#D97706)
- *   - POS / Billing / Orders / Inventory / Finance: Blue (#3478C9)
+ *   - External analytics and legacy integration accent: Blue (#3478C9)
  *   - Website Management: Green (#26966C)
- *   - Recipes & SOP / Staff / Automations: Purple (#8B65C6)
+ *   - Automations: Purple (#8B65C6)
  */
 export type NavSectionId = PbosNavSectionId;
 export type MainSectionId = NavSectionId;
@@ -89,12 +89,6 @@ export const NAV_SECTIONS: NavSectionConfig[] = [
         label: 'Business Summary',
         shortLabel: 'Summary',
         description: 'Revenue analytics, channel performance, and Gemini executive brief',
-      },
-      {
-        id: 'priority_alerts',
-        label: 'Priority Alerts',
-        shortLabel: 'Alerts',
-        description: 'Review escalation, integration health, and business alerts',
       },
       {
         id: 'data_intelligence',
@@ -585,7 +579,9 @@ export const MOBILE_BOTTOM_TABS: readonly MobileTabConfig[] = [
 ] as const;
 
 export function resolveDefaultWorkspaceForRole(role: PbosRole | string | undefined): PbosWorkspaceId {
-  return role === 'owner' ? 'intelligence' : 'pos';
+  // Compatibility API: PBOS has no standalone POS workspace.
+  void role;
+  return 'intelligence';
 }
 
 /** Presentational groups; only tabs already visible to the current role can be displayed. */

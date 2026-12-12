@@ -304,6 +304,13 @@ export function EcosystemConnectionsModule({
   const loadData = useCallback(async () => {
     setLoading(true);
     try {
+      if (mode === 'personalized_loyalty' || mode === 'win_back') {
+        const loy = await apiRequest<PersonalizedLoyaltyResponse>(
+          `/api/v1/restaurants/${restaurantId}/routing/loyalty/personalized`
+        );
+        setLoyaltyData(loy.analytics);
+        return;
+      }
       const [ov, servicesRes] = await Promise.all([
         apiRequest<RoutingOverviewResponse>(`/api/v1/restaurants/${restaurantId}/routing/overview`),
         mode === 'connections_all'
@@ -320,12 +327,6 @@ export function EcosystemConnectionsModule({
       }
       setEndpointDrafts(drafts);
 
-      if (mode === 'personalized_loyalty' || mode === 'win_back') {
-        const loy = await apiRequest<PersonalizedLoyaltyResponse>(
-          `/api/v1/restaurants/${restaurantId}/routing/loyalty/personalized`
-        );
-        setLoyaltyData(loy.analytics);
-      }
     } catch (err: any) {
       setFeedback({ kind: 'err', text: err?.message || 'Unable to load ecosystem diagnostics.' });
     } finally {
@@ -436,7 +437,7 @@ export function EcosystemConnectionsModule({
     }
   };
 
-  if (loading && !overview) {
+  if (loading && (mode === 'personalized_loyalty' || mode === 'win_back' ? !loyaltyData : !overview)) {
     return (
       <div className="space-y-4">
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -990,7 +991,7 @@ export function EcosystemConnectionsModule({
 
             {(() => {
               const list = (loyaltyData?.recommendations || []).filter((r) =>
-                mode === 'win_back' ? r.rewardCategory === 'smart_winback' : true
+                mode === 'win_back' ? r.rewardCategory === 'smart_winback' : r.rewardCategory !== 'smart_winback'
               );
               if (list.length === 0) {
                 return (

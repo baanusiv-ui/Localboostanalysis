@@ -148,6 +148,10 @@ function runNavigationRouteCoverageTests() {
     );
   }
 
+  assert.ok(!ROUTE_REGISTRY['executive_dashboard:priority_alerts'], 'Duplicate executive alerts must be an alias only');
+  assert.deepEqual(resolveNavigationTarget('executive_dashboard', 'priority_alerts'), { section: 'reports_alerts', subTab: 'priority_alerts' });
+  assert.ok(!appSource.includes("case 'executive_dashboard:priority_alerts':"));
+
   // Dedicated route owners: do not mount analytics and reports together on multiple routes.
   assert.deepEqual(ROUTE_REGISTRY['sales_intelligence:sales_analytics'].mappedComponents, ['SalesIntelligenceModule']);
   assert.deepEqual(ROUTE_REGISTRY['business_intelligence:data_intelligence'].mappedComponents, ['DataIntelligenceView']);
@@ -201,7 +205,7 @@ function runNavigationRouteCoverageTests() {
   const legacyCases: Array<[string, string | undefined, string]> = [
     ['overview', 'business_summary', 'executive_dashboard:business_summary'],
     ['overview', 'connection_health', 'executive_dashboard:connection_health'],
-    ['overview', 'priority_alerts', 'executive_dashboard:priority_alerts'],
+    ['overview', 'priority_alerts', 'reports_alerts:priority_alerts'],
     ['ecosystem', 'registry', 'automations:active_workflows'],
     ['ecosystem', 'device_sync', 'executive_dashboard:connection_health'],
     ['ecosystem', 'pos', 'business_intelligence:data_intelligence'],

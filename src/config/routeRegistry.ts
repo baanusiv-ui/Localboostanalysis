@@ -107,13 +107,6 @@ export const ROUTE_REGISTRY: Record<string, RouteRegistryEntry> = {
     label: 'Data Intelligence & Reports',
     mappedComponents: ['Intelligence & reports shortcuts'],
   },
-  'executive_dashboard:priority_alerts': {
-    routeId: 'executive_dashboard:priority_alerts',
-    section: 'executive_dashboard',
-    subTab: 'priority_alerts',
-    label: 'Priority Alerts',
-    mappedComponents: ['MasterDashboardModule'],
-  },
   'executive_dashboard:connection_health': {
     routeId: 'executive_dashboard:connection_health',
     section: 'executive_dashboard',
@@ -368,6 +361,7 @@ export function canAccessFacilityRoute(role: string | undefined, routeId: string
  * bookmarks, module `onNavigate` calls, and deep links into the 14-section PBOS hierarchy.
  */
 const LEGACY_ROUTE_REDIRECTS: Record<string, ResolvedNavTarget> = {
+  'executive_dashboard:priority_alerts': { section: 'reports_alerts', subTab: 'priority_alerts' },
   'facilities_utilities:cctv_vision': { section: 'business_intelligence', subTab: 'cctv_vision' },
   'facilities_utilities:workforce_intelligence': { section: 'business_intelligence', subTab: 'workforce_intelligence' },
   'facilities_utilities:energy_management': { section: 'business_intelligence', subTab: 'energy_management' },
@@ -386,10 +380,10 @@ const LEGACY_ROUTE_REDIRECTS: Record<string, ResolvedNavTarget> = {
   // Previous 9-section Overview -> Executive Dashboard
   'overview:business_summary': { section: 'executive_dashboard', subTab: 'business_summary' },
   'overview:connection_health': { section: 'executive_dashboard', subTab: 'connection_health' },
-  'overview:priority_alerts': { section: 'executive_dashboard', subTab: 'priority_alerts' },
+  'overview:priority_alerts': { section: 'reports_alerts', subTab: 'priority_alerts' },
   'overview:summary': { section: 'executive_dashboard', subTab: 'business_summary' },
-  'overview:alerts': { section: 'executive_dashboard', subTab: 'priority_alerts' },
-  'overview:tasks': { section: 'executive_dashboard', subTab: 'priority_alerts' },
+  'overview:alerts': { section: 'reports_alerts', subTab: 'priority_alerts' },
+  'overview:tasks': { section: 'reports_alerts', subTab: 'priority_alerts' },
   overview: { section: 'executive_dashboard', subTab: 'business_summary' },
 
   // Previous 9-section Ecosystem -> Automations / Executive Dashboard

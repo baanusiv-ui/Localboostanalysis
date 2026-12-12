@@ -48,10 +48,10 @@ export function PbosOperationsHubModule({
     setLoading(true);
     setError(null);
     try {
-      const ov = await apiRequest<any>(`/api/v1/pbos/overview?outletId=${encodeURIComponent(outletId)}`);
-      setOverview(ov);
-
-      if (mode === 'orders_queue') {
+      if (mode === 'website_manager') {
+        const ov = await apiRequest<any>(`/api/v1/pbos/overview?outletId=${encodeURIComponent(outletId)}`);
+        setOverview(ov);
+      } else if (mode === 'orders_queue') {
         const res = await apiRequest<any>(`/api/v1/pbos/orders?outletId=${encodeURIComponent(outletId)}`);
         setOrders(res.orders || []);
       } else if (mode === 'finance_gst') {
@@ -111,7 +111,7 @@ export function PbosOperationsHubModule({
     }
   };
 
-  if (loading && !overview) {
+  if (loading) {
     return (
       <div className="rounded-xl border border-[#E8DEC8] dark:border-[#3E2B21] bg-white dark:bg-[#221712] p-6 text-sm text-[#6B5142] dark:text-[#D4C2AD]">
         Loading Paanagam Business OS workspace...

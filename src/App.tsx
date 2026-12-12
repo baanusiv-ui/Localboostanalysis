@@ -51,7 +51,6 @@ import {
   SUBTAB_GROUPS,
   NAV_GROUPS,
   NAV_SECTIONS,
-  resolveDefaultWorkspaceForRole,
   type MainSectionId,
 } from './config/navigation';
 import { canAccessFacilityRoute, resolveNavigationTarget, type PrimarySectionId } from './config/routeRegistry';
@@ -417,13 +416,11 @@ function AuthenticatedApp() {
   const role: WorkspaceRole = me?.user?.role || 'customer';
 
   const visibleSections = useMemo(() => {
-    const workspaceMode = resolveDefaultWorkspaceForRole(role);
-    const sections = workspaceMode === 'intelligence'
-      ? INTELLIGENCE_SIDEBAR_ITEMS.map((item) => {
-          const base = NAV_SECTIONS.find((s) => s.id === item.id);
-          return base ? { ...base, label: item.label } : null;
-        }).filter((s): s is (typeof NAV_SECTIONS)[number] => Boolean(s))
-      : NAV_SECTIONS.filter((sec) => canAccessPbosSection(role, sec.id));
+    const sections = INTELLIGENCE_SIDEBAR_ITEMS.map((item) => {
+      const base = NAV_SECTIONS.find((s) => s.id === item.id);
+      return base ? { ...base, label: item.label } : null;
+    }).filter((s): s is (typeof NAV_SECTIONS)[number] => Boolean(s))
+      .filter((sec) => canAccessPbosSection(role, sec.id) && (sec.id !== 'ai_advisor' || role === 'owner'));
     return sections.map((sec) => ({ ...sec, subTabs: sec.subTabs.filter((tab) => canAccessFacilityRoute(role, `${sec.id}:${tab.id}`)) }));
   }, [role]);
 
@@ -849,6 +846,7 @@ function AuthenticatedApp() {
     const legacyRole = toLegacyModuleRole(role);
     const canManage = role === 'owner' || role === 'administrator' || role === 'manager';
 
+    if (!canAccessPbosSection(role, route.section)) return <div role="alert" className="p-4">Access restricted to authorized PBOS roles.</div>;
     if (!canAccessFacilityRoute(role, activeRouteId)) return <div role="alert" className="p-4">Access restricted to PBOS management roles.</div>;
     switch (activeRouteId) {
       case 'business_intelligence:cctv_vision':
@@ -914,7 +912,6 @@ function AuthenticatedApp() {
           </section>
         );
       case 'reports_alerts:priority_alerts':
-      case 'executive_dashboard:priority_alerts':
         return (
           <MasterDashboardModule
             restaurantId={restaurantId}
@@ -928,6 +925,7 @@ function AuthenticatedApp() {
       case 'executive_dashboard:connection_health':
         return (
           <EcosystemConnectionsModule
+            key={activeRouteId + ':' + restaurantId}
             restaurantId={restaurantId}
             mode="connections_all"
             compact
@@ -937,7 +935,7 @@ function AuthenticatedApp() {
 
       // 4. WEBSITE MANAGEMENT (2 sub-tabs)
       case 'website_management:storefront_manager':
-        return <PbosOperationsHubModule mode="website_manager" userRole={role} />;
+        return <PbosOperationsHubModule key={activeRouteId + ':' + restaurantId} mode="website_manager" userRole={role} />;
       case 'website_management:public_preview':
         return <PublicValayapattyCafePage embedded />;
 
@@ -954,6 +952,7 @@ function AuthenticatedApp() {
       case 'customers_loyalty:loyalty':
         return (
           <EcosystemConnectionsModule
+            key={activeRouteId + ':' + restaurantId}
             restaurantId={restaurantId}
             mode="personalized_loyalty"
             onNavigate={(sec, sub) => navigateTo(sec, sub)}
@@ -962,6 +961,7 @@ function AuthenticatedApp() {
       case 'customers_loyalty:win_back':
         return (
           <EcosystemConnectionsModule
+            key={activeRouteId + ':' + restaurantId}
             restaurantId={restaurantId}
             mode="win_back"
             onNavigate={(sec, sub) => navigateTo(sec, sub)}
@@ -1019,6 +1019,7 @@ function AuthenticatedApp() {
       case 'settings:whatsapp_setup':
         return (
           <ConnectionsHubView
+            key={restaurantId}
             workspace={workspace}
             userRole={legacyRole}
             onRefresh={refreshWorkspace}
@@ -1080,10 +1081,11 @@ function AuthenticatedApp() {
 
       // 13. AUTOMATIONS (4 sub-tabs)
       case 'automations:internal_workflows':
-        return <PbosOperationsHubModule mode="internal_workflows" userRole={role} />;
+        return <PbosOperationsHubModule key={activeRouteId + ':' + restaurantId} mode="internal_workflows" userRole={role} />;
       case 'automations:active_workflows':
         return (
           <EcosystemConnectionsModule
+            key={activeRouteId + ':' + restaurantId}
             restaurantId={restaurantId}
             mode="active_workflows"
             onNavigate={(sec, sub) => navigateTo(sec, sub)}
@@ -1096,6 +1098,7 @@ function AuthenticatedApp() {
       case 'automations:failures':
         return (
           <EcosystemConnectionsModule
+            key={activeRouteId + ':' + restaurantId}
             restaurantId={restaurantId}
             mode="failures"
             onNavigate={(sec, sub) => navigateTo(sec, sub)}
@@ -1117,7 +1120,7 @@ function AuthenticatedApp() {
           </div>
         );
       case 'settings:firebase_migration':
-        return <PbosOperationsHubModule mode="firebase_migration" userRole={role} />;
+        return <PbosOperationsHubModule key={activeRouteId + ':' + restaurantId} mode="firebase_migration" userRole={role} />;
       case 'settings:users_and_permissions':
         return (
           <GovernanceAndAuditView

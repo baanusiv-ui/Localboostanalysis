@@ -1896,6 +1896,7 @@ export function ConnectionsHubView({
     confirmOwnerSend: false,
   });
   const [sendingWaTest, setSendingWaTest] = useState(false);
+  const [showWaInbox, setShowWaInbox] = useState(false);
   const [waInboxRefreshKey, setWaInboxRefreshKey] = useState(0);
   const [waAutoReplyRefreshKey, setWaAutoReplyRefreshKey] = useState(0);
 
@@ -2145,10 +2146,12 @@ export function ConnectionsHubView({
           {isWhatsAppOnly && (
             <button
               type="button"
-              onClick={() => onNavigate('marketing:whatsapp')}
+              onClick={() => setShowWaInbox((current) => !current)}
+              aria-expanded={showWaInbox}
+              aria-controls="pbos-whatsapp-inbox"
               className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-md hover:bg-emerald-100 cursor-pointer whitespace-nowrap shrink-0"
             >
-              <span>Open WhatsApp Inbox</span>
+              <span>{showWaInbox ? 'Hide WhatsApp Inbox' : 'Open WhatsApp Inbox'}</span>
               <ArrowUpRight className="w-3.5 h-3.5" />
             </button>
           )}
@@ -2189,7 +2192,7 @@ export function ConnectionsHubView({
         onRunDiagnostics={handleRunWaDiagnostics}
         diagnostics={waDiag}
         loadingDiagnostics={runningWaDiag}
-        onOpenInbox={() => onNavigate('marketing:whatsapp')}
+        onOpenInbox={() => setShowWaInbox(true)}
         onSendTestMessageClick={() => {
           setExpandedChannels((prev) => ({ ...prev, whatsapp: true }));
           window.setTimeout(() => {
@@ -2198,8 +2201,8 @@ export function ConnectionsHubView({
         }}
       />
 
-      {!isWhatsAppOnly && (
-        <>
+      {(!isWhatsAppOnly || showWaInbox) && (
+        <div id="pbos-whatsapp-inbox" className="space-y-5">
           <WhatsAppInboxCard
             restaurantId={workspace.restaurant.id}
             restaurantName={workspace.restaurant.name}
@@ -2226,7 +2229,7 @@ export function ConnectionsHubView({
             restaurantName={workspace.restaurant.name}
             refreshSignal={waInboxRefreshKey + waAutoReplyRefreshKey}
           />
-        </>
+        </div>
       )}
 
       {/* 2. WhatsApp Business Cloud API Configuration Card */}
