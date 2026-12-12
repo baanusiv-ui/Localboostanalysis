@@ -56,6 +56,9 @@ jobs:
       - name: Production web build
         id: build
         if: always()
+        # CI-only synthetic public key; this artifact is validation-only, not a deployment image.
+        env:
+          VITE_FIREBASE_API_KEY: pbos-emulator-only-config
         run: npm run build
       - name: Verify production dashboard heatmap parity
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
