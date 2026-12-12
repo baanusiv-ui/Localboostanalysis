@@ -861,6 +861,16 @@ function AuthenticatedApp() {
 
       // 1. EXECUTIVE DASHBOARD (4 sub-tabs)
       case 'ai_advisor:advisor_brief':
+        return role === 'owner' ? (
+          <MasterDashboardModule key={'advisor:' + restaurantId} restaurantId={restaurantId} workspace={workspace}
+            subTab="daily_briefing" onNavigateTarget={navigateTo} />
+        ) : (
+          <section role="status" className="rounded-xl border p-4 space-y-2">
+            <h2 className="text-sm font-semibold">Owner-only AI briefing</h2>
+            <p className="text-xs">The current briefing API requires owner authorization. Ask the owner to review the briefing or open Business Intelligence.</p>
+            <button type="button" className="min-h-[44px] px-3 rounded-lg border" onClick={() => navigateTo('business_intelligence', 'data_intelligence')}>Open Business Intelligence</button>
+          </section>
+        );
       case 'executive_dashboard:business_summary':
         return (
           <MasterDashboardModule
@@ -906,14 +916,8 @@ function AuthenticatedApp() {
           />
         );
       case 'competitor_intelligence:competitor_radar':
-        return (
-          <MasterDashboardModule
-            restaurantId={restaurantId}
-            workspace={workspace}
-            subTab="overview"
-            onNavigateTarget={(sec, sub) => navigateTo(sec, sub)}
-          />
-        );
+        return <CompetitorWatchView key={restaurantId} workspace={workspace} userRole={legacyRole}
+          onRefresh={refreshWorkspace} onNavigate={handleLegacyOrPaletteNavigate} />;
       case 'executive_dashboard:connection_health':
         return (
           <EcosystemConnectionsModule
@@ -1067,12 +1071,7 @@ function AuthenticatedApp() {
           <div className="space-y-6">
             <LocalSeoKeywordsView workspace={workspace} onRefresh={refreshWorkspace} />
             <SearchAndAiVisibilityView restaurantId={restaurantId} subTab="local_seo" />
-            <CompetitorWatchView
-              workspace={workspace}
-              userRole={legacyRole}
-              onRefresh={refreshWorkspace}
-              onNavigate={handleLegacyOrPaletteNavigate}
-            />
+            <button type="button" className="min-h-[44px] px-3 rounded-lg border" onClick={() => navigateTo('competitor_intelligence', 'competitor_radar')}>Open Competitor Intelligence</button>
           </div>
         );
       case 'seo_geo:geo':
