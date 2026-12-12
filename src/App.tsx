@@ -392,7 +392,7 @@ function AuthenticatedApp() {
       return resolved;
     });
 
-    if (resolved.section === 'marketing' && resolved.subTab === 'meta_social') {
+    if (resolved.section === 'marketing' && resolved.subTab === 'content_studio') {
       const requestedToken = `${section}:${subTab || ''}`.toLowerCase();
       if (requestedToken.includes('campaign')) {
         setStudioSubTab('campaigns');
@@ -972,12 +972,12 @@ function AuthenticatedApp() {
         return (
           <div className="space-y-6">
             {role === 'owner' && <MetaOrganicInsightsPanel key={`${me?.user.uid}:${me?.organisation.id}:${restaurantId}`} restaurantId={restaurantId} />}
-            <SocialIntelligenceView
-              workspace={workspace}
-              userRole={legacyRole}
-              onRefresh={refreshWorkspace}
-              onNavigate={handleLegacyOrPaletteNavigate}
-            />
+            <SocialIntelligenceView workspace={workspace} userRole={legacyRole}
+              onRefresh={refreshWorkspace} onNavigate={handleLegacyOrPaletteNavigate} />
+          </div>
+        );
+      case 'marketing:content_studio':
+        return (
             <ContentStudioView
               workspace={workspace}
               userRole={legacyRole}
@@ -990,23 +990,15 @@ function AuthenticatedApp() {
               onDraftForCampaign={(campaignId) => {
                 setStudioDraftCampaignId(campaignId);
                 setStudioSubTab('studio');
-                navigateTo('marketing', 'meta_social');
+                navigateTo('marketing', 'content_studio');
               }}
             />
-          </div>
         );
       case 'marketing:content_calendar':
-        return (
-          <div className="space-y-6">
-            <MasterScheduledPostsView restaurantId={restaurantId} />
-            <ApprovalsAndPublishingView
-              workspace={workspace}
-              userRole={legacyRole}
-              onRefresh={refreshWorkspace}
-              onNavigate={handleLegacyOrPaletteNavigate}
-            />
-          </div>
-        );
+        return <MasterScheduledPostsView key={restaurantId} restaurantId={restaurantId} />;
+      case 'marketing:publishing_approvals':
+        return <ApprovalsAndPublishingView key={restaurantId} workspace={workspace} userRole={legacyRole}
+          onRefresh={refreshWorkspace} onNavigate={handleLegacyOrPaletteNavigate} />;
       case 'settings:meta_connections':
         return (
           <MetaConnectionsView
@@ -1047,25 +1039,14 @@ function AuthenticatedApp() {
           />
         );
       case 'seo_geo:gbp':
-        return (
-          <div className="space-y-6">
-            <GoogleBusinessView
-              workspace={workspace}
-              userRole={legacyRole}
-              onRefresh={refreshWorkspace}
-              onNavigate={handleLegacyOrPaletteNavigate}
-              gmbConnectionStatus={gmbConnectionStatus}
-              onGmbConnectionStatusChange={setGmbConnectionStatus}
-            />
-            <ReviewResponderView workspace={workspace} userRole={legacyRole} />
-            <ReviewsIntelligenceView
-              workspace={workspace}
-              userRole={legacyRole}
-              onRefresh={refreshWorkspace}
-              onNavigate={handleLegacyOrPaletteNavigate}
-            />
-          </div>
-        );
+        return <GoogleBusinessView key={restaurantId} workspace={workspace} userRole={legacyRole}
+          onRefresh={refreshWorkspace} onNavigate={handleLegacyOrPaletteNavigate}
+          gmbConnectionStatus={gmbConnectionStatus} onGmbConnectionStatusChange={setGmbConnectionStatus} />;
+      case 'seo_geo:review_intelligence':
+        return <ReviewsIntelligenceView key={restaurantId} workspace={workspace} userRole={legacyRole}
+          onRefresh={refreshWorkspace} onNavigate={handleLegacyOrPaletteNavigate} />;
+      case 'seo_geo:review_responder':
+        return <ReviewResponderView key={restaurantId} workspace={workspace} userRole={legacyRole} />;
       case 'seo_geo:seo':
         return (
           <div className="space-y-6">
