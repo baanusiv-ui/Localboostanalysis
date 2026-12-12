@@ -72,6 +72,9 @@ const MarketingOsModule = lazy(() =>
     default: m.MarketingOsModule,
   }))
 );
+const GrowthPropertySettings = lazy(() =>
+  import('./components/growth/GrowthPropertySettings').then(m => ({default: m.GrowthPropertySettings}))
+);
 const DigitalGrowthDashboard = lazy(() =>
   import('./components/growth/DigitalGrowthDashboard').then((m) => ({
     default: m.DigitalGrowthDashboard,
@@ -1060,6 +1063,7 @@ function AuthenticatedApp() {
       case 'settings:google_services':
         return (
           <div className="space-y-6">
+            <GrowthPropertySettings key={restaurantId} canManage={canManage} />
             <SmartGmbConnectionPanel
               restaurantId={restaurantId}
               canManage={canManage}
