@@ -16,10 +16,10 @@ export const VERIFIED_SHARED_ORIGIN =
 export const FIREBASE_APPLET_OAUTH_CLIENT_ID =
   '135557955895-u5ppgaia4hlm2oq42ucn5i2ustuhbmlr.apps.googleusercontent.com';
 
-export interface GoogleOAuthClientOverride {
+export type GoogleOAuthClientOverride = {
   clientId?: string | null;
   clientSecret?: string | null;
-}
+};
 
 export interface GoogleOAuthBackendConfig {
   clientId: string;
