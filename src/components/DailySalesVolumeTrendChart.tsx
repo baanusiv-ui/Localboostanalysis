@@ -114,7 +114,12 @@ export function DailySalesVolumeTrendChart({
   const [viewMode, setViewMode] = useState<TrendViewMode>('combined');
 
   const trend = useMemo(
-    () => buildDailySalesTrendSeries(workspace.posSalesSummaries || [], windowKey),
+    () => buildDailySalesTrendSeries(
+      (workspace.posSalesSummaries || []).filter(row =>
+        row.periodType === 'daily' && Boolean(row.sourceProvider?.trim()) &&
+        row.sourceProvider.trim().toLowerCase() !== 'pbos_orders'),
+      windowKey
+    ),
     [workspace.posSalesSummaries, windowKey]
   );
 
