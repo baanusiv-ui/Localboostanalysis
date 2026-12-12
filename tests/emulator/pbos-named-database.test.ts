@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { initializeApp as initAdmin, deleteApp as deleteAdmin } from 'firebase-admin/app';
 import { getFirestore as adminFirestore } from 'firebase-admin/firestore';
 import { initializeApp, deleteApp } from 'firebase/app';
@@ -31,6 +33,22 @@ test('named database loads candidate rules, isolates tenants and denies browser 
   const state = 'pbosGoogleOAuthStates/named-fixture';
   const org = 'organisations/999951';
   try {
+    // The pinned Firebase CLI ignores multi-database config. Load the exact
+    // candidate rules explicitly on loopback for this database; never fall back
+    // to open rules or skip any negative assertion.
+    const rules = readFileSync('firestore.rules', 'utf8');
+    const endpoint = 'http://127.0.0.1:8085/emulator/v1/projects/' + projectId +
+      '/databases/' + databaseId + ':securityRules';
+    const response = await fetch(endpoint, {
+      method: 'PUT',
+      redirect: 'error',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ rules: { files: [{ name: 'firestore.rules', content: rules }] } }),
+    });
+    assert.ok(response.ok, 'Named database rule load failed: HTTP ' + response.status);
+    const result = await response.json() as { issues?: Array<{ severity?: string }> };
+    assert.ok(!result.issues?.some(issue => issue.severity === 'ERROR'), 'Named database rules compilation failed');
+    console.log('Named Firestore rules SHA-256: ' + createHash('sha256').update(rules).digest('hex'));
     await database.doc(org).set({ id: 999951, ownerUid: uid });
     await database.doc(restaurant).set({ id: 999951, organisationId: 999951, ownerUid: uid });
     await database.doc(state).set({ expiresAt: 1000 });
