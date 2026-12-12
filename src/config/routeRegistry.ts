@@ -281,7 +281,7 @@ export const ROUTE_REGISTRY: Record<string, RouteRegistryEntry> = {
     section: 'settings',
     subTab: 'google_services',
     label: 'Google Connections',
-    mappedComponents: ['SmartGmbConnectionPanel', 'MasterConnectedServicesModule'],
+    mappedComponents: ['GrowthPropertySettings', 'SmartGmbConnectionPanel', 'MasterConnectedServicesModule'],
   },
   'settings:whatsapp_setup': {
     routeId: 'settings:whatsapp_setup',
