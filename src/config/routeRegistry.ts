@@ -49,7 +49,7 @@ export const ROUTE_REGISTRY: Record<string, RouteRegistryEntry> = {
     section: 'executive_dashboard',
     subTab: 'business_summary',
     label: 'Business Summary',
-    mappedComponents: ['MasterDashboardModule'],
+    mappedComponents: ['MasterDashboardModule', 'DailyActivityHeatmap'],
   },
   'business_intelligence:data_intelligence': {
     routeId: 'business_intelligence:data_intelligence',
