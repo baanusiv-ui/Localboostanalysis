@@ -125,3 +125,51 @@ test('marketing and procurement collections deny direct client access while Admi
     } finally { await adapter.deleteDoc(col, id); }
   }
 });
+
+
+test('PBOS WhatsApp durable inbox projects once without browser identity; clients cannot read private events', async () => {
+  const { PBOS_WHATSAPP_INBOX, extractPbosWhatsappEvents, stagePbosWhatsappEvents } = await import('../../src/services/pbos-whatsapp-inbox.ts');
+  const { projectPbosWhatsappEvent } = await import('../../src/services/pbos-whatsapp-inbox-worker.ts');
+  const binding = { restaurantId: 9071, organisationId: 9072, phoneNumberId: '111222333', wabaId: '444555666' };
+  const restaurant = db.collection('restaurants').doc(String(binding.restaurantId));
+  await restaurant.set({ ownerUid: 'whatsapp-test-owner', organisationId: binding.organisationId });
+  const envelope = (value: Record<string, any>) => ({ object: 'whatsapp_business_account', entry: [{
+    id: binding.wabaId, changes: [{ field: 'messages', value: { metadata: { phone_number_id: binding.phoneNumberId }, ...value } }]
+  }] });
+  const event = extractPbosWhatsappEvents(binding, envelope({ messages: [{
+    id: 'wamid.synthetic-worker', from: '15550000001', type: 'text', text: { body: 'Test inbox projection' }, timestamp: '1700000000'
+  }] }))[0];
+  await stagePbosWhatsappEvents(adapter, [event]);
+  const results = await Promise.all([projectPbosWhatsappEvent(db, binding, event.id), projectPbosWhatsappEvent(db, binding, event.id)]);
+  assert.equal(results.filter(x => x === 'projected').length, 1);
+  assert.equal((await restaurant.collection('whatsappMessages').where('wamid', '==', event.providerMessageId).get()).size, 1);
+  assert.equal((await adapter.getDoc<any>(PBOS_WHATSAPP_INBOX, event.id))?.state, 'projected');
+  assert.equal(await projectPbosWhatsappEvent(db, binding, event.id), 'skipped');
+  for (const context of [env.unauthenticatedContext(), env.authenticatedContext('whatsapp-test-owner', {
+    email: 'owner@example.test', email_verified: true, pbos_role: 'owner'
+  })]) {
+    const client = context.firestore();
+    await assertFails(getDoc(doc(client, PBOS_WHATSAPP_INBOX, event.id)));
+    await assertFails(getDocs(collection(client, PBOS_WHATSAPP_INBOX)));
+    await assertFails(setDoc(doc(client, PBOS_WHATSAPP_INBOX, 'forged'), { state: 'pending' }));
+  }
+
+  const statusEvent = (status: string) => extractPbosWhatsappEvents(binding, envelope({ statuses: [{
+    id: 'wamid.synthetic-delivery', status, recipient_id: '15550000001', timestamp: '1700000001'
+  }] }))[0];
+  const delivered = statusEvent('delivered');
+  await stagePbosWhatsappEvents(adapter, [delivered]);
+  assert.equal(await projectPbosWhatsappEvent(db, binding, delivered.id), 'awaiting_correlation');
+  const outbound = restaurant.collection('whatsappMessages').doc('987654');
+  await outbound.set({ id: 987654, restaurantId: binding.restaurantId, ownerUid: 'whatsapp-test-owner',
+    wamid: delivered.providerMessageId, direction: 'outbound', deliveryMode: 'meta_cloud_api', status: 'sent',
+    customerPhone: '15550000001' });
+  assert.equal(await projectPbosWhatsappEvent(db, binding, delivered.id), 'projected');
+  assert.equal((await outbound.get()).data()?.status, 'delivered');
+  const read = statusEvent('read');
+  const sent = statusEvent('sent');
+  await stagePbosWhatsappEvents(adapter, [read, sent]);
+  await projectPbosWhatsappEvent(db, binding, read.id);
+  await projectPbosWhatsappEvent(db, binding, sent.id);
+  assert.equal((await outbound.get()).data()?.status, 'read');
+});
