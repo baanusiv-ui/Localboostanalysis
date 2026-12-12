@@ -145,23 +145,13 @@ export function DemandForecastChart({
   const [metricMode, setMetricMode] = useState<ForecastMetricMode>('orders');
 
   const effectiveSummaries = useMemo<PosSalesSummary[]>(() => {
-    const primary = Array.isArray(salesSummaries) ? salesSummaries : [];
-    const fallback = Array.isArray(workspace?.posSalesSummaries) ? workspace.posSalesSummaries : [];
-    if (primary.length === 0) return fallback;
-    if (fallback.length === 0) return primary;
-
-    const byDate = new Map<string, PosSalesSummary>();
-    for (const row of fallback) {
-      const key = String(row.periodDate || '').slice(0, 10);
-      if (key) byDate.set(key, row);
-    }
-    for (const row of primary) {
-      const key = String(row.periodDate || '').slice(0, 10);
-      if (key) byDate.set(key, row);
-    }
-    return Array.from(byDate.values()).sort((a, b) =>
-      String(a.periodDate || '').localeCompare(String(b.periodDate || ''))
-    );
+    // An explicitly empty server response must not resurrect stale workspace summaries.
+    const rows = Array.isArray(salesSummaries)
+      ? salesSummaries
+      : Array.isArray(workspace?.posSalesSummaries) ? workspace.posSalesSummaries : [];
+    return rows.filter(row => row.periodType === 'daily' &&
+      Boolean(row.sourceProvider?.trim()) &&
+      row.sourceProvider.trim().toLowerCase() !== 'pbos_orders');
   }, [salesSummaries, workspace?.posSalesSummaries]);
 
   const forecast = useMemo(
