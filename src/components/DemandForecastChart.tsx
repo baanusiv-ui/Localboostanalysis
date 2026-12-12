@@ -74,7 +74,7 @@ function ForecastTooltip({
               : 'text-[#6B5142] dark:text-[#D4C2AD]'
           }`}
         >
-          {point.isForecast ? '7-Day Forecast' : 'Verified Actual'}
+          {point.isForecast ? '7-Day Forecast' : 'Reported Actual'}
         </span>
       </div>
 
@@ -87,7 +87,7 @@ function ForecastTooltip({
             </span>
           </div>
           <div className="flex items-center justify-between gap-4">
-            <span className="font-sans text-[#6B5142] dark:text-[#D4C2AD]">Verified Net Sales</span>
+            <span className="font-sans text-[#6B5142] dark:text-[#D4C2AD]">Reported Net Sales</span>
             <span className="font-semibold text-emerald-700 dark:text-emerald-400">
               {formatInr(point.actualNetSales)}
             </span>
@@ -182,7 +182,7 @@ export function DemandForecastChart({
     if (onNavigateTarget) {
       onNavigateTarget('automations', 'active_workflows');
     } else if (onNavigate) {
-      onNavigate('pos');
+      onNavigate('ecosystem:registry');
     }
   };
 
@@ -191,6 +191,7 @@ export function DemandForecastChart({
       aria-label="7-Day Predictive Demand Forecast"
       className="rounded-xl border border-[#E8DEC8] dark:border-[#3E2B21] bg-white dark:bg-[#221712] p-5 space-y-5"
     >
+      <p className="text-xs text-[#6B5142] dark:text-[#D4C2AD]">Based on reported historical summaries; authoritative POS export has not been verified. Forecasts are estimates, not confirmed sales.</p>
       {/* Header Row */}
       <div className="flex flex-col lg:flex-row lg:items-start lg:justify-between gap-4">
         <div className="space-y-1 min-w-0">
@@ -303,7 +304,7 @@ export function DemandForecastChart({
           <p className="text-[11px] text-[#8E7463] dark:text-[#A89080] font-mono tabular-nums mt-0.5">
             {forecast.summary.trailingAvgOrderValue !== null
               ? `At trailing AOV ${formatInr(forecast.summary.trailingAvgOrderValue)}`
-              : 'Awaiting verified AOV'}
+              : 'Awaiting reported AOV'}
           </p>
         </div>
 
@@ -367,7 +368,7 @@ export function DemandForecastChart({
               <span className="inline-flex items-center gap-1.5">
                 <span className="w-3 h-0.5 bg-[#3B261C] dark:bg-[#FFF8E7] inline-block" />
                 <span>
-                  Verified Actual {metricMode === 'orders' ? '(Orders)' : '(Net Sales ₹)'}
+                  Reported Actual {metricMode === 'orders' ? '(Orders)' : '(Net Sales ₹)'}
                 </span>
               </span>
               <span className="inline-flex items-center gap-1.5">
