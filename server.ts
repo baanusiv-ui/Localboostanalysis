@@ -45,7 +45,7 @@ import {
 } from './src/middleware/rate-limit.ts';
 import { adminAuth, getMasterFirestore } from './src/lib/firebase-admin.ts';
 import { createFirestoreAdminPbosAdapter } from './src/services/pbos-firestore-store.ts';
-import { extractPbosWhatsappEvents, stagePbosWhatsappEvents } from './src/services/pbos-whatsapp-inbox.ts';
+import { claimPbosWhatsappAutoReply, extractPbosWhatsappEvents, stagePbosWhatsappEvents } from './src/services/pbos-whatsapp-inbox.ts';
 import {
   generateCampaignCaptionAndPrompt,
   generateGrowthRecommendations,
@@ -10877,7 +10877,8 @@ const handleWhatsappWebhookInbound: express.RequestHandler = async (req, res) =>
     } catch {
       return res.status(400).json({ error: 'Invalid PBOS WhatsApp event payload.' });
     }
-    await stagePbosWhatsappEvents(createFirestoreAdminPbosAdapter(), events);
+    const inboxAdapter = createFirestoreAdminPbosAdapter();
+    await stagePbosWhatsappEvents(inboxAdapter, events);
 
     const session = resolveRuntimeWhatsappOwnerSession({ phoneNumberId: binding.phoneNumberId });
     if (!session || session.phoneNumberId !== binding.phoneNumberId || session.restaurantId !== binding.restaurantId ||
@@ -10913,6 +10914,8 @@ const handleWhatsappWebhookInbound: express.RequestHandler = async (req, res) =>
         if (suggestion.escalateToHuman) return;
         const credentials = await resolveWhatsappCredentialsAndSettings({ restaurantId: binding.restaurantId, uid: session.uid, token: session.token });
         if (credentials.phoneNumberId !== binding.phoneNumberId || !credentials.accessToken) return;
+        const event = events.find(e => e.kind === 'message' && e.providerMessageId === msg.wamid);
+        if (!event || !(await claimPbosWhatsappAutoReply(inboxAdapter, event))) return;
         await evaluateAndDispatchWhatsappAutoReply({
           organisationId: session.organisationId,
           restaurantId: binding.restaurantId,
