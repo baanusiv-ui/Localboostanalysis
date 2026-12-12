@@ -101,7 +101,7 @@ export function buildDailySalesTrendSeries(
     };
     const gross = Math.max(0, Number(row.grossSales || 0));
     const netRaw = Number(row.netSales);
-    const net = Math.max(0, Number.isFinite(netRaw) && netRaw > 0 ? netRaw : gross);
+    const net = Math.max(0, row.netSales != null && Number.isFinite(netRaw) && netRaw >= 0 ? netRaw : gross);
     const tax = Math.max(0, Number(row.taxAmount ?? Math.max(0, gross - net)));
     const orders = Math.max(0, Math.round(Number(row.orderCount || 0)));
 
