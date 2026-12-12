@@ -241,14 +241,26 @@ export const NAV_SECTIONS: NavSectionConfig[] = [
       {
         id: 'meta_social',
         label: 'Facebook & Instagram',
-        shortLabel: 'Social Studio',
-        description: 'Social performance, AI Content Studio, and Meta campaigns',
+        shortLabel: 'Social Insights',
+        description: 'Facebook and Instagram performance and organic account insights',
+      },
+      {
+        id: 'content_studio',
+        label: 'Content Studio',
+        shortLabel: 'Studio',
+        description: 'AI content creation and campaign preparation',
       },
       {
         id: 'content_calendar',
         label: 'Marketing Calendar',
-        shortLabel: 'Calendar & Approvals',
-        description: 'Scheduled posts, native calendar workflow, and approvals',
+        shortLabel: 'Calendar',
+        description: 'Scheduled publishing jobs',
+      },
+      {
+        id: 'publishing_approvals',
+        label: 'Publishing & Approvals',
+        shortLabel: 'Approvals',
+        description: 'Owner approval, compliance and publishing queue',
       },
       {
         id: 'marketing_os',
@@ -315,9 +327,21 @@ export const NAV_SECTIONS: NavSectionConfig[] = [
       },
       {
         id: 'gbp',
-        label: 'Google Business Profile & Reviews',
-        shortLabel: 'Google & Reviews',
-        description: 'GBP health, Gemini sentiment analysis, and bilingual review replies',
+        label: 'Google Business Profile',
+        shortLabel: 'Google Profile',
+        description: 'Profile health, performance and local visibility',
+      },
+      {
+        id: 'review_intelligence',
+        label: 'Review Intelligence',
+        shortLabel: 'Reputation',
+        description: 'Review analytics, sentiment and corrective actions',
+      },
+      {
+        id: 'review_responder',
+        label: 'Review Responder',
+        shortLabel: 'Replies',
+        description: 'Owner-gated review response and reply templates',
       },
       {
         id: 'seo',
@@ -554,6 +578,14 @@ export const SUBTAB_GROUPS: Partial<Record<NavSectionId, ReadonlyArray<{ label: 
   business_intelligence: [
     { label: 'Business analytics', ids: ['data_intelligence', 'new_menu_lab'] },
     { label: 'Facilities monitoring', ids: ['cctv_vision', 'workforce_intelligence', 'energy_management'] },
+  ],
+  marketing: [
+    { label: 'Insights and creation', ids: ['meta_social', 'content_studio', 'marketing_os'] },
+    { label: 'Publishing', ids: ['content_calendar', 'publishing_approvals'] },
+  ],
+  seo_geo: [
+    { label: 'Growth and search', ids: ['growth_overview', 'seo', 'geo', 'digital_growth'] },
+    { label: 'Google and reputation', ids: ['gbp', 'review_intelligence', 'review_responder'] },
   ],
   reports_alerts: [
     { label: 'Intelligence', ids: ['priority_alerts', 'scheduled_reports'] },
