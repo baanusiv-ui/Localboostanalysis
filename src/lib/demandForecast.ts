@@ -1,3 +1,4 @@
+import { deduplicatePosSummaries } from './posSummaryDedup';
 import type { PosSalesSummary } from './api';
 
 export type ForecastLookbackDays = 7 | 14 | 30;
@@ -110,7 +111,7 @@ export function buildSevenDayDemandForecast(
 
   // Deduplicate & aggregate by ISO date
   const byDate = new Map<string, { orders: number; netSales: number; grossSales: number }>();
-  for (const row of sourceRows) {
+  for (const row of deduplicatePosSummaries(sourceRows)) {
     const day = parseIsoDay(row.periodDate);
     if (!day) continue;
     const prev = byDate.get(day) || { orders: 0, netSales: 0, grossSales: 0 };
