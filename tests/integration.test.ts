@@ -271,13 +271,13 @@ async function runAllTests() {
       assert.strictEqual(h1, h2, 'Identical POS batch must produce identical dedupeKey');
       assert.notStrictEqual(h1, h3, 'Distinct POS batch must produce distinct dedupeKey');
 
-      const encrypted = encryptCredential({ apiKey: 'pos_live_secret_9988', mode: 'read_only' });
+      const encrypted = encryptCredential({ apiKey: 'fixture-key', mode: 'read_only' });
       const decrypted = decryptCredential<{ apiKey: string; mode: string }>(
         encrypted.encryptedPayload,
         encrypted.iv,
         encrypted.authTag
       );
-      assert.strictEqual(decrypted.apiKey, 'pos_live_secret_9988');
+      assert.strictEqual(decrypted.apiKey, 'fixture-key');
       assert.strictEqual(decrypted.mode, 'read_only');
 
       return 'Verified GET-only enforcement, AES-256-GCM encryption, and SHA-256 deduplication';
