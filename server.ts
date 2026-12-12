@@ -10892,6 +10892,8 @@ const handleWhatsappWebhookInbound: express.RequestHandler = async (req, res) =>
       })),
       onAutoReplyDispatch: async (msg, suggestion) => {
         if (suggestion.escalateToHuman) return;
+        const credentials = await resolveWhatsappCredentialsAndSettings({ restaurantId: binding.restaurantId, uid: session.uid, token: session.token });
+        if (credentials.phoneNumberId !== binding.phoneNumberId || !credentials.accessToken) return;
         await evaluateAndDispatchWhatsappAutoReply({
           organisationId: session.organisationId,
           restaurantId: binding.restaurantId,
@@ -12299,8 +12301,19 @@ app.post(
         uid,
         token,
       });
+      const binding = getPbosWebhookBinding();
+      if (!binding || binding.restaurantId !== restaurantId || binding.phoneNumberId !== phoneNumberId ||
+          binding.wabaId !== resolveEffectiveWhatsappWabaId(waInt?.metadata?.wabaId)) {
+        return res.status(409).json({ error: 'Configure and verify the dedicated PBOS tenant, phone and WABA binding first.' });
+      }
       const verifyToken = readWhatsappWebhookToken(waInt?.metadata?.webhookVerifyToken);
-      if (!verifyToken) return res.status(409).json({ error: 'Configure a private PBOS webhook verification credential first.' });
+      if (!verifyToken || !resolveWhatsappAppSecret(process.env) || isCrossAppSecretReuse(process.env)) {
+        return res.status(409).json({ error: 'Configure private, isolated PBOS webhook credentials first.' });
+      }
+      registerRuntimeWhatsappOwnerSession({
+        restaurantId, organisationId: req.organisationId!, restaurantName: String(restaurant.name || 'Paanagam'),
+        uid, token, phoneNumberId: binding.phoneNumberId, webhookVerifyToken: verifyToken,
+      });
       const challengeVal = `lb_verify_${Date.now()}`;
       const baseUrl = `http://127.0.0.1:${PORT}/api/webhooks/whatsapp`;
 
