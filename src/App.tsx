@@ -219,11 +219,6 @@ const MasterFirebaseConfigModule = lazy(() =>
     default: m.MasterFirebaseConfigModule,
   }))
 );
-const MasterConnectedServicesModule = lazy(() =>
-  import('./components/modules/MasterConnectedServicesModule').then((m) => ({
-    default: m.MasterConnectedServicesModule,
-  }))
-);
 const SmartGmbConnectionPanel = lazy(() =>
   import('./components/SmartGmbConnectionPanel').then((m) => ({
     default: m.SmartGmbConnectionPanel,
@@ -1070,15 +1065,6 @@ function AuthenticatedApp() {
               initialStatus={gmbConnectionStatus}
               onStatusChange={setGmbConnectionStatus}
               onWorkspaceRefresh={refreshWorkspace}
-            />
-            <MasterConnectedServicesModule
-              restaurantId={restaurantId}
-              providerGroup="google"
-              onOpenLegacyProviderSetup={(provider) => {
-                if (provider === 'meta') navigateTo('settings', 'meta_connections');
-                else if (provider === 'whatsapp') navigateTo('settings', 'whatsapp_setup');
-                else navigateTo('settings', 'google_services');
-              }}
             />
           </div>
         );
