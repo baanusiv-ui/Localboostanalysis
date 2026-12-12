@@ -39,14 +39,9 @@ import {
   META_APP_ID,
   META_BUSINESS_ID,
   META_CONFIG_ID,
-  bindFacebookPageToCredentials,
   disconnectMetaFromCredentials,
-  fetchFacebookManagedPages,
-  loadFacebookSdk,
   loadGrowthSuiteCredentials,
-  loginWithFacebookSdk,
   saveGrowthSuiteCredentials,
-  type FacebookManagedPageOption,
 } from '../../lib/growthSuiteClient';
 import type {
   MetaAccountMetricsReport,
@@ -224,7 +219,6 @@ export function MetaConnectionsView({
 
   const [authorizing, setAuthorizing] = useState(false);
   const [disconnectingProvider, setDisconnectingProvider] = useState<'facebook' | 'instagram' | null>(null);
-  const [sdkDiscoveredPages, setSdkDiscoveredPages] = useState<FacebookManagedPageOption[]>([]);
 
   const [loadingPages, setLoadingPages] = useState(false);
   const [linkingPageId, setLinkingPageId] = useState<string | null>(null);
@@ -264,11 +258,8 @@ export function MetaConnectionsView({
     return () => request.abort();
   }, [restaurantId, fbInt?.status, igInt?.status, fbInt, igInt, diagnostics, notice]);
   
-  const processedCallbackTsRef = useRef<number | null>(null);
+  const oauthPendingRef = useRef<{ popup: Window; origin: string; state: string; restaurantId: number } | null>(null);
 
-  useEffect(() => {
-    loadFacebookSdk(DEFAULT_META_ID).catch(() => {});
-  }, []);
 
   useEffect(() => {
     setLinkedPageId(fbInt?.metadata?.facebookPageId ? String(fbInt.metadata.facebookPageId) : null);
@@ -360,207 +351,68 @@ export function MetaConnectionsView({
     void loadAccountMetrics(metricsWindow);
   }, [loadAccountMetrics, metricsWindow]);
 
-  // Cross-origin popup callback listener (postMessage + BroadcastChannel + localStorage bridge)
+  // The server binds a single-use state to this user, restaurant, app and callback.
   useEffect(() => {
-    const processCallbackPayload = async (data: any) => {
-      if (!data || data.type !== 'META_OAUTH_CALLBACK') return;
-      const eventTs = Number(data.ts || Date.now());
-      if (processedCallbackTsRef.current === eventTs) return;
-      processedCallbackTsRef.current = eventTs;
-
-      if (data.error) {
-        setAuthorizing(false);
-        setNotice({
-          type: 'err',
-          text: `Meta OAuth was declined or failed: ${data.errorDescription || data.error}`,
-        });
-        return;
-      }
-
-      const expectedState = sessionStorage.getItem('paanagam_meta_oauth_state');
-      if (expectedState && data.state && String(data.state) !== expectedState) {
-        setAuthorizing(false);
-        setNotice({
-          type: 'err',
-          text: 'Meta OAuth state verification failed. Please retry connecting from this window.',
-        });
-        return;
-      }
-      if (expectedState) {
-        sessionStorage.removeItem('paanagam_meta_oauth_state');
-      }
-
+    const handleMessage = async (event: MessageEvent) => {
+      const pending = oauthPendingRef.current;
+      if (!pending || pending.restaurantId !== restaurantId || event.source !== pending.popup ||
+          event.origin !== pending.origin || event.data?.type !== 'META_OAUTH_CALLBACK') return;
+      const data = event.data;
+      if (data.state !== pending.state) return;
+      oauthPendingRef.current = null;
       try {
-        setAuthorizing(true);
-        const exchangeRes = await apiRequest<{
-          connected: boolean;
-          metaId: string;
-          discoveredPagesCount?: number;
-          facebookIdentity: string;
-          instagramIdentity: string;
-        }>(`/api/v1/restaurants/${restaurantId}/meta/oauth/exchange`, {
-          method: 'POST',
-          body: JSON.stringify({
-            metaId: metaId.trim() || DEFAULT_META_ID,
-            code: data.code || undefined,
-            accessToken: data.accessToken || undefined,
-            expiresIn: data.expiresIn || undefined,
-            redirectUri,
-          }),
-        });
+        if (data.error || typeof data.code !== 'string' || !data.code) throw new Error('Meta authorization did not complete.');
+        const exchangeRes = await apiRequest<{ connected: boolean; facebookIdentity: string; instagramIdentity: string }>(
+          `/api/v1/restaurants/${restaurantId}/meta/oauth/exchange`, {
+            method: 'POST', body: JSON.stringify({ code: data.code, state: pending.state }),
+          });
+        if (!exchangeRes.connected) throw new Error('Meta connection was not confirmed.');
         await onRefresh();
         await Promise.all([loadDiscoveredPages(), runDiagnostics(), loadAccountMetrics(metricsWindow)]);
-        setNotice({
-          type: 'ok',
-          text: `Meta OAuth connected (${exchangeRes.facebookIdentity} · ${exchangeRes.instagramIdentity}). Select any authorized Page below to re-link.`,
-        });
+        setNotice({ type: 'ok', text: 'Meta authorization verified by the server. Review the linked Page and Instagram account.' });
       } catch (err: any) {
-        setNotice({
-          type: 'err',
-          text: err?.message || 'Meta OAuth credential exchange failed.',
-        });
-      } finally {
-        setAuthorizing(false);
-      }
+        setNotice({ type: 'err', text: err?.message || 'Meta OAuth exchange failed.' });
+      } finally { setAuthorizing(false); }
     };
-
-    const handleMessage = (event: MessageEvent) => {
-      if (event.origin !== window.location.origin) {
-        return;
-      }
-      void processCallbackPayload(event.data);
-    };
-
-    const handleStorage = (event: StorageEvent) => {
-      if (event.key === 'localboost_meta_oauth_result' && event.newValue) {
-        try {
-          const parsed = JSON.parse(event.newValue);
-          localStorage.removeItem('localboost_meta_oauth_result');
-          void processCallbackPayload(parsed);
-        } catch {
-          // Ignore malformed storage payload
-        }
-      }
-    };
-
-    let bc: BroadcastChannel | null = null;
-    try {
-      if (typeof BroadcastChannel !== 'undefined') {
-        bc = new BroadcastChannel('localboost_meta_oauth');
-        bc.onmessage = (ev) => {
-          void processCallbackPayload(ev.data);
-        };
-      }
-    } catch {
-      bc = null;
-    }
-
     window.addEventListener('message', handleMessage);
-    window.addEventListener('storage', handleStorage);
-    return () => {
-      window.removeEventListener('message', handleMessage);
-      window.removeEventListener('storage', handleStorage);
-      if (bc) bc.close();
-    };
-  }, [loadAccountMetrics, loadDiscoveredPages, metaId, metricsWindow, onRefresh, redirectUri, restaurantId, runDiagnostics]);
+    return () => window.removeEventListener('message', handleMessage);
+  }, [restaurantId, onRefresh, loadDiscoveredPages, runDiagnostics, loadAccountMetrics, metricsWindow]);
 
-  const handleStartOAuth = async (_forceRerequest: boolean) => {
+  const handleStartOAuth = async (forceRerequest: boolean) => {
     if (!canManage) return;
+    oauthPendingRef.current?.popup.close();
+    oauthPendingRef.current = null;
+    const popup = window.open('about:blank', 'pbos_meta_oauth', 'popup,width=620,height=760');
+    if (!popup) { setNotice({ type: 'err', text: 'Allow the authorization popup and try again.' }); return; }
     setAuthorizing(true);
     setNotice(null);
     try {
-      if (typeof window !== 'undefined' && window.crypto?.getRandomValues) {
-        const bytes = new Uint8Array(16);
-        window.crypto.getRandomValues(bytes);
-        const nonce = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
-        sessionStorage.setItem('paanagam_meta_oauth_state', nonce);
+      const response = await apiRequest<{ url: string; state: string; redirectUri: string }>(
+        `/api/v1/restaurants/${restaurantId}/meta/oauth/url?reauth=${forceRerequest ? '1' : '0'}`);
+      const callback = new URL(response.redirectUri);
+      const authorization = new URL(response.url);
+      if (callback.origin !== window.location.origin || authorization.origin !== 'https://www.facebook.com' ||
+          !/^[a-f0-9]{64}$/.test(response.state) || authorization.searchParams.get('state') !== response.state) {
+        throw new Error('Open PBOS using its configured Meta OAuth callback origin.');
       }
-      const loginOutcome = await loginWithFacebookSdk(DEFAULT_META_ID);
-      if (!loginOutcome.ok) {
-        setNotice({
-          type: 'err',
-          text: loginOutcome.errorAlert || 'Facebook login did not complete.',
-        });
-        return;
-      }
-
-      const pagesOutcome = await fetchFacebookManagedPages(loginOutcome.userAccessToken);
-      if (!pagesOutcome.ok) {
-        setNotice({
-          type: 'err',
-          text: pagesOutcome.errorAlert || 'Could not fetch your Facebook Pages.',
-        });
-        return;
-      }
-
-      setSdkDiscoveredPages(pagesOutcome.pages);
-
-      // Persist chosen or first page directly into localStorage Growth Suite credentials
-      const primaryPage = pagesOutcome.pages[0];
-      if (pagesOutcome.pages.length === 1 && primaryPage) {
-        const updated = bindFacebookPageToCredentials(loadGrowthSuiteCredentials(), primaryPage);
-        saveGrowthSuiteCredentials(updated);
-      }
-
-      // Exchange token with backend vault for analytics/insights & page table
-      try {
-        const exchangeRes = await apiRequest<{
-          connected: boolean;
-          metaId: string;
-          discoveredPagesCount?: number;
-          facebookIdentity: string;
-          instagramIdentity: string;
-        }>(`/api/v1/restaurants/${restaurantId}/meta/oauth/exchange`, {
-          method: 'POST',
-          body: JSON.stringify({
-            metaId: DEFAULT_META_ID,
-            accessToken: loginOutcome.userAccessToken,
-            redirectUri,
-          }),
-        });
-        if (pagesOutcome.pages.length === 1 && primaryPage) {
-          await apiRequest(`/api/v1/restaurants/${restaurantId}/meta/pages/select`, {
-            method: 'POST',
-            body: JSON.stringify({ pageId: primaryPage.id }),
-          }).catch(() => {});
-          setLinkedPageId(primaryPage.id);
+      oauthPendingRef.current = { popup, origin: callback.origin, state: response.state, restaurantId };
+      popup.location.replace(response.url);
+      const timer = window.setInterval(() => {
+        if (oauthPendingRef.current?.popup !== popup) { window.clearInterval(timer); return; }
+        if (popup.closed) {
+          window.clearInterval(timer);
+          oauthPendingRef.current = null;
+          setAuthorizing(false);
+          setNotice({ type: 'warn', text: 'Meta authorization closed before completion. Retry if needed.' });
         }
-        await onRefresh();
-        await Promise.all([loadDiscoveredPages(), runDiagnostics(), loadAccountMetrics(metricsWindow)]);
-        setNotice({
-          type: 'ok',
-          text:
-            pagesOutcome.pages.length === 1
-              ? `Connected: ${primaryPage.name}${
-                  primaryPage.instagramBusinessAccount
-                    ? ` & Instagram ${primaryPage.instagramBusinessAccount.username}`
-                    : ''
-                }.`
-              : `Connected via Facebook (${exchangeRes.facebookIdentity}). Choose a Facebook Page below if needed.`,
-        });
-      } catch {
-        // Fallback when backend exchange isn't available: bind first page locally
-        if (primaryPage) {
-          const updated = bindFacebookPageToCredentials(loadGrowthSuiteCredentials(), primaryPage);
-          saveGrowthSuiteCredentials(updated);
-          setLinkedPageId(primaryPage.id);
-          setNotice({
-            type: 'ok',
-            text: `Connected: ${primaryPage.name}${
-              primaryPage.instagramBusinessAccount
-                ? ` & Instagram ${primaryPage.instagramBusinessAccount.username}`
-                : ''
-            }.`,
-          });
-        }
-      }
+      }, 1000);
+      window.setTimeout(() => { window.clearInterval(timer); if (oauthPendingRef.current?.popup === popup) {
+        oauthPendingRef.current = null; popup.close(); setAuthorizing(false);
+        setNotice({ type: 'warn', text: 'Authorization expired. Please retry.' });
+      } }, 600000);
     } catch (err: any) {
-      setNotice({
-        type: 'err',
-        text: err?.message || 'Could not start 1-click Facebook connection.',
-      });
-    } finally {
-      setAuthorizing(false);
+      popup.close(); oauthPendingRef.current = null; setAuthorizing(false);
+      setNotice({ type: 'err', text: err?.message || 'Could not start Meta authorization.' });
     }
   };
 
@@ -569,11 +421,6 @@ export function MetaConnectionsView({
     setLinkingPageId(page.id);
     setNotice(null);
     try {
-      const sdkMatch = sdkDiscoveredPages.find((p) => p.id === page.id);
-      if (sdkMatch) {
-        const updated = bindFacebookPageToCredentials(loadGrowthSuiteCredentials(), sdkMatch);
-        saveGrowthSuiteCredentials(updated);
-      }
       const res = await apiRequest<{
         linked: boolean;
         facebookPageId: string;
