@@ -3714,6 +3714,19 @@ const handleGoogleOAuthCallback = async (req: express.Request, res: express.Resp
     const googleEmail = String(tokenInfo.email || pending.loginHint || '');
     const oauthClientId = cfg.clientId;
 
+    // Preserve the previous grant only for the same verified Google account and OAuth client.
+    // A missing email is not evidence of identity.
+    const priorCredential = await getDoc<Record<string, any>>(
+      `restaurants/${pending.restaurantId}/credentials/google_business`, pending.idToken
+    );
+    if (priorCredential?.encryptedPayload && priorCredential?.iv && priorCredential?.authTag) {
+      const prior = decryptCredential<{ email?: string }>(priorCredential.encryptedPayload, priorCredential.iv, priorCredential.authTag);
+      if (prior.email && (!tokenInfo.email || String(tokenInfo.email).toLowerCase() !== prior.email.toLowerCase())) {
+        return res.status(409).send(renderGoogleOAuthCallbackHtml({
+          ok: false, message: 'Google account does not match the existing Business Profile grant. Existing credentials were preserved.',
+        }));
+      }
+    }
     // Preserve any existing offline refreshToken for the same OAuth Client ID if Google omits it on re-consent
     let effectiveRefreshToken = exchanged.refreshToken || null;
     if (!effectiveRefreshToken) {
@@ -3723,12 +3736,12 @@ const handleGoogleOAuthCallback = async (req: express.Request, res: express.Resp
       ).catch(() => null);
       if (prevCred?.encryptedPayload && prevCred?.iv && prevCred?.authTag) {
         try {
-          const prevDec = decryptCredential<{ refreshToken?: string; oauthClientId?: string }>(
+          const prevDec = decryptCredential<{ refreshToken?: string; oauthClientId?: string; email?: string }>(
             prevCred.encryptedPayload,
             prevCred.iv,
             prevCred.authTag
           );
-          if (prevDec?.refreshToken && (!prevDec.oauthClientId || prevDec.oauthClientId === oauthClientId)) {
+          if (prevDec?.refreshToken && prevDec.oauthClientId === oauthClientId && prevDec.email && tokenInfo.email && prevDec.email.toLowerCase() === String(tokenInfo.email).toLowerCase()) {
             effectiveRefreshToken = prevDec.refreshToken;
           }
         } catch {
@@ -3737,6 +3750,9 @@ const handleGoogleOAuthCallback = async (req: express.Request, res: express.Resp
       }
     }
 
+    if (!effectiveRefreshToken) return res.status(409).send(renderGoogleOAuthCallbackHtml({
+      ok: false, message: 'Offline Google access was not granted. Existing credentials were preserved; authorize with offline access.',
+    }));
     const encrypted = encryptCredential({
       accessToken: exchanged.accessToken,
       ...(effectiveRefreshToken ? { refreshToken: effectiveRefreshToken } : {}),
