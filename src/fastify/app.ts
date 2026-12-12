@@ -20,6 +20,7 @@ export interface BuildFastifyAppOptions {
   allowedOrigins?: string[];
   logger?: boolean;
   enableRateLimit?: boolean;
+  readinessProbe?: () => Promise<void>;
 }
 
 function parseAllowedOrigins(explicit?: string[]): string[] {
@@ -95,12 +96,15 @@ export async function buildFastifyApp(
   await registerJwtPlugin(fastify, jwtConfig);
   registerAuthAndTenantDecorators(fastify, store);
 
-  fastify.get('/api/v1/health', async () => ({
-    status: 'ok',
-    service: 'localboost-fastify-api',
-    version: 'v1',
-    timestamp: new Date().toISOString(),
-  }));
+  fastify.get('/api/v1/health', async (_request, reply) => {
+    try {
+      if (options.readinessProbe) await options.readinessProbe();
+      else if (process.env.NODE_ENV === 'production') throw new Error('Missing readiness probe');
+      return { status: 'ok', service: 'localboost-fastify-api', version: 'v1', timestamp: new Date().toISOString() };
+    } catch {
+      return reply.code(503).send({ status: 'unavailable', service: 'localboost-fastify-api' });
+    }
+  });
 
   registerAuthRoutes(fastify, jwtConfig);
   registerOrganisationRoutes(fastify);

@@ -3,9 +3,11 @@ import assert from 'node:assert/strict';
 import { buildDailySalesTrendSeries } from '../src/lib/dailySalesTrend.ts';
 import type { PosSalesSummary } from '../src/lib/api.ts';
 
+let nextId = 1;
 function makeSummary(overrides: Partial<PosSalesSummary>): PosSalesSummary {
+  const id = nextId++;
   return {
-    id: Math.floor(Math.random() * 100000),
+    id,
     restaurantId: 1,
     periodDate: '2026-11-20',
     periodType: 'daily',
@@ -16,7 +18,7 @@ function makeSummary(overrides: Partial<PosSalesSummary>): PosSalesSummary {
     avgOrderValue: 420,
     dineInOrders: 15,
     takeawayOrders: 5,
-    dedupeKey: 'k',
+    dedupeKey: `fixture:${id}`,
     sourceProvider: 'Paanagam POS',
     syncedAt: '2026-11-20T22:00:00Z',
     ...overrides,
@@ -63,4 +65,14 @@ test('Daily Sales Trend: merges same-day entries, computes peak day, average, AO
   assert.equal(nov20.dineInOrders, 25);
   assert.equal(nov20.takeawayOrders, 10);
   assert.equal(nov20.deliveryOrders, 10);
+});
+
+
+test('Daily Sales Trend: repeated import key replaces older snapshot and zero net stays zero', () => {
+  const initial = makeSummary({dedupeKey:'repeat', grossSales:1000,netSales:900,orderCount:3,syncedAt:'2026-11-20T10:00:00Z'});
+  const latest = {...initial,netSales:0,syncedAt:'2026-11-20T11:00:00Z'};
+  const res = buildDailySalesTrendSeries([latest,initial,latest], '7d', new Date('2026-11-20T23:59:59Z'));
+  assert.equal(res.totalGrossSales,1000);
+  assert.equal(res.totalNetSales,0);
+  assert.equal(res.totalOrders,3);
 });

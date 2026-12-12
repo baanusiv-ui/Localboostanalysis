@@ -220,6 +220,8 @@ export function registerRuntimeWhatsappWebhookConfig(params: {
   const verifyToken = String(params.webhookVerifyToken || '').trim();
   if (verifyToken) {
     runtimeVerifyTokens.set(key, verifyToken);
+  } else {
+    runtimeVerifyTokens.delete(key);
   }
   const phoneId = String(params.phoneNumberId || '').trim();
   if (phoneId) {
@@ -327,6 +329,7 @@ export function resolveExpectedWebhookTokens(envToken?: string): string[] {
   for (const configured of runtimeVerifyTokens.values()) {
     if (configured) tokens.add(configured);
   }
+  if (isStrictProduction) tokens.delete('localboost_wa_verify');
   return Array.from(tokens);
 }
 
@@ -347,7 +350,7 @@ export function verifyWebhookChallenge(params: {
   const mode = typeof params.mode === 'string' ? params.mode.trim() : '';
   const verifyToken = typeof params.verifyToken === 'string' ? params.verifyToken.trim() : '';
   const challenge = typeof params.challenge === 'string' ? params.challenge : '';
-  const allowedTokens = params.expectedToken
+  const allowedTokens = params.expectedToken !== undefined
     ? [params.expectedToken.trim()]
     : resolveExpectedWebhookTokens();
 
@@ -1144,7 +1147,9 @@ export function redactWhatsappSecrets<T>(input: T): T {
   if (typeof input === 'object') {
     const out: Record<string, any> = {};
     for (const [k, v] of Object.entries(input as Record<string, any>)) {
-      if (SECRET_KEY_RE.test(k)) {
+      if (typeof v === 'boolean' && ['hasAccessTokenVaulted', 'metaAppSecretConfigured', 'whatsappAppSecretConfigured', 'webhookVerifyTokenConfigured'].includes(k)) {
+        out[k] = v;
+      } else if (SECRET_KEY_RE.test(k) || /^(?:(?:webhook_?)?verify_?token|expected_?token)$/i.test(k)) {
         out[k] = '[REDACTED]';
       } else {
         out[k] = redactWhatsappSecrets(v);

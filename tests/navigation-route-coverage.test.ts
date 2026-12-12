@@ -8,6 +8,7 @@ import {
 } from '../src/config/navigation';
 import {
   ROUTE_REGISTRY,
+  canAccessFacilityRoute,
   getAllConfiguredRoutes,
   resolveNavigationTarget,
 } from '../src/config/routeRegistry';
@@ -15,6 +16,17 @@ import {
 function runNavigationRouteCoverageTests() {
   const configuredRoutes = getAllConfiguredRoutes();
   const appSource = fs.readFileSync(path.resolve(process.cwd(), 'src/App.tsx'), 'utf-8');
+
+  const facilitiesSource = fs.readFileSync(path.resolve(process.cwd(), 'src/routes/compliance-facilities.ts'), 'utf-8');
+  for (const endpoint of ['compliance', 'inspections', 'cctv-workforce', 'energy-equipment', 'housekeeping']) {
+    const routeStart = facilitiesSource.indexOf("complianceFacilitiesRouter.get(\n  '/restaurants/:restaurantId/facilities/" + endpoint + "',");
+    assert.ok(routeStart >= 0, `Missing facilities GET ${endpoint}`);
+    const guard = facilitiesSource.slice(routeStart, facilitiesSource.indexOf('async (req:', routeStart));
+    assert.ok(guard.includes('requireAuth'), `Missing authentication for ${endpoint}`);
+    assert.ok(guard.includes("requireRole(['owner', 'administrator', 'manager'])"), `Missing management read restriction for ${endpoint}`);
+    assert.ok(guard.includes('requireRestaurantTenant'), `Missing tenant guard for ${endpoint}`);
+  }
+  assert.ok(!facilitiesSource.includes("'Live KDS Active'"), 'Historical orders must not imply live KDS connectivity');
 
   // 1. Verify active 10-section PBOS structure (with POS, FIFO Inventory, Recipes/SOP, Staff & Ops, Facilities removed)
   assert.equal(NAV_SECTIONS.length, 12, 'NAV_SECTIONS must contain 12 active Intelligence & Growth sections');
@@ -96,6 +108,21 @@ function runNavigationRouteCoverageTests() {
   assert.equal(PAANAGAM_BRAND_COLORS.warmIvory, '#FFF8E7');
   assert.equal(PAANAGAM_BRAND_COLORS.darkWalnut, '#3E2723');
 
+  // Excluded operational modules remain detached; facilities are retained within intelligence and reports.
+  for (const prefix of ['orders', 'finance', 'billing', 'inventory_purchases', 'recipes_sop', 'staff_operations', 'facilities_utilities', 'whatsapp_communications']) {
+    assert.ok(!appSource.includes(`case '${prefix}:`), `Removed operational route remains in shell: ${prefix}`);
+  }
+  assert.ok(!appSource.includes('/facilities/compliance-alerts'), 'Removed facility alerts must not be fetched by the shell');
+
+  for (const routeId of ["business_intelligence:cctv_vision","business_intelligence:workforce_intelligence","business_intelligence:energy_management","reports_alerts:equipment_maintenance","reports_alerts:compliance_licences","reports_alerts:compliance_audit","reports_alerts:housekeeping"]) {
+    assert.ok(ROUTE_REGISTRY[routeId], `Missing retained facility route ${routeId}`);
+    assert.ok(canAccessFacilityRoute('owner', routeId));
+    assert.ok(canAccessFacilityRoute('administrator', routeId));
+    assert.ok(canAccessFacilityRoute('manager', routeId));
+    assert.equal(canAccessFacilityRoute('viewer', routeId), false);
+    assert.equal(canAccessFacilityRoute('customer', routeId), false);
+  }
+
   // 2. Verify every configured route is present in ROUTE_REGISTRY and explicitly handled in App.tsx
   for (const route of configuredRoutes) {
     const reg = ROUTE_REGISTRY[route.routeId];
@@ -120,6 +147,35 @@ function runNavigationRouteCoverageTests() {
       `resolveNavigationTarget altered canonical route ${route.routeId}`
     );
   }
+
+  // Dedicated route owners: do not mount analytics and reports together on multiple routes.
+  assert.deepEqual(ROUTE_REGISTRY['sales_intelligence:sales_analytics'].mappedComponents, ['SalesIntelligenceModule']);
+  assert.deepEqual(ROUTE_REGISTRY['business_intelligence:data_intelligence'].mappedComponents, ['DataIntelligenceView']);
+  assert.deepEqual(ROUTE_REGISTRY['reports_alerts:scheduled_reports'].mappedComponents, ['MasterReportsModule']);
+  const salesCase = appSource.split("case 'sales_intelligence:sales_analytics':")[1]?.split("case '")[0] || '';
+  assert.ok(salesCase.includes('<SalesIntelligenceModule'));
+  assert.ok(!salesCase.includes('<DataIntelligenceView') && !salesCase.includes('<MasterReportsModule'));
+  const executiveCase = appSource.split("case 'executive_dashboard:data_intelligence':")[1]?.split("case '")[0] || '';
+  assert.ok(!executiveCase.includes('<DataIntelligenceView') && !executiveCase.includes('<MasterReportsModule'));
+
+  // Marketing and reputation workspaces mount only their designated feature.
+  const dedicatedRoutes = [
+    ['marketing:content_studio', 'ContentStudioView'],
+    ['marketing:content_calendar', 'MasterScheduledPostsView'],
+    ['marketing:publishing_approvals', 'ApprovalsAndPublishingView'],
+    ['seo_geo:gbp', 'GoogleBusinessView'],
+    ['seo_geo:review_intelligence', 'ReviewsIntelligenceView'],
+    ['seo_geo:review_responder', 'ReviewResponderView'],
+  ] as const;
+  for (const [routeId, component] of dedicatedRoutes) {
+    assert.deepEqual(ROUTE_REGISTRY[routeId].mappedComponents, [component]);
+    const routeCase = appSource.split("case '" + routeId + "':")[1]?.split("case '")[0] || '';
+    assert.ok(routeCase.includes('<' + component), routeId + ' must render ' + component);
+  }
+  assert.deepEqual(resolveNavigationTarget('studio'), {section:'marketing', subTab:'content_studio'});
+  assert.deepEqual(resolveNavigationTarget('campaigns'), {section:'marketing', subTab:'content_studio'});
+  assert.deepEqual(resolveNavigationTarget('approvals'), {section:'marketing', subTab:'publishing_approvals'});
+  assert.deepEqual(resolveNavigationTarget('reviews_intelligence'), {section:'seo_geo', subTab:'review_intelligence'});
 
   // 3. Verify ROUTE_REGISTRY has no orphan entries outside NAV_SECTIONS
   const configuredIds = new Set(configuredRoutes.map((r) => r.routeId));
@@ -154,14 +210,20 @@ function runNavigationRouteCoverageTests() {
     ['business_analysis', 'data_intelligence', 'executive_dashboard:data_intelligence'],
     ['business_analysis', 'financial_economics', 'business_intelligence:data_intelligence'],
     ['business_analysis', 'menu_engineering', 'executive_dashboard:data_intelligence'],
-    ['business_analysis', 'new_menu_lab', 'executive_dashboard:data_intelligence'],
-    ['communication', 'whatsapp_inbox', 'executive_dashboard:business_summary'],
+    ['business_analysis', 'new_menu_lab', 'business_intelligence:new_menu_lab'],
+    ['communication', 'whatsapp_inbox', 'settings:whatsapp_setup'],
+    ['whatsapp_communications', 'whatsapp_inbox', 'settings:whatsapp_setup'],
+    ['marketing', 'whatsapp', 'settings:whatsapp_setup'],
+    ['analysis', 'new_menu_lab', 'business_intelligence:new_menu_lab'],
     ['communication', 'receipts', 'executive_dashboard:business_summary'],
-    ['communication', 'whatsapp_setup', 'executive_dashboard:business_summary'],
+    ['communication', 'whatsapp_setup', 'settings:whatsapp_setup'],
     ['local_visibility', 'gbp', 'seo_geo:gbp'],
     ['local_visibility', 'seo', 'seo_geo:seo'],
     ['local_visibility', 'geo', 'seo_geo:geo'],
-    ['local_visibility', 'google_services', 'seo_geo:google_services'],
+    ['local_visibility', 'google_services', 'settings:google_services'],
+    ['seo_geo', 'google_services', 'settings:google_services'],
+    ['marketing', 'meta_connections', 'settings:meta_connections'],
+    ['whatsapp_communications', 'whatsapp_setup', 'settings:whatsapp_setup'],
     ['marketing', 'geo', 'seo_geo:geo'],
     ['marketing', 'seo', 'seo_geo:seo'],
     ['marketing', 'gmb', 'seo_geo:gbp'],
@@ -177,6 +239,13 @@ function runNavigationRouteCoverageTests() {
     ['finance', 'daily_expenses', 'business_intelligence:data_intelligence'],
     ['finance', 'capital_assets', 'business_intelligence:data_intelligence'],
     ['finance', 'bank_reconciliation', 'business_intelligence:data_intelligence'],
+    ['facilities_utilities', 'cctv_vision', 'business_intelligence:cctv_vision'],
+    ['facilities_utilities', 'workforce_intelligence', 'business_intelligence:workforce_intelligence'],
+    ['facilities_utilities', 'energy_management', 'business_intelligence:energy_management'],
+    ['facilities_utilities', 'equipment_maintenance', 'reports_alerts:equipment_maintenance'],
+    ['facilities_utilities', 'compliance_licences', 'reports_alerts:compliance_licences'],
+    ['facilities_utilities', 'compliance_audit', 'reports_alerts:compliance_audit'],
+    ['facilities_utilities', 'housekeeping', 'reports_alerts:housekeeping'],
     ['unknown_section', 'unknown_subtab', 'executive_dashboard:business_summary'],
   ];
 

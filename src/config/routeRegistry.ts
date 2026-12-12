@@ -15,20 +15,48 @@ export interface RouteRegistryEntry {
  * Maps every configured `section:subTab` across all 14 main sections to its React components.
  */
 export const ROUTE_REGISTRY: Record<string, RouteRegistryEntry> = {
+  'business_intelligence:cctv_vision': {
+    routeId: 'business_intelligence:cctv_vision', section: 'business_intelligence', subTab: 'cctv_vision',
+    label: 'CCTV & Vision', mappedComponents: ['ComplianceFacilitiesModule'],
+  },
+  'business_intelligence:workforce_intelligence': {
+    routeId: 'business_intelligence:workforce_intelligence', section: 'business_intelligence', subTab: 'workforce_intelligence',
+    label: 'Workforce Intelligence', mappedComponents: ['ComplianceFacilitiesModule'],
+  },
+  'business_intelligence:energy_management': {
+    routeId: 'business_intelligence:energy_management', section: 'business_intelligence', subTab: 'energy_management',
+    label: 'Energy Monitoring', mappedComponents: ['ComplianceFacilitiesModule'],
+  },
+  'reports_alerts:equipment_maintenance': {
+    routeId: 'reports_alerts:equipment_maintenance', section: 'reports_alerts', subTab: 'equipment_maintenance',
+    label: 'Equipment Maintenance', mappedComponents: ['ComplianceFacilitiesModule'],
+  },
+  'reports_alerts:compliance_licences': {
+    routeId: 'reports_alerts:compliance_licences', section: 'reports_alerts', subTab: 'compliance_licences',
+    label: 'Compliance & Licences', mappedComponents: ['ComplianceFacilitiesModule'],
+  },
+  'reports_alerts:compliance_audit': {
+    routeId: 'reports_alerts:compliance_audit', section: 'reports_alerts', subTab: 'compliance_audit',
+    label: 'Compliance Audit', mappedComponents: ['ComplianceFacilitiesModule'],
+  },
+  'reports_alerts:housekeeping': {
+    routeId: 'reports_alerts:housekeeping', section: 'reports_alerts', subTab: 'housekeeping',
+    label: 'Housekeeping & Hygiene', mappedComponents: ['ComplianceFacilitiesModule'],
+  },
   // 1. Executive Dashboard (4)
   'executive_dashboard:business_summary': {
     routeId: 'executive_dashboard:business_summary',
     section: 'executive_dashboard',
     subTab: 'business_summary',
     label: 'Business Summary',
-    mappedComponents: ['MasterDashboardModule'],
+    mappedComponents: ['MasterDashboardModule', 'DailyActivityHeatmap'],
   },
   'business_intelligence:data_intelligence': {
     routeId: 'business_intelligence:data_intelligence',
     section: 'business_intelligence',
     subTab: 'data_intelligence',
     label: 'Data Intelligence',
-    mappedComponents: ['DataIntelligenceView', 'MasterReportsModule'],
+    mappedComponents: ['DataIntelligenceView'],
   },
   'business_intelligence:new_menu_lab': {
     routeId: 'business_intelligence:new_menu_lab',
@@ -42,14 +70,14 @@ export const ROUTE_REGISTRY: Record<string, RouteRegistryEntry> = {
     section: 'sales_intelligence',
     subTab: 'sales_analytics',
     label: 'Sales Analytics',
-    mappedComponents: ['DataIntelligenceView'],
+    mappedComponents: ['SalesIntelligenceModule'],
   },
   'competitor_intelligence:competitor_radar': {
     routeId: 'competitor_intelligence:competitor_radar',
     section: 'competitor_intelligence',
     subTab: 'competitor_radar',
     label: 'Competitor Radar',
-    mappedComponents: ['CompetitorRadarView'],
+    mappedComponents: ['CompetitorWatchView'],
   },
   'ai_advisor:advisor_brief': {
     routeId: 'ai_advisor:advisor_brief',
@@ -77,7 +105,7 @@ export const ROUTE_REGISTRY: Record<string, RouteRegistryEntry> = {
     section: 'executive_dashboard',
     subTab: 'data_intelligence',
     label: 'Data Intelligence & Reports',
-    mappedComponents: ['DataIntelligenceView', 'MasterReportsModule'],
+    mappedComponents: ['Intelligence & reports shortcuts'],
   },
   'executive_dashboard:priority_alerts': {
     routeId: 'executive_dashboard:priority_alerts',
@@ -146,21 +174,22 @@ export const ROUTE_REGISTRY: Record<string, RouteRegistryEntry> = {
     section: 'marketing',
     subTab: 'meta_social',
     label: 'Facebook & Instagram',
-    mappedComponents: ['SocialIntelligenceView', 'ContentStudioView'],
+    mappedComponents: ['MetaOrganicInsightsPanel', 'SocialIntelligenceView'],
+  },
+  'marketing:content_studio': {
+    routeId: 'marketing:content_studio', section: 'marketing', subTab: 'content_studio',
+    label: 'Content Studio', mappedComponents: ['ContentStudioView'],
+  },
+  'marketing:publishing_approvals': {
+    routeId: 'marketing:publishing_approvals', section: 'marketing', subTab: 'publishing_approvals',
+    label: 'Publishing & Approvals', mappedComponents: ['ApprovalsAndPublishingView'],
   },
   'marketing:content_calendar': {
     routeId: 'marketing:content_calendar',
     section: 'marketing',
     subTab: 'content_calendar',
     label: 'Marketing Calendar',
-    mappedComponents: ['MasterScheduledPostsView', 'ApprovalsAndPublishingView'],
-  },
-  'marketing:meta_connections': {
-    routeId: 'marketing:meta_connections',
-    section: 'marketing',
-    subTab: 'meta_connections',
-    label: 'Meta Connections',
-    mappedComponents: ['MetaConnectionsView'],
+    mappedComponents: ['MasterScheduledPostsView'],
   },
 
   // 12. SEO and GEO (4)
@@ -176,15 +205,23 @@ export const ROUTE_REGISTRY: Record<string, RouteRegistryEntry> = {
     routeId: 'seo_geo:gbp',
     section: 'seo_geo',
     subTab: 'gbp',
-    label: 'Google Business Profile & Reviews',
-    mappedComponents: ['GoogleBusinessView', 'ReviewResponderView', 'ReviewsIntelligenceView'],
+    label: 'Google Business Profile',
+    mappedComponents: ['GoogleBusinessView'],
+  },
+  'seo_geo:review_intelligence': {
+    routeId: 'seo_geo:review_intelligence', section: 'seo_geo', subTab: 'review_intelligence',
+    label: 'Review Intelligence', mappedComponents: ['ReviewsIntelligenceView'],
+  },
+  'seo_geo:review_responder': {
+    routeId: 'seo_geo:review_responder', section: 'seo_geo', subTab: 'review_responder',
+    label: 'Review Responder', mappedComponents: ['ReviewResponderView'],
   },
   'seo_geo:seo': {
     routeId: 'seo_geo:seo',
     section: 'seo_geo',
     subTab: 'seo',
     label: 'Local SEO & Competitors',
-    mappedComponents: ['LocalSeoKeywordsView', 'SearchAndAiVisibilityView', 'CompetitorWatchView'],
+    mappedComponents: ['LocalSeoKeywordsView', 'SearchAndAiVisibilityView'],
   },
   'seo_geo:geo': {
     routeId: 'seo_geo:geo',
@@ -192,13 +229,6 @@ export const ROUTE_REGISTRY: Record<string, RouteRegistryEntry> = {
     subTab: 'geo',
     label: 'GEO & AI Visibility',
     mappedComponents: ['SearchAndAiVisibilityView'],
-  },
-  'seo_geo:google_services': {
-    routeId: 'seo_geo:google_services',
-    section: 'seo_geo',
-    subTab: 'google_services',
-    label: 'Google Connections',
-    mappedComponents: ['SmartGmbConnectionPanel', 'MasterConnectedServicesModule'],
   },
 
   // 13. Automations (4)
@@ -239,12 +269,33 @@ export const ROUTE_REGISTRY: Record<string, RouteRegistryEntry> = {
   },
 
   // 14. Settings (7)
+  'settings:meta_connections': {
+    routeId: 'settings:meta_connections',
+    section: 'settings',
+    subTab: 'meta_connections',
+    label: 'Meta Connections',
+    mappedComponents: ['MetaConnectionsView'],
+  },
+  'settings:google_services': {
+    routeId: 'settings:google_services',
+    section: 'settings',
+    subTab: 'google_services',
+    label: 'Google Connections',
+    mappedComponents: ['GrowthPropertySettings', 'SmartGmbConnectionPanel'],
+  },
+  'settings:whatsapp_setup': {
+    routeId: 'settings:whatsapp_setup',
+    section: 'settings',
+    subTab: 'whatsapp_setup',
+    label: 'PBOS WhatsApp Connection',
+    mappedComponents: ['ConnectionsHubView'],
+  },
   'settings:business_profile': {
     routeId: 'settings:business_profile',
     section: 'settings',
     subTab: 'business_profile',
     label: 'Business & Outlet Profile',
-    mappedComponents: ['RestaurantProfileView'],
+    mappedComponents: ['RestaurantProfileView', 'PosSignedExportPanel'],
   },
   'settings:firebase_migration': {
     routeId: 'settings:firebase_migration',
@@ -297,11 +348,41 @@ export interface ResolvedNavTarget {
 
 const VALID_ROUTE_IDS = new Set(Object.keys(ROUTE_REGISTRY));
 
+const FACILITY_ROUTE_IDS = new Set<string>([
+  'business_intelligence:cctv_vision',
+  'business_intelligence:workforce_intelligence',
+  'business_intelligence:energy_management',
+  'reports_alerts:equipment_maintenance',
+  'reports_alerts:compliance_licences',
+  'reports_alerts:compliance_audit',
+  'reports_alerts:housekeeping',
+]);
+
+export function canAccessFacilityRoute(role: string | undefined, routeId: string): boolean {
+  return !FACILITY_ROUTE_IDS.has(routeId) || role === 'owner' || role === 'administrator' || role === 'manager';
+}
+
+
 /**
  * Full backward-compatible redirect map covering all previous 9-section and 5-section
  * bookmarks, module `onNavigate` calls, and deep links into the 14-section PBOS hierarchy.
  */
 const LEGACY_ROUTE_REDIRECTS: Record<string, ResolvedNavTarget> = {
+  'facilities_utilities:cctv_vision': { section: 'business_intelligence', subTab: 'cctv_vision' },
+  'facilities_utilities:workforce_intelligence': { section: 'business_intelligence', subTab: 'workforce_intelligence' },
+  'facilities_utilities:energy_management': { section: 'business_intelligence', subTab: 'energy_management' },
+  'facilities_utilities:equipment_maintenance': { section: 'reports_alerts', subTab: 'equipment_maintenance' },
+  'facilities_utilities:compliance_licences': { section: 'reports_alerts', subTab: 'compliance_licences' },
+  'facilities_utilities:compliance_audit': { section: 'reports_alerts', subTab: 'compliance_audit' },
+  'facilities_utilities:housekeeping': { section: 'reports_alerts', subTab: 'housekeeping' },
+  'facilities_utilities:cctv_nvr': { section: 'business_intelligence', subTab: 'cctv_vision' },
+  'facilities_utilities:eb_electricity': { section: 'business_intelligence', subTab: 'energy_management' },
+  'facilities_utilities:smart_plugs_iot': { section: 'business_intelligence', subTab: 'energy_management' },
+  'facilities_utilities:equipment_register': { section: 'reports_alerts', subTab: 'equipment_maintenance' },
+  'marketing:meta_connections': { section: 'settings', subTab: 'meta_connections' },
+  'seo_geo:google_services': { section: 'settings', subTab: 'google_services' },
+  'whatsapp_communications:whatsapp_inbox': { section: 'settings', subTab: 'whatsapp_setup' },
+  'whatsapp_communications:whatsapp_setup': { section: 'settings', subTab: 'whatsapp_setup' },
   // Previous 9-section Overview -> Executive Dashboard
   'overview:business_summary': { section: 'executive_dashboard', subTab: 'business_summary' },
   'overview:connection_health': { section: 'executive_dashboard', subTab: 'connection_health' },
@@ -326,20 +407,20 @@ const LEGACY_ROUTE_REDIRECTS: Record<string, ResolvedNavTarget> = {
   'business_analysis:data_intelligence': { section: 'executive_dashboard', subTab: 'data_intelligence' },
   'business_analysis:financial_economics': { section: 'business_intelligence', subTab: 'data_intelligence' },
   'business_analysis:menu_engineering': { section: 'executive_dashboard', subTab: 'data_intelligence' },
-  'business_analysis:new_menu_lab': { section: 'executive_dashboard', subTab: 'data_intelligence' },
+  'business_analysis:new_menu_lab': { section: 'business_intelligence', subTab: 'new_menu_lab' },
   business_analysis: { section: 'executive_dashboard', subTab: 'data_intelligence' },
 
   // Previous 9-section Communication -> WhatsApp and Communications
-  'communication:whatsapp_inbox': { section: 'executive_dashboard', subTab: 'business_summary' },
+  'communication:whatsapp_inbox': { section: 'settings', subTab: 'whatsapp_setup' },
   'communication:receipts': { section: 'executive_dashboard', subTab: 'business_summary' },
-  'communication:whatsapp_setup': { section: 'executive_dashboard', subTab: 'business_summary' },
+  'communication:whatsapp_setup': { section: 'settings', subTab: 'whatsapp_setup' },
   communication: { section: 'executive_dashboard', subTab: 'business_summary' },
 
   // Previous 9-section Local Visibility -> SEO and GEO
   'local_visibility:gbp': { section: 'seo_geo', subTab: 'gbp' },
   'local_visibility:seo': { section: 'seo_geo', subTab: 'seo' },
   'local_visibility:geo': { section: 'seo_geo', subTab: 'geo' },
-  'local_visibility:google_services': { section: 'seo_geo', subTab: 'google_services' },
+  'local_visibility:google_services': { section: 'settings', subTab: 'google_services' },
   'local_visibility:google_business_profile': { section: 'seo_geo', subTab: 'gbp' },
   'local_visibility:reviews': { section: 'seo_geo', subTab: 'gbp' },
   'local_visibility:competitors': { section: 'seo_geo', subTab: 'seo' },
@@ -352,20 +433,19 @@ const LEGACY_ROUTE_REDIRECTS: Record<string, ResolvedNavTarget> = {
   'marketing:meta': { section: 'marketing', subTab: 'meta_social' },
   'marketing:whatsapp_marketing': { section: 'executive_dashboard', subTab: 'business_summary' },
   'marketing:loyalty_crm': { section: 'customers_loyalty', subTab: 'crm' },
-  'marketing:content_studio': { section: 'marketing', subTab: 'meta_social' },
-  'marketing:campaigns': { section: 'marketing', subTab: 'meta_social' },
-  'marketing:social_publishing': { section: 'marketing', subTab: 'content_calendar' },
+  'marketing:campaigns': { section: 'marketing', subTab: 'content_studio' },
+  'marketing:social_publishing': { section: 'marketing', subTab: 'publishing_approvals' },
   'marketing:calendar': { section: 'marketing', subTab: 'content_calendar' },
-  'marketing:approvals': { section: 'marketing', subTab: 'content_calendar' },
+  'marketing:approvals': { section: 'marketing', subTab: 'publishing_approvals' },
   'analysis:menu_engineering': { section: 'executive_dashboard', subTab: 'data_intelligence' },
-  'analysis:new_menu_lab': { section: 'executive_dashboard', subTab: 'data_intelligence' },
+  'analysis:new_menu_lab': { section: 'business_intelligence', subTab: 'new_menu_lab' },
   'analysis:data_intelligence': { section: 'executive_dashboard', subTab: 'data_intelligence' },
   'analysis:financial_economics': { section: 'business_intelligence', subTab: 'data_intelligence' },
   analysis: { section: 'executive_dashboard', subTab: 'data_intelligence' },
   'connectivity:ecosystem': { section: 'automations', subTab: 'active_workflows' },
-  'connectivity:google_services': { section: 'seo_geo', subTab: 'google_services' },
-  'connectivity:meta_services': { section: 'marketing', subTab: 'meta_connections' },
-  'connectivity:whatsapp_services': { section: 'executive_dashboard', subTab: 'business_summary' },
+  'connectivity:google_services': { section: 'settings', subTab: 'google_services' },
+  'connectivity:meta_services': { section: 'settings', subTab: 'meta_connections' },
+  'connectivity:whatsapp_services': { section: 'settings', subTab: 'whatsapp_setup' },
   'connectivity:device_sync': { section: 'executive_dashboard', subTab: 'connection_health' },
   'connectivity:system_diagnostics': { section: 'automations', subTab: 'system_diagnostics' },
   connectivity: { section: 'automations', subTab: 'active_workflows' },
@@ -380,7 +460,7 @@ const LEGACY_ROUTE_REDIRECTS: Record<string, ResolvedNavTarget> = {
   search_ai: { section: 'seo_geo', subTab: 'geo' },
   'customers:crm': { section: 'customers_loyalty', subTab: 'crm' },
   'customers:reviews': { section: 'seo_geo', subTab: 'gbp' },
-  'customers:whatsapp': { section: 'executive_dashboard', subTab: 'business_summary' },
+  'customers:whatsapp': { section: 'settings', subTab: 'whatsapp_setup' },
   'customers:loyalty': { section: 'customers_loyalty', subTab: 'loyalty' },
   'customers:win_back': { section: 'customers_loyalty', subTab: 'win_back' },
   customers: { section: 'customers_loyalty', subTab: 'crm' },
@@ -389,7 +469,7 @@ const LEGACY_ROUTE_REDIRECTS: Record<string, ResolvedNavTarget> = {
   'settings:backups': { section: 'settings', subTab: 'backup_and_restore' },
   'settings:firebase_config': { section: 'settings', subTab: 'firebase_and_security' },
   'settings:project_connections': { section: 'settings', subTab: 'firebase_migration' },
-  'settings:external_integrations': { section: 'marketing', subTab: 'meta_connections' },
+  'settings:external_integrations': { section: 'settings', subTab: 'meta_connections' },
   'settings:connected_services': { section: 'executive_dashboard', subTab: 'connection_health' },
   'settings:health': { section: 'automations', subTab: 'system_diagnostics' },
   'settings:governance': { section: 'settings', subTab: 'users_and_permissions' },
@@ -405,35 +485,36 @@ const LEGACY_ROUTE_REDIRECTS: Record<string, ResolvedNavTarget> = {
   inventory_purchases: { section: 'executive_dashboard', subTab: 'business_summary' },
   recipes_sop: { section: 'executive_dashboard', subTab: 'business_summary' },
   staff_operations: { section: 'executive_dashboard', subTab: 'business_summary' },
-  facilities_utilities: { section: 'executive_dashboard', subTab: 'business_summary' },
+  facilities_utilities: { section: 'reports_alerts', subTab: 'compliance_licences' },
 
   // Single-token legacy module identifiers
   command_center: { section: 'executive_dashboard', subTab: 'business_summary' },
   growth_intelligence: { section: 'executive_dashboard', subTab: 'data_intelligence' },
   data_intelligence: { section: 'executive_dashboard', subTab: 'data_intelligence' },
   financial_economics: { section: 'business_intelligence', subTab: 'data_intelligence' },
-  content_studio: { section: 'marketing', subTab: 'meta_social' },
+  content_studio: { section: 'marketing', subTab: 'content_studio' },
   social_intelligence: { section: 'marketing', subTab: 'meta_social' },
-  meta_accounts: { section: 'marketing', subTab: 'meta_connections' },
+  meta_accounts: { section: 'settings', subTab: 'meta_connections' },
   google_business: { section: 'seo_geo', subTab: 'gbp' },
-  reviews_intelligence: { section: 'seo_geo', subTab: 'gbp' },
-  whatsapp_inbox: { section: 'executive_dashboard', subTab: 'business_summary' },
+  reviews_intelligence: { section: 'seo_geo', subTab: 'review_intelligence' },
+  review_responder: { section: 'seo_geo', subTab: 'review_responder' },
+  whatsapp_inbox: { section: 'settings', subTab: 'whatsapp_setup' },
   crm: { section: 'customers_loyalty', subTab: 'crm' },
   local_seo: { section: 'seo_geo', subTab: 'seo' },
   competitors: { section: 'seo_geo', subTab: 'seo' },
   connections_hub: { section: 'executive_dashboard', subTab: 'connection_health' },
   governance: { section: 'settings', subTab: 'users_and_permissions' },
   digital_growth: { section: 'seo_geo', subTab: 'digital_growth' },
-  'marketing:whatsapp': { section: 'executive_dashboard', subTab: 'business_summary' },
+  'marketing:whatsapp': { section: 'settings', subTab: 'whatsapp_setup' },
   restaurant_profile: { section: 'settings', subTab: 'business_profile' },
   connections: { section: 'executive_dashboard', subTab: 'connection_health' },
   channel_connections: { section: 'executive_dashboard', subTab: 'connection_health' },
-  marketing_studio: { section: 'marketing', subTab: 'meta_social' },
-  studio: { section: 'marketing', subTab: 'meta_social' },
-  approvals: { section: 'marketing', subTab: 'content_calendar' },
-  campaigns: { section: 'marketing', subTab: 'meta_social' },
-  google: { section: 'seo_geo', subTab: 'google_services' },
-  meta_connections: { section: 'marketing', subTab: 'meta_connections' },
+  marketing_studio: { section: 'marketing', subTab: 'content_studio' },
+  studio: { section: 'marketing', subTab: 'content_studio' },
+  approvals: { section: 'marketing', subTab: 'publishing_approvals' },
+  campaigns: { section: 'marketing', subTab: 'content_studio' },
+  google: { section: 'settings', subTab: 'google_services' },
+  meta_connections: { section: 'settings', subTab: 'meta_connections' },
   pos: { section: 'business_intelligence', subTab: 'data_intelligence' },
   launch: { section: 'executive_dashboard', subTab: 'business_summary' },
   intelligence: { section: 'executive_dashboard', subTab: 'data_intelligence' },

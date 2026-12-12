@@ -109,3 +109,27 @@ test('Project 1 enrichment rejects missing credentials without making a network 
     else process.env.GEMINI_API_KEY = priorKey;
   }
 });
+
+test('Project 2 pull fails closed when handshake credential is absent', async () => {
+  const previous = process.env.HANDSHAKE_SECRET;
+  const originalFetch = globalThis.fetch;
+  let requests = 0;
+  clearProject1Cache();
+  try {
+    delete process.env.HANDSHAKE_SECRET;
+    globalThis.fetch = (async () => {
+      requests++;
+      throw new Error('Unexpected network call');
+    }) as typeof fetch;
+    await assert.rejects(
+      fetchProject2Data({}, { forceRefresh: true }),
+      /Project 2 handshake credential is not configured/,
+    );
+    assert.equal(requests, 0);
+  } finally {
+    globalThis.fetch = originalFetch;
+    if (previous === undefined) delete process.env.HANDSHAKE_SECRET;
+    else process.env.HANDSHAKE_SECRET = previous;
+    clearProject1Cache();
+  }
+});
