@@ -151,7 +151,7 @@ export function DailySalesVolumeTrendChart({
             )}
           </div>
           <p className="text-xs text-slate-500">
-            Reconciled daily POS net revenue and order throughput for {workspace.restaurant.name} · Currency: INR (₹)
+            Reported daily POS net revenue and order throughput for {workspace.restaurant.name} · Currency: INR (₹)
           </p>
         </div>
 
@@ -270,23 +270,23 @@ export function DailySalesVolumeTrendChart({
               No Daily POS Sales Telemetry Available Yet
             </p>
             <p className="text-xs text-slate-500">
-              Connect Paanagam POS in read-only GET mode or import daily sales summaries to plot verified net sales and daily order volume trends.
+              Check the authenticated POS connection. Historical summaries are reported data, not certified authoritative exports.
             </p>
           </div>
           <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
             <button
               type="button"
-              onClick={() => onNavigate('pos')}
+              onClick={() => onNavigate('ecosystem:registry')}
               className="px-3.5 py-1.5 text-xs font-medium text-white bg-slate-900 hover:bg-slate-800 rounded-md cursor-pointer"
             >
-              Open POS Sync Console
+              Check POS Connection
             </button>
             <button
               type="button"
               onClick={() => onNavigate('business_intelligence')}
               className="px-3.5 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-md cursor-pointer"
             >
-              Open Financial Analytics
+              Open Business Intelligence
             </button>
           </div>
         </div>
