@@ -23,8 +23,11 @@ export async function projectPbosWhatsappEvent(db: Firestore, expected: Binding,
     const event = snapshot.data() as PbosWhatsappEvent;
     if (!['pending', 'awaiting_correlation'].includes(event.state)) return 'skipped';
     const binding = event.binding;
-    if (!binding || binding.restaurantId !== expected.restaurantId ||
-        binding.phoneNumberId !== expected.phoneNumberId || binding.wabaId !== expected.wabaId) return 'skipped';
+    if (!binding || binding.restaurantId !== expected.restaurantId) return 'skipped';
+    if (binding.phoneNumberId !== expected.phoneNumberId || binding.wabaId !== expected.wabaId) {
+      tx.update(eventRef, { state: 'quarantined', reason: 'binding_changed', processedAt: new Date().toISOString() });
+      return 'quarantined';
+    }
     const restaurant = (await tx.get(restaurantRef)).data();
     const ownerUid = typeof restaurant?.ownerUid === 'string' ? restaurant.ownerUid : '';
     if (!ownerUid || Number(restaurant?.organisationId) !== binding.organisationId) {
@@ -115,11 +118,16 @@ export function startPbosWhatsappInboxWorker(db: Firestore, getBinding: () => Bi
     if (!binding) return;
     const base = db.collection(PBOS_WHATSAPP_INBOX).where('binding.restaurantId', '==', binding.restaurantId);
     const pending = await base.where('state', '==', 'pending').limit(25).get();
+    for (const row of pending.docs) {
+      if (stopped) return;
+      try { await projectPbosWhatsappEvent(db, binding, row.id); }
+      catch { console.warn('PBOS WhatsApp event projection failed; retained for retry.'); }
+    }
     let waitingQuery = base.where('state', '==', 'awaiting_correlation').orderBy('__name__').limit(25);
     if (waitingCursor) waitingQuery = waitingQuery.startAfter(waitingCursor);
     const waiting = await waitingQuery.get();
     waitingCursor = waiting.size === 25 ? waiting.docs[waiting.docs.length - 1].id : undefined;
-    for (const row of [...pending.docs, ...waiting.docs]) {
+    for (const row of waiting.docs) {
       if (stopped) break;
       try { await projectPbosWhatsappEvent(db, binding, row.id); }
       catch { console.warn('PBOS WhatsApp event projection failed; retained for retry.'); }
