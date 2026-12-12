@@ -129,6 +129,11 @@ const ConnectionsHubView = lazy(() =>
     default: m.ConnectionsHubView,
   }))
 );
+const PosSignedExportPanel = lazy(() =>
+  import('./components/modules/PosSignedExportPanel').then((m) => ({
+    default: m.PosSignedExportPanel,
+  }))
+);
 const RestaurantProfileView = lazy(() =>
   import('./components/modules/DashboardAndProfile').then((m) => ({
     default: m.RestaurantProfileView,
@@ -1096,11 +1101,16 @@ function AuthenticatedApp() {
       // 14. SETTINGS (7 sub-tabs)
       case 'settings:business_profile':
         return (
-          <RestaurantProfileView
-            workspace={workspace}
-            userRole={legacyRole}
-            onRefresh={refreshWorkspace}
-          />
+          <div className="space-y-6">
+            <RestaurantProfileView
+              workspace={workspace}
+              userRole={legacyRole}
+              onRefresh={refreshWorkspace}
+            />
+            {role === 'owner' && restaurantId > 0 && (
+              <PosSignedExportPanel key={restaurantId} restaurantId={restaurantId} />
+            )}
+          </div>
         );
       case 'settings:firebase_migration':
         return <PbosOperationsHubModule mode="firebase_migration" userRole={role} />;
