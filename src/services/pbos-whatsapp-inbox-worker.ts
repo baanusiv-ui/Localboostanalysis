@@ -1,3 +1,4 @@
+import { buildPbosApprovalDraft, stagePbosInboundCrm } from './pbos-whatsapp-enrichment.ts';
 import type { Firestore } from 'firebase-admin/firestore';
 import { buildWhatsappMessageRecord, normalizePhoneDigits, parseMetaWebhookPayload, redactWhatsappSecretString } from '../lib/whatsapp.ts';
 import { sanitizeForFirestore } from './pbos-firestore-store.ts';
@@ -13,7 +14,8 @@ export function shouldApplyPbosDeliveryStatus(current: string, incoming: string)
 }
 
 /** One transaction commits the inbox projection and completion marker together.
- * No provider sends, CRM automations, AI calls, receipt writes or user tokens. */
+ * New inbound records include transactional CRM linking and local approval-only drafts.
+ * No provider sends, remote AI calls, receipt writes or user tokens. */
 export async function projectPbosWhatsappEvent(db: Firestore, expected: Binding, eventId: string): Promise<Outcome> {
   const eventRef = db.collection(PBOS_WHATSAPP_INBOX).doc(eventId);
   const restaurantRef = db.collection('restaurants').doc(String(expected.restaurantId));
@@ -71,7 +73,12 @@ export async function projectPbosWhatsappEvent(db: Firestore, expected: Binding,
           tx.update(eventRef, { state: 'quarantined', reason: 'message_id_collision', processedAt: new Date().toISOString() });
           return 'quarantined';
         }
+        const draft = buildPbosApprovalDraft(inbound.body, inbound.messageType);
+        const customerId = await stagePbosInboundCrm(tx, restaurantRef, {
+          ownerUid, restaurantId: expected.restaurantId, eventId, inbound, draft,
+        });
         const record = buildWhatsappMessageRecord({ id, restaurantId: expected.restaurantId, ownerUid,
+          customerId, aiSuggestion: draft, intent: draft.intent, escalated: draft.escalateToHuman,
           customerPhone: inbound.customerPhone, customerName: inbound.customerName, waId: inbound.waId,
           direction: 'inbound', messageType: inbound.messageType, body: inbound.body,
           wamid: inbound.wamid, deliveryMode: 'meta_webhook', status: 'received',
