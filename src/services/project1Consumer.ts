@@ -150,9 +150,12 @@ export async function fetchProject2Data(
  * Enriches Project 2 payload using Gemini (gemini-3.5-flash-lite by default) with strict responseSchema.
  * Isolates incoming data inside <project2_supplied_data> tags.
  */
+type EnrichmentGenerate = (request: Parameters<GoogleGenAI['models']['generateContent']>[0]) => Promise<{ text?: string }>;
+
 export async function enrichProject2Payload(
   payload: Project2Payload,
-  config: Project1Config = {}
+  config: Project1Config = {},
+  generateContent?: EnrichmentGenerate
 ): Promise<Project1EnrichedResponse> {
   const apiKey = config.apiKey || process.env.GEMINI_API_KEY;
   if (!apiKey) {
@@ -165,10 +168,10 @@ export async function enrichProject2Payload(
     process.env.GEMINI_MODEL ||
     'gemini-3.5-flash-lite';
 
-  const ai = new GoogleGenAI({
+  const generate = generateContent ?? ((request) => new GoogleGenAI({
     apiKey,
     httpOptions: { headers: { 'User-Agent': 'LocalBoost-Project1-Consumer' } },
-  });
+  }).models.generateContent(request));
 
   const prompt = `${PROJECT_1_SYSTEM_INSTRUCTION}
 
@@ -203,7 +206,7 @@ Analyze the supplied data above. Return strictly valid JSON adhering to the spec
     required: ['executiveBrief', 'recommendedActions', 'enrichedItems'],
   };
 
-  const response = await ai.models.generateContent({
+  const response = await generate({
     model,
     contents: prompt,
     config: {
