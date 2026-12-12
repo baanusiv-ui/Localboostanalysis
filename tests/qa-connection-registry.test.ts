@@ -1,4 +1,6 @@
 import test from 'node:test';
+import crypto from 'node:crypto';
+import { probePosExportHandshake } from '../src/services/pos-export-handshake.ts';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -316,14 +318,16 @@ test('6. New Menu Lab owner approval gate blocks non-owners and unapproved menu 
 
 test('7. Static source QA: provider scoping, OAuth strict same-origin, and zero cross-provider clutter', () => {
   const appTsx = fs.readFileSync(path.join(ROOT, 'src/App.tsx'), 'utf8');
-  assert.ok(
-    appTsx.includes('providerGroup="google"'),
-    'connectivity:google_services must scope MasterConnectedServicesModule to providerGroup="google"'
-  );
-  assert.ok(
-    appTsx.includes('providerScope="whatsapp"'),
-    'connectivity:whatsapp_services must scope ConnectionsHubView to providerScope="whatsapp"'
-  );
+  const googleStart = appTsx.indexOf("case 'settings:google_services':");
+  const whatsappStart = appTsx.indexOf("case 'settings:whatsapp_setup':");
+  assert.ok(googleStart >= 0, 'Google configuration must have a dedicated settings route');
+  assert.ok(whatsappStart >= 0, 'PBOS WhatsApp must have a dedicated settings route');
+  const googleRoute = appTsx.slice(googleStart, appTsx.indexOf("case '", googleStart + 6));
+  const whatsappRoute = appTsx.slice(whatsappStart, appTsx.indexOf("case '", whatsappStart + 6));
+  assert.ok(googleRoute.includes('<GrowthPropertySettings'), 'Google route must render property settings');
+  assert.ok(googleRoute.includes('<SmartGmbConnectionPanel'), 'Google route must render GBP connection');
+  assert.ok(!/<(?:ConnectionsHubView|MetaConnectionsView|MasterConnectedServicesModule)\b/.test(googleRoute), 'Google route must not render unrelated provider configuration');
+  assert.ok(whatsappRoute.includes('<ConnectionsHubView') && whatsappRoute.includes('providerScope="whatsapp"'), 'PBOS WhatsApp route must scope the connection hub to WhatsApp only');
   assert.ok(
     appTsx.includes('<NewMenuLabModule'),
     'analysis:new_menu_lab must render dedicated NewMenuLabModule'
@@ -342,8 +346,12 @@ test('7. Static source QA: provider scoping, OAuth strict same-origin, and zero 
     'MetaConnectionsModule must not accept arbitrary *.run.app postMessage origins'
   );
   assert.ok(
-    metaMod.includes('event.origin !== window.location.origin'),
-    'MetaConnectionsModule must enforce strict window.location.origin check'
+    metaMod.includes('callback.origin !== window.location.origin') &&
+    metaMod.includes('origin: callback.origin') &&
+    metaMod.includes('event.origin !== pending.origin') &&
+    metaMod.includes('event.source !== pending.popup') &&
+    metaMod.includes('data.state !== pending.state'),
+    'Meta OAuth must bind callback to same origin, exact popup and pending state'
   );
 
   const visMod = fs.readFileSync(
@@ -419,3 +427,42 @@ test('8. Connection registry aligns with server.ts Meta OAuth field names (faceb
   assert.equal(ig.accountName, '@paanagam.cafe');
 });
 
+
+
+test('Connection diagnostics redact webhook verification query values', () => {
+  const value = 'synthetic-verification-value';
+  for (const key of ['hub.verify_token', 'webhookVerifyToken', 'verify_token']) {
+    const cleaned = sanitizeSecretText(`${key}=${value}&status=ok`);
+    assert.ok(!cleaned.includes(value));
+    assert.ok(cleaned.includes('status=ok'));
+  }
+});
+
+
+test('POS handshake requires approved HTTPS origin, signed tenant identity, and truthful response', async () => {
+  const origin = 'https://pos.example.test';
+  const secret = 'synthetic-handshake-secret-for-test';
+  const identity = {status:'ok',service:'paanagam-ai-pos',orgId:'paanagam-cafe',outletId:'valayapatty-namakkal',currency:'INR',timezone:'Asia/Kolkata',monetaryUnit:'integer_paise'};
+  let calls = 0;
+  const fetchImpl: typeof fetch = async (url, init) => {
+    calls++;
+    assert.equal(String(url), origin + '/api/v1/intelligence-export/handshake');
+    assert.equal(init?.method, 'GET');
+    assert.equal(init?.redirect, 'error');
+    const headers = new Headers(init?.headers);
+    const bodyHash = crypto.createHash('sha256').update('').digest('hex');
+    const canonical = [headers.get('x-timestamp'), headers.get('x-nonce'), headers.get('x-key-id'), headers.get('x-tenant-scope'), 'GET', '/api/v1/intelligence-export/handshake', bodyHash].join('.');
+    assert.equal(headers.get('x-signature'), crypto.createHmac('sha256', secret).update(canonical).digest('hex'));
+    assert.equal(headers.get('x-tenant-scope'), 'paanagam-cafe:valayapatty-namakkal');
+    return Response.json(identity);
+  };
+  const params = {registeredUrl:origin,trustedUrl:origin,secret,fetchImpl};
+  assert.equal((await probePosExportHandshake({...params,registeredUrl:'https://other.example.test'})).status,'Configuration required');
+  assert.equal((await probePosExportHandshake({...params,secret:''})).status,'Configuration required');
+  assert.equal(calls,0);
+  assert.equal((await probePosExportHandshake(params)).status,'Verified connected');
+  assert.equal(calls,1);
+  assert.equal((await probePosExportHandshake({...params,fetchImpl:async()=>Response.json({status:'ok'})})).errorCode,'POS_IDENTITY_MISMATCH');
+  assert.equal((await probePosExportHandshake({...params,fetchImpl:async()=>new Response('',{status:401})})).status,'Permission required');
+  assert.equal((await probePosExportHandshake({...params,fetchImpl:async()=>new Response('',{status:503})})).status,'Error');
+});

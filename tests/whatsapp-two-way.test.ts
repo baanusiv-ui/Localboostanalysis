@@ -15,6 +15,8 @@
  */
 
 import assert from 'node:assert/strict';
+import { encryptCredential } from '../src/lib/crypto.ts';
+import { readWhatsappWebhookToken } from '../src/lib/whatsappWebhookCredential.ts';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -126,6 +128,19 @@ async function main() {
     });
     assert.equal(badChallenge.ok, false);
     assert.equal(badChallenge.status, 403);
+    assert.equal(verifyWebhookChallenge({
+      mode: 'subscribe', verifyToken: 'localboost_wa_verify',
+      challenge: 'test-challenge', expectedToken: '',
+    }).status, 403, 'Explicit empty credential must not fall back to runtime tokens');
+
+    const privateFixture = ['synthetic','private','webhook','fixture'].join('-');
+    const encrypted = encryptCredential({ verifyToken: privateFixture });
+    assert.ok(!JSON.stringify(encrypted).includes(privateFixture));
+    assert.equal(readWhatsappWebhookToken(encrypted, true), privateFixture);
+    assert.equal(readWhatsappWebhookToken(privateFixture, true), privateFixture);
+    assert.equal(readWhatsappWebhookToken({ ...encrypted, authTag: Buffer.alloc(16).toString('base64') }, true), '');
+    assert.equal(readWhatsappWebhookToken({ encryptedPayload: 'invalid' }, true), '');
+
 
     const rawBody = Buffer.from(JSON.stringify({ object: 'whatsapp_business_account', entry: [] }), 'utf8');
     const appSecret = 'test_meta_app_secret_super_safe_123';
@@ -715,6 +730,22 @@ async function main() {
     const serializedObj = JSON.stringify(redactedObj);
     assert.ok(!serializedObj.includes(fakeToken));
     assert.ok(!serializedObj.includes('super_secret_meta_key'));
+
+    const syntheticVerifyValue = ['test', 'webhook', 'verification', 'value'].join('-');
+    const verifyRedacted = redactWhatsappSecrets({
+      metadata: { webhookVerifyToken: syntheticVerifyValue, webhookVerifyTokenConfigured: true },
+      diagnostics: { verifyToken: syntheticVerifyValue, verify_token: syntheticVerifyValue, expectedToken: syntheticVerifyValue },
+    });
+    assert.equal(verifyRedacted.metadata.webhookVerifyToken, '[REDACTED]');
+    assert.equal(verifyRedacted.metadata.webhookVerifyTokenConfigured, true);
+    const availability = redactWhatsappSecrets({ hasAccessTokenVaulted: false, metaAppSecretConfigured: false, whatsappAppSecretConfigured: true });
+    assert.equal(availability.hasAccessTokenVaulted, false);
+    assert.equal(availability.metaAppSecretConfigured, false);
+    assert.equal(availability.whatsappAppSecretConfigured, true);
+    assert.equal(verifyRedacted.diagnostics.verifyToken, '[REDACTED]');
+    assert.equal(verifyRedacted.diagnostics.verify_token, '[REDACTED]');
+    assert.equal(verifyRedacted.diagnostics.expectedToken, '[REDACTED]');
+    assert.ok(!JSON.stringify(verifyRedacted).includes(syntheticVerifyValue));
 
     const healthJson = JSON.stringify(getWhatsappHealthTelemetry(RESTAURANT_ID));
     assert.ok(!healthJson.includes(fakeToken), 'Health telemetry must never expose raw tokens');

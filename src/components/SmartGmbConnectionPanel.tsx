@@ -3,7 +3,6 @@ import {
   AlertTriangle,
   CheckCircle2,
   LogOut,
-  MapPin,
   RefreshCw,
 } from 'lucide-react';
 import {
@@ -11,21 +10,6 @@ import {
   type GbpSyncStatusSnapshot,
   type GmbConnectionStatusResponse,
 } from '../lib/api';
-import {
-  GOOGLE_CLIENT_ID,
-  GROWTH_SUITE_CREDS_UPDATED_EVENT,
-  GROWTH_SUITE_STORAGE_KEY,
-  bindGoogleLocationToCredentials,
-  disconnectGoogleFromCredentials,
-  fetchGoogleBusinessLocationsDirect,
-  loadGoogleIdentityServices,
-  loadGrowthSuiteCredentials,
-  requestGoogleBusinessAccessToken,
-  saveGrowthSuiteCredentials,
-  type GoogleBusinessLocationOption,
-  type GrowthSuiteCredentials,
-} from '../lib/growthSuiteClient';
-
 interface SmartGmbConnectionPanelProps {
   restaurantId: number;
   canManage: boolean;
@@ -54,45 +38,12 @@ export function SmartGmbConnectionPanel({
     null
   );
 
-  const [growthCreds, setGrowthCreds] = useState<GrowthSuiteCredentials>(() =>
-    loadGrowthSuiteCredentials()
-  );
-  const [pendingToken, setPendingToken] = useState<string>('');
-  const [pendingLocations, setPendingLocations] = useState<GoogleBusinessLocationOption[]>([]);
-  const [selectedLocationName, setSelectedLocationName] = useState<string>('');
-
-  const statusStateRef = useRef<string | null>(initialStatus?.state || null);
-
-  useEffect(() => {
-    statusStateRef.current = status?.state || null;
-  }, [status?.state]);
-
-  useEffect(() => {
-    loadGoogleIdentityServices().catch(() => {});
-  }, []);
-
-  useEffect(() => {
-    const syncCreds = () => setGrowthCreds(loadGrowthSuiteCredentials());
-    const handleCustom = (ev: Event) => {
-      const detail = (ev as CustomEvent<GrowthSuiteCredentials>).detail;
-      if (detail) {
-        setGrowthCreds(detail);
-      } else {
-        syncCreds();
-      }
-    };
-    const handleStorage = (ev: StorageEvent) => {
-      if (ev.key === GROWTH_SUITE_STORAGE_KEY) {
-        syncCreds();
-      }
-    };
-    window.addEventListener(GROWTH_SUITE_CREDS_UPDATED_EVENT, handleCustom);
-    window.addEventListener('storage', handleStorage);
-    return () => {
-      window.removeEventListener(GROWTH_SUITE_CREDS_UPDATED_EVENT, handleCustom);
-      window.removeEventListener('storage', handleStorage);
-    };
-  }, []);
+  const popupRef = useRef<Window | null>(null);
+  const pollRef = useRef<number | null>(null);
+  useEffect(() => () => {
+    if (pollRef.current !== null) window.clearInterval(pollRef.current);
+    popupRef.current?.close();
+  }, [restaurantId]);
 
   const checkConnectionStatus = useCallback(
     async (force: boolean = false, silent: boolean = false) => {
@@ -114,13 +65,8 @@ export function SmartGmbConnectionPanel({
         );
         setStatus(res);
         onStatusChange?.(res);
-        if (res.state === 'CONNECTED') {
-          setActionMessage(null);
-        }
+        return res;
       } catch (err: any) {
-        if (silent && statusStateRef.current === 'CONNECTED') {
-          return;
-        }
         const fallback: GmbConnectionStatusResponse = {
           state: 'API_ERROR',
           connected: false,
@@ -136,6 +82,7 @@ export function SmartGmbConnectionPanel({
         };
         setStatus(fallback);
         onStatusChange?.(fallback);
+        return fallback;
       } finally {
         if (!silent) {
           setChecking(false);
@@ -149,11 +96,6 @@ export function SmartGmbConnectionPanel({
     void checkConnectionStatus(false, Boolean(initialStatus?.state === 'CONNECTED'));
   }, [checkConnectionStatus, initialStatus?.state]);
 
-  useEffect(() => {
-    if (initialStatus && (!status || (initialStatus.state === 'CONNECTED' && status.state !== 'CONNECTED'))) {
-      setStatus(initialStatus);
-    }
-  }, [initialStatus, status]);
 
   useEffect(() => {
     if (status?.state !== 'CONNECTED') return;
@@ -163,330 +105,65 @@ export function SmartGmbConnectionPanel({
     return () => window.clearInterval(timer);
   }, [status?.state, checkConnectionStatus]);
 
-  const bindAndPersistLocation = async (
-    accessToken: string,
-    location: GoogleBusinessLocationOption
-  ) => {
-    const latest = loadGrowthSuiteCredentials();
-    const updated = bindGoogleLocationToCredentials(latest, accessToken, location);
-    saveGrowthSuiteCredentials(updated);
-    setGrowthCreds(updated);
-    setPendingLocations([]);
-    setPendingToken('');
-    setSelectedLocationName('');
-    setActionMessage({
-      type: 'ok',
-      text: `Connected: ${location.title}.`,
-    });
-
-    try {
-      await apiRequest(`/api/v1/restaurants/${restaurantId}/google/oauth/exchange`, {
-        method: 'POST',
-        headers: {
-          'X-Google-Access-Token': accessToken,
-        },
-        body: JSON.stringify({
-          accessToken,
-          locationIndex: selectedLocationIndex,
-          accountName: location.accountName,
-          locationName: location.locationName,
-          locationTitle: location.title,
-        }),
-      });
-      await Promise.all([
-        checkConnectionStatus(true, true),
-        onWorkspaceRefresh ? onWorkspaceRefresh() : Promise.resolve(),
-      ]);
-    } catch {
-      // Non-fatal: client-side 1-click Google Business connection remains active
-    }
-  };
-
-  useEffect(() => {
-    const handleOAuthDone = (payload: any) => {
-      if (!payload || payload.type !== 'GOOGLE_OAUTH_CALLBACK') return;
-      setConnecting(false);
-      if (payload.ok) {
-        setActionMessage({
-          type: 'ok',
-          text: payload.message || 'Google Business Profile authorized with offline token.',
-        });
-        void (async () => {
-          await checkConnectionStatus(true, false);
-          if (onWorkspaceRefresh) {
-            await onWorkspaceRefresh();
-          }
-        })();
-      } else {
-        setActionMessage({
-          type: 'err',
-          text: payload.message || 'Google Business Profile OAuth authorization did not complete.',
-        });
-      }
-    };
-
-    const onWindowMessage = (ev: MessageEvent) => {
-      if (typeof window !== 'undefined' && ev.origin && ev.origin !== window.location.origin) {
-        return;
-      }
-      handleOAuthDone(ev.data);
-    };
-    window.addEventListener('message', onWindowMessage);
-
-    let bc: BroadcastChannel | null = null;
-    if (typeof BroadcastChannel !== 'undefined') {
-      try {
-        bc = new BroadcastChannel('localboost_google_oauth');
-        bc.onmessage = (ev) => handleOAuthDone(ev.data);
-      } catch {
-        bc = null;
-      }
-    }
-
-    const onStorageEvent = (ev: StorageEvent) => {
-      if (ev.key === 'localboost_google_oauth_event' && ev.newValue) {
-        try {
-          handleOAuthDone(JSON.parse(ev.newValue));
-        } catch {
-          // Ignore malformed event
-        }
-      }
-    };
-    window.addEventListener('storage', onStorageEvent);
-
-    return () => {
-      window.removeEventListener('message', onWindowMessage);
-      window.removeEventListener('storage', onStorageEvent);
-      if (bc) {
-        try {
-          bc.close();
-        } catch {
-          // Ignore
-        }
-      }
-    };
-  }, [checkConnectionStatus, onWorkspaceRefresh]);
-
   const handleBackendOAuthConnect = async () => {
-    if (!canManage) return;
+    if (!canManage || connecting) return;
+    const popup = window.open('about:blank', 'localboost_google_oauth', 'width=600,height=720,scrollbars=yes,resizable=yes');
+    if (!popup) { setActionMessage({ type: 'err', text: 'Allow Google authorization popups and retry.' }); return; }
+    popupRef.current = popup;
     setConnecting(true);
     setActionMessage(null);
     try {
-      const res = await apiRequest<{
-        url: string;
-        redirectUri: string;
-        scopes: string[];
-        loginHint: string | null;
-      }>(`/api/v1/restaurants/${restaurantId}/google/oauth/authorize-url`, {
-        method: 'POST',
-        body: JSON.stringify({
-          loginHint: status?.accountEmail || undefined,
-          locationIndex: selectedLocationIndex,
-          origin: typeof window !== 'undefined' ? window.location.origin : undefined,
-        }),
-      });
-
-      const popup = window.open(
-        res.url,
-        'localboost_google_oauth',
-        'width=600,height=720,scrollbars=yes,resizable=yes'
-      );
-      if (!popup) {
-        setConnecting(false);
-        setActionMessage({
-          type: 'err',
-          text: 'Your browser blocked the Google OAuth popup. Allow popups for this site and try again.',
+      const res = await apiRequest<{ url: string; redirectUri: string }>(
+        `/api/v1/restaurants/${restaurantId}/google/oauth/authorize-url`, {
+          method: 'POST',
+          body: JSON.stringify({ loginHint: status?.accountEmail || undefined, locationIndex: selectedLocationIndex, origin: window.location.origin }),
         });
-        return;
-      }
-
-      const pollTimer = window.setInterval(() => {
-        if (popup.closed) {
-          window.clearInterval(pollTimer);
-          setConnecting(false);
-          void checkConnectionStatus(true, true);
-        }
+      const authUrl = new URL(res.url);
+      if (authUrl.origin !== 'https://accounts.google.com') throw new Error('Invalid Google authorization origin.');
+      popup.location.replace(res.url);
+      const deadline = Date.now() + 10 * 60_000;
+      pollRef.current = window.setInterval(async () => {
+        if (!popup.closed && Date.now() < deadline) return;
+        if (pollRef.current !== null) window.clearInterval(pollRef.current);
+        pollRef.current = null;
+        if (!popup.closed) popup.close();
+        popupRef.current = null;
+        setConnecting(false);
+        const verified = await checkConnectionStatus(true);
+        setActionMessage(verified.state === 'CONNECTED' && verified.connected
+          ? { type: 'ok', text: 'Google Business Profile connection verified by the backend.' }
+          : { type: 'err', text: 'Google Business Profile connection was not verified. Check the status below.' });
+        await onWorkspaceRefresh?.();
       }, 600);
     } catch (err: any) {
+      popup.close(); popupRef.current = null;
       setConnecting(false);
-      setActionMessage({
-        type: 'err',
-        text: err?.message || 'Unable to start Google Business OAuth authorization.',
-      });
-    }
-  };
-
-  const handleOneClickConnectGoogle = async () => {
-    if (!canManage) return;
-    setConnecting(true);
-    setActionMessage(null);
-    try {
-      const authOutcome = await requestGoogleBusinessAccessToken(GOOGLE_CLIENT_ID);
-      if (!authOutcome.ok) {
-        setActionMessage({
-          type: 'err',
-          text: authOutcome.errorAlert || 'Google Business Profile sign-in failed.',
-        });
-        return;
-      }
-
-      const locOutcome = await fetchGoogleBusinessLocationsDirect(authOutcome.accessToken);
-      if (!locOutcome.ok) {
-        setActionMessage({
-          type: 'err',
-          text:
-            locOutcome.errorAlert ||
-            'Could not detect Google Business Profile locations on this Google account.',
-        });
-        return;
-      }
-
-      if (locOutcome.locations.length === 1) {
-        await bindAndPersistLocation(authOutcome.accessToken, locOutcome.locations[0]);
-        return;
-      }
-
-      setPendingToken(authOutcome.accessToken);
-      setPendingLocations(locOutcome.locations);
-      setSelectedLocationName(locOutcome.locations[0]?.locationName || '');
-      setActionMessage({
-        type: 'ok',
-        text: `Detected ${locOutcome.locations.length} Google Business locations. Choose your location below.`,
-      });
-    } catch (err: any) {
-      setActionMessage({
-        type: 'err',
-        text: err?.message || 'Unexpected error connecting Google Business Profile.',
-      });
-    } finally {
-      setConnecting(false);
+      setActionMessage({ type: 'err', text: err?.message || 'Unable to start Google Business OAuth authorization.' });
     }
   };
 
   const handleDisconnectGoogle = async () => {
-    const latest = loadGrowthSuiteCredentials();
-    const updated = disconnectGoogleFromCredentials(latest);
-    saveGrowthSuiteCredentials(updated);
-    setGrowthCreds(updated);
-    setPendingLocations([]);
-    setPendingToken('');
-    setSelectedLocationName('');
-    setActionMessage({
-      type: 'ok',
-      text: 'Disconnected Google Business Profile.',
-    });
-
+    if (!canManage) return;
+    setActionMessage(null);
     try {
-      await apiRequest(`/api/v1/restaurants/${restaurantId}/integrations/google_business/disconnect`, {
-        method: 'POST',
-        body: JSON.stringify({}),
-      });
-      await Promise.all([
-        checkConnectionStatus(true, true),
-        onWorkspaceRefresh ? onWorkspaceRefresh() : Promise.resolve(),
-      ]);
+      await apiRequest(`/api/v1/restaurants/${restaurantId}/integrations/google_business/disconnect`, { method: 'POST', body: JSON.stringify({}) });
+      const verified = await checkConnectionStatus(true);
+      setActionMessage(verified.state === 'DISCONNECTED' || verified.state === 'NOT_CONNECTED'
+        ? { type: 'ok', text: 'Google Business Profile disconnected.' }
+        : { type: 'err', text: 'Disconnect could not be verified.' });
+      await onWorkspaceRefresh?.();
     } catch {
-      // Ignore non-fatal workspace disconnect sync errors
+      setActionMessage({ type: 'err', text: 'Google Business Profile disconnect failed.' });
     }
   };
 
-  if (checking && !status && !growthCreds.googleConnected) {
-    return (
-      <div className="bg-white border border-slate-200 rounded-lg p-5 flex items-center gap-2.5 text-xs text-slate-600">
-        <RefreshCw className="w-4 h-4 animate-spin text-slate-400 shrink-0" />
-        <span>Verifying Google Business Profile connection status...</span>
-      </div>
-    );
-  }
+  if (checking && !status) return (
+    <div className="p-5 flex items-center gap-2 text-sm"><RefreshCw className="w-4 h-4 animate-spin" />Verifying Google Business Profile connection status...</div>
+  );
 
-  // Show location picker whenever user just signed in and multiple locations exist
-  if (pendingLocations.length > 0) {
-    return (
-      <div className="bg-white border border-slate-200 rounded-lg p-5 space-y-4">
-        <div className="flex items-center justify-between gap-2">
-          <div>
-            <h2 className="text-sm font-semibold text-slate-900">
-              Choose Your Google Business Location ({pendingLocations.length})
-            </h2>
-            <p className="text-xs text-slate-500 mt-0.5">
-              Select the Business Profile location to link for reviews, replies, and local posts.
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={() => {
-              setPendingLocations([]);
-              setPendingToken('');
-              setSelectedLocationName('');
-            }}
-            className="text-xs text-slate-500 hover:text-slate-800 cursor-pointer"
-          >
-            Cancel
-          </button>
-        </div>
-
-        <div className="flex flex-col sm:flex-row gap-2">
-          <select
-            value={selectedLocationName}
-            onChange={(e) => setSelectedLocationName(e.target.value)}
-            className="flex-1 px-3 py-2 rounded-lg border border-slate-200 bg-white text-xs text-slate-900"
-          >
-            {pendingLocations.map((loc) => (
-              <option key={loc.locationName} value={loc.locationName}>
-                {loc.title}
-                {loc.formattedAddress ? ` — ${loc.formattedAddress}` : ''}
-              </option>
-            ))}
-          </select>
-          <button
-            type="button"
-            onClick={() => {
-              const chosen = pendingLocations.find(
-                (loc) => loc.locationName === selectedLocationName
-              );
-              if (chosen) void bindAndPersistLocation(pendingToken, chosen);
-            }}
-            className="px-4 py-2 rounded-lg bg-slate-900 text-white text-xs font-medium hover:bg-slate-800 whitespace-nowrap shrink-0 cursor-pointer"
-          >
-            Select Location
-          </button>
-        </div>
-
-        <div className="space-y-2 max-h-56 overflow-y-auto">
-          {pendingLocations.map((loc) => (
-            <div
-              key={loc.locationName}
-              className="bg-slate-50 border border-slate-200 rounded-lg p-2.5 flex items-center justify-between gap-3"
-            >
-              <div className="flex items-start gap-2.5 min-w-0">
-                <div className="w-8 h-8 rounded-full bg-white border border-slate-200 flex items-center justify-center shrink-0">
-                  <MapPin className="w-4 h-4 text-slate-600" />
-                </div>
-                <div className="min-w-0">
-                  <p className="text-xs font-semibold text-slate-900 truncate">{loc.title}</p>
-                  <p className="text-[11px] text-slate-500 truncate">
-                    {loc.formattedAddress || loc.accountDisplayName}
-                  </p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => void bindAndPersistLocation(pendingToken, loc)}
-                className="px-3 py-1.5 rounded-md bg-slate-900 text-white text-xs font-medium hover:bg-slate-800 whitespace-nowrap shrink-0 cursor-pointer"
-              >
-                Select Location
-              </button>
-            </div>
-          ))}
-        </div>
-      </div>
-    );
-  }
-
-  // Healthy connected state (either 1-click client session or backend connected without sync failure)
-  const isBackendHealthy = status?.state === 'CONNECTED' && syncState?.sync_status !== 'failed';
-  if (growthCreds.googleConnected || isBackendHealthy) {
-    if (syncState?.sync_status === 'failed' && !growthCreds.googleConnected) {
+  // Only dedicated backend status can establish a connection.
+  if (status?.state === 'CONNECTED' && status.connected) {
+    if (syncState?.sync_status === 'failed') {
       const syncErrMsg =
         syncState.last_error ||
         'Google rejected the latest Business Profile performance sync.';
@@ -556,7 +233,7 @@ export function SmartGmbConnectionPanel({
     }
 
     const connectedLocationLabel =
-      growthCreds.googleLocationTitle || status?.locationTitle || 'Google Business Profile';
+      status?.locationTitle || 'Google Business Profile';
 
     return (
       <div
@@ -570,8 +247,7 @@ export function SmartGmbConnectionPanel({
               Connected: {connectedLocationLabel}
             </p>
             <p className="text-xs text-emerald-800 mt-0.5 truncate">
-              {growthCreds.googleLocationAddress ||
-                (status?.accountName && status?.locationName
+              {(status?.accountName && status?.locationName
                   ? `${status.accountName} · ${status.locationName}`
                   : 'Google Business Profile connected successfully for reviews, replies, and local posts.')}
             </p>
@@ -607,16 +283,7 @@ export function SmartGmbConnectionPanel({
               <RefreshCw className={`w-3.5 h-3.5 ${connecting ? 'animate-spin' : ''}`} />
               <span>{connecting ? 'Authorizing...' : 'Reconnect'}</span>
             </button>
-            <button
-              type="button"
-              disabled={connecting}
-              onClick={() => void handleOneClickConnectGoogle()}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-emerald-200 bg-white text-xs font-medium text-slate-800 hover:bg-slate-50 disabled:opacity-50 whitespace-nowrap cursor-pointer"
-            >
-              <MapPin className="w-3.5 h-3.5" />
-              <span>Switch Location</span>
-            </button>
-            {(growthCreds.googleConnected || status?.state === 'CONNECTED') && (
+            {status?.state === 'CONNECTED' && (
               <button
                 type="button"
                 onClick={() => void handleDisconnectGoogle()}
@@ -711,15 +378,6 @@ export function SmartGmbConnectionPanel({
             </span>
           </button>
 
-          <button
-            type="button"
-            disabled={connecting}
-            onClick={() => void handleOneClickConnectGoogle()}
-            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 disabled:opacity-60 rounded-md cursor-pointer whitespace-nowrap"
-          >
-            <MapPin className="w-3.5 h-3.5" />
-            <span>Quick Location Picker</span>
-          </button>
 
           <button
             type="button"

@@ -134,7 +134,7 @@ async function listTenantFacilitiesDocs<T extends Record<string, any>>(
     collection,
     [{ field: 'ownerUid', op: 'EQUAL', value: uid }],
     req.idToken!
-  ).catch(() => []);
+  );
   return rows.filter((row) => belongsToTenant(row, uid, orgId, restaurantId));
 }
 
@@ -200,6 +200,7 @@ function parseDomainFilter(raw: unknown): ComplianceAuditDomain | 'all' {
 complianceFacilitiesRouter.get(
   '/restaurants/:restaurantId/facilities/compliance',
   requireAuth,
+  requireRole(['owner', 'administrator', 'manager']),
   requireRestaurantTenant,
   async (req: AuthRequest, res) => {
     try {
@@ -544,6 +545,7 @@ complianceFacilitiesRouter.delete(
 complianceFacilitiesRouter.get(
   '/restaurants/:restaurantId/facilities/inspections',
   requireAuth,
+  requireRole(['owner', 'administrator', 'manager']),
   requireRestaurantTenant,
   async (req: AuthRequest, res) => {
     try {
@@ -765,6 +767,7 @@ complianceFacilitiesRouter.patch(
 complianceFacilitiesRouter.get(
   '/restaurants/:restaurantId/facilities/cctv-workforce',
   requireAuth,
+  requireRole(['owner', 'administrator', 'manager']),
   requireRestaurantTenant,
   async (req: AuthRequest, res) => {
     try {
@@ -780,7 +783,7 @@ complianceFacilitiesRouter.get(
       ]);
 
       const scopedOrders = orders
-        .filter((o) => Number(o.organisationId) === req.organisationId)
+        .filter((o) => Number(o.organisationId) === req.organisationId && Number(o.restaurantId) === restaurantId)
         .sort((a, b) => Date.parse(String(b.createdAt || 0)) - Date.parse(String(a.createdAt || 0)));
 
       const activeOrders = scopedOrders.filter((o) => o.status !== 'cancelled');
@@ -804,7 +807,7 @@ complianceFacilitiesRouter.get(
           recordedOrdersCount: activeOrders.length,
           completedOrdersCount: completedOrders.length,
           inQueueCount: activeOrders.filter((o) => o.status !== 'completed').length,
-          kdsStatus: activeOrders.length > 0 ? 'Live KDS Active' : 'Awaiting live order flow',
+          kdsStatus: activeOrders.length > 0 ? 'Historical order records only; live flow not verified' : 'Live POS flow not verified',
         },
       });
     } catch (err: any) {
@@ -923,6 +926,7 @@ complianceFacilitiesRouter.delete(
 complianceFacilitiesRouter.get(
   '/restaurants/:restaurantId/facilities/energy-equipment',
   requireAuth,
+  requireRole(['owner', 'administrator', 'manager']),
   requireRestaurantTenant,
   async (req: AuthRequest, res) => {
     try {
@@ -1146,6 +1150,7 @@ complianceFacilitiesRouter.post(
 complianceFacilitiesRouter.get(
   '/restaurants/:restaurantId/facilities/housekeeping',
   requireAuth,
+  requireRole(['owner', 'administrator', 'manager']),
   requireRestaurantTenant,
   async (req: AuthRequest, res) => {
     try {

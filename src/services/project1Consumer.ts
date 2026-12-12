@@ -86,7 +86,8 @@ export async function fetchProject2Data(
     process.env.SUPPLIER_DISPATCH_URL ||
     'https://96degree.co.in/api/v1/project2/dispatch';
   const handshakeSecret =
-    config.handshakeSecret || process.env.HANDSHAKE_SECRET || 'paanagam-project1-project2-handshake-secret';
+    config.handshakeSecret || process.env.HANDSHAKE_SECRET;
+  if (!handshakeSecret) throw new Error('Project 2 handshake credential is not configured.');
   const ttlMs =
     Number(config.cacheTtlMs) || Number(process.env.CACHE_TTL_MS) || 300000; // default 5 minutes
 
@@ -223,6 +224,15 @@ Analyze the supplied data above. Return strictly valid JSON adhering to the spec
     throw new Error(`Failed to parse Project 1 AI enrichment JSON response: ${parseErr?.message || parseErr}\nRaw text: ${rawText}`);
   }
 
+  return reconcileProject1Enrichment(payload, parsed);
+
+}
+
+/** Preserve input identity even if an AI response renames, omits or reorders items. Pure and offline-testable. */
+export function reconcileProject1Enrichment(
+  payload: Project2Payload,
+  parsed: Project1EnrichedResponse,
+): Project1EnrichedResponse {
   // Ensure every incoming item's id and title are strictly preserved/mapped back
   const inputItems = Array.isArray(payload.items) ? payload.items : [];
   const enrichedMap = new Map<string, EnrichedItem>();

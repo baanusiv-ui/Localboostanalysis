@@ -1,3 +1,4 @@
+import { deduplicatePosSummaries } from './posSummaryDedup';
 import type { PosSalesSummary } from './api';
 
 export type ForecastLookbackDays = 7 | 14 | 30;
@@ -110,13 +111,13 @@ export function buildSevenDayDemandForecast(
 
   // Deduplicate & aggregate by ISO date
   const byDate = new Map<string, { orders: number; netSales: number; grossSales: number }>();
-  for (const row of sourceRows) {
+  for (const row of deduplicatePosSummaries(sourceRows)) {
     const day = parseIsoDay(row.periodDate);
     if (!day) continue;
     const prev = byDate.get(day) || { orders: 0, netSales: 0, grossSales: 0 };
     const gross = Math.max(0, Number(row.grossSales || 0));
     const netRaw = Number(row.netSales);
-    const net = Math.max(0, Number.isFinite(netRaw) && netRaw > 0 ? netRaw : gross);
+    const net = Math.max(0, row.netSales != null && Number.isFinite(netRaw) && netRaw >= 0 ? netRaw : gross);
     const orders = Math.max(0, Math.round(Number(row.orderCount || 0)));
 
     prev.orders += orders;
@@ -143,7 +144,7 @@ export function buildSevenDayDemandForecast(
       lookbackDays,
       forecastHorizonDays: 7,
       confidence: 'none',
-      methodologyNote: 'Awaiting verified daily POS order volume history to compute 7-day forecast.',
+      methodologyNote: 'Awaiting reported daily POS order volume history to compute 7-day forecast.',
       forecastStartLabel: null,
       forecastEndLabel: null,
       points: [],
@@ -337,10 +338,10 @@ export function buildSevenDayDemandForecast(
 
   const methodologyNote =
     confidence === 'high'
-      ? `Calibrated on ${n} verified POS sales days using day-of-week seasonality, recency-weighted baseline, and dampened trend with an 80% prediction band.`
+      ? `Calibrated on ${n} reported POS sales days using day-of-week seasonality, recency-weighted baseline, and dampened trend with an 80% prediction band.`
       : confidence === 'medium'
-      ? `Calibrated on ${n} verified POS sales days using weekly seasonality and recency weighting. Sync 14+ days for higher confidence.`
-      : `Low-sample baseline from ${n} verified POS day(s). Sync at least 7–14 days of daily POS summaries to unlock weekday seasonality.`;
+      ? `Calibrated on ${n} reported POS sales days using weekly seasonality and recency weighting. Sync 14+ days for higher confidence.`
+      : `Low-sample baseline from ${n} reported POS day(s). Sync at least 7–14 days of daily POS summaries to unlock weekday seasonality.`;
 
   return {
     hasData: true,

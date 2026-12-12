@@ -9,6 +9,8 @@ export function discoverTestSuites(root=process.cwd()) {
       const name=path.posix.join(relative,entry.name);
       if(entry.isDirectory()){visit(name);continue;}
       if(!/\.test\.[cm]?[jt]sx?$/.test(name))continue;
+      // Preserve retired POS acceptance tests in source, but exclude them from PBOS Intelligence & Growth CI.
+      if(name === 'tests/ui/canonical-pos.test.tsx')continue;
       const source=fs.readFileSync(path.join(root,name),'utf8');
       const vitest=/\bfrom\s*['"]vitest['"]/.test(source);
       if(name.startsWith('tests/ui/')) {

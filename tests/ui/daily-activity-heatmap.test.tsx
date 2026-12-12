@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import React from 'react';
+import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render, screen } from '@testing-library/react';
 import { DailyActivityHeatmap } from '../../src/components/DailyActivityHeatmap';
@@ -125,5 +126,23 @@ describe('DailyActivityHeatmap regression (Incognito / non-reduced-motion D3 tra
 
     const firstStyle = cellRects[0].getAttribute('style') || '';
     expect(firstStyle).toContain('transition: none');
+  });
+});
+
+describe('Executive dashboard heatmap wiring', () => {
+  it('mounts the corrected heatmap in the active overview with a local error boundary and retained navigation', () => {
+    const app = readFileSync('src/App.tsx', 'utf8');
+    const route = app.split("case 'executive_dashboard:business_summary':")[1]?.split("case '")[0] || '';
+    expect(route).toContain('<MasterDashboardModule');
+    expect(route).toContain('subTab="overview"');
+    expect(route).toContain('workspace={workspace}');
+    const dashboard = readFileSync('src/components/modules/MasterDashboardModule.tsx', 'utf8');
+    const overview = dashboard.split("subTab === 'overview' && (")[1]?.split("subTab === 'daily_briefing' && (")[0] || '';
+    expect(overview).toContain('<DailyActivityHeatmap');
+    expect(overview).toContain('workspace.restaurant.id === restaurantId');
+    expect(overview).toContain('<ModuleErrorBoundary moduleLabel="Daily Customer Engagement Heatmap"');
+    expect(overview).toContain("onNavigateTarget('marketing', 'content_studio')");
+    expect(overview).toContain("onNavigateTarget('seo_geo', 'digital_growth')");
+    expect(overview).toContain("onNavigateTarget('executive_dashboard', 'connection_health')");
   });
 });

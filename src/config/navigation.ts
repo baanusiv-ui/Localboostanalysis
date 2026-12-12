@@ -16,7 +16,7 @@ import {
 import type { PbosNavSectionId, PbosRole } from '../lib/pbos-rbac';
 
 /**
- * Paanagam Business OS (PBOS) — Unified 14-Section Navigation Hierarchy
+ * Paanagam Business OS (PBOS) — Intelligence & Growth — 12-Section Navigation Hierarchy
  *
  * Brand Palette:
  *   - Background: Warm Ivory (#FFF8E7)
@@ -38,7 +38,7 @@ export const PAANAGAM_BRAND_COLORS = {
   darkWalnut: '#3E2723',
 } as const;
 
-export type NavGroupId = 'core' | 'growth' | 'system';
+export type NavGroupId = 'my_business' | 'growth' | 'ai_management' | 'settings';
 
 export interface NavGroupConfig {
   id: NavGroupId;
@@ -46,9 +46,10 @@ export interface NavGroupConfig {
 }
 
 export const NAV_GROUPS: readonly NavGroupConfig[] = [
-  { id: 'core', label: 'Core' },
-  { id: 'growth', label: 'Growth & Channels' },
-  { id: 'system', label: 'System' },
+  { id: 'my_business', label: 'My Business' },
+  { id: 'growth', label: 'Growth' },
+  { id: 'ai_management', label: 'AI & Management' },
+  { id: 'settings', label: 'Settings' },
 ] as const;
 
 export interface SubTabConfig {
@@ -74,10 +75,10 @@ export interface NavSectionConfig {
 export const NAV_SECTIONS: NavSectionConfig[] = [
   {
     id: 'executive_dashboard',
-    group: 'core',
+    group: 'my_business',
     label: 'Executive Dashboard',
-    shortLabel: 'Overview',
-    subtitle: 'KPIs, Gemini AI & Priority Alerts',
+    shortLabel: 'Today',
+    subtitle: 'Sales, orders and what needs attention',
     accentHex: PAANAGAM_BRAND_COLORS.intelligence,
     icon: LayoutDashboard,
     defaultSubTab: 'business_summary',
@@ -87,13 +88,13 @@ export const NAV_SECTIONS: NavSectionConfig[] = [
         id: 'business_summary',
         label: 'Business Summary',
         shortLabel: 'Summary',
-        description: 'Live revenue, GST, orders, and Gemini executive brief',
+        description: 'Revenue analytics, channel performance, and Gemini executive brief',
       },
       {
         id: 'priority_alerts',
         label: 'Priority Alerts',
         shortLabel: 'Alerts',
-        description: 'Inventory, expiry, review escalation, and health alerts',
+        description: 'Review escalation, integration health, and business alerts',
       },
       {
         id: 'data_intelligence',
@@ -111,10 +112,10 @@ export const NAV_SECTIONS: NavSectionConfig[] = [
   },
   {
     id: 'business_intelligence',
-    group: 'core',
+    group: 'my_business',
     label: 'Business Intelligence',
-    shortLabel: 'BI',
-    subtitle: 'Executive Analytics & Menu Lab',
+    shortLabel: 'Business Insights',
+    subtitle: 'How the café is performing',
     accentHex: PAANAGAM_BRAND_COLORS.intelligence,
     icon: BarChart3,
     defaultSubTab: 'data_intelligence',
@@ -132,14 +133,32 @@ export const NAV_SECTIONS: NavSectionConfig[] = [
         shortLabel: 'Menu Lab',
         description: 'Owner-gated menu engineering and item performance analytics',
       },
+      {
+        id: 'cctv_vision',
+        label: 'CCTV & Vision',
+        shortLabel: 'CCTV',
+        description: 'Approved camera zones and vision monitoring',
+      },
+      {
+        id: 'workforce_intelligence',
+        label: 'Workforce Intelligence',
+        shortLabel: 'Workforce',
+        description: 'Operational workforce insights',
+      },
+      {
+        id: 'energy_management',
+        label: 'Energy Monitoring',
+        shortLabel: 'Energy',
+        description: 'Energy devices and protected equipment monitoring',
+      },
     ],
   },
   {
     id: 'sales_intelligence',
-    group: 'core',
+    group: 'my_business',
     label: 'Sales Intelligence',
-    shortLabel: 'Sales BI',
-    subtitle: 'Revenue Trends & Channel Mix (Analytics Only)',
+    shortLabel: 'Sales',
+    subtitle: 'Revenue trends and busy hours',
     accentHex: PAANAGAM_BRAND_COLORS.intelligence,
     icon: TrendingUp,
     defaultSubTab: 'sales_analytics',
@@ -158,7 +177,7 @@ export const NAV_SECTIONS: NavSectionConfig[] = [
     group: 'growth',
     label: 'Website Management',
     shortLabel: 'Website',
-    subtitle: 'Live Bilingual Storefront & Menu',
+    subtitle: 'Your online menu and storefront',
     accentHex: PAANAGAM_BRAND_COLORS.website,
     icon: Globe,
     defaultSubTab: 'storefront_manager',
@@ -180,10 +199,10 @@ export const NAV_SECTIONS: NavSectionConfig[] = [
   },
   {
     id: 'customers_loyalty',
-    group: 'growth',
+    group: 'my_business',
     label: 'Customers & Loyalty',
     shortLabel: 'Customers',
-    subtitle: 'CRM, Rewards & Win-Back',
+    subtitle: 'Regulars, rewards and win-backs',
     accentHex: PAANAGAM_BRAND_COLORS.intelligence,
     icon: Users,
     defaultSubTab: 'crm',
@@ -214,7 +233,7 @@ export const NAV_SECTIONS: NavSectionConfig[] = [
     group: 'growth',
     label: 'Marketing Intelligence',
     shortLabel: 'Marketing',
-    subtitle: 'Meta Social, Calendar & Content',
+    subtitle: 'Social posts and campaigns',
     accentHex: '#E1306C',
     icon: Megaphone,
     defaultSubTab: 'meta_social',
@@ -223,26 +242,32 @@ export const NAV_SECTIONS: NavSectionConfig[] = [
       {
         id: 'meta_social',
         label: 'Facebook & Instagram',
-        shortLabel: 'Social Studio',
-        description: 'Social performance, AI Content Studio, and Meta campaigns',
+        shortLabel: 'Social Insights',
+        description: 'Facebook and Instagram performance and organic account insights',
+      },
+      {
+        id: 'content_studio',
+        label: 'Content Studio',
+        shortLabel: 'Studio',
+        description: 'AI content creation and campaign preparation',
       },
       {
         id: 'content_calendar',
         label: 'Marketing Calendar',
-        shortLabel: 'Calendar & Approvals',
-        description: 'Scheduled posts, native calendar workflow, and approvals',
+        shortLabel: 'Calendar',
+        description: 'Scheduled publishing jobs',
+      },
+      {
+        id: 'publishing_approvals',
+        label: 'Publishing & Approvals',
+        shortLabel: 'Approvals',
+        description: 'Owner approval, compliance and publishing queue',
       },
       {
         id: 'marketing_os',
         label: 'AI Marketing OS',
         shortLabel: 'AI Marketing OS',
         description: '20-Skill Gemini Router, Brand Guardian, Transactional Outbox & 10 Make Scenarios',
-      },
-      {
-        id: 'meta_connections',
-        label: 'Meta Connections',
-        shortLabel: 'Setup',
-        description: 'Facebook Page and Instagram Business account configuration',
       },
     ],
   },
@@ -251,7 +276,7 @@ export const NAV_SECTIONS: NavSectionConfig[] = [
     group: 'growth',
     label: 'Competitor Intelligence',
     shortLabel: 'Competitors',
-    subtitle: 'Local Benchmarking & Market Signals',
+    subtitle: 'What nearby cafés are doing',
     accentHex: PAANAGAM_BRAND_COLORS.intelligence,
     icon: Target,
     defaultSubTab: 'competitor_radar',
@@ -267,10 +292,10 @@ export const NAV_SECTIONS: NavSectionConfig[] = [
   },
   {
     id: 'ai_advisor',
-    group: 'growth',
+    group: 'ai_management',
     label: 'AI Business Advisor',
     shortLabel: 'AI Advisor',
-    subtitle: 'AIRouter Executive Recommendations',
+    subtitle: 'Daily advice for your café',
     accentHex: PAANAGAM_BRAND_COLORS.intelligence,
     icon: Bot,
     defaultSubTab: 'advisor_brief',
@@ -288,8 +313,8 @@ export const NAV_SECTIONS: NavSectionConfig[] = [
     id: 'seo_geo',
     group: 'growth',
     label: 'Digital Growth Intelligence',
-    shortLabel: 'Digital Growth',
-    subtitle: 'All 19 Disciplines, GBP, SEO & GEO',
+    shortLabel: 'Google & Reviews',
+    subtitle: 'Google profile, reviews and search',
     accentHex: '#4285F4',
     icon: Search,
     defaultSubTab: 'growth_overview',
@@ -303,9 +328,21 @@ export const NAV_SECTIONS: NavSectionConfig[] = [
       },
       {
         id: 'gbp',
-        label: 'Google Business Profile & Reviews',
-        shortLabel: 'Google & Reviews',
-        description: 'GBP health, Gemini sentiment analysis, and bilingual review replies',
+        label: 'Google Business Profile',
+        shortLabel: 'Google Profile',
+        description: 'Profile health, performance and local visibility',
+      },
+      {
+        id: 'review_intelligence',
+        label: 'Review Intelligence',
+        shortLabel: 'Reputation',
+        description: 'Review analytics, sentiment and corrective actions',
+      },
+      {
+        id: 'review_responder',
+        label: 'Review Responder',
+        shortLabel: 'Replies',
+        description: 'Owner-gated review response and reply templates',
       },
       {
         id: 'seo',
@@ -325,20 +362,14 @@ export const NAV_SECTIONS: NavSectionConfig[] = [
         shortLabel: 'Growth Hub',
         description: 'Unified 19-discipline Growth, Search, GEO/AEO, Voice, CRO, ORM & Retention Engine',
       },
-      {
-        id: 'google_services',
-        label: 'Google Connections',
-        shortLabel: 'Setup',
-        description: 'Google OAuth and verified Business Profile accounts',
-      },
     ],
   },
   {
     id: 'automations',
-    group: 'system',
+    group: 'ai_management',
     label: 'Automation Centre',
     shortLabel: 'Automations',
-    subtitle: '9 PBOS Flows & Self-Healing',
+    subtitle: 'Automatic tasks and their status',
     accentHex: PAANAGAM_BRAND_COLORS.sop,
     icon: Workflow,
     defaultSubTab: 'internal_workflows',
@@ -378,10 +409,10 @@ export const NAV_SECTIONS: NavSectionConfig[] = [
   },
   {
     id: 'reports_alerts',
-    group: 'system',
+    group: 'my_business',
     label: 'Reports & Alerts',
-    shortLabel: 'Reports',
-    subtitle: 'Scheduled Digests & Priority Alerts',
+    shortLabel: 'Reports & Alerts',
+    subtitle: 'Alerts, reports and compliance',
     accentHex: PAANAGAM_BRAND_COLORS.intelligence,
     icon: Bell,
     defaultSubTab: 'priority_alerts',
@@ -399,14 +430,38 @@ export const NAV_SECTIONS: NavSectionConfig[] = [
         shortLabel: 'Reports',
         description: 'Daily, weekly, and monthly executive intelligence exports',
       },
+      {
+        id: 'equipment_maintenance',
+        label: 'Equipment Maintenance',
+        shortLabel: 'Maintenance',
+        description: 'Equipment register and preventive maintenance',
+      },
+      {
+        id: 'compliance_licences',
+        label: 'Compliance & Licences',
+        shortLabel: 'Licences',
+        description: 'Statutory register, renewal and expiry monitoring',
+      },
+      {
+        id: 'compliance_audit',
+        label: 'Compliance Audit',
+        shortLabel: 'Audit',
+        description: 'Facility inspections and audit trails',
+      },
+      {
+        id: 'housekeeping',
+        label: 'Housekeeping & Hygiene',
+        shortLabel: 'Hygiene',
+        description: 'Housekeeping tasks and daily checklists',
+      },
     ],
   },
   {
     id: 'settings',
-    group: 'system',
+    group: 'settings',
     label: 'Settings & Connections',
     shortLabel: 'Settings',
-    subtitle: 'Roles, Migration, Backups & Audit',
+    subtitle: 'Profile, connections and team',
     accentHex: PAANAGAM_BRAND_COLORS.darkWalnut,
     icon: Settings,
     defaultSubTab: 'business_profile',
@@ -417,6 +472,24 @@ export const NAV_SECTIONS: NavSectionConfig[] = [
         label: 'Business & Outlet Profile',
         shortLabel: 'Profile',
         description: 'Paanagam Café identity, outlets, opening hours, and brand colors',
+      },
+      {
+        id: 'meta_connections',
+        label: 'Meta Connections',
+        shortLabel: 'Meta',
+        description: 'Facebook Page and Instagram Business account configuration',
+      },
+      {
+        id: 'google_services',
+        label: 'Google Connections',
+        shortLabel: 'Google',
+        description: 'Google OAuth and verified Business Profile accounts',
+      },
+      {
+        id: 'whatsapp_setup',
+        label: 'PBOS WhatsApp Connection',
+        shortLabel: 'WhatsApp',
+        description: 'Dedicated PBOS WhatsApp configuration (separate from POS)',
       },
       {
         id: 'users_and_permissions',
@@ -485,11 +558,58 @@ export const INTELLIGENCE_SIDEBAR_ITEMS: readonly WorkspaceSidebarItem[] = [
 
 export const MOBILE_PRIMARY_SECTIONS: readonly NavSectionId[] = [
   'executive_dashboard',
-  'business_intelligence',
-  'marketing',
   'seo_geo',
+  'ai_advisor',
+  'reports_alerts',
+] as const;
+
+export const MOBILE_TAB_LABELS: Partial<Record<NavSectionId, string>> = {
+  executive_dashboard: 'Home',
+  seo_geo: 'Growth',
+  ai_advisor: 'AI Advisor',
+  reports_alerts: 'Alerts',
+};
+
+/** Mobile bottom bar: Home, Growth, AI (+ More, which opens the full menu). */
+export interface MobileTabConfig {
+  id: 'home' | 'growth' | 'ai';
+  label: string;
+  group: NavGroupId;
+  preferredSection: NavSectionId;
+}
+
+export const MOBILE_BOTTOM_TABS: readonly MobileTabConfig[] = [
+  { id: 'home', label: 'Home', group: 'my_business', preferredSection: 'executive_dashboard' },
+  { id: 'growth', label: 'Growth', group: 'growth', preferredSection: 'seo_geo' },
+  { id: 'ai', label: 'AI', group: 'ai_management', preferredSection: 'ai_advisor' },
 ] as const;
 
 export function resolveDefaultWorkspaceForRole(role: PbosRole | string | undefined): PbosWorkspaceId {
   return role === 'owner' ? 'intelligence' : 'pos';
 }
+
+/** Presentational groups; only tabs already visible to the current role can be displayed. */
+export const SUBTAB_GROUPS: Partial<Record<NavSectionId, ReadonlyArray<{ label: string; ids: readonly string[] }>>> = {
+  business_intelligence: [
+    { label: 'Business analytics', ids: ['data_intelligence', 'new_menu_lab'] },
+    { label: 'Facilities monitoring', ids: ['cctv_vision', 'workforce_intelligence', 'energy_management'] },
+  ],
+  marketing: [
+    { label: 'Insights and creation', ids: ['meta_social', 'content_studio', 'marketing_os'] },
+    { label: 'Publishing', ids: ['content_calendar', 'publishing_approvals'] },
+  ],
+  seo_geo: [
+    { label: 'Growth and search', ids: ['growth_overview', 'seo', 'geo', 'digital_growth'] },
+    { label: 'Google and reputation', ids: ['gbp', 'review_intelligence', 'review_responder'] },
+  ],
+  reports_alerts: [
+    { label: 'Intelligence', ids: ['priority_alerts', 'scheduled_reports'] },
+    { label: 'Facilities and compliance', ids: ['equipment_maintenance', 'compliance_licences', 'compliance_audit', 'housekeeping'] },
+  ],
+  settings: [
+    { label: 'Business', ids: ['business_profile'] },
+    { label: 'Connections', ids: ['meta_connections', 'google_services', 'whatsapp_setup'] },
+    { label: 'Team and AI', ids: ['users_and_permissions', 'ai_preferences'] },
+    { label: 'Security and data', ids: ['firebase_and_security', 'backup_and_restore', 'audit_logs', 'firebase_migration'] },
+  ],
+};

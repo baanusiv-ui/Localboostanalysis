@@ -143,7 +143,7 @@ export function sanitizeSecretText(raw: unknown): string {
     .replace(/AIza[0-9A-Za-z\-_]{20,}/g, '[REDACTED_API_KEY]')
     .replace(/sk-or-v1-[A-Za-z0-9\-_]{12,}/g, '[REDACTED_KEY]')
     .replace(/sk-[A-Za-z0-9\-_]{16,}/g, '[REDACTED_KEY]')
-    .replace(/(access_token|refresh_token|client_secret|api_key|apiKey|password|secret)=([^&\s]+)/gi, '$1=[REDACTED]')
+    .replace(/(access_token|refresh_token|client_secret|api_key|apiKey|password|secret|(?:hub[._-]|webhook[._-]?)?verify[._-]?token)=([^&\s]+)/gi, '$1=[REDACTED]')
     .slice(0, 400);
 }
 

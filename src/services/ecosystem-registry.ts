@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import { probePosExportHandshake } from './pos-export-handshake.ts';
 import fs from 'node:fs';
 import path from 'node:path';
 import { getApps, initializeApp, type App as FirebaseAdminApp } from 'firebase-admin/app';
@@ -770,7 +771,9 @@ export function deriveEcosystemDisplayStatusAndDimensions(params: {
 } {
   const isHub = params.appKey === 'intelligence';
   const hasEndpoint = isHub || Boolean(params.deploymentUrl);
-  const hasSync = isHub || Boolean(params.lastSuccessfulTransferAt);
+  // Legacy POS transfer acknowledgements do not prove an authoritative sales export.
+  const verifiedTransferAt = params.appKey === 'pos' ? null : params.lastSuccessfulTransferAt;
+  const hasSync = isHub || Boolean(verifiedTransferAt);
 
   let displayStatus: ExplicitConnectionDisplayStatus;
   switch (params.status) {
@@ -831,7 +834,7 @@ export function deriveEcosystemDisplayStatusAndDimensions(params: {
           ? 'permission_missing'
           : 'unconfigured'
       : 'not_applicable', // Remote apps independently verify their own Firebase databases
-    lastSuccessfulSync: params.lastSuccessfulTransferAt || (isHub ? params.lastHeartbeatAt : null),
+    lastSuccessfulSync: verifiedTransferAt || (isHub ? params.lastHeartbeatAt : null),
     lastAcknowledgedEvent: params.lastSuccessfulTransferAt || null,
     tokenValidity: hasEndpoint ? 'valid' : 'missing',
     currentError: params.errorMessage || null,
@@ -922,6 +925,25 @@ export async function probeEcosystemAppConnection(
         status = 'Verified connected';
         probeMethod = 'firebase_admin';
         rec.lastHeartbeatAt = checkedAt;
+      }
+    } else if (appKey === 'pos') {
+      const result = await probePosExportHandshake({
+        registeredUrl: rec.deploymentUrl,
+        trustedUrl: process.env.PAANAGAM_POS_URL || process.env.POS_ENDPOINT_URL || '',
+        secret: process.env.INTELLIGENCE_HMAC_SECRET || '',
+        keyId: process.env.INTELLIGENCE_HMAC_KEY_ID,
+        timeoutMs,
+      });
+      status = result.status;
+      errorCode = result.errorCode;
+      errorMessage = result.errorMessage;
+      probeMethod = status === 'Configuration required' ? 'none' : 'https_endpoint';
+      if (result.status === 'Verified connected') {
+        rec.lastHeartbeatAt = checkedAt;
+        // A valid identity response is not a verified sales transfer.
+        errorMessage = result.salesExport === 'unavailable'
+          ? 'Authenticated POS handshake verified; authoritative sales export is unavailable.'
+          : 'Authenticated POS handshake verified; authoritative sales synchronization has not been verified.';
       }
     } else {
       const targetUrl = String(rec.deploymentUrl || '').trim();
