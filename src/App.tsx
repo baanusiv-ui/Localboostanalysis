@@ -47,8 +47,7 @@ import {
 } from 'lucide-react';
 import {
   INTELLIGENCE_SIDEBAR_ITEMS,
-  MOBILE_PRIMARY_SECTIONS,
-  MOBILE_TAB_LABELS,
+  MOBILE_BOTTOM_TABS,
   SUBTAB_GROUPS,
   NAV_GROUPS,
   NAV_SECTIONS,
@@ -417,7 +416,7 @@ function AuthenticatedApp() {
     const sections = workspaceMode === 'intelligence'
       ? INTELLIGENCE_SIDEBAR_ITEMS.map((item) => {
           const base = NAV_SECTIONS.find((s) => s.id === item.id);
-          return base ? { ...base, label: item.label, shortLabel: item.label } : null;
+          return base ? { ...base, label: item.label } : null;
         }).filter((s): s is (typeof NAV_SECTIONS)[number] => Boolean(s))
       : NAV_SECTIONS.filter((sec) => canAccessPbosSection(role, sec.id));
     return sections.map((sec) => ({ ...sec, subTabs: sec.subTabs.filter((tab) => canAccessFacilityRoute(role, `${sec.id}:${tab.id}`)) }));
@@ -663,10 +662,15 @@ function AuthenticatedApp() {
     items: visibleSections.filter((sec) => sec.group === group.id),
   })).filter((g) => g.items.length > 0);
 
-  const mobilePinnedSections = MOBILE_PRIMARY_SECTIONS.map((id) =>
-    visibleSections.find((sec) => sec.id === id)
-  ).filter((s): s is (typeof NAV_SECTIONS)[number] => Boolean(s));
-  const isRouteInMobilePinned = mobilePinnedSections.some((sec) => sec.id === route.section);
+  const activeGroupId = activeSectionDef.group;
+  const activeGroupLabel = NAV_GROUPS.find((g) => g.id === activeGroupId)?.label;
+  // Only expose group shortcuts with a role-visible destination.
+  const mobileTabs = MOBILE_BOTTOM_TABS.map((tab) => {
+    const inGroup = visibleSections.filter((sec) => sec.group === tab.group && sec.subTabs.length > 0);
+    const target = inGroup.find((sec) => sec.id === tab.preferredSection) || inGroup[0];
+    return target ? { ...tab, target, icon: target.icon } : null;
+  }).filter((t): t is NonNullable<typeof t> => Boolean(t));
+  const isRouteInMobileTabs = mobileTabs.some((tab) => tab.group === activeGroupId);
 
   const restaurantsList = (me?.restaurants || []).filter(Boolean);
   const activeRestaurantName =
@@ -1214,6 +1218,12 @@ function AuthenticatedApp() {
               )}
 
               <nav aria-label="Breadcrumb" className="flex items-center gap-2 text-sm min-w-0 truncate">
+                {activeGroupLabel && activeGroupLabel !== activeSectionDef.shortLabel && (
+                  <>
+                    <span className="hidden md:inline text-[#8E7463] dark:text-[#C5AE96] whitespace-nowrap">{activeGroupLabel}</span>
+                    <span className="hidden md:inline text-[#C5B39A] dark:text-[#5B4335]" aria-hidden="true">/</span>
+                  </>
+                )}
                 {activeSectionDef.subTabs.length > 1 ? (
                   <>
                     <button
@@ -1227,7 +1237,7 @@ function AuthenticatedApp() {
                       /
                     </span>
                     <span className="font-semibold text-[#3E2723] dark:text-[#FFF8E7] whitespace-nowrap truncate">
-                      {activeSubTabDef.label}
+                      {activeSubTabDef.shortLabel || activeSubTabDef.label}
                     </span>
                   </>
                 ) : (
@@ -1350,45 +1360,46 @@ function AuthenticatedApp() {
         </div>
       </div>
 
-      {/* Clean 5-Slot Mobile Bottom Navigation Bar */}
+      {/* Mobile Bottom Navigation: Home, Growth, AI, More */}
       <nav
         aria-label="Mobile navigation"
         data-bottom-nav
         className="lg:hidden fixed bottom-0 inset-x-0 z-40 bg-white/95 dark:bg-[#221712]/95 backdrop-blur-sm border-t border-[#E8DEC8] dark:border-[#3E2B21] pb-safe"
       >
         <div className="flex items-stretch">
-          {mobilePinnedSections.map((sec) => {
-            const Icon = sec.icon;
-            const active = route.section === sec.id;
+          {mobileTabs.map((tab) => {
+            const Icon = tab.icon;
+            const active = activeGroupId === tab.group;
             return (
               <button
-                key={sec.id}
+                key={tab.id}
                 type="button"
-                onClick={() => navigateTo(sec.id)}
+                onClick={() => navigateTo(tab.target.id, tab.target.subTabs.find((t) => t.id === tab.target.defaultSubTab)?.id || tab.target.subTabs[0].id)}
                 aria-current={active ? 'page' : undefined}
-                className={`flex-1 min-w-0 flex flex-col items-center justify-center py-2 px-1 min-h-[56px] text-[11px] transition-colors cursor-pointer border-t-2 ${
+                className={`flex-1 min-w-0 flex flex-col items-center justify-center py-2 px-1 min-h-[56px] text-xs transition-colors cursor-pointer border-t-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#D6A437] ${
                   active
-                    ? 'border-[#3E2723] dark:border-[#D6A437] text-[#3E2723] dark:text-[#FFF8E7] font-semibold'
+                    ? 'border-[#D97706] text-[#3E2723] dark:text-[#FFF8E7] font-semibold'
                     : 'border-transparent text-[#6B5142] dark:text-[#C5AE96] font-medium'
                 }`}
               >
-                <Icon className="w-4 h-4 mb-0.5 shrink-0" />
-                <span className="truncate max-w-full">{MOBILE_TAB_LABELS[sec.id] ?? sec.shortLabel}</span>
+                <Icon className="w-5 h-5 mb-0.5 shrink-0" />
+                <span className="truncate max-w-full">{tab.label}</span>
               </button>
             );
           })}
           <button
             type="button"
             onClick={() => setMobileMenuOpen(true)}
-                aria-haspopup="dialog"
-                aria-expanded={mobileMenuOpen}
-            className={`flex-1 min-w-0 flex flex-col items-center justify-center py-2 px-1 min-h-[56px] text-[11px] transition-colors cursor-pointer border-t-2 ${
-              !isRouteInMobilePinned
-                ? 'border-[#3E2723] dark:border-[#D6A437] text-[#3E2723] dark:text-[#FFF8E7] font-semibold'
+            aria-label="More: open full menu"
+            aria-haspopup="dialog"
+            aria-expanded={mobileMenuOpen}
+            className={`flex-1 min-w-0 flex flex-col items-center justify-center py-2 px-1 min-h-[56px] text-xs transition-colors cursor-pointer border-t-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#D6A437] ${
+              !isRouteInMobileTabs
+                ? 'border-[#D97706] text-[#3E2723] dark:text-[#FFF8E7] font-semibold'
                 : 'border-transparent text-[#6B5142] dark:text-[#C5AE96] font-medium'
             }`}
           >
-            <MoreHorizontal className="w-4 h-4 mb-0.5 shrink-0" />
+            <MoreHorizontal className="w-5 h-5 mb-0.5 shrink-0" />
             <span className="truncate max-w-full">More</span>
           </button>
         </div>
