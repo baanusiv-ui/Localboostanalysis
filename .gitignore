@@ -9,3 +9,7 @@ coverage/
 .vault_key
 .data/
 .pbos-test-runs/
+
+# Runtime credential records must stay outside source control.
+/data/meta-persistent-connection.json
+/data/meta-persistent-connection.json.*
