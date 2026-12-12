@@ -1686,10 +1686,10 @@ service cloud.firestore {
         allow get: if isValidId(restaurantId) && isValidId(credentialId) && isAuthenticatedRestaurantOwner(restaurantId);
         allow list: if isVerifiedUser() && resource.data.ownerUid == request.auth.uid;
         allow create: if isValidId(restaurantId) && isValidId(credentialId) && isAuthenticatedRestaurantOwner(restaurantId)
-          && isValidCredentialDoc(incoming());
+          && isValidCredentialDoc(incoming()) && string(incoming().restaurantId) == restaurantId;
         allow update: if isValidId(restaurantId) && isValidId(credentialId) && isAuthenticatedRestaurantOwner(restaurantId)
           && existing().ownerUid == request.auth.uid
-          && isValidCredentialDoc(incoming())
+          && isValidCredentialDoc(incoming()) && string(incoming().restaurantId) == restaurantId
           && incoming().restaurantId == existing().restaurantId
           && incoming().ownerUid == existing().ownerUid
           && incoming().provider == existing().provider
@@ -1702,8 +1702,8 @@ service cloud.firestore {
       match /locations/{docId} {
         allow get: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
         allow list: if isVerifiedUser() && resource.data.ownerUid == request.auth.uid;
-        allow create: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidLocation(incoming());
-        allow update: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidLocation(incoming())
+        allow create: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidLocation(incoming()) && string(incoming().restaurantId) == restaurantId;
+        allow update: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId) && isValidLocation(incoming()) && string(incoming().restaurantId) == restaurantId
           && hasTenantImm()
           && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'address', 'city', 'phone', 'email', 'openingHours', 'isPrimary']);
         allow delete: if isValidId(restaurantId) && isValidId(docId) && isRestaurantOwner(restaurantId);
@@ -1722,8 +1722,8 @@ service cloud.firestore {
       match /integrations/{integrationId} {
         allow get: if isValidId(restaurantId) && isValidId(integrationId) && isAuthenticatedRestaurantOwner(restaurantId);
         allow list: if isVerifiedUser() && resource.data.ownerUid == request.auth.uid;
-        allow create: if isValidId(restaurantId) && isValidId(integrationId) && isAuthenticatedRestaurantOwner(restaurantId) && isValidIntegration(incoming());
-        allow update: if isValidId(restaurantId) && isValidId(integrationId) && isAuthenticatedRestaurantOwner(restaurantId) && isValidIntegration(incoming())
+        allow create: if isValidId(restaurantId) && isValidId(integrationId) && isAuthenticatedRestaurantOwner(restaurantId) && isValidIntegration(incoming()) && string(incoming().restaurantId) == restaurantId;
+        allow update: if isValidId(restaurantId) && isValidId(integrationId) && isAuthenticatedRestaurantOwner(restaurantId) && isValidIntegration(incoming()) && string(incoming().restaurantId) == restaurantId
           && hasTenantImm() && incoming().provider == existing().provider
           && incoming().diff(existing()).affectedKeys().hasOnly(['accountIdentity', 'status', 'permissions', 'lastSyncAt', 'tokenExpiresAt', 'metadata', 'updatedAt']);
         allow delete: if isValidId(restaurantId) && isValidId(integrationId) && isAuthenticatedRestaurantOwner(restaurantId);
