@@ -318,14 +318,16 @@ test('6. New Menu Lab owner approval gate blocks non-owners and unapproved menu 
 
 test('7. Static source QA: provider scoping, OAuth strict same-origin, and zero cross-provider clutter', () => {
   const appTsx = fs.readFileSync(path.join(ROOT, 'src/App.tsx'), 'utf8');
-  assert.ok(
-    appTsx.includes('providerGroup="google"'),
-    'connectivity:google_services must scope MasterConnectedServicesModule to providerGroup="google"'
-  );
-  assert.ok(
-    appTsx.includes('providerScope="whatsapp"'),
-    'connectivity:whatsapp_services must scope ConnectionsHubView to providerScope="whatsapp"'
-  );
+  const googleStart = appTsx.indexOf("case 'settings:google_services':");
+  const whatsappStart = appTsx.indexOf("case 'settings:whatsapp_setup':");
+  assert.ok(googleStart >= 0, 'Google configuration must have a dedicated settings route');
+  assert.ok(whatsappStart >= 0, 'PBOS WhatsApp must have a dedicated settings route');
+  const googleRoute = appTsx.slice(googleStart, appTsx.indexOf("case '", googleStart + 6));
+  const whatsappRoute = appTsx.slice(whatsappStart, appTsx.indexOf("case '", whatsappStart + 6));
+  assert.ok(googleRoute.includes('<GrowthPropertySettings'), 'Google route must render property settings');
+  assert.ok(googleRoute.includes('<SmartGmbConnectionPanel'), 'Google route must render GBP connection');
+  assert.ok(!/<(?:ConnectionsHubView|MetaConnectionsView|MasterConnectedServicesModule)\b/.test(googleRoute), 'Google route must not render unrelated provider configuration');
+  assert.ok(whatsappRoute.includes('<ConnectionsHubView') && whatsappRoute.includes('providerScope="whatsapp"'), 'PBOS WhatsApp route must scope the connection hub to WhatsApp only');
   assert.ok(
     appTsx.includes('<NewMenuLabModule'),
     'analysis:new_menu_lab must render dedicated NewMenuLabModule'
