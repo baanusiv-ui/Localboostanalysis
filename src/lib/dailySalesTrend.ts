@@ -1,3 +1,4 @@
+import { deduplicatePosSummaries } from './posSummaryDedup';
 import type { PosSalesSummary } from './api';
 
 export type SalesTrendWindowKey = '7d' | '14d' | '30d' | 'all';
@@ -87,7 +88,7 @@ export function buildDailySalesTrendSeries(
     }
   >();
 
-  for (const row of sourceRows) {
+  for (const row of deduplicatePosSummaries(sourceRows)) {
     const day = parseIsoDay(row.periodDate);
     if (!day) continue;
     const prev = byDate.get(day) || {
