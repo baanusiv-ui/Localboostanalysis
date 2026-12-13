@@ -40,3 +40,44 @@ jobs:
           for item in data.get("trafficStatuses", []):
               print("Revision:", item.get("revision", "unknown"), "Traffic:", item.get("percent", 0), "Tag:", item.get("tag", "none"))
           PY
+      - name: Verify candidate public health and anonymous access boundaries
+        run: |
+          python3 - <<'PY'
+          import json, urllib.request, urllib.error
+          origin = "https://pbos-rc-8dbece5-v2---paanagaminteligence-j4h47buzvq-de.a.run.app"
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self, *args, **kwargs):
+                  return None
+          opener = urllib.request.build_opener(NoRedirect())
+          def get(path):
+              req = urllib.request.Request(origin + path, headers={"Accept":"application/json"})
+              try:
+                  with opener.open(req, timeout=25) as response:
+                      return response.status, response.read(65536)
+              except urllib.error.HTTPError as err:
+                  return err.code, b""
+          status, body = get("/api/health")
+          assert status == 200, f"Candidate health HTTP {status}"
+          data = json.loads(body)
+          assert data.get("service") == "paanagam-intelligence-api"
+          assert data.get("standaloneProductionMode") is True
+          assert data.get("firebaseProjectId") == "gen-lang-client-0958063085"
+          assert data.get("firestoreDatabaseId") == "ai-studio-7386f56b-34d5-4005-a1a8-985829db20a7"
+          print("Candidate health and configured Firebase target: PASS")
+          status, body = get("/api/health/ready")
+          assert status == 200 and json.loads(body).get("status") == "ready"
+          print("Candidate readiness endpoint: PASS")
+          # Synthetic restaurant identifier, no session or business data.
+          prefix = "/api/v1/restaurants/acceptance-anonymous-probe"
+          for name, path in [
+              ("Session", "/api/v1/auth/me"),
+              ("Google", prefix + "/google/connection-status"),
+              ("Meta", prefix + "/meta/diagnostics"),
+              ("WhatsApp", prefix + "/whatsapp/health"),
+              ("POS", prefix + "/pos/export-health"),
+          ]:
+              status, _ = get(path)
+              assert status in (401, 403), f"{name} unexpected HTTP {status}"
+              print(name, "anonymous access denied:", status)
+          print("No authenticated provider connectivity was tested.")
+          PY
