@@ -8,6 +8,7 @@ import { PAANAGAM_WHATSAPP_CONFIG } from './metaWhatsappConfig.ts';
 export const PAANAGAM_COMPOSIO_ROUTING = {
   name: 'Paanagam WhatsApp Routing Agent',
   sessionConfigId: 'sc_Z6QYDbGh4PMl',
+  connectedAccountId: 'ca_nw1cu2ya1Iy7',
   identity: {
     wabaId: PAANAGAM_WHATSAPP_CONFIG.wabaId,
     phoneNumberId: PAANAGAM_WHATSAPP_CONFIG.phoneNumberId,
@@ -87,7 +88,8 @@ export function getPaanagamComposioSessionConfig(
   if (sessionConfigId !== PAANAGAM_COMPOSIO_ROUTING.sessionConfigId) return null;
   const userId = String(env.COMPOSIO_USER_ID || '').trim();
   const accountId = String(env.COMPOSIO_WHATSAPP_CONNECTED_ACCOUNT_ID || '').trim();
-  if (!userId || !accountId || !String(env.COMPOSIO_API_KEY || '').trim()) return null;
+  if (!userId || accountId !== PAANAGAM_COMPOSIO_ROUTING.connectedAccountId ||
+      !String(env.COMPOSIO_API_KEY || '').trim()) return null;
   return {
     userId,
     options: {

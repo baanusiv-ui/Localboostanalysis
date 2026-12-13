@@ -35,7 +35,7 @@ test('Composio routing session is disabled by default and never grants send tool
     WHATSAPP_META_APP_ID: PAANAGAM_COMPOSIO_ROUTING.identity.appId,
     COMPOSIO_SESSION_CONFIG_ID: PAANAGAM_COMPOSIO_ROUTING.sessionConfigId,
     COMPOSIO_USER_ID: 'unit-test-user',
-    COMPOSIO_WHATSAPP_CONNECTED_ACCOUNT_ID: 'unit-test-account',
+    COMPOSIO_WHATSAPP_CONNECTED_ACCOUNT_ID: PAANAGAM_COMPOSIO_ROUTING.connectedAccountId,
     COMPOSIO_API_KEY: 'unit-test-placeholder',
   };
   for (const key of Object.keys(env)) {
@@ -47,7 +47,8 @@ test('Composio routing session is disabled by default and never grants send tool
   assert.equal('toolkits' in config.options, false);
   assert.equal('tools' in config.options, false);
   assert.equal('tags' in config.options, false);
-  assert.deepEqual(config.options.connectedAccounts, { whatsapp: ['unit-test-account'] });
+  assert.deepEqual(config.options.connectedAccounts, { whatsapp: [PAANAGAM_COMPOSIO_ROUTING.connectedAccountId] });
+  assert.equal(getPaanagamComposioSessionConfig({ ...env, COMPOSIO_WHATSAPP_CONNECTED_ACCOUNT_ID: 'ca_wrong_account' }), null);
   assert.equal(config.options.manageConnections, false);
   assert.equal(config.options.sandbox.enable, false);
   assert.ok(PAANAGAM_COMPOSIO_ROUTING.readTools.every(tool => !tool.includes('SEND')));
