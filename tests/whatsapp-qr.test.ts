@@ -6,6 +6,7 @@ import {
   buildWhatsAppGreetingPresets,
   normalizeWhatsAppPhoneNumber,
   resolveRestaurantWhatsAppNumber,
+  resolvePbosWhatsAppNumber,
   validateWhatsAppPhoneNumber,
 } from '../src/lib/whatsapp-qr.js';
 
@@ -87,4 +88,15 @@ describe('WhatsApp Chat QR Code Generator Helpers', () => {
     assert.ok(presets.length >= 4);
     assert.ok(presets.every((p) => p.message.includes('Paanagam')));
   });
+});
+
+it('PBOS QR fails closed for missing, ambiguous or invalid dedicated integration number', () => {
+  const integration = { provider: 'whatsapp', accountIdentity: '+1 202 555 0100', metadata: { displayPhoneNumber: '+1 202 555 0101' } };
+  assert.equal(resolvePbosWhatsAppNumber(null), '');
+  assert.equal(resolvePbosWhatsAppNumber({ integrations: [] }), '');
+  assert.equal(resolvePbosWhatsAppNumber({ integrations: [{ ...integration, metadata: {} }] } as any), '');
+  assert.equal(resolvePbosWhatsAppNumber({ integrations: [integration, integration] } as any), '');
+  assert.equal(resolvePbosWhatsAppNumber({ integrations: [{ ...integration, metadata: { displayPhoneNumber: 'account 12025550101' } }] } as any), '');
+  assert.equal(resolvePbosWhatsAppNumber({ integrations: [integration] } as any), '+12025550101');
+  assert.equal(buildWhatsAppChatLink(resolvePbosWhatsAppNumber(null)).valid, false);
 });

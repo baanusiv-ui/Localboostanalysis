@@ -154,3 +154,13 @@ export function buildWhatsAppGreetingPresets(restaurantName: string): WhatsAppGr
     },
   ];
 }
+
+/** PBOS QR codes must use only the dedicated integration's explicit phone number. */
+export function resolvePbosWhatsAppNumber(workspace?: Pick<WorkspaceData, 'integrations'> | null): string {
+  const integrations = workspace?.integrations?.filter(i => i.provider === 'whatsapp') ?? [];
+  if (integrations.length !== 1) return '';
+  const number = integrations[0].metadata?.displayPhoneNumber;
+  if (typeof number !== 'string' || !/^\+?[\d\s()-]+$/.test(number.trim())) return '';
+  const result = validateWhatsAppPhoneNumber(number);
+  return result.valid && !result.digits.startsWith('0') ? result.formatted : '';
+}
