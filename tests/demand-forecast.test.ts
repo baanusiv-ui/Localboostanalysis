@@ -85,3 +85,14 @@ test('Demand forecast does not double-count repeated imports or replace zero net
   assert.equal(day.actualOrders,3);
   assert.equal(day.actualNetSales,0);
 });
+
+
+test('reported zero days and negative refund revenue remain historical evidence', () => {
+  const rows = [makeSummary('2026-11-19', 0, 0), {...makeSummary('2026-11-20', 0, -100), grossSales: 0}];
+  const result = buildSevenDayDemandForecast(rows, 14);
+  assert.equal(result.historyDaysUsed, 2);
+  assert.equal(result.points[0].actualOrders, 0);
+  assert.equal(result.points[1].actualNetSales, -100);
+  assert.equal(result.summary.projected7DayOrders, 0);
+  assert.equal(buildSevenDayDemandForecast([], 14).hasData, false);
+});
