@@ -40,10 +40,10 @@ import {
 import { socialIntelligenceRepo } from './social-intelligence-repository.ts';
 import { gbpSyncManager } from './gbp-sync-manager.ts';
 import {
-  buildContentPerformanceInsights,
-  generateSocialPostWriterPackage,
-  type MakePublishPlatform,
-} from './make-automation-engine.ts';
+  buildNativeContentPerformanceInsights,
+  generateNativeSocialPostWriterPackage,
+  type SocialPublishPlatform,
+} from './native-social-content-writer.ts';
 
 export const GEMINI_GROWTH_MODEL = 'gemini-4-hydrogen';
 
@@ -250,11 +250,11 @@ export interface GrowthContentQueueItem {
   videoScript?: string | null;
   analyticsAppliedSummary?: string | null;
   scheduledForIst?: string | null;
-  targetPlatforms?: MakePublishPlatform[];
+  targetPlatforms?: SocialPublishPlatform[];
   makeJobId?: string | null;
   lastDryRunJobId?: string | null;
   lastDryRunAt?: string | null;
-  publishedPostIds?: Partial<Record<MakePublishPlatform, string>> | null;
+  publishedPostIds?: Partial<Record<SocialPublishPlatform, string>> | null;
   publishedAt?: string | null;
   dailyBatchIstDate?: string | null;
   approvalStatus: 'pending_human_approval' | 'approved_ready' | 'rejected' | 'published';
@@ -1413,13 +1413,12 @@ export async function generateGrowthAiContent(params: {
   adapter?: PbosPersistenceAdapter;
   idToken?: string;
 }): Promise<GrowthContentQueueItem> {
-  const { item } = await generateSocialPostWriterPackage({
+  const { item } = await generateNativeSocialPostWriterPackage({
     outletId: params.outletId,
     restaurantId: params.restaurantId,
     ownerUid: params.ownerUid,
     kind: params.kind,
     channel: params.channel,
-    directOnly: true,
     language: params.language,
     topic: params.topic,
     actorUid: params.actorUid,
@@ -1677,7 +1676,7 @@ export async function buildDigitalGrowthWorkspace(params: {
   const [
     ops,
     config,
-    makeInsights,
+    nativeInsights,
     auditDocs,
     recDocs,
     queueDocs,
@@ -1686,13 +1685,9 @@ export async function buildDigitalGrowthWorkspace(params: {
   ] = await Promise.all([
     getPbosOperationalState(outletId, { adapter, idToken: params.idToken }),
     getOrCreateGrowthConfig({ outletId, adapter, idToken: params.idToken }),
-    buildContentPerformanceInsights({
-      outletId,
+    buildNativeContentPerformanceInsights({
       restaurantId,
       ownerUid: params.ownerUid,
-      directOnly: true,
-      adapter,
-      idToken: params.idToken,
     }),
     adapter.queryDocs<GrowthTechnicalAuditReport>(C.growthAudits, { field: 'outletId', value: outletId }),
     adapter.queryDocs<GrowthRecommendationRecord>(C.growthRecommendations, { field: 'outletId', value: outletId }),
@@ -1978,7 +1973,7 @@ export async function buildDigitalGrowthWorkspace(params: {
               : socialPostsInRange.length > 0
                 ? 'healthy'
                 : 'warning',
-          dataSourceKind: socialSnap.posts.length > 0 || makeInsights.hasObservedData ? 'observed' : 'disconnected',
+          dataSourceKind: socialSnap.posts.length > 0 || nativeInsights.hasObservedData ? 'observed' : 'disconnected',
           observedMetricLabel:
             meta.code === 'VIDEO_SEO'
               ? `${reelOrVideoPosts.length} Reel/Video posts synced`
@@ -2372,7 +2367,7 @@ export async function buildDigitalGrowthWorkspace(params: {
     },
     socialContentIntelligence: {
       accounts: socialSnap.accounts,
-      analyticsFeedback: makeInsights,
+      analyticsFeedback: nativeInsights,
       metrics: {
         totalPostsSynced: socialSnap.posts.length,
         postsInSelectedRange: socialPostsInRange.length,
