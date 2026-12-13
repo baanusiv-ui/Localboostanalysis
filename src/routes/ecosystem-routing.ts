@@ -450,7 +450,7 @@ ecosystemRoutingRouter.get(
       if (!ctx) return;
 
       const runLiveProbe = req.query.probe === 'true';
-      const probes = runLiveProbe ? await Promise.all(ECOSYSTEM_APP_ORDER.filter((key) => key !== 'sop').map(probeEcosystemAppConnection)) : null;
+      const probes = runLiveProbe ? await Promise.all(ECOSYSTEM_APP_ORDER.filter((key) => key !== 'sop').map((key) => probeEcosystemAppConnection(key))) : null;
       const registry = getEcosystemRegistrySnapshot().filter(({ spec }) => spec.appKey !== 'sop');
       const monitor = getRetainedRoutingMonitorSnapshot();
 
@@ -535,7 +535,7 @@ ecosystemRoutingRouter.post(
 
       const raw = String(req.params.appKey || '').toLowerCase();
       if (raw === 'all') {
-        const results = await Promise.all(ECOSYSTEM_APP_ORDER.filter((key) => key !== 'sop').map(probeEcosystemAppConnection));
+        const results = await Promise.all(ECOSYSTEM_APP_ORDER.filter((key) => key !== 'sop').map((key) => probeEcosystemAppConnection(key)));
         return res.json({ ok: true, results });
       }
       const appKey = resolveAppKeyFromIdentifier(raw);
