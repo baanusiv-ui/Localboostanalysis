@@ -68,3 +68,9 @@ Verified inbound events must be durably staged and deduplicated by provider ID b
 Before enabling: reconcile the existing webhook and phone verification, verify actual WhatsApp trigger slug or retain the direct Meta ingress, implement signed internal delivery, atomic routing/deduplication and transport, connect the classifier to verified AI output, and verify runtime scope, sender authorization and real delivery. No customer message sends, paid plan changes, deployment or live data changes in this commit.
 
 SDK documentation: https://docs.composio.dev/docs/sessions/create-and-reuse ; https://docs.composio.dev/docs/sessions/saved-session-policies ; https://docs.composio.dev/toolkits/whatsapp .
+
+### Owner-provided saved session config
+
+ID: `sc_Z6QYDbGh4PMl`. The trailing quotation mark in the copied text was omitted. This is a non-secret policy identifier, not a project key or connected account ID. The SDK must apply it via `experimental.sessionConfigId` without inline `toolkits`, `tools`, or `tags` (these are mutually exclusive). The screenshot showed 51 read tools, not the intended three. Before creating a session, fetch the actual policy from `composio.sessionConfigs.get(id)` with a scoped project key and require `isPaanagamSavedPolicySafe` to pass; after creation validate the resolved session policy and account. Never fall back to unrestricted access. The helper is not yet wired to a runtime SDK or inbound worker. Dashboard permissions, project credentials and delivery are unverified. Keep routing disabled.
+
+Official reference: https://docs.composio.dev/docs/sessions/saved-session-policies .

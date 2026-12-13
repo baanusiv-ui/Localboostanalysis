@@ -7,6 +7,7 @@ import { PAANAGAM_WHATSAPP_CONFIG } from './metaWhatsappConfig.ts';
  */
 export const PAANAGAM_COMPOSIO_ROUTING = {
   name: 'Paanagam WhatsApp Routing Agent',
+  sessionConfigId: 'sc_Z6QYDbGh4PMl',
   identity: {
     wabaId: PAANAGAM_WHATSAPP_CONFIG.wabaId,
     phoneNumberId: PAANAGAM_WHATSAPP_CONFIG.phoneNumberId,
@@ -82,17 +83,44 @@ export function getPaanagamComposioSessionConfig(
   if (String(env.WHATSAPP_PHONE_NUMBER_ID || '').trim() !== PAANAGAM_COMPOSIO_ROUTING.identity.phoneNumberId ||
       String(env.WHATSAPP_WABA_ID || env.WHATSAPP_BUSINESS_ACCOUNT_ID || '').trim() !== PAANAGAM_COMPOSIO_ROUTING.identity.wabaId ||
       String(env.WHATSAPP_META_APP_ID || '').trim() !== PAANAGAM_COMPOSIO_ROUTING.identity.appId) return null;
+  const sessionConfigId = String(env.COMPOSIO_SESSION_CONFIG_ID || '').trim();
+  if (sessionConfigId !== PAANAGAM_COMPOSIO_ROUTING.sessionConfigId) return null;
   const userId = String(env.COMPOSIO_USER_ID || '').trim();
   const accountId = String(env.COMPOSIO_WHATSAPP_CONNECTED_ACCOUNT_ID || '').trim();
   if (!userId || !accountId || !String(env.COMPOSIO_API_KEY || '').trim()) return null;
   return {
     userId,
     options: {
-      toolkits: ['whatsapp'],
-      tools: { whatsapp: { enable: [...PAANAGAM_COMPOSIO_ROUTING.readTools] } },
+      experimental: { sessionConfigId },
       connectedAccounts: { whatsapp: [accountId] },
       manageConnections: false,
       sandbox: { enable: false },
     },
   };
+}
+
+/**
+ * Call on the actual sessionConfigs.get() result before creating any session.
+ * The saved policy replaces inline toolkit/tool access. Only an explicit,
+ * exact three-tool allowlist passes; broad read-only policies do not.
+ * This guard has no network side effects. Runtime adapter must invoke it.
+ */
+export function isPaanagamSavedPolicySafe(value: unknown): boolean {
+  if (!value || typeof value !== 'object') return false;
+  const saved = value as { id?: unknown; archived?: unknown; config?: {
+    toolkits?: { enable?: unknown; disable?: unknown };
+    tools?: Record<string, { enable?: unknown; disable?: unknown; tags?: unknown }>;
+    tags?: unknown;
+  } };
+  if (saved.id !== PAANAGAM_COMPOSIO_ROUTING.sessionConfigId || saved.archived !== false) return false;
+  const policy = saved.config;
+  if (!policy || policy.tags !== undefined || !policy.toolkits ||
+      policy.toolkits.disable !== undefined || !Array.isArray(policy.toolkits.enable) ||
+      policy.toolkits.enable.length !== 1 || policy.toolkits.enable[0] !== 'whatsapp') return false;
+  if (!policy.tools || Object.keys(policy.tools).length !== 1) return false;
+  const rule = policy.tools.whatsapp;
+  if (!rule || rule.disable !== undefined || rule.tags !== undefined || !Array.isArray(rule.enable)) return false;
+  const allowed: readonly string[] = PAANAGAM_COMPOSIO_ROUTING.readTools;
+  return rule.enable.length === allowed.length && new Set(rule.enable).size === allowed.length &&
+    rule.enable.every((tool: unknown) => typeof tool === 'string' && allowed.includes(tool));
 }

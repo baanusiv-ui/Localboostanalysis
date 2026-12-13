@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   getPaanagamComposioSessionConfig,
+  isPaanagamSavedPolicySafe,
   PAANAGAM_COMPOSIO_ROUTING,
   selectPaanagamRoute,
 } from '../src/config/paanagamComposioRouting.ts';
@@ -32,6 +33,7 @@ test('Composio routing session is disabled by default and never grants send tool
     WHATSAPP_PHONE_NUMBER_ID: PAANAGAM_COMPOSIO_ROUTING.identity.phoneNumberId,
     WHATSAPP_WABA_ID: PAANAGAM_COMPOSIO_ROUTING.identity.wabaId,
     WHATSAPP_META_APP_ID: PAANAGAM_COMPOSIO_ROUTING.identity.appId,
+    COMPOSIO_SESSION_CONFIG_ID: PAANAGAM_COMPOSIO_ROUTING.sessionConfigId,
     COMPOSIO_USER_ID: 'unit-test-user',
     COMPOSIO_WHATSAPP_CONNECTED_ACCOUNT_ID: 'unit-test-account',
     COMPOSIO_API_KEY: 'unit-test-placeholder',
@@ -41,10 +43,30 @@ test('Composio routing session is disabled by default and never grants send tool
   }
   const config = getPaanagamComposioSessionConfig(env);
   assert.ok(config);
-  assert.deepEqual(config.options.toolkits, ['whatsapp']);
+  assert.deepEqual(config.options.experimental, { sessionConfigId: PAANAGAM_COMPOSIO_ROUTING.sessionConfigId });
+  assert.equal('toolkits' in config.options, false);
+  assert.equal('tools' in config.options, false);
+  assert.equal('tags' in config.options, false);
   assert.deepEqual(config.options.connectedAccounts, { whatsapp: ['unit-test-account'] });
   assert.equal(config.options.manageConnections, false);
   assert.equal(config.options.sandbox.enable, false);
-  assert.ok(config.options.tools.whatsapp.enable.every(tool => !tool.includes('SEND')));
+  assert.ok(PAANAGAM_COMPOSIO_ROUTING.readTools.every(tool => !tool.includes('SEND')));
   assert.ok(!JSON.stringify(config).includes(env.COMPOSIO_API_KEY));
+});
+
+test('saved policy must explicitly allow exactly the three approved read tools', () => {
+  const policy = {
+    id: PAANAGAM_COMPOSIO_ROUTING.sessionConfigId,
+    archived: false,
+    config: {
+      toolkits: { enable: ['whatsapp'] },
+      tools: { whatsapp: { enable: [...PAANAGAM_COMPOSIO_ROUTING.readTools] } },
+    },
+  };
+  assert.equal(isPaanagamSavedPolicySafe(policy), true);
+  assert.equal(isPaanagamSavedPolicySafe({ ...policy, archived: true }), false);
+  assert.equal(isPaanagamSavedPolicySafe({ ...policy, id: 'sc_wrong' }), false);
+  assert.equal(isPaanagamSavedPolicySafe({ ...policy, config: { ...policy.config, tools: { whatsapp: { tags: { enable: ['readOnlyHint'] } } } } }), false);
+  assert.equal(isPaanagamSavedPolicySafe({ ...policy, config: { ...policy.config, tools: { whatsapp: { enable: [...PAANAGAM_COMPOSIO_ROUTING.readTools, 'WHATSAPP_DOWNLOAD_MEDIA'] } } } }), false);
+  assert.equal(isPaanagamSavedPolicySafe({ ...policy, config: { ...policy.config, toolkits: { enable: ['whatsapp', 'gmail'] } } }), false);
 });
