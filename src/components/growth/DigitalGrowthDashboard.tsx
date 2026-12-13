@@ -171,9 +171,8 @@ interface GrowthContentQueueItem {
     | 'voice_qa'
     | 'geo_faq'
     | 'reply_draft'
-    | 'make_scheduled_post'
     | 'retention_offer_draft';
-  channel: 'instagram' | 'facebook' | 'google_business' | 'whatsapp' | 'website_faq' | 'make_router';
+  channel: 'instagram' | 'facebook' | 'google_business' | 'whatsapp' | 'website_faq';
   language: 'ta' | 'en' | 'tanglish' | 'bilingual';
   title: string;
   hook?: string | null;
@@ -185,8 +184,6 @@ interface GrowthContentQueueItem {
   videoScript?: string | null;
   analyticsAppliedSummary?: string | null;
   scheduledForIst?: string | null;
-  makeJobId?: string | null;
-  lastDryRunJobId?: string | null;
   publishedPostIds?: Partial<Record<'facebook' | 'instagram' | 'google_business', string>> | null;
   approvalStatus: 'pending_human_approval' | 'approved_ready' | 'rejected' | 'published';
   requiresHumanApproval: true;
@@ -377,18 +374,6 @@ interface DigitalGrowthWorkspaceResponse {
   };
   socialContentIntelligence: {
     accounts: Array<{ id: string; platform: string; account_name: string; status: string }>;
-    makeAutomation: {
-      webhookConfigured: boolean;
-      scenarioStatus: string;
-      scenarioName: string;
-      autoDaily6AmIstEnabled: boolean;
-      creditsUsedThisMonth: number;
-      monthlyCreditsLimit: number;
-      activeScenariosCount: number;
-      maxActiveScenarios: number;
-      lastSuccessfulExecutionAt: string | null;
-      status: GrowthStatusState;
-    };
     analyticsFeedback?: {
       hasObservedData: boolean;
       totalPostsAnalyzed: number;
