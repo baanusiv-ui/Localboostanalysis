@@ -12,3 +12,7 @@
 # Exact two matches only; residual API scope risk tracked in docs/FIREBASE_BROWSER_KEY_DISPOSITION.md.
 984a2181beb876f40b82e85974de8cf60654155d:tests/ecosystem-federation.test.ts:gcp-api-key:85
 84a6a3b8d5a46321371b1ede8f5d5e573ff77754:firebase-applet-config.json:gcp-api-key:4
+
+# Reviewed historical documentation: three Composio resource IDs, not authentication credentials.
+# Exact historical finding only; see docs/PBOS_HISTORICAL_RESOURCE_ID_REVIEW.md.
+283f2c87b7034b6f412e4442ff356093cbc73e5d:docs/PBOS_WHATSAPP_DIRECT_RELEASE_GATE.md:generic-api-key:80
