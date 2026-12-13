@@ -1686,7 +1686,6 @@ export async function buildDigitalGrowthWorkspace(params: {
     getPbosOperationalState(outletId, { adapter, idToken: params.idToken }),
     getOrCreateGrowthConfig({ outletId, adapter, idToken: params.idToken }),
     buildNativeContentPerformanceInsights({
-      outletId,
       restaurantId,
       ownerUid: params.ownerUid,
     }),
