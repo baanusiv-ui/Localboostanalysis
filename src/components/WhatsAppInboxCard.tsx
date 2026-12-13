@@ -64,77 +64,10 @@ interface WhatsAppInboxCardProps {
   onAutoReplyTriggered?: () => void;
 }
 
-const DEFAULT_TEMPLATES: MessageTemplate[] = [
-  {
-    id: 't-1',
-    title: 'Table Booking Confirmation',
-    category: 'Reservations',
-    body: 'Vanakkam! Your table reservation at Paanagam is confirmed. We look forward to welcoming you and your guests!',
-    useCount: 14,
-    lastUsedAt: new Date(Date.now() - 3600000 * 2).toISOString(),
-  },
-  {
-    id: 't-2',
-    title: 'Takeaway Pickup ETA',
-    category: 'Orders',
-    body: 'Vanakkam! Your takeaway order is being freshly prepared in our kitchen and will be ready for pickup in 20-25 mins at our counter.',
-    useCount: 28,
-    lastUsedAt: new Date(Date.now() - 3600000 * 5).toISOString(),
-  },
-  {
-    id: 't-3',
-    title: 'Daily Chettinad Specials',
-    category: 'Menu',
-    body: "Today's Chef Specials at Paanagam: Mutton Sukka, Kozhi Milagu Varuval, Karimeen Pollichathu, and Elaneer Payasam. Would you like to reserve a portion?",
-    useCount: 9,
-    lastUsedAt: new Date(Date.now() - 3600000 * 24).toISOString(),
-  },
-  {
-    id: 't-4',
-    title: 'Operating Hours & Address',
-    category: 'Info',
-    body: 'Paanagam is open daily from 11:30 AM to 10:30 PM. Address: 45 Heritage Avenue, Anna Nagar East, Chennai. See you soon!',
-    useCount: 42,
-    lastUsedAt: new Date(Date.now() - 3600000 * 12).toISOString(),
-  },
-  {
-    id: 't-5',
-    title: 'Catering & Events Inquiry',
-    category: 'Catering',
-    body: 'Vanakkam! Thank you for inquiring about catering with Paanagam. Our hospitality manager will call you shortly with our authentic South Indian menu packages.',
-    useCount: 6,
-    lastUsedAt: new Date(Date.now() - 3600000 * 48).toISOString(),
-  },
-  {
-    id: 't-6',
-    title: 'Weekend Special Promo',
-    category: 'Marketing',
-    body: 'Vanakkam! Enjoy 15% off on your family feast this weekend at Paanagam. Show this message at the counter!',
-    useCount: 19,
-    lastUsedAt: new Date(Date.now() - 3600000 * 10).toISOString(),
-  },
-  {
-    id: 't-7',
-    title: 'Customer Feedback Support',
-    category: 'Support',
-    body: 'Vanakkam! We sincerely appreciate your feedback. Our guest relations manager is reviewing your note and will get back to you shortly.',
-    useCount: 5,
-    lastUsedAt: new Date(Date.now() - 3600000 * 36).toISOString(),
-  },
-  {
-    id: 't-8',
-    title: 'Summer Seasonal Festival',
-    category: 'Seasonal',
-    body: 'Vanakkam! Experience our special Chithirai Summer Elaneer Payasam & Tender Coconut Festival starting this Friday at Paanagam!',
-    useCount: 11,
-    lastUsedAt: new Date(Date.now() - 3600000 * 18).toISOString(),
-  },
-];
-
 export function WhatsAppInboxCard({
   restaurantId,
   restaurantName,
-  whatsappPhone = '+91 78717 97171',
+  whatsappPhone = '',
   canManage,
   refreshSignal,
   onAutoReplyTriggered,
@@ -157,12 +90,12 @@ export function WhatsAppInboxCard({
       const saved = localStorage.getItem(`paanagam_wa_templates_${restaurantId}`);
       if (saved) {
         const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+        if (Array.isArray(parsed)) return parsed.filter((item) => item && (item.isCustom === true || !/^t-[1-8]$/.test(String(item.id))));
       }
     } catch {
       // fallback
     }
-    return DEFAULT_TEMPLATES;
+    return [];
   });
   const [showTemplatesModal, setShowTemplatesModal] = useState(false);
   const [showQrModal, setShowQrModal] = useState(false);
@@ -926,11 +859,11 @@ export function WhatsAppInboxCard({
                           </p>
                           <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-500 pt-1">
                             <span className="font-mono bg-slate-100 px-1.5 py-0.5 rounded text-slate-700 font-medium">
-                              Used {t.useCount || 0} {t.useCount === 1 ? 'time' : 'times'}
+                              Inserted {t.useCount || 0} {t.useCount === 1 ? 'time' : 'times'}
                             </span>
                             <span>·</span>
                             <span>
-                              Last Used:{' '}
+                              Last inserted:{' '}
                               {t.lastUsedAt
                                 ? new Date(t.lastUsedAt).toLocaleString([], {
                                     month: 'short',
@@ -1001,6 +934,8 @@ export function WhatsAppInboxCard({
             </div>
             <div className="p-5 overflow-y-auto flex-1">
               <WhatsAppQrGenerator
+                key={whatsappPhone}
+                lockPhone
                 restaurantName={restaurantName}
                 initialPhone={whatsappPhone}
                 compact
