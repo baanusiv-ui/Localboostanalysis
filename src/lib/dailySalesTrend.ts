@@ -84,13 +84,14 @@ export function buildDailySalesTrendSeries(
       orderCount: number;
       dineInOrders: number;
       takeawayOrders: number;
-      hasChannelData: boolean;
+      completeDineIn: boolean;
+      completeTakeaway: boolean;
     }
   >();
 
   for (const row of deduplicatePosSummaries(sourceRows)) {
     const day = parseIsoDay(row.periodDate);
-    if (!day) continue;
+    if (!day || !Number.isFinite(row.netSales) || !Number.isFinite(row.grossSales) || !Number.isSafeInteger(row.orderCount) || row.orderCount < 0) continue;
     const prev = byDate.get(day) || {
       grossSales: 0,
       netSales: 0,
@@ -98,11 +99,12 @@ export function buildDailySalesTrendSeries(
       orderCount: 0,
       dineInOrders: 0,
       takeawayOrders: 0,
-      hasChannelData: false,
+      completeDineIn: true,
+      completeTakeaway: true,
     };
     const gross = Math.max(0, Number(row.grossSales || 0));
     const netRaw = Number(row.netSales);
-    const net = Math.max(0, row.netSales != null && Number.isFinite(netRaw) && netRaw >= 0 ? netRaw : gross);
+    const net = netRaw;
     const tax = Math.max(0, Number(row.taxAmount ?? Math.max(0, gross - net)));
     const orders = Math.max(0, Math.round(Number(row.orderCount || 0)));
 
@@ -111,14 +113,10 @@ export function buildDailySalesTrendSeries(
     prev.taxAmount += tax;
     prev.orderCount += orders;
 
-    if (
-      (row.dineInOrders !== null && row.dineInOrders !== undefined) ||
-      (row.takeawayOrders !== null && row.takeawayOrders !== undefined)
-    ) {
-      prev.hasChannelData = true;
-      prev.dineInOrders += Math.max(0, Math.round(Number(row.dineInOrders || 0)));
-      prev.takeawayOrders += Math.max(0, Math.round(Number(row.takeawayOrders || 0)));
-    }
+    if (typeof row.dineInOrders === 'number' && Number.isSafeInteger(row.dineInOrders) && row.dineInOrders >= 0) prev.dineInOrders += row.dineInOrders;
+    else prev.completeDineIn = false;
+    if (typeof row.takeawayOrders === 'number' && Number.isSafeInteger(row.takeawayOrders) && row.takeawayOrders >= 0) prev.takeawayOrders += row.takeawayOrders;
+    else prev.completeTakeaway = false;
 
     byDate.set(day, prev);
   }
@@ -131,11 +129,10 @@ export function buildDailySalesTrendSeries(
       const netSales = round2(agg.netSales);
       const avgOrderValue =
         agg.orderCount > 0 ? round2((grossSales > 0 ? grossSales : netSales) / agg.orderCount) : 0;
-      const dineInOrders = agg.hasChannelData ? agg.dineInOrders : null;
-      const takeawayOrders = agg.hasChannelData ? agg.takeawayOrders : null;
-      const deliveryOrders = agg.hasChannelData
-        ? Math.max(0, agg.orderCount - agg.dineInOrders - agg.takeawayOrders)
-        : null;
+      const dineInOrders = agg.completeDineIn ? agg.dineInOrders : null;
+      const takeawayOrders = agg.completeTakeaway ? agg.takeawayOrders : null;
+      // No explicit delivery field in the reported summary contract.
+      const deliveryOrders = null;
 
       return {
         date,

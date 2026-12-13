@@ -64,7 +64,7 @@ test('Daily Sales Trend: merges same-day entries, computes peak day, average, AO
   assert.ok(nov20);
   assert.equal(nov20.dineInOrders, 25);
   assert.equal(nov20.takeawayOrders, 10);
-  assert.equal(nov20.deliveryOrders, 10);
+  assert.equal(nov20.deliveryOrders, null);
 });
 
 
@@ -75,4 +75,16 @@ test('Daily Sales Trend: repeated import key replaces older snapshot and zero ne
   assert.equal(res.totalGrossSales,1000);
   assert.equal(res.totalNetSales,0);
   assert.equal(res.totalOrders,3);
+});
+
+
+test('reported refunds retain signed net and unknown channel counts remain unknown', () => {
+  const result = buildDailySalesTrendSeries([
+    makeSummary({ netSales: -100, grossSales: 0, orderCount: 0, dineInOrders: null, takeawayOrders: null }),
+    makeSummary({ netSales: 20, grossSales: 20, orderCount: 1, dineInOrders: 1, takeawayOrders: 0 }),
+  ], 'all');
+  assert.equal(result.totalNetSales, -80);
+  assert.equal(result.points[0].dineInOrders, null);
+  assert.equal(result.points[0].takeawayOrders, null);
+  assert.equal(result.points[0].deliveryOrders, null);
 });
