@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { RETAINED_ROUTING_EVENTS, isRetainedRoutingEvent, isRetiredOperationalPath, isRetainedFederationEvent, retainedFederationScopes, isRetainedFederationProject, isRetainedFederationDataset } from '../src/services/retained-ecosystem-scope.ts';
+import { RETAINED_ROUTING_EVENTS, isRetainedRoutingEvent, isRetiredOperationalPath, isRetainedFederationEvent, retainedFederationScopes, isRetainedFederationProject, isRetainedFederationDataset, isRetainedInternalWorkflow } from '../src/services/retained-ecosystem-scope.ts';
 import { routeEcosystemEvent } from '../src/services/data-routing-engine.ts';
 
 test('retained ecosystem supports signed analytics and customer intelligence, not operations', () => {
@@ -39,4 +39,9 @@ test('federation discovery and token scopes exclude retired SOP and POS operatio
   assert.deepEqual(retainedFederationScopes(['analytics:read','gateway:whatsapp.receipt_request','hub:receive_routed_orders','gateway:meta.publish_request']), ['analytics:read','gateway:meta.publish_request']);
   assert.equal(isRetiredOperationalPath('/restaurants/1/ecosystem/connections/paanagam-sop/test'), true);
   assert.equal(isRetiredOperationalPath('/ecosystem/datasets/approved_recipe_images_mirror/download'), true);
+});
+
+test('internal workflow monitor keeps analytics and customer intelligence only', () => {
+  for (const workflow of ['bill_to_analytics','purchase_to_loyalty_rewards','inactivity_to_winback','review_to_sentiment_analysis']) assert.equal(isRetainedInternalWorkflow(workflow), true);
+  for (const workflow of ['payment_to_whatsapp_receipt','recipe_to_bom_costing','inventory_to_website_availability','inventory_reorder_trigger','website_order_to_pos','pos_confirmation_to_customer_status']) assert.equal(isRetainedInternalWorkflow(workflow), false);
 });

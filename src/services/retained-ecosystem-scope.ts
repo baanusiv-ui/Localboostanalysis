@@ -72,3 +72,8 @@ export function isRetiredOperationalPath(path: string): boolean {
     /^\/restaurants\/[^/]+\/routing\/(?:pos-reconciliation|whatsapp\/classify-order)$/.test(p) ||
     /^\/restaurants\/[^/]+\/ecosystem\/(?:central\/(?:orders|receipts|website-menu)|recipe-images\/sync|events\/retry-outbox|gateway\/analyze-whatsapp|imports\/[^/]+\/decision|connections\/[^/]+\/(?:import|sync|preview))$/.test(p);
 }
+
+/** Historical operational logs remain stored, but are not active PBOS workflows. */
+export function isRetainedInternalWorkflow(workflow: unknown): boolean {
+  return typeof workflow === 'string' && ['bill_to_analytics', 'purchase_to_loyalty_rewards', 'inactivity_to_winback', 'review_to_sentiment_analysis'].includes(workflow);
+}
