@@ -168,26 +168,6 @@ interface MarketingOsWorkspace {
     timezone: string;
     slots: IstSlot[];
   };
-  makeConfig: {
-    webhookConfigured: boolean;
-    freeTier: {
-      planName: string;
-      creditsUsedThisMonth: number;
-      monthlyCreditsLimit: number;
-      maxActiveScenarios: number;
-    };
-  };
-  makeBlueprints: {
-    scenarios: Array<{
-      key: string;
-      name: string;
-      trigger: string;
-      destination: string;
-      callbackUrl: string;
-      freePlanNote: string;
-      blueprint: Record<string, unknown>;
-    }>;
-  };
   contentItems: MarketingContentItem[];
   outboxJobs: OutboxJob[];
   recentExecutions: Array<{
