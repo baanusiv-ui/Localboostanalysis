@@ -25,3 +25,14 @@ test('allows refund-only days with signed net values rather than inventing sales
  const r=parse({...fixture,sales:{...fixture.sales,productDemand:[],totals:{bills:0,refundEvents:1,subtotalPaise:0,discountPaise:0,grossCollectedPaise:0,refundPaise:105,netCollectionsPaise:-105,netTaxPaise:-5,netRevenuePaise:-100}}});
  assert.equal(r.totals.netRevenuePaise,-100);
 });
+
+test('preserves established financial event coverage and amount invariants',()=>{
+ const t=fixture.sales.totals;
+ for(const patch of [
+  {subtotalPaise:999999},
+  {bills:1001},
+  {refundEvents:1001},
+  {refundPaise:100,netCollectionsPaise:1790,netRevenuePaise:1700}
+ ])assert.throws(()=>parse({...fixture,sales:{...fixture.sales,totals:{...t,...patch}}}));
+ assert.throws(()=>parse({...fixture,sales:{...fixture.sales,productDemand:[],totals:{...t,bills:0}}}));
+});
