@@ -1,4 +1,5 @@
 import { Router, type Request, type Response } from 'express';
+import { RETAINED_CANONICAL_EVENTS, RETAINED_EVENT_ALIASES, RETAINED_ROUTING_EVENTS, isRetiredOperationalPath } from '../services/retained-ecosystem-scope.ts';
 import {
   requireAuth,
   requireRole,
@@ -13,7 +14,6 @@ import {
   getEcosystemRegistrySnapshot,
   isPreviewCookieGatedUrl,
   PERMANENT_ECOSYSTEM_APPS,
-  probeAllEcosystemApps,
   probeEcosystemAppConnection,
   recordAppHeartbeat,
   registerDynamicAppEndpoint,
@@ -23,12 +23,9 @@ import {
 import {
   acknowledgeRoutedEvent,
   applyWhatsAppReceiptWebhookStatus,
-  CANONICAL_ECOSYSTEM_EVENTS,
   classifyAndRouteWhatsAppMessage,
-  getRoutingMonitorSnapshot,
-  LEGACY_TO_CANONICAL_EVENT_MAP,
+  getRetainedRoutingMonitorSnapshot,
   routeEcosystemEvent,
-  SUPPORTED_ROUTING_EVENT_TYPES,
 } from '../services/data-routing-engine.ts';
 import {
   createFirestoreReconciliationAdapter,
@@ -56,6 +53,12 @@ import {
 } from '../services/hub-telemetry-service.ts';
 
 export const ecosystemRoutingRouter = Router();
+ecosystemRoutingRouter.use((req, res, next) => {
+  if (isRetiredOperationalPath(req.path)) {
+    return res.status(410).json({ ok: false, error: 'Retired PBOS operational endpoint. Use the authoritative application.' });
+  }
+  next();
+});
 
 async function verifyOwnerCtx(req: AuthRequest, res: Response) {
   const restaurantId = Number(req.params.restaurantId);
@@ -115,6 +118,7 @@ ecosystemRoutingRouter.post('/routing/events', async (req: Request, res: Respons
   const result = await routeEcosystemEvent({
     rawEnvelope: req.body,
     authenticatedOrigin: auth.originApp,
+    retainedOnly: true,
   });
 
   return res.status(result.statusCode).json(result);
@@ -162,6 +166,7 @@ const handleEndpointRegistration = async (req: Request, res: Response) => {
         ? req.body.identity.trim()
         : undefined;
 
+  if (auth.originApp === 'sop') return res.status(410).json({ ok: false, error: 'SOP integration is retired from PBOS.' });
   const reg = registerDynamicAppEndpoint({
     appKey: auth.originApp,
     deploymentUrl,
@@ -224,6 +229,7 @@ const handleAppHeartbeat = async (req: Request, res: Response) => {
         ? req.body.schemaVersion.trim()
         : undefined;
 
+  if (auth.originApp === 'sop') return res.status(410).json({ ok: false, error: 'SOP integration is retired from PBOS.' });
   const hb = recordAppHeartbeat({
     appKey: auth.originApp,
     deploymentUrl,
@@ -287,6 +293,7 @@ const handleEventAcknowledge = async (req: Request, res: Response) => {
     ackStatus,
     destinationAckId: typeof req.body?.destinationAckId === 'string' ? req.body.destinationAckId : null,
     errorMessage: typeof req.body?.errorMessage === 'string' ? req.body.errorMessage : null,
+    retainedOnly: true,
   });
   return res.status(result.statusCode).json(result);
 };
@@ -322,7 +329,7 @@ const handleIntegrationManifest = (_req: Request, res: Response) => {
       statelessRoutingGateway: true,
       payloadRetained: false,
     },
-    applications: ECOSYSTEM_APP_ORDER.map((appKey) => {
+    applications: ECOSYSTEM_APP_ORDER.filter((key) => key !== 'sop').map((appKey) => {
       const spec = PERMANENT_ECOSYSTEM_APPS[appKey];
       return {
         appKey: spec.appKey,
@@ -370,8 +377,8 @@ const handleIntegrationManifest = (_req: Request, res: Response) => {
     },
     events: {
       schemaVersion: '2.0',
-      canonical: CANONICAL_ECOSYSTEM_EVENTS,
-      legacyToCanonicalMap: LEGACY_TO_CANONICAL_EVENT_MAP,
+      canonical: RETAINED_CANONICAL_EVENTS,
+      legacyToCanonicalMap: RETAINED_EVENT_ALIASES,
       envelopeFields: [
         'eventId',
         'eventType',
@@ -443,9 +450,9 @@ ecosystemRoutingRouter.get(
       if (!ctx) return;
 
       const runLiveProbe = req.query.probe === 'true';
-      const probes = runLiveProbe ? await probeAllEcosystemApps() : null;
-      const registry = getEcosystemRegistrySnapshot();
-      const monitor = getRoutingMonitorSnapshot();
+      const probes = runLiveProbe ? await Promise.all(ECOSYSTEM_APP_ORDER.filter((key) => key !== 'sop').map(probeEcosystemAppConnection)) : null;
+      const registry = getEcosystemRegistrySnapshot().filter(({ spec }) => spec.appKey !== 'sop');
+      const monitor = getRetainedRoutingMonitorSnapshot();
 
       const cards = registry.map(({ spec, runtime }) => {
         const probed = probes?.find((p) => p.appKey === spec.appKey);
@@ -503,7 +510,7 @@ ecosystemRoutingRouter.get(
         checkedAt: new Date().toISOString(),
         statelessGateway: true,
         payloadRetainedCount: 0,
-        supportedEventTypes: SUPPORTED_ROUTING_EVENT_TYPES,
+        supportedEventTypes: RETAINED_ROUTING_EVENTS,
         apps: cards,
         monitor,
       });
@@ -528,12 +535,12 @@ ecosystemRoutingRouter.post(
 
       const raw = String(req.params.appKey || '').toLowerCase();
       if (raw === 'all') {
-        const results = await probeAllEcosystemApps();
+        const results = await Promise.all(ECOSYSTEM_APP_ORDER.filter((key) => key !== 'sop').map(probeEcosystemAppConnection));
         return res.json({ ok: true, results });
       }
       const appKey = resolveAppKeyFromIdentifier(raw);
-      if (!appKey) {
-        return res.status(400).json({ error: `Unknown ecosystem app "${raw}".` });
+      if (!appKey || appKey === 'sop') {
+        return res.status(400).json({ error: `Unknown or retired ecosystem app "${raw}".` });
       }
       const result = await probeEcosystemAppConnection(appKey);
       return res.json({ ok: result.verifiedLive, result });
@@ -557,7 +564,7 @@ ecosystemRoutingRouter.put(
       if (!ctx) return;
 
       const appKey = resolveAppKeyFromIdentifier(String(req.params.appKey || ''));
-      if (!appKey || !ECOSYSTEM_APP_ORDER.includes(appKey)) {
+      if (!appKey || appKey === 'sop' || !ECOSYSTEM_APP_ORDER.includes(appKey)) {
         return res.status(400).json({ error: 'Invalid ecosystem appKey.' });
       }
       const deploymentUrl = String(req.body?.deploymentUrl || '').trim();

@@ -1,3 +1,4 @@
+import { isRetiredOperationalPath, isRetainedFederationEvent } from '../services/retained-ecosystem-scope.ts';
 import crypto from 'node:crypto';
 import { Router, type NextFunction, type Request, type Response } from 'express';
 import {
@@ -69,6 +70,13 @@ import {
 } from '../services/ecosystem-federation-service.ts';
 
 export const ecosystemFederationRouter = Router();
+// The legacy federation router is retained for archived compatibility tests.
+// Only the scoped wrapper below is mounted by the PBOS server.
+export const retainedEcosystemFederationRouter = Router();
+retainedEcosystemFederationRouter.use((req, res, next) => {
+  if (isRetiredOperationalPath(req.path)) return res.status(410).json({ accepted: false, error: 'Retired PBOS operational endpoint.' });
+  next();
+});
 
 // Runtime server-side peer session & inbox store (keeps peer-to-peer endpoints operational even when browser is closed)
 interface PeerRuntimeState {
@@ -426,6 +434,9 @@ ecosystemFederationRouter.get(
 // 9. Validated Event Submission (exclusive communication gateway & cross-project inbox)
 ecosystemFederationRouter.post('/ecosystem/events', requirePeerAuth(), async (req: PeerAuthRequest, res) => {
   const callerProject = req.peerClaims!.iss;
+  if (res.locals.retainedPbosFederation === true && !isRetainedFederationEvent(req.body?.eventType, callerProject)) {
+    return res.status(410).json({ accepted: false, error: 'Event is outside PBOS Intelligence & Growth.' });
+  }
   const incoming = {
     ...(req.body || {}),
     sourceProjectId: callerProject, // enforce authenticated issuer identity
@@ -2396,3 +2407,6 @@ ecosystemFederationRouter.post(
 );
 
 
+
+retainedEcosystemFederationRouter.use((_req, res, next) => { res.locals.retainedPbosFederation = true; next(); });
+retainedEcosystemFederationRouter.use(ecosystemFederationRouter);

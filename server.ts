@@ -1,5 +1,4 @@
 import 'dotenv/config';
-import { startPbosReceiptRecoveryWorker } from './src/services/pbos-internal-workflows.ts';
 import express from 'express';
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -100,7 +99,7 @@ import { ownerDashboardChatRouter } from './src/routes/owner-dashboard-chat.ts';
 import { reviewResponderRouter } from './src/routes/review-responder.ts';
 import { startReviewResponderScheduler } from './src/services/review-responder-service.ts';
 import { masterUpgradeRouter } from './src/routes/master-upgrade.ts';
-import { ecosystemFederationRouter } from './src/routes/ecosystem-federation.ts';
+import { retainedEcosystemFederationRouter } from './src/routes/ecosystem-federation.ts';
 import { ecosystemRoutingRouter } from './src/routes/ecosystem-routing.ts';
 import { geoSeoAutomationRouter } from './src/routes/geo-seo-automation.ts';
 import { publicCrawlerRouter, publicWebsiteApiRouter } from './src/routes/public-website.ts';
@@ -256,7 +255,7 @@ app.use('/api/v1', socialIntelligenceRouter);
 app.use('/api/v1', ownerDashboardChatRouter);
 app.use('/api/v1', reviewResponderRouter);
 app.use('/api/v1', masterUpgradeRouter);
-app.use('/api/v1', ecosystemFederationRouter);
+app.use('/api/v1', retainedEcosystemFederationRouter);
 app.use('/api/v1', ecosystemRoutingRouter);
 app.use('/api', ecosystemRoutingRouter);
 app.use('/api/v1', geoSeoAutomationRouter);
@@ -12658,9 +12657,7 @@ async function startServer() {
       `Paanagam Intelligence API & Owner Dashboard listening on port ${PORT} (NODE_ENV=${process.env.NODE_ENV || 'development'})`
     );
   });
-  const workerEnabled = !candidateMode && (process.env.PBOS_RECEIPT_WORKER_ENABLED === '1' ||
-    (process.env.NODE_ENV === 'production' && process.env.PBOS_RECEIPT_WORKER_ENABLED !== '0'));
-  const stopReceiptWorker = workerEnabled ? startPbosReceiptRecoveryWorker() : () => {};
+  // POS owns receipt dispatch. Do not start the retired PBOS receipt recovery worker.
 
   const stopWhatsappInboxWorker = !candidateMode && process.env.PBOS_WHATSAPP_INBOX_WORKER_ENABLED === '1'
     ? startPbosWhatsappInboxWorker(getMasterFirestore(), getPbosWebhookBinding)
@@ -12671,7 +12668,6 @@ async function startServer() {
   // Graceful shutdown for Cloud Run scale-to-zero (SIGTERM) without dropping in-flight requests
   const shutdown = (signal: string) => {
     makeDaily6AmScheduler.stop();
-    stopReceiptWorker();
     const whatsappDrain = stopWhatsappInboxWorker();
     console.log(`Received ${signal}; draining in-flight HTTP requests...`);
     const monitoringDrain = stopWebsiteMonitoring();

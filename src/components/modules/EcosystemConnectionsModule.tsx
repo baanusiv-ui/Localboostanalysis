@@ -799,10 +799,10 @@ export function EcosystemConnectionsModule({
             <div className="rounded-lg border border-[#E8DEC8] dark:border-[#3E2B21] bg-[#FFFBF2] dark:bg-[#221712] p-4 space-y-2">
               <h3 className="text-sm font-bold text-[#3E2723] dark:text-[#FFF8E7] flex items-center gap-2">
                 <Activity className="w-4 h-4 text-[#D97706]" />
-                Immediate Automatic Routing Workflows (17 Supported Event Types)
+                Retained Intelligence &amp; Growth Events ({overview.supportedEventTypes.length} Supported Event Types)
               </h3>
               <p className="text-xs text-[#6B5449] dark:text-[#C5B3A4]">
-                Zero approval queues · Zero Send button · Zero manual Sync required. Failed deliveries return failure status so the originating app retains and retries automatically.
+                Signed analytics and customer events only. Marketing publishing uses its separate authorization and approval workflow. POS handles orders, payments and receipts independently.
               </p>
               <div className="flex flex-wrap gap-x-3 gap-y-1.5 pt-1 text-xs font-mono text-[#3E2723] dark:text-[#FFF8E7]">
                 {overview.supportedEventTypes.map((ev) => (
@@ -847,7 +847,7 @@ export function EcosystemConnectionsModule({
                       <td colSpan={5} className="px-4 py-8 text-center text-[#6B5449] dark:text-[#C5B3A4]">
                         {mode === 'failures'
                           ? 'No failed deliveries recorded.'
-                          : 'No live routed events yet. Signed events from POS, Website, or SOP appear here automatically.'}
+                          : 'No live retained events yet. Signed analytics and customer events from POS or Website appear here automatically.'}
                       </td>
                     </tr>
                   ) : (

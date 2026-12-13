@@ -98,7 +98,7 @@ export const PERMANENT_ECOSYSTEM_APPS: Record<EcosystemAppKey, PermanentFirebase
     firebaseProjectIdVerifiedBySpec: true,
     firestoreDatabaseId: 'ai-studio-7386f56b-34d5-4005-a1a8-985829db20a7',
     adminAppName: 'paanagam-admin-intelligence',
-    role: 'Stateless Central Routing Gateway, WhatsApp/Meta/GBP Hub, Personalized Loyalty & Local Visibility',
+    role: 'Intelligence & Growth, independent PBOS WhatsApp, Meta, GBP, personalized loyalty and local visibility',
     authoritativeDatasets: [
       'ecosystem_routing_metadata',
       'loyalty_accounts',
