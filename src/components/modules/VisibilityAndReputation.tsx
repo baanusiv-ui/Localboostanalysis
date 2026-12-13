@@ -265,7 +265,7 @@ export function GoogleBusinessView({
   const totalProfileViews: number | null =
     isLiveApiSeries
       ? (effectivePerfMetrics?.profileViews ??
-          (searchViews30d ?? 0) + (mapsViews30d ?? 0))
+          (searchViews30d !== null && mapsViews30d !== null ? searchViews30d + mapsViews30d : null))
       : null;
 
   const currentSyncStatus: GbpSyncStatusSnapshot['sync_status'] = syncState?.sync_status ?? (isLiveApiSeries ? 'synced' : 'pending');
@@ -338,7 +338,7 @@ export function GoogleBusinessView({
           pt.date,
           pt.searchViews,
           pt.mapsViews,
-          `Total: ${pt.searchViews + pt.mapsViews} | Dir: ${pt.directionRequests ?? 0} | Web: ${pt.websiteClicks ?? 0} | Calls: ${pt.callClicks ?? 0}`,
+          `Total: ${pt.searchViews + pt.mapsViews} | Dir: ${pt.directionRequests ?? 'Unavailable'} | Web: ${pt.websiteClicks ?? 'Unavailable'} | Calls: ${pt.callClicks ?? 'Unavailable'}`,
         ]
           .map(escapeCsv)
           .join(',')
@@ -855,8 +855,8 @@ export function GoogleBusinessView({
         <div className="bg-white border border-slate-200 rounded-lg p-4">
           <p className="text-xs text-slate-500">Website &amp; Call Clicks</p>
           <p className="font-mono tabular-nums text-2xl font-semibold text-slate-900 mt-1">
-            {websiteClicks30d !== null || callClicks30d !== null
-              ? ((websiteClicks30d ?? 0) + (callClicks30d ?? 0)).toLocaleString('en-IN')
+            {websiteClicks30d !== null && callClicks30d !== null
+              ? (websiteClicks30d + callClicks30d).toLocaleString('en-IN')
               : '—'}
           </p>
           <p className="text-[11px] text-slate-500 mt-1 font-mono tabular-nums">
