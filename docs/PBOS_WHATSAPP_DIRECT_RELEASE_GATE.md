@@ -1,13 +1,13 @@
-# PBOS direct WhatsApp release gate
+# PBOS direct and shared-sender WhatsApp release gate
 
 The PBOS Express webhook aliases now use one direct Meta handler. This is a release candidate, not a production cutover. POS and website callbacks, credential stores and traffic remain unchanged.
 
 ## Deployment configuration (server only)
 
-- WHATSAPP_PHONE_NUMBER_ID: verified PBOS messaging phone ID, not the POS or website identity.
+- WHATSAPP_PHONE_NUMBER_ID: verified PBOS messaging phone ID. The owner now approves the same Paanagam sender (1538899789298059) for POS receipts and PBOS reports, alerts, QR campaigns and chatbot. This is a shared identity, not shared application data.
 - WHATSAPP_WABA_ID (or existing WHATSAPP_BUSINESS_ACCOUNT_ID): verified PBOS WABA ID.
 - PBOS_WHATSAPP_RESTAURANT_ID: approved PBOS restaurant ID, explicitly bound to the organisation and phone.
-- WHATSAPP_META_APP_SECRET: dedicated PBOS messaging app secret; never the marketing app secret or POS secret.
+- WHATSAPP_META_APP_SECRET: verified Paanagam Messaging app secret (app 2778182889262054); never the unrelated marketing app secret. Separate application authorization and data stores remain mandatory.
 - WHATSAPP_WEBHOOK_VERIFY_TOKEN (or existing WHATSAPP_VERIFY_TOKEN): existing private PBOS challenge token. Production no longer accepts public/default or browser-session-only challenge tokens.
 
 Use existing approved credentials from the server secret store; do not paste values into Git or logs. Missing binding fails closed. Confirm Meta callback subscription and identity before any deployment. Existing configured asset IDs may not be assumed to be verified.
@@ -45,3 +45,11 @@ Verify production Admin IAM, exact-SHA typecheck/CI, Firestore query indexes and
 ## CRM and approval-draft enrichment candidate
 
 Newly projected inbound records now create or link a CRM customer by normalized phone, atomically with the inbox message, activity and event completion. Ambiguous, inactive, erased or foreign customer records are not linked or reactivated. New communication preferences default to all marketing opt-ins false; existing preferences are never overwritten. Existing historical message records are not enriched again. Local Tamil/English drafts use the existing intent classifier, do not invent menu/pricing, and require human approval; complaints and non-text messages are flagged for review. No remote AI call or automatic customer message is made by this worker. Remote provider access still depends on user-token based orchestration and needs a separate least-privilege service path. Verify manual approval/send behavior, CRM UI, consent/erasure, and exact-SHA CI before activating. The worker remains opt-in.
+
+## Shared sender configuration (disabled by default)
+
+- Owner-approved WABA 1153607770460877, phone ID 1538899789298059, business number +91 94887 13616, app 2778182889262054. Composio account jothifintech@gmail.com, authenticated connection alias Paanagam Shared POS PBOS. Alias is not a deployed API credential.
+- Set PBOS_WHATSAPP_SHARED_SENDER_ENABLED=1 only after verified common ingress and scoped routing. The binding now fails closed unless the exact approved identity, distinct marketing secret, explicit messaging secret and projection-only worker are configured. Do not enable in production before worker and routing acceptance. Shared mode does not enable autonomous chatbot responses.
+- Preserve the existing Meta callback https://96degree.co.in/api/webhooks/whatsapp and reconcile the provider-reported ngrok override / empty app subscription before any cutover. Do not attach competing callbacks. Only one owner of replies per event; POS owns receipt delivery, PBOS owns non-receipt business messages. Keep receipt and campaign queues independent and never resend uncertain acceptance automatically. Existing website dispatch must be reconciled and disabled for migrated flows before activating any new consumer. No data migration or callback change in this PR.
+- The latest provider response reports NOT_VERIFIED for phone verification. Retain the registered active SIM and use official Meta verification and applicable India DoT requirements. No unofficial WhatsApp Web automation. Complete consent, utility/marketing template, confidentiality and retention gates.
+- Composio runtime adapter, approved secure API credential provisioning, ingress routing, report/alert scheduling and actual delivery validation remain outstanding. No messages sent or production activation authorized by this PR.

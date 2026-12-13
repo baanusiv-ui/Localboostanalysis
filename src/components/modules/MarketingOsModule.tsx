@@ -5,7 +5,6 @@ import {
   Bot,
   Calendar,
   CheckCircle2,
-  ClipboardCopy,
   Globe,
   Layers,
   MessageSquare,
@@ -168,26 +167,6 @@ interface MarketingOsWorkspace {
   schedule: {
     timezone: string;
     slots: IstSlot[];
-  };
-  makeConfig: {
-    webhookConfigured: boolean;
-    freeTier: {
-      planName: string;
-      creditsUsedThisMonth: number;
-      monthlyCreditsLimit: number;
-      maxActiveScenarios: number;
-    };
-  };
-  makeBlueprints: {
-    scenarios: Array<{
-      key: string;
-      name: string;
-      trigger: string;
-      destination: string;
-      callbackUrl: string;
-      freePlanNote: string;
-      blueprint: Record<string, unknown>;
-    }>;
   };
   contentItems: MarketingContentItem[];
   outboxJobs: OutboxJob[];
@@ -462,22 +441,6 @@ export function MarketingOsModule({
     }
   }
 
-  async function handleQueueOutbox(contentId: string, dryRun: boolean) {
-    setBusyAction(`queue_${contentId}`);
-    setErrorMsg(null);
-    try {
-      await apiRequest(`/api/v1/pbos/marketing-os/content/${encodeURIComponent(contentId)}/queue`, {
-        method: 'POST',
-        body: JSON.stringify({ outletId: effectiveOutlet, dryRun }),
-      });
-      setNoticeMsg(dryRun ? 'Queued Dry-Run job in Transactional Outbox.' : 'Queued Live Outbox job.');
-      await loadWorkspace();
-    } catch (err: any) {
-      setErrorMsg(err?.message || 'Failed to queue outbox job.');
-    } finally {
-      setBusyAction(null);
-    }
-  }
 
   async function handlePublishWebsite(contentId: string) {
     setBusyAction(`web_${contentId}`);
@@ -499,7 +462,7 @@ export function MarketingOsModule({
     }
   }
 
-  async function handleOutboxAction(jobId: string, action: 'dispatch' | 'reconcile' | 'cancel') {
+  async function handleOutboxAction(jobId: string, action: 'cancel') {
     setBusyAction(`${action}_${jobId}`);
     setErrorMsg(null);
     try {
@@ -608,7 +571,7 @@ export function MarketingOsModule({
               </h2>
             </div>
             <p className="mt-1 text-sm text-[#3E2723]/75">
-              Central Gemini 20-Skill Router • Brand Guardian Gate • Make.com Execution Layer • Firebase Authoritative Store ({effectiveOutlet})
+              Central Gemini 20-Skill Router • Brand Guardian Gate • Firebase Authoritative Store ({effectiveOutlet})
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -695,9 +658,6 @@ export function MarketingOsModule({
               <div className="text-xs font-medium text-[#3E2723]/65">Daily Gemini Quota ({workspace.aiUsage.dateIst})</div>
               <div className="mt-1 text-2xl font-bold tabular-nums">
                 {workspace.aiUsage.requestsUsed} / {workspace.aiUsage.dailyLimit}
-              </div>
-              <div className="mt-1 text-xs text-[#3E2723]/70">
-                Make Free Plan: {workspace.makeConfig.freeTier.creditsUsedThisMonth} / {workspace.makeConfig.freeTier.monthlyCreditsLimit} ops
               </div>
             </div>
           </div>
@@ -1011,20 +971,6 @@ export function MarketingOsModule({
                           </button>
                           {(item.status === 'approved' || item.status === 'scheduled') && (
                             <>
-                              <button
-                                type="button"
-                                onClick={() => void handleQueueOutbox(item.id, true)}
-                                className="rounded border border-amber-300 bg-amber-50 px-2 py-1 text-xs font-medium text-amber-900 hover:bg-amber-100"
-                              >
-                                Queue Dry-Run
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => void handleQueueOutbox(item.id, false)}
-                                className="rounded border border-[#3E2723]/30 bg-[#FFF8E7] px-2 py-1 text-xs font-medium hover:bg-amber-100"
-                              >
-                                Queue Make Live
-                              </button>
                               {(item.contentType === 'blog_post' || item.contentType === 'landing_copy') && (
                                 <button
                                   type="button"
@@ -1274,15 +1220,6 @@ export function MarketingOsModule({
                 <Activity className="h-4 w-4 text-[#D97706]" />
                 Persistent Transactional Outbox &amp; Delivery Reconciliation
               </h3>
-              {onNavigate && (
-                <button
-                  type="button"
-                  onClick={() => onNavigate('automations', 'make_automation')}
-                  className="rounded-lg border border-[#3E2723]/20 bg-[#FFF8E7] px-3 py-1.5 text-xs font-medium hover:bg-amber-100"
-                >
-                  Open Make.com Webhook Settings
-                </button>
-              )}
             </div>
             <ResponsiveTableContainer ariaLabel="Transactional outbox jobs table">
               <table className="w-full border-collapse text-left text-sm">
@@ -1315,24 +1252,6 @@ export function MarketingOsModule({
                       </td>
                       <td className="py-2.5">
                         <div className="flex flex-wrap gap-1.5">
-                          {(job.status === 'queued' || job.status === 'retry_scheduled' || job.status === 'config_required') && (
-                            <button
-                              type="button"
-                              onClick={() => void handleOutboxAction(job.id, 'dispatch')}
-                              className="rounded border border-[#3E2723]/25 bg-[#FFF8E7] px-2 py-1 text-xs font-medium hover:bg-amber-100"
-                            >
-                              Dispatch
-                            </button>
-                          )}
-                          {job.status === 'unknown_delivery_status' && (
-                            <button
-                              type="button"
-                              onClick={() => void handleOutboxAction(job.id, 'reconcile')}
-                              className="rounded border border-amber-400 bg-amber-100 px-2 py-1 text-xs font-semibold text-amber-950"
-                            >
-                              Reconcile Status
-                            </button>
-                          )}
                           {job.status !== 'published' && job.status !== 'cancelled' && (
                             <button
                               type="button"
@@ -1349,7 +1268,7 @@ export function MarketingOsModule({
                   {workspace.outboxJobs.length === 0 && (
                     <tr>
                       <td colSpan={5} className="py-6 text-center text-xs text-[#3E2723]/65">
-                        Outbox queue empty. Approve a draft in Content Studio and click Queue.
+                        No historical outbox jobs.
                       </td>
                     </tr>
                   )}
@@ -1358,32 +1277,6 @@ export function MarketingOsModule({
             </ResponsiveTableContainer>
           </div>
 
-          <div className="rounded-xl border border-[#3E2723]/15 bg-white p-5">
-            <h3 className="mb-3 text-base font-semibold">10 Importable Make.com Scenario Blueprints</h3>
-            <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-              {workspace.makeBlueprints.scenarios.map((sc) => (
-                <div key={sc.key} className="rounded-lg border border-[#3E2723]/15 bg-[#FFF8E7]/40 p-3.5">
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="text-sm font-semibold">{sc.name}</div>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        void navigator.clipboard?.writeText(JSON.stringify(sc.blueprint, null, 2));
-                        setNoticeMsg(`Copied blueprint JSON for '${sc.name}'.`);
-                      }}
-                      className="inline-flex items-center gap-1 rounded border border-[#3E2723]/20 bg-white px-2 py-1 text-[11px] font-medium hover:bg-amber-50"
-                    >
-                      <ClipboardCopy className="h-3 w-3" />
-                      Copy JSON
-                    </button>
-                  </div>
-                  <div className="mt-1 text-xs text-[#3E2723]/75">Trigger: {sc.trigger}</div>
-                  <div className="text-xs text-[#3E2723]/75">Destination: {sc.destination}</div>
-                  <div className="mt-1 text-[11px] text-amber-900">{sc.freePlanNote}</div>
-                </div>
-              ))}
-            </div>
-          </div>
         </div>
       )}
 

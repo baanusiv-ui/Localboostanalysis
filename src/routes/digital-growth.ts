@@ -191,7 +191,6 @@ digitalGrowthRouter.post(
         'voice_qa',
         'geo_faq',
         'reply_draft',
-        'make_scheduled_post',
         'retention_offer_draft',
       ];
       const allowedChannels: GrowthContentQueueItem['channel'][] = [
@@ -200,7 +199,6 @@ digitalGrowthRouter.post(
         'google_business',
         'whatsapp',
         'website_faq',
-        'make_router',
       ];
       const allowedLanguages: GrowthContentQueueItem['language'][] = [
         'ta',
@@ -209,8 +207,10 @@ digitalGrowthRouter.post(
         'bilingual',
       ];
 
+      if (req.body?.kind != null && !allowedKinds.includes(req.body.kind)) return res.status(400).json({ error: 'Unsupported content kind.' });
+      if (req.body?.channel != null && !allowedChannels.includes(req.body.channel)) return res.status(400).json({ error: 'Unsupported publishing channel.' });
       const kind = allowedKinds.includes(req.body?.kind) ? req.body.kind : 'social_post';
-      const channel = allowedChannels.includes(req.body?.channel) ? req.body.channel : 'make_router';
+      const channel = allowedChannels.includes(req.body?.channel) ? req.body.channel : 'instagram';
       const language = allowedLanguages.includes(req.body?.language)
         ? req.body.language
         : 'bilingual';

@@ -376,12 +376,6 @@ export const NAV_SECTIONS: NavSectionConfig[] = [
         description: 'Live execution monitor for all 9 automatic PBOS internal workflows',
       },
       {
-        id: 'make_automation',
-        label: 'Make.com Social Automation',
-        shortLabel: 'Make.com',
-        description: 'Event-driven Make webhooks, 6 AM IST Gemini Post Writer, blueprints, and Free-Plan monitor',
-      },
-      {
         id: 'active_workflows',
         label: 'Ecosystem & Bridge Flows',
         shortLabel: 'Ecosystem',

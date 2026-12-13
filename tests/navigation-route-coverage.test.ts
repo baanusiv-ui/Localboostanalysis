@@ -94,11 +94,13 @@ function runNavigationRouteCoverageTests() {
       `Section ${sec.id} defaultSubTab (${sec.defaultSubTab}) must be its first sub-tab for logical left-to-right navigation`
     );
   }
-  for (const [section, subTab] of [['marketing', 'marketing_os'], ['seo_geo', 'digital_growth'], ['automations', 'make_automation']] as const) {
+  for (const [section, subTab] of [['marketing', 'marketing_os'], ['seo_geo', 'digital_growth'], ['automations', 'internal_workflows']] as const) {
     assert.ok(NAV_SECTIONS.find(s => s.id === section)?.subTabs.some(t => t.id === subTab));
     assert.ok(ROUTE_REGISTRY[`${section}:${subTab}`]);
   }
   assert.ok(ROUTE_REGISTRY['seo_geo:growth_overview']);
+  assert.ok(!NAV_SECTIONS.some(s => s.subTabs.some(t => t.id === 'make_automation')));
+  assert.ok(!ROUTE_REGISTRY['automations:make_automation']);
 
   // Verify official Paanagam colour tokens
   assert.equal(PAANAGAM_BRAND_COLORS.intelligence, '#D97706');

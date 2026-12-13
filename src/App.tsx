@@ -55,11 +55,6 @@ import {
 } from './config/navigation';
 import { canAccessFacilityRoute, resolveNavigationTarget, type PrimarySectionId } from './config/routeRegistry';
 
-const MakeAutomationModule = lazy(() =>
-  import('./components/modules/MakeAutomationModule').then((m) => ({
-    default: m.MakeAutomationModule,
-  }))
-);
 const NewMenuLabModule = lazy(() =>
   import('./components/modules/NewMenuLabModule').then((m) => ({
     default: m.NewMenuLabModule,
@@ -1097,8 +1092,6 @@ function AuthenticatedApp() {
         );
       case 'automations:system_diagnostics':
         return <MasterSystemHealthModule restaurantId={restaurantId} />;
-      case 'automations:make_automation':
-        return <MakeAutomationModule restaurantId={restaurantId} canManage={canManage} onRefreshGrowth={refreshWorkspace} />;
       case 'automations:failures':
         return (
           <EcosystemConnectionsModule

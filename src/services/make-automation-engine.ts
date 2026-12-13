@@ -2172,6 +2172,7 @@ export async function processMakeAutomationQueue(params: {
  * Strictly returns hasObservedData=false if zero real analytics exist (never fabricates metrics).
  */
 export async function buildContentPerformanceInsights(params: {
+  directOnly?: boolean;
   outletId?: string;
   restaurantId?: number;
   ownerUid?: string;
@@ -2182,7 +2183,7 @@ export async function buildContentPerformanceInsights(params: {
   const restaurantId = Number(params.restaurantId || 1);
   const adapter = params.adapter || resolvePbosPersistenceAdapter(params.idToken);
 
-  const analyticsDocs = await adapter
+  const analyticsDocs = params.directOnly ? [] : await adapter
     .queryDocs<MakeAnalyticsSnapshotRecord>(C.makeAnalytics, { field: 'outletId', value: outletId })
     .catch(() => []);
   const makeRecords = analyticsDocs.map((d) => d.data);
@@ -2317,6 +2318,7 @@ export async function buildContentPerformanceInsights(params: {
  * enriched by observed Make + Meta/GBP analytics feedback.
  */
 export async function generateSocialPostWriterPackage(params: {
+  directOnly?: boolean;
   outletId?: string;
   restaurantId?: number;
   ownerUid?: string;
@@ -2343,6 +2345,7 @@ export async function generateSocialPostWriterPackage(params: {
   const outletId = normalizeOutletId(params.outletId);
   const adapter = params.adapter || resolvePbosPersistenceAdapter(params.idToken);
   const insightsUsed = await buildContentPerformanceInsights({
+    directOnly: params.directOnly,
     outletId,
     restaurantId: params.restaurantId,
     ownerUid: params.ownerUid,
@@ -2507,7 +2510,7 @@ Social Media Post Writer Skill Requirements:
   const item: MakeQueueItemContract = {
     id,
     outletId,
-    kind: params.kind || 'make_scheduled_post',
+    kind: params.kind || (params.directOnly ? 'social_post' : 'make_scheduled_post'),
     channel: params.channel,
     language: params.language,
     title: String(parsed.title || params.topic).slice(0, 180),

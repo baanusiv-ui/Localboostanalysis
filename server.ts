@@ -105,11 +105,9 @@ import { geoSeoAutomationRouter } from './src/routes/geo-seo-automation.ts';
 import { publicCrawlerRouter, publicWebsiteApiRouter } from './src/routes/public-website.ts';
 import { pbosProtectedRouter, pbosPublicRouter } from './src/routes/pbos.ts';
 import { digitalGrowthRouter } from './src/routes/digital-growth.ts';
-import { makeCallbackRouter, makeProtectedRouter } from './src/routes/make-automation.ts';
-import { marketingOsCallbackRouter, marketingOsProtectedRouter } from './src/routes/marketing-os.ts';
+import { marketingOsProtectedRouter } from './src/routes/marketing-os.ts';
 import { complianceFacilitiesRouter } from './src/routes/compliance-facilities.ts';
 import { startComplianceDeadlineScheduler } from './src/services/compliance-deadline-monitor.ts';
-import { makeDaily6AmScheduler } from './src/services/make-automation-engine.ts';
 import { startConfiguredWebsiteMonitoring } from './src/services/website-monitoring-runtime.ts';
 import { startMasterUpgradeScheduler } from './src/services/self-healing-service.ts';
 import { normalizeCompetitorVerifiedFields } from './src/services/competitor-insights-agent.ts';
@@ -164,6 +162,7 @@ import {
   isCrossAppSecretReuse,
   isObsoleteWhatsappAssetId,
   isWhatsappIntegrationEnabled,
+  isPbosSharedWhatsappSenderReady,
   isWhatsappMockModeEnabled,
   resolveNamakkalMetaAppId,
   resolveNamakkalMetaBusinessId,
@@ -263,10 +262,10 @@ app.use('/api/v1', publicWebsiteApiRouter);
 app.use('/api/v1', complianceFacilitiesRouter);
 app.use('/api/v1/pbos', pbosProtectedRouter);
 app.use('/api/v1/pbos', digitalGrowthRouter);
-app.use('/api/v1/pbos', makeProtectedRouter);
+app.use('/api/v1/pbos/make', (_req, res) => res.status(410).json({ ok: false, error: 'Make integration retired.' }));
 app.use('/api/v1/pbos', marketingOsProtectedRouter);
-app.use('/api/v1/make', makeCallbackRouter);
-app.use('/api/v1/marketing-os', marketingOsCallbackRouter);
+app.use('/api/v1/make', (_req, res) => res.status(410).json({ ok: false, error: 'Make integration retired.' }));
+app.use('/api/v1/marketing-os/callbacks/make', (_req, res) => res.status(410).json({ ok: false, error: 'Make integration retired.' }));
 app.use('/api/public/pbos', pbosPublicRouter);
 app.use('/api/wacrm', wacrmLeadRouter);
 app.get('/wacrm-widget.js', (_req, res) => {
@@ -10754,6 +10753,7 @@ const WHATSAPP_WEBHOOK_PATHS = [
 ];
 
 function getPbosWebhookBinding() {
+  if (!isPbosSharedWhatsappSenderReady(process.env)) return null;
   const phoneNumberId = String(process.env.WHATSAPP_PHONE_NUMBER_ID || '').trim();
   const wabaId = String(process.env.WHATSAPP_WABA_ID || process.env.WHATSAPP_BUSINESS_ACCOUNT_ID || '').trim();
   const restaurantId = Number(process.env.PBOS_WHATSAPP_RESTAURANT_ID);
@@ -12594,7 +12594,7 @@ async function startServer() {
     startReviewResponderScheduler();
     startMasterUpgradeScheduler();
     startComplianceDeadlineScheduler();
-    makeDaily6AmScheduler.start();
+
   }
 
   // Never serve SPA index.html for unmatched backend API routes
@@ -12667,7 +12667,7 @@ async function startServer() {
 
   // Graceful shutdown for Cloud Run scale-to-zero (SIGTERM) without dropping in-flight requests
   const shutdown = (signal: string) => {
-    makeDaily6AmScheduler.stop();
+
     const whatsappDrain = stopWhatsappInboxWorker();
     console.log(`Received ${signal}; draining in-flight HTTP requests...`);
     const monitoringDrain = stopWebsiteMonitoring();

@@ -246,13 +246,6 @@ export const ROUTE_REGISTRY: Record<string, RouteRegistryEntry> = {
     label: 'Self-Healing & Diagnostics',
     mappedComponents: ['MasterSystemHealthModule'],
   },
-  'automations:make_automation': {
-    routeId: 'automations:make_automation',
-    section: 'automations',
-    subTab: 'make_automation',
-    label: 'Make.com Social Automation',
-    mappedComponents: ['MakeAutomationModule'],
-  },
   'automations:failures': {
     routeId: 'automations:failures',
     section: 'automations',
@@ -361,6 +354,7 @@ export function canAccessFacilityRoute(role: string | undefined, routeId: string
  * bookmarks, module `onNavigate` calls, and deep links into the 14-section PBOS hierarchy.
  */
 const LEGACY_ROUTE_REDIRECTS: Record<string, ResolvedNavTarget> = {
+  'automations:make_automation': { section: 'automations', subTab: 'internal_workflows' },
   'executive_dashboard:priority_alerts': { section: 'reports_alerts', subTab: 'priority_alerts' },
   'facilities_utilities:cctv_vision': { section: 'business_intelligence', subTab: 'cctv_vision' },
   'facilities_utilities:workforce_intelligence': { section: 'business_intelligence', subTab: 'workforce_intelligence' },

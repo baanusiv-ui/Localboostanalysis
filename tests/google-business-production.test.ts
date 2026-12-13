@@ -220,5 +220,5 @@ test('Preserves existing Namakkal Market Meta and Paanagam Messaging WhatsApp cr
   assert.equal(NAMAKKAL_MARKET_META_CONFIG.businessId, '5650861795028175');
   assert.equal(PAANAGAM_WHATSAPP_CONFIG.metaAppId, '2778182889262054');
   assert.equal(PAANAGAM_WHATSAPP_CONFIG.wabaId, '1153607770460877');
-  assert.equal(PAANAGAM_WHATSAPP_CONFIG.phoneNumberId, '');
+  assert.equal(PAANAGAM_WHATSAPP_CONFIG.phoneNumberId, '1538899789298059');
 });

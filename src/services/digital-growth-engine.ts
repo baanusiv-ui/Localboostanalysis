@@ -42,8 +42,6 @@ import { gbpSyncManager } from './gbp-sync-manager.ts';
 import {
   buildContentPerformanceInsights,
   generateSocialPostWriterPackage,
-  getOrCreateMakeConfig,
-  sanitizeMakeConfigForClient,
   type MakePublishPlatform,
 } from './make-automation-engine.ts';
 
@@ -1421,6 +1419,7 @@ export async function generateGrowthAiContent(params: {
     ownerUid: params.ownerUid,
     kind: params.kind,
     channel: params.channel,
+    directOnly: true,
     language: params.language,
     topic: params.topic,
     actorUid: params.actorUid,
@@ -1678,7 +1677,6 @@ export async function buildDigitalGrowthWorkspace(params: {
   const [
     ops,
     config,
-    makeRawConfig,
     makeInsights,
     auditDocs,
     recDocs,
@@ -1688,11 +1686,11 @@ export async function buildDigitalGrowthWorkspace(params: {
   ] = await Promise.all([
     getPbosOperationalState(outletId, { adapter, idToken: params.idToken }),
     getOrCreateGrowthConfig({ outletId, adapter, idToken: params.idToken }),
-    getOrCreateMakeConfig({ outletId, adapter, idToken: params.idToken }),
     buildContentPerformanceInsights({
       outletId,
       restaurantId,
       ownerUid: params.ownerUid,
+      directOnly: true,
       adapter,
       idToken: params.idToken,
     }),
@@ -1702,7 +1700,6 @@ export async function buildDigitalGrowthWorkspace(params: {
     adapter.queryDocs<GrowthAlertRecord>(C.growthAlerts, { field: 'outletId', value: outletId }),
     Promise.resolve(getActivePublicValayapattySnapshot()),
   ]);
-  const makePublic = sanitizeMakeConfigForClient(makeRawConfig);
 
   const audits = auditDocs
     .map((d) => d.data)
@@ -1711,6 +1708,7 @@ export async function buildDigitalGrowthWorkspace(params: {
 
   const contentQueue = queueDocs
     .map((d) => d.data)
+    .filter(item => item.channel !== 'make_router' && item.kind !== 'make_scheduled_post')
     .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
 
   // Period-filtered confirmed bills & orders
@@ -1975,22 +1973,20 @@ export async function buildDigitalGrowthWorkspace(params: {
         return {
           ...meta,
           status:
-            socialSnap.posts.length === 0 && !makePublic.webhookConfigured
+            socialSnap.posts.length === 0
               ? 'disconnected'
-              : socialPostsInRange.length > 0 || makePublic.scenarioStatus === 'active'
+              : socialPostsInRange.length > 0
                 ? 'healthy'
                 : 'warning',
           dataSourceKind: socialSnap.posts.length > 0 || makeInsights.hasObservedData ? 'observed' : 'disconnected',
           observedMetricLabel:
             meta.code === 'VIDEO_SEO'
               ? `${reelOrVideoPosts.length} Reel/Video posts synced`
-              : `${socialSnap.posts.length} social posts synced · Make.com ${makePublic.webhookConfigured ? makePublic.scenarioStatus : 'Not Configured'}`,
+              : `${socialSnap.posts.length} social posts synced`,
           estimatedReadinessPct: null,
           summary:
-            'Combines Facebook, Instagram & GBP analytics with Make.com event-driven publishing and human-approval-gated Gemini Social Media Post Writer.',
-          primaryAction: makePublic.webhookConfigured
-            ? 'Draft & approve Tamil/English posts for Make'
-            : 'Configure Make.com Webhook & Import Blueprint',
+            'Combines Facebook, Instagram & GBP analytics with human-approval-gated Gemini Social Media Post Writer.',
+          primaryAction: 'Draft and approve posts for direct provider publishing',
         };
       case 'ORM':
         return {
@@ -2112,19 +2108,6 @@ export async function buildDigitalGrowthWorkspace(params: {
       targetSubTab: 'customer_retention',
     });
   }
-  if (!makePublic.webhookConfigured) {
-    candidateRecs.push({
-      id: `rec_${outletId}_make_connect`,
-      outletId,
-      discipline: 'SMO',
-      priority: 'P2',
-      title: 'Configure Make.com Event-Driven Webhook for Approved FB, IG & GBP Publishing',
-      evidence: 'Make.com Custom Webhook is currently unconfigured; AI drafts queue for manual approval.',
-      expectedBenefit: 'Automates scheduled FB, Instagram & GBP publishing on the Make Free Plan after admin approval.',
-      dataBasis: 'observed',
-      targetSubTab: 'settings_connections',
-    });
-  }
 
   const nowIso = new Date().toISOString();
   const recommendations: GrowthRecommendationRecord[] = [];
@@ -2142,6 +2125,7 @@ export async function buildDigitalGrowthWorkspace(params: {
     }
   }
   for (const existing of recDocs.map((d) => d.data)) {
+    if (existing.id === `rec_${outletId}_make_connect`) continue;
     if (!recommendations.some((r) => r.id === existing.id)) {
       recommendations.push(existing);
     }
@@ -2388,22 +2372,6 @@ export async function buildDigitalGrowthWorkspace(params: {
     },
     socialContentIntelligence: {
       accounts: socialSnap.accounts,
-      makeAutomation: {
-        webhookConfigured: makePublic.webhookConfigured,
-        scenarioStatus: makePublic.scenarioStatus,
-        scenarioName: makePublic.scenarioName,
-        autoDaily6AmIstEnabled: makePublic.autoDaily6AmIstEnabled,
-        creditsUsedThisMonth: makePublic.freeTier.creditsUsedThisMonth,
-        monthlyCreditsLimit: makePublic.freeTier.monthlyCreditsLimit,
-        activeScenariosCount: makePublic.freeTier.activeScenariosCount,
-        maxActiveScenarios: makePublic.freeTier.maxActiveScenarios,
-        lastSuccessfulExecutionAt: makePublic.lastSuccessfulExecutionAt,
-        status: makePublic.webhookConfigured
-          ? makePublic.scenarioStatus === 'error'
-            ? ('critical' as const)
-            : ('healthy' as const)
-          : ('disconnected' as const),
-      },
       analyticsFeedback: makeInsights,
       metrics: {
         totalPostsSynced: socialSnap.posts.length,

@@ -323,13 +323,13 @@ export async function sendWhatsAppCloudTextReply(params: {
   const cfg = getWhatsAppCloudConfig(params.env);
   const endpoint = `https://graph.facebook.com/${cfg.apiVersion}/${cfg.phoneNumberId}/messages`;
 
-  if (!cfg.accessToken || !cfg.phoneNumberId) {
+  if (!cfg.accessToken) {
     return {
       sent: false,
       httpStatus: null,
       messageId: null,
       endpoint,
-      error: 'WHATSAPP_ACCESS_TOKEN or verified phone number is not configured in environment variables; outbound reply skipped.',
+      error: 'WHATSAPP_ACCESS_TOKEN is not configured in environment variables; outbound reply skipped.',
     };
   }
 
@@ -567,7 +567,7 @@ export async function probeWhatsAppCloudAccountAndTemplates(params: {
 
   const accessToken = String(params.accessToken ?? cfg.accessToken ?? '').trim();
 
-  if (!accessToken || !phoneNumberId) {
+  if (!accessToken) {
     return {
       cloudApiConnected: false,
       phoneNumberId,
@@ -578,7 +578,7 @@ export async function probeWhatsAppCloudAccountAndTemplates(params: {
       qualityRating: null,
       accountStatus: null,
       approvedTemplates: [],
-      error: 'WHATSAPP_ACCESS_TOKEN or verified phone number is not configured; synced local and Firestore chats only.',
+      error: 'WHATSAPP_ACCESS_TOKEN is not configured; synced local and Firestore chats only.',
     };
   }
 

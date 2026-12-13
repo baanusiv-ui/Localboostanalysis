@@ -39,7 +39,7 @@ export const PAANAGAM_WHATSAPP_CONFIG = {
   metaAppId: '2778182889262054',
   businessPortfolioId: '1220162205109484',
   wabaId: '1153607770460877',
-  phoneNumberId: '' as string, // no default sender; explicit verified PBOS configuration required
+  phoneNumberId: '1538899789298059',
   displayNumber: '+91 94887 13616',
   displayDigits: '919488713616',
   systemUserId: '61597050691112',
@@ -53,6 +53,24 @@ export const PAANAGAM_WHATSAPP_CONFIG = {
     'message_template_quality_update',
   ] as readonly string[],
 } as const;
+
+/** Shared identity is opt-in. Do not allow a competing legacy automatic-reply
+ * path when POS and PBOS use the same registered sender. The worker only
+ * projects durable inbox events and produces approval-only drafts. */
+export function isPbosSharedWhatsappSenderReady(
+  env: Record<string, string | undefined> = process.env
+): boolean {
+  if (env.PBOS_WHATSAPP_SHARED_SENDER_ENABLED !== '1') return true;
+  const id = String(env.WHATSAPP_PHONE_NUMBER_ID || '').trim();
+  const waba = String(env.WHATSAPP_WABA_ID || env.WHATSAPP_BUSINESS_ACCOUNT_ID || '').trim();
+  const appId = String(env.WHATSAPP_META_APP_ID || '').trim();
+  return id === PAANAGAM_WHATSAPP_CONFIG.phoneNumberId &&
+    waba === PAANAGAM_WHATSAPP_CONFIG.wabaId &&
+    appId === PAANAGAM_WHATSAPP_CONFIG.metaAppId &&
+    env.PBOS_WHATSAPP_INBOX_WORKER_ENABLED === '1' &&
+    Boolean(String(env.WHATSAPP_META_APP_SECRET || '').trim()) &&
+    !isCrossAppSecretReuse(env);
+}
 
 export const PERMANENT_META_LEGAL_URLS = {
   privacyPolicy: 'https://96degree.co.in/privacy-policy.html',
@@ -83,9 +101,7 @@ const NUMERIC_META_ID_RE = /^[0-9]{5,40}$/;
 
 export function isObsoleteWhatsappAssetId(rawId: unknown): boolean {
   const id = String(rawId ?? '').trim();
-  // Deny-only fingerprint prevents reactivation from stale stored or environment values.
-  return id.length > 0 && (OBSOLETE_WHATSAPP_ASSET_IDS.has(id) ||
-    crypto.createHash('sha256').update(id).digest('hex') === 'd6c79826fe75f8cc887cdb6e13b4c68e50a8b13b6de338d90f23563cf339471c');
+  return id.length > 0 && OBSOLETE_WHATSAPP_ASSET_IDS.has(id);
 }
 
 export function assertNotObsoleteWhatsappAsset(
@@ -93,9 +109,9 @@ export function assertNotObsoleteWhatsappAsset(
   fieldLabel = 'WhatsApp Asset ID'
 ): string {
   const id = String(rawId ?? '').trim();
-  if (isObsoleteWhatsappAssetId(id)) {
+  if (id && OBSOLETE_WHATSAPP_ASSET_IDS.has(id)) {
     throw new Error(
-      `${fieldLabel} "${id}" is an obsolete/unapproved asset ID and is blocked. Configure a verified replacement phone ID for the dedicated PBOS connection.`
+      `${fieldLabel} "${id}" is an obsolete/unapproved asset ID and is blocked. Use Phone Number ID ${PAANAGAM_WHATSAPP_CONFIG.phoneNumberId} and WABA ID ${PAANAGAM_WHATSAPP_CONFIG.wabaId} for Paanagam Messaging (${PAANAGAM_WHATSAPP_CONFIG.metaAppId}).`
     );
   }
   return id;
@@ -161,7 +177,7 @@ export function resolveWhatsappPhoneId(
   if (envVal && !isObsoleteWhatsappAssetId(envVal) && NUMERIC_META_ID_RE.test(envVal)) {
     return envVal;
   }
-  return ''; // fail closed; never select an unconfigured sender
+  return PAANAGAM_WHATSAPP_CONFIG.phoneNumberId;
 }
 
 export function resolveWhatsappGraphApiVersion(

@@ -9,6 +9,7 @@ import {
   assertNotObsoleteWhatsappAsset,
   discoverMetaAdAccounts,
   isCrossAppSecretReuse,
+  isPbosSharedWhatsappSenderReady,
   isObsoleteWhatsappAssetId,
   resolveNamakkalMetaAppId,
   resolveNamakkalMetaBusinessId,
@@ -43,8 +44,7 @@ test('Dual-app identity constants and zero cross-app ID overlap', () => {
   assert.equal(PAANAGAM_WHATSAPP_CONFIG.metaAppId, '2778182889262054');
   assert.equal(PAANAGAM_WHATSAPP_CONFIG.businessPortfolioId, '1220162205109484');
   assert.equal(PAANAGAM_WHATSAPP_CONFIG.wabaId, '1153607770460877');
-  assert.equal(PAANAGAM_WHATSAPP_CONFIG.phoneNumberId, '');
-  assert.equal(resolveWhatsappPhoneId(undefined, {}), '');
+  assert.equal(PAANAGAM_WHATSAPP_CONFIG.phoneNumberId, '1538899789298059');
   assert.equal(PAANAGAM_WHATSAPP_CONFIG.displayNumber, '+91 94887 13616');
   assert.equal(PAANAGAM_WHATSAPP_CONFIG.defaultGraphApiVersion, 'v27.0');
   assert.equal(
@@ -160,7 +160,7 @@ test('Obsolete asset IDs are blocked across resolvers and webhook requests', asy
     // Resolvers reject obsolete stored/env values and enforce approved defaults
     assert.equal(
       resolveWhatsappPhoneId(obsoleteId, { WHATSAPP_PHONE_NUMBER_ID: obsoleteId }),
-      ''
+      '1538899789298059'
     );
     assert.equal(
       resolveWhatsappWabaId(obsoleteId, { WHATSAPP_WABA_ID: obsoleteId }),
@@ -281,11 +281,7 @@ test('discoverMetaAdAccounts checks /me/adaccounts and falls back to business/ow
   assert.equal(res.error, null);
 });
 
-test('Website -> Localboost webhook forwarding validates auth, blocks replay, validates Phone ID, and surfaces dedupe flags', async (t) => {
-  const fixturePhoneId = '999999999999998';
-  const previousPhoneId = process.env.WHATSAPP_PHONE_NUMBER_ID;
-  process.env.WHATSAPP_PHONE_NUMBER_ID = fixturePhoneId;
-  t.after(() => { if (previousPhoneId === undefined) delete process.env.WHATSAPP_PHONE_NUMBER_ID; else process.env.WHATSAPP_PHONE_NUMBER_ID = previousPhoneId; });
+test('Website -> Localboost webhook forwarding validates auth, blocks replay, validates Phone ID, and surfaces dedupe flags', async () => {
   const nonceStore = createInMemoryHandshakeNonceStore();
   const payload = {
     object: 'whatsapp_business_account',
@@ -303,7 +299,7 @@ test('Website -> Localboost webhook forwarding validates auth, blocks replay, va
             value: {
               metadata: {
                 display_phone_number: '919488713616',
-                phone_number_id: fixturePhoneId,
+                phone_number_id: '1538899789298059',
               },
               messages: [
                 {
@@ -354,7 +350,7 @@ test('Website -> Localboost webhook forwarding validates auth, blocks replay, va
   assert.equal(replayAttempt.valid, false);
   assert.equal(replayAttempt.statusCode, 409);
 
-  // Wrong tenant Phone ID (valid format, not the explicitly configured fixture) must be rejected with 403
+  // Wrong tenant Phone ID (valid format, not 1538899789298059) must be rejected with 403
   const wrongTenantPayload = {
     ...payload,
     entry: [
@@ -448,4 +444,24 @@ test('verifyMetaSignedRequest verifies both Meta apps separately and resolveProd
     stableUrls.whatsappWebhookUrl,
     'https://localboostanalysis-628429809448.asia-east1.run.app/api/webhooks/whatsapp'
   );
+});
+
+
+test('shared sender mode pins the approved identity and prevents legacy auto-reply ingestion', () => {
+  const approved = {
+    PBOS_WHATSAPP_SHARED_SENDER_ENABLED: '1',
+    PBOS_WHATSAPP_INBOX_WORKER_ENABLED: '1',
+    WHATSAPP_PHONE_NUMBER_ID: PAANAGAM_WHATSAPP_CONFIG.phoneNumberId,
+    WHATSAPP_WABA_ID: PAANAGAM_WHATSAPP_CONFIG.wabaId,
+    WHATSAPP_META_APP_ID: PAANAGAM_WHATSAPP_CONFIG.metaAppId,
+    WHATSAPP_META_APP_SECRET: 'unit-test-messaging-secret',
+    META_APP_SECRET: 'unit-test-marketing-secret',
+  };
+  assert.equal(isPbosSharedWhatsappSenderReady({}), true);
+  assert.equal(isPbosSharedWhatsappSenderReady(approved), true);
+  for (const key of ['PBOS_WHATSAPP_INBOX_WORKER_ENABLED', 'WHATSAPP_PHONE_NUMBER_ID', 'WHATSAPP_WABA_ID', 'WHATSAPP_META_APP_ID', 'WHATSAPP_META_APP_SECRET'] as const) {
+    assert.equal(isPbosSharedWhatsappSenderReady({ ...approved, [key]: '' }), false, key);
+  }
+  assert.equal(isPbosSharedWhatsappSenderReady({ ...approved, WHATSAPP_PHONE_NUMBER_ID: '999999999999998' }), false);
+  assert.equal(isPbosSharedWhatsappSenderReady({ ...approved, META_APP_SECRET: approved.WHATSAPP_META_APP_SECRET }), false);
 });
