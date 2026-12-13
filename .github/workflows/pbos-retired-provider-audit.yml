@@ -1,0 +1,18 @@
+name: PBOS retired provider residue inventory
+on:
+  pull_request:
+    paths:
+      - 'scripts/audit-retired-provider-residue.mjs'
+      - '.github/workflows/pbos-retired-provider-audit.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  inventory:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Inventory tracked files without printing values
+        run: node scripts/audit-retired-provider-residue.mjs
