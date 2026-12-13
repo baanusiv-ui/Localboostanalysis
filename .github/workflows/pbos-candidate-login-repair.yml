@@ -1,0 +1,91 @@
+name: PBOS candidate login repair
+on:
+  workflow_dispatch:
+    inputs:
+      confirmation:
+        description: Type AUTHORIZE-CANDIDATE-V2 to append the exact candidate domain
+        required: true
+        type: string
+permissions:
+  contents: read
+  id-token: write
+concurrency:
+  group: pbos-candidate-login-repair
+  cancel-in-progress: false
+jobs:
+  repair:
+    if: github.repository_id == '1466735985' && github.ref == 'refs/heads/main' && inputs.confirmation == 'AUTHORIZE-CANDIDATE-V2'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Authenticate using temporary repair identity
+        id: auth
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
+        with:
+          project_id: gen-lang-client-0958063085
+          workload_identity_provider: projects/135557955895/locations/global/workloadIdentityPools/pbos-login-repair/providers/github-main
+          service_account: pbos-login-repair@gen-lang-client-0958063085.iam.gserviceaccount.com
+          token_format: access_token
+          access_token_lifetime: 600s
+          create_credentials_file: false
+          export_environment_variables: false
+      - name: Append candidate only and verify existing restrictions
+        env:
+          CLOUD_ACCESS_TOKEN: ${{ steps.auth.outputs.access_token }}
+        run: |
+          python3 - <<'PY'
+          import copy, json, os, time, urllib.request, urllib.parse, urllib.error
+          host = "pbos-rc-8dbece5-v2---paanagaminteligence-j4h47buzvq-de.a.run.app"
+          referrers = ["https://" + host, "https://" + host + "/*"]
+          key = "projects/135557955895/locations/global/keys/324b8943-23a2-44be-97dc-cf7078b0cb11"
+          key_url = "https://apikeys.googleapis.com/v2/" + key
+          auth_url = "https://identitytoolkit.googleapis.com/admin/v2/projects/gen-lang-client-0958063085/config"
+          token = os.environ["CLOUD_ACCESS_TOKEN"]
+          def request(url, method="GET", body=None):
+              data = None if body is None else json.dumps(body).encode()
+              req = urllib.request.Request(url, data=data, method=method, headers={
+                  "Authorization": "Bearer " + token, "Content-Type": "application/json"
+              })
+              try:
+                  with urllib.request.urlopen(req, timeout=25) as res:
+                      return json.load(res)
+              except urllib.error.HTTPError as err:
+                  raise SystemExit("API request failed: HTTP " + str(err.code)) from None
+          key_fields = "?fields=name,etag,restrictions"
+          old = request(key_url + key_fields)
+          auth = request(auth_url + "?fields=authorizedDomains")
+          assert old["name"] == key
+          assert old["etag"]
+          restrictions = old["restrictions"]
+          browser = restrictions["browserKeyRestrictions"]
+          original_refs = browser["allowedReferrers"]
+          targets = restrictions["apiTargets"]
+          assert original_refs and targets
+          assert {"identitytoolkit.googleapis.com", "securetoken.googleapis.com"} <= {t["service"] for t in targets}
+          domains = auth["authorizedDomains"]
+          assert isinstance(domains, list) and domains
+          wanted = copy.deepcopy(restrictions)
+          wanted["browserKeyRestrictions"]["allowedReferrers"] = list(dict.fromkeys(original_refs + referrers))
+          if wanted != restrictions:
+              operation = request(key_url + "?updateMask=restrictions", "PATCH", {"name": key, "etag": old["etag"], "restrictions": wanted})
+              for attempt in range(30):
+                  if operation.get("done"):
+                      break
+                  name = operation["name"]
+                  assert name.startswith("operations/")
+                  time.sleep(3)
+                  operation = request("https://apikeys.googleapis.com/v2/" + name)
+              assert operation.get("done") and not operation.get("error"), "API key update incomplete"
+          actual = request(key_url + key_fields)["restrictions"]
+          assert set(actual["browserKeyRestrictions"]["allowedReferrers"]) == set(wanted["browserKeyRestrictions"]["allowedReferrers"])
+          assert actual["apiTargets"] == targets, "API targets changed unexpectedly"
+          print("Candidate referrers verified; existing referrers and API targets preserved.")
+          # Re-read immediately before updating the list; do not edit Auth concurrently.
+          domains = request(auth_url + "?fields=authorizedDomains")["authorizedDomains"]
+          assert isinstance(domains, list) and domains
+          if host not in domains:
+              request(auth_url + "?updateMask=authorizedDomains", "PATCH", {"authorizedDomains": domains + [host]})
+          actual_domains = request(auth_url + "?fields=authorizedDomains")["authorizedDomains"]
+          assert set(actual_domains) == set(domains + [host])
+          print("Candidate Firebase authorized domain verified; existing domains preserved.")
+          PY
