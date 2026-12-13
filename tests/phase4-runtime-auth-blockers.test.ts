@@ -190,9 +190,10 @@ test('Candidate revision explicitly gates known automatic startup jobs without d
   assert.match(startup, /if \(!candidateMode && configuredProductionUrl\)/);
   const schedulers = startup.match(/if \(!candidateMode && !\(process\.env\.NODE_ENV === 'test' && process\.env\.PBOS_TEST_HARNESS === '1'\)\) \{([\s\S]*?)\n  \}/);
   assert.ok(schedulers);
-  for (const call of ['gbpSyncManager.start()', 'geminiDataAnalyst.startSchedulerHeartbeat()', 'startReviewResponderScheduler()', 'startMasterUpgradeScheduler()', 'startComplianceDeadlineScheduler()', 'makeDaily6AmScheduler.start()']) {
+  for (const call of ['gbpSyncManager.start()', 'geminiDataAnalyst.startSchedulerHeartbeat()', 'startReviewResponderScheduler()', 'startMasterUpgradeScheduler()', 'startComplianceDeadlineScheduler()']) {
     assert.ok(schedulers[1].includes(call), call);
   }
+  assert.doesNotMatch(startup, /makeDaily6AmScheduler\s*\.\s*start\s*\(/);
   // POS now owns receipt delivery independently; no PBOS receipt recovery may start.
   assert.doesNotMatch(startup, /startPbosReceiptRecoveryWorker\s*\(/);
   assert.doesNotMatch(source, /import[^\n]*startPbosReceiptRecoveryWorker/);

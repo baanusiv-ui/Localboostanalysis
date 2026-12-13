@@ -42,7 +42,6 @@ import {
   getOrCreateMakeConfig,
   MAKE_FREE_PLAN_LIMITS,
   resolveMakeServerCredentials,
-  sanitizeMakeConfigForClient,
   validateMakeWebhookUrl,
   type MakeAutomationConfigRecord,
 } from './make-automation-engine.ts';
@@ -171,11 +170,11 @@ export const DEFAULT_IST_WORKFLOW_SLOTS: Array<Omit<IstScheduleSlot, 'lastTrigge
   { slotKey: '05_00_sync', timeIst: '05:00', cadence: 'daily', label: '05:00 IST — Morning Sync', actionSummary: 'Sync POS menu/stock, reviews, and WhatsApp inbox state into Firebase.', enabled: true, modeScope: 'all' },
   { slotKey: '05_30_brief', timeIst: '05:30', cadence: 'daily', label: '05:30 IST — Intelligence Brief', actionSummary: 'Compile daily owner briefing (demand, reviews, pre-launch countdown or sales context).', enabled: true, modeScope: 'all' },
   { slotKey: '06_00_generate', timeIst: '06:00', cadence: 'daily', label: '06:00 IST — Daily Content Generation', actionSummary: 'Generate bilingual Tamil/English posts, alternative hooks & creative briefs via Gemini.', enabled: true, modeScope: 'all' },
-  { slotKey: '06_30_coffee', timeIst: '06:30', cadence: 'daily', label: '06:30 IST — Morning Coffee Window', actionSummary: 'Publish approved morning filter-coffee highlight via Make.com.', enabled: true, modeScope: 'all' },
+  { slotKey: '06_30_coffee', timeIst: '06:30', cadence: 'daily', label: '06:30 IST — Morning Coffee Window', actionSummary: 'Prepare approved morning filter-coffee highlight for direct publishing.', enabled: true, modeScope: 'all' },
   { slotKey: '07_00_reminder', timeIst: '07:00', cadence: 'daily', label: '07:00 IST — Approval Reminder', actionSummary: 'Notify owner/administrator of pending approval queue items.', enabled: true, modeScope: 'all' },
   { slotKey: '12_00_lunch', timeIst: '12:00', cadence: 'daily', label: '12:00 IST — Midday Check', actionSummary: 'Midday highway traveler refreshment promotion eligibility check.', enabled: true, modeScope: 'post_opening' },
-  { slotKey: '16_00_evening', timeIst: '16:00', cadence: 'daily', label: '16:00 IST — Evening Snacks Window', actionSummary: 'Publish approved evening family snacks & beverage update via Make.com.', enabled: true, modeScope: 'all' },
-  { slotKey: '20_30_analytics', timeIst: '20:30', cadence: 'daily', label: '20:30 IST — Daily Performance Collection', actionSummary: 'Collect Make.com / Meta / GBP delivery and engagement analytics.', enabled: true, modeScope: 'all' },
+  { slotKey: '16_00_evening', timeIst: '16:00', cadence: 'daily', label: '16:00 IST — Evening Snacks Window', actionSummary: 'Prepare approved evening family snacks & beverage update for direct publishing.', enabled: true, modeScope: 'all' },
+  { slotKey: '20_30_analytics', timeIst: '20:30', cadence: 'daily', label: '20:30 IST — Daily Performance Collection', actionSummary: 'Collect Meta and GBP delivery and engagement analytics.', enabled: true, modeScope: 'all' },
   { slotKey: 'sunday_weekly', timeIst: '18:00', cadence: 'weekly_sunday', label: 'Sunday 18:00 IST — Weekly Strategy & SEO Report', actionSummary: 'Run weekly growth report, Local SEO/GEO check, and review sentiment rollup.', enabled: true, modeScope: 'all' },
   { slotKey: 'month_end_plan', timeIst: '19:00', cadence: 'month_end', label: 'Month-End 19:00 IST — Monthly Review & Calendar', actionSummary: 'Generate next month festival calendar, loyalty win-back audit & KPI summary.', enabled: true, modeScope: 'all' },
 ];
@@ -1101,13 +1100,11 @@ export function getMarketingOs10MakeBlueprints(params: { appBaseUrl?: string; ou
 
 export function buildProductionReadinessReport(params: {
   geminiConfigured: boolean;
-  makeConfig: MakeAutomationConfigRecord;
+  makeConfig?: MakeAutomationConfigRecord;
   whatsappConfigured: boolean;
   metaConfigured: boolean;
   gbpConfigured: boolean;
 }): ReadinessCapabilityItem[] {
-  const makeCreds = resolveMakeServerCredentials(params.makeConfig);
-  const makeWebhookReady = Boolean(makeCreds.webhookUrl && makeCreds.webhookApiKey);
   return [
     {
       capability: '20-Skill Gemini Marketing Engine & Multi-Skill Orchestrator',
@@ -1132,16 +1129,6 @@ export function buildProductionReadinessReport(params: {
       missingConfiguration: [],
     },
     {
-      capability: 'Make.com 10-Scenario External Execution Layer',
-      status: makeWebhookReady
-        ? 'Implemented and verified'
-        : 'Implemented but awaiting external configuration',
-      detail: makeWebhookReady
-        ? 'Authenticated Make webhook configured within Free Plan guardrails (1,000 ops/month).'
-        : 'All 10 scenario blueprints, HMAC callbacks, dry-run checks, and retry queues are ready; configure Make webhook URL & callback secret.',
-      missingConfiguration: makeWebhookReady ? [] : ['MAKE_WEBHOOK_URL', 'MAKE_AUTH_TOKEN'],
-    },
-    {
       capability: 'WhatsApp Order Intelligence -> Pending POS Order Bridge',
       status: params.whatsappConfigured
         ? 'Implemented and verified'
@@ -1156,7 +1143,7 @@ export function buildProductionReadinessReport(params: {
         : 'Implemented but awaiting external configuration',
       detail: params.metaConfigured
         ? 'Meta credentials present; observed engagement metrics separated from unconfirmed attribution.'
-        : 'Awaiting real Meta Page / Instagram Business OAuth token & Make scenario connection (returns null rather than fake metrics).',
+        : 'Awaiting real Meta Page / Instagram Business OAuth token (returns null rather than fake metrics).',
       missingConfiguration: params.metaConfigured ? [] : ['META_PAGE_ACCESS_TOKEN', 'FACEBOOK_PAGE_ID'],
     },
     {
@@ -1186,10 +1173,7 @@ export async function getMarketingOsWorkspace(params: {
     skills,
     aiUsage,
     schedule,
-    makeConfigRaw,
     contentDocs,
-    outboxDocs,
-    metricDocs,
     executionDocs,
     orchestrationDocs,
     auditDocs,
@@ -1198,10 +1182,7 @@ export async function getMarketingOsWorkspace(params: {
     getAllMarketingSkills({ outletId, adapter, idToken: params.idToken }),
     getOrCreateDailyAiUsage({ outletId, adapter, idToken: params.idToken }),
     getOrCreateOutletWorkflowSchedule({ outletId, adapter, idToken: params.idToken }),
-    getOrCreateMakeConfig({ outletId, adapter, idToken: params.idToken }),
     adapter.queryDocs<MarketingContentItemRecord>(C.marketingContent, { field: 'outletId', value: outletId }).catch(() => []),
-    adapter.queryDocs<MarketingOutboxJobRecord>(C.marketingOutbox, { field: 'outletId', value: outletId }).catch(() => []),
-    adapter.queryDocs<Record<string, any>>(C.makeAnalytics, { field: 'outletId', value: outletId }).catch(() => []),
     adapter.queryDocs<Record<string, any>>(C.skillExecutions, { field: 'outletId', value: outletId }).catch(() => []),
     adapter.queryDocs<Record<string, any>>(C.automationRuns, { field: 'outletId', value: outletId }).catch(() => []),
     adapter.queryDocs<Record<string, any>>(C.marketingAuditLogs, { field: 'outletId', value: outletId }).catch(() => []),
@@ -1210,10 +1191,8 @@ export async function getMarketingOsWorkspace(params: {
   const contentItems = contentDocs
     .map((d) => d.data)
     .sort((a, b) => Date.parse(b.updatedAt || b.createdAt) - Date.parse(a.updatedAt || a.createdAt));
-  const outboxJobs = outboxDocs
-    .map((d) => d.data)
-    .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
-  const observedMetrics = metricDocs.map((d) => d.data);
+  const outboxJobs: MarketingOutboxJobRecord[] = [];
+  const observedMetrics: Record<string, any>[] = [];
   const recentExecutions = executionDocs
     .map((d) => d.data)
     .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))
@@ -1241,19 +1220,13 @@ export async function getMarketingOsWorkspace(params: {
   const metaConfigured = Boolean((process.env.META_PAGE_ACCESS_TOKEN || '').trim());
   const gbpConfigured = Boolean((process.env.GOOGLE_BUSINESS_ACCESS_TOKEN || '').trim());
 
-  const makePublicConfig = sanitizeMakeConfigForClient(makeConfigRaw);
   const readinessReport = buildProductionReadinessReport({
     geminiConfigured,
-    makeConfig: makeConfigRaw,
     whatsappConfigured,
     metaConfigured,
     gbpConfigured,
   });
 
-  const blueprints = getMarketingOs10MakeBlueprints({
-    appBaseUrl: params.appBaseUrl,
-    outletId,
-  });
 
   return {
     ok: true,
@@ -1264,8 +1237,6 @@ export async function getMarketingOsWorkspace(params: {
     skillCount: ALL_20_MARKETING_SKILL_IDS.length,
     aiUsage,
     schedule,
-    makeConfig: makePublicConfig,
-    makeBlueprints: blueprints,
     contentItems,
     outboxJobs,
     recentExecutions,
@@ -1283,7 +1254,6 @@ export async function getMarketingOsWorkspace(params: {
     },
     integrations: {
       gemini: { connected: geminiConfigured, status: geminiConfigured ? 'connected' : 'config_required' },
-      make: { connected: makePublicConfig.webhookConfigured, status: makePublicConfig.webhookConfigured ? 'connected' : 'config_required' },
       whatsappCloud: { connected: whatsappConfigured, status: whatsappConfigured ? 'connected' : 'config_required' },
       metaSocial: { connected: metaConfigured, status: metaConfigured ? 'connected' : 'disconnected' },
       googleBusinessProfile: { connected: gbpConfigured, status: gbpConfigured ? 'connected' : 'disconnected' },
