@@ -1,0 +1,150 @@
+"""Explicit, main-only candidate release. Never prints configuration values or access tokens."""
+import copy
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+
+PROJECT = "gen-lang-client-0958063085"
+REGION = "asia-east1"
+SERVICE = "paanagaminteligence"
+BASE = "https://run.googleapis.com/v2/"
+NAME = f"projects/{PROJECT}/locations/{REGION}/services/{SERVICE}"
+REVISION_TYPE = "TRAFFIC_TARGET_ALLOCATION_TYPE_REVISION"
+
+def require(condition, message):
+    if not condition:
+        raise RuntimeError(message)
+
+def api(method, path, payload=None):
+    token = os.environ["CLOUD_ACCESS_TOKEN"]
+    request = urllib.request.Request(BASE + path, method=method,
+        data=None if payload is None else json.dumps(payload).encode(),
+        headers={"Authorization": "Bearer " + token, "Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(request, timeout=60) as response:
+            return json.load(response)
+    except urllib.error.HTTPError as exc:
+        raise RuntimeError(f"Cloud Run request failed: HTTP {exc.code}; details withheld") from None
+
+def traffic_targets(service):
+    targets = []
+    for row in service.get("trafficStatuses", []):
+        rev = row.get("revision", "").split("/")[-1]
+        require(re.fullmatch(re.escape(SERVICE) + r"-[a-z0-9-]+", rev), "Invalid revision in traffic status")
+        item = {"type": REVISION_TYPE, "revision": rev, "percent": int(row.get("percent", 0))}
+        if row.get("tag"):
+            item["tag"] = row["tag"]
+        targets.append(item)
+    require(sum(row["percent"] for row in targets) == 100, "Traffic status not settled")
+    return targets
+
+def normalize_traffic(rows):
+    return sorted((r["revision"], r.get("tag", ""), r["percent"]) for r in rows)
+
+def check_service(service, live, template_revision, tag, revision):
+    require(not service.get("reconciling", False), "Service reconciling; retry only after review")
+    require(service.get("etag"), "Service etag missing; refuse update")
+    require(service.get("latestReadyRevision", "").split("/")[-1] == template_revision, "Ready template revision changed")
+    targets = traffic_targets(service)
+    require([(r["revision"], r["percent"]) for r in targets if r["percent"]] == [(live, 100)],
+            "Expected single live revision at 100 percent")
+    require(not any(r.get("tag") == tag or r["revision"] == revision for r in targets), "Candidate already exists")
+    template = service.get("template", {})
+    require(template.get("revision", "").split("/")[-1] == template_revision,
+            "Configured template is not the approved ready revision")
+    require(len(template.get("containers", [])) == 1, "Expected exactly one container")
+    require(not service.get("scaling", {}).get("minInstanceCount", 0)
+            and not template.get("scaling", {}).get("minInstanceCount", 0), "Minimum instances not zero")
+    return targets
+
+def candidate_template(original, image, revision):
+    template = copy.deepcopy(original)
+    template["revision"] = revision
+    container = template["containers"][0]
+    container["image"] = image
+    env = container.get("env", [])
+    require(sum(row.get("name") == "PBOS_CANDIDATE_MODE" for row in env) <= 1, "Duplicate candidate-mode setting")
+    container["env"] = [row for row in env if row.get("name") != "PBOS_CANDIDATE_MODE"]
+    container["env"].append({"name": "PBOS_CANDIDATE_MODE", "value": "1"})
+    return template
+
+def docker(args, input_text=None):
+    p = subprocess.run(["docker"] + args, input=input_text, text=True,
+                       stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=False)
+    require(p.returncode == 0, "Container registry or image command failed; output withheld")
+    return p.stdout
+
+def main():
+    sha = os.environ["GITHUB_SHA"]
+    run = os.environ["GITHUB_RUN_ID"]
+    attempt = os.environ["GITHUB_RUN_ATTEMPT"]
+    live = os.environ["EXPECTED_LIVE_REVISION"]
+    source_revision = os.environ["EXPECTED_TEMPLATE_REVISION"]
+    require(re.fullmatch(r"[0-9a-f]{40}", sha) and run.isdigit() and attempt.isdigit(), "Invalid release identifiers")
+    for value in (live, source_revision):
+        require(re.fullmatch(re.escape(SERVICE) + r"-[a-z0-9-]+", value), "Invalid expected revision")
+    suffix = f"rc-{sha[:8]}-{run}-{attempt}"
+    revision = f"{SERVICE}-{suffix}"
+    tag = f"pbos-{suffix}"
+    require(len(revision) <= 63 and len(tag) <= 63, "Candidate name too long")
+    before = api("GET", NAME)
+    targets = check_service(before, live, source_revision, tag, revision)
+    original = before["template"]
+    old_image = original["containers"][0]["image"]
+    match = re.fullmatch(r"([a-z0-9-]+-docker\.pkg\.dev/" + PROJECT + r"/[a-z0-9._-]+/[a-z0-9._/-]+)(?::[A-Za-z0-9_.-]+|@sha256:[a-f0-9]{64})?", old_image)
+    require(match is not None, "Current image not in the expected project Artifact Registry")
+    repository = match.group(1)
+    image = repository + ":" + suffix
+    host = repository.split("/")[0]
+    docker(["login", "-u", "oauth2accesstoken", "--password-stdin", host], os.environ["CLOUD_ACCESS_TOKEN"] + "\n")
+    try:
+        docker(["tag", "pbos-candidate-local", image])
+        docker(["push", image])
+        digests = json.loads(docker(["image", "inspect", "--format", "{{json .RepoDigests}}", image]))
+        pinned = [d for d in digests if re.fullmatch(re.escape(repository) + r"@sha256:[a-f0-9]{64}", d)]
+        require(len(pinned) == 1, "Could not uniquely resolve pushed image digest")
+    finally:
+        docker(["logout", host])
+    after_push = api("GET", NAME)
+    require(after_push.get("etag") == before.get("etag"), "Service changed during build/push; no deployment")
+    check_service(after_push, live, source_revision, tag, revision)
+    updated_template = candidate_template(original, pinned[0], revision)
+    payload = {"name": NAME, "etag": before["etag"], "template": updated_template,
+               "traffic": targets + [{"type": REVISION_TYPE, "revision": revision, "percent": 0, "tag": tag}]}
+    op = api("PATCH", NAME + "?updateMask=template,traffic", payload)
+    operation = op.get("name", "")
+    require(re.fullmatch(r"projects/[^/]+/locations/" + REGION + r"/operations/[^/]+", operation), "Unexpected operation name; inspect release")
+    for _ in range(120):
+        result = api("GET", operation)
+        if result.get("done"):
+            require(not result.get("error"), "Candidate operation failed; inspect service before retrying")
+            break
+        time.sleep(5)
+    else:
+        raise RuntimeError("Candidate operation not settled; inspect service before retrying")
+    final = api("GET", NAME)
+    expected = payload["traffic"]
+    require(normalize_traffic(traffic_targets(final)) == normalize_traffic(expected), "Traffic mismatch; operator review required")
+    require(final.get("latestReadyRevision", "").split("/")[-1] == revision, "Candidate not latest ready")
+    actual_template = final["template"]
+    require(actual_template == updated_template, "Runtime template differs from approved candidate plan; review required")
+    print("Candidate ready:", revision)
+    print("Production revision remains at 100 percent:", live)
+    print("Candidate is at zero traffic; no promotion or database purge performed.")
+    for row in final.get("trafficStatuses", []):
+        if row.get("tag") == tag:
+            print("Candidate URL:", row.get("uri", "[not returned]"))
+
+if __name__ == "__main__":
+    try:
+        main()
+    except Exception as exc:
+        # Do not emit raw API response bodies, environment settings or credentials.
+        print(str(exc) if isinstance(exc, RuntimeError) else "Unexpected candidate release error; inspect safely.", file=sys.stderr)
+        sys.exit(1)
