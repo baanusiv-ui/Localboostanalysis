@@ -7,8 +7,6 @@
  *     failure/cancellation/invalidation/quota/config states)
  *   - Approval invalidation whenever material content, audience, or schedule changes
  *   - Persistent Transactional Outbox (`pbosMarketingOutbox`) + Delivery Event Ledger (`pbosDeliveryEvents`)
- *   - Safe Make.com dispatch + `unknown_delivery_status` reconciliation before retries (no double publish)
- *   - All 10 Make.com importable scenario blueprints + Free Plan monitoring
  *   - Configurable IST Workflow Schedule (05:00 -> 20:30 + Sunday + Month-end) + Pre-Launch Countdown Mode
  *   - Consent/Opt-in & DND suppression enforcement on WhatsApp & outreach sends
  *   - Website Blog/Landing/SEO approved-content Firebase bridge (never overwrites POS/SOP/unrelated pages)
@@ -38,14 +36,6 @@ import {
   type GeminiTextClient,
   type MarketingSkillId,
 } from './marketing-skill-engine.ts';
-import {
-  getOrCreateMakeConfig,
-  MAKE_FREE_PLAN_LIMITS,
-  resolveMakeServerCredentials,
-  validateMakeWebhookUrl,
-  type MakeAutomationConfigRecord,
-} from './make-automation-engine.ts';
-import { decryptCredential } from '../lib/crypto.ts';
 import { VALAYAPATTY_CANONICAL_URL } from './public-landing-service.ts';
 
 export type MarketingLifecycleStatus =
@@ -628,161 +618,6 @@ export async function enqueueOutboxPublishJob(params: {
   return { duplicate: false, job };
 }
 
-export async function dispatchOutboxJobToMake(params: {
-  outletId?: string;
-  jobId: string;
-  actorUid: string;
-  fetchImpl?: typeof fetch;
-  adapter?: PbosPersistenceAdapter;
-  idToken?: string;
-}): Promise<MarketingOutboxJobRecord> {
-  const outletId = normalizeMarketingOutletId(params.outletId);
-  const adapter = params.adapter || resolvePbosPersistenceAdapter(params.idToken);
-  const job = await adapter.getDoc<MarketingOutboxJobRecord>(C.marketingOutbox, params.jobId);
-  if (!job || job.outletId !== outletId) {
-    throw new PbosPersistenceError('OUTBOX_JOB_NOT_FOUND', 'Marketing outbox job not found.', 404);
-  }
-  if (job.status === 'cancelled') {
-    throw new PbosPersistenceError('JOB_CANCELLED', 'Cancelled outbox jobs cannot be dispatched.', 409);
-  }
-  if (job.status === 'published') {
-    return job;
-  }
-  if (job.status === 'unknown_delivery_status') {
-    throw new PbosPersistenceError(
-      'RECONCILIATION_REQUIRED',
-      'Job has unknown_delivery_status from an interrupted attempt. Run delivery reconciliation before retrying to prevent duplicate publishing.',
-      409
-    );
-  }
-  if (job.attempts >= job.maxAttempts) {
-    const failedJob: MarketingOutboxJobRecord = {
-      ...job,
-      status: 'delivery_failed',
-      lastError: `Max retry attempts (${job.maxAttempts}) exhausted.`,
-      updatedAt: new Date().toISOString(),
-    };
-    await adapter.setDoc(C.marketingOutbox, failedJob.id, failedJob);
-    return failedJob;
-  }
-
-  const content = await adapter.getDoc<MarketingContentItemRecord>(C.marketingContent, job.contentId);
-  if (!content) {
-    throw new PbosPersistenceError('CONTENT_NOT_FOUND', 'Linked content item missing.', 404);
-  }
-  if (content.approvedVersion !== content.version) {
-    throw new PbosPersistenceError('STALE_APPROVAL', 'Content was modified after approval; re-approval required.', 409);
-  }
-
-  const makeCfg = await getOrCreateMakeConfig({ outletId, adapter, idToken: params.idToken });
-  const nowIso = new Date().toISOString();
-
-  const makeCreds = resolveMakeServerCredentials(makeCfg);
-  if (!makeCreds.webhookUrl || !makeCreds.webhookApiKey) {
-    const unconf: MarketingOutboxJobRecord = {
-      ...job,
-      status: 'config_required',
-      lastError: 'Make.com EU2 Webhook URL and MAKE_WEBHOOK_API_KEY must be configured before dispatch.',
-      updatedAt: nowIso,
-    };
-    await adapter.setDoc(C.marketingOutbox, unconf.id, unconf);
-    return unconf;
-  }
-
-  const urlCheck = validateMakeWebhookUrl(makeCreds.webhookUrl);
-  if (!urlCheck.valid || !urlCheck.normalizedUrl) {
-    throw new PbosPersistenceError('UNSAFE_WEBHOOK_URL', urlCheck.reason || 'Invalid Make EU2 webhook URL.', 400);
-  }
-  const authToken = makeCreds.webhookApiKey;
-  const payload = {
-    jobId: job.id,
-    idempotencyKey: job.idempotencyKey,
-    outletId,
-    scenarioKey: job.scenarioKey,
-    dryRun: job.dryRun,
-    targetPlatforms: job.targetPlatforms,
-    scheduledForIst: job.scheduledForIst,
-    content: {
-      contentId: content.id,
-      title: content.title,
-      language: content.language,
-      primaryHook: content.primaryHook,
-      caption: content.caption,
-      tamilCaption: content.tamilCaption,
-      englishCaption: content.englishCaption,
-      cta: content.cta,
-      hashtags: content.hashtags,
-      creativePrompt: content.creativePrompt,
-    },
-  };
-  const bodyStr = JSON.stringify(payload);
-  const headers: Record<string, string> = {
-    'Content-Type': 'application/json',
-    'x-make-apikey': authToken,
-    'X-Make-Auth-Token': authToken,
-    'X-Paanagam-Idempotency-Key': job.idempotencyKey,
-  };
-  if (makeCreds.callbackSecret) {
-    headers['X-Paanagam-Signature'] = crypto
-      .createHmac('sha256', makeCreds.callbackSecret)
-      .update(bodyStr)
-      .digest('hex');
-  }
-
-  const fetcher = params.fetchImpl || fetch;
-  const attemptNo = job.attempts + 1;
-  try {
-    const resp = await fetcher(urlCheck.normalizedUrl, {
-      method: 'POST',
-      headers,
-      body: bodyStr,
-    });
-    if (!resp.ok) {
-      const nextStatus = attemptNo >= job.maxAttempts ? 'delivery_failed' : 'retry_scheduled';
-      const updatedJob: MarketingOutboxJobRecord = {
-        ...job,
-        attempts: attemptNo,
-        httpStatus: resp.status,
-        status: nextStatus,
-        lastError: `Make webhook responded with HTTP ${resp.status}`,
-        updatedAt: new Date().toISOString(),
-      };
-      await adapter.setDoc(C.marketingOutbox, updatedJob.id, updatedJob);
-      return updatedJob;
-    }
-
-    const updatedJob: MarketingOutboxJobRecord = {
-      ...job,
-      attempts: attemptNo,
-      httpStatus: resp.status,
-      status: job.dryRun ? 'dry_run_passed' : 'processing',
-      lastError: null,
-      updatedAt: new Date().toISOString(),
-      completedAt: job.dryRun ? new Date().toISOString() : null,
-    };
-    await adapter.setDoc(C.marketingOutbox, updatedJob.id, updatedJob);
-    if (!job.dryRun) {
-      await adapter.setDoc(C.marketingContent, content.id, {
-        ...content,
-        status: 'processing',
-        updatedAt: new Date().toISOString(),
-      });
-    }
-    return updatedJob;
-  } catch (err: any) {
-    // Ambiguous network error after dispatch attempt -> unknown_delivery_status (reconcile before retry!)
-    const updatedJob: MarketingOutboxJobRecord = {
-      ...job,
-      attempts: attemptNo,
-      status: 'unknown_delivery_status',
-      lastError: `Network uncertainty (${String(err?.message || err).slice(0, 200)}). Reconcile delivery status before retrying.`,
-      updatedAt: new Date().toISOString(),
-    };
-    await adapter.setDoc(C.marketingOutbox, updatedJob.id, updatedJob);
-    return updatedJob;
-  }
-}
-
 export async function reconcileOutboxDeliveryStatus(params: {
   outletId?: string;
   jobId: string;
@@ -860,67 +695,6 @@ export async function cancelOutboxJob(params: {
     createdAt: nowIso,
   });
   return cancelled;
-}
-
-export async function recordMakeOutboxCallback(params: {
-  outletId?: string;
-  jobId: string;
-  status: 'succeeded' | 'dry_run_passed' | 'failed';
-  postIds?: Partial<Record<MarketingChannel, string>>;
-  errorMessage?: string;
-  adapter?: PbosPersistenceAdapter;
-  idToken?: string;
-}): Promise<MarketingOutboxJobRecord> {
-  const outletId = normalizeMarketingOutletId(params.outletId);
-  const adapter = params.adapter || resolvePbosPersistenceAdapter(params.idToken);
-  const job = await adapter.getDoc<MarketingOutboxJobRecord>(C.marketingOutbox, params.jobId);
-  if (!job || job.outletId !== outletId) {
-    throw new PbosPersistenceError('OUTBOX_JOB_NOT_FOUND', 'Outbox job not found.', 404);
-  }
-  const nowIso = new Date().toISOString();
-  const evtId = `dlv_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`;
-  await adapter.setDoc(C.deliveryEvents, evtId, {
-    id: evtId,
-    outletId,
-    jobId: job.id,
-    contentId: job.contentId,
-    status: params.status,
-    postIds: params.postIds || {},
-    errorMessage: params.errorMessage || null,
-    createdAt: nowIso,
-  });
-
-  const nextStatus: MarketingOutboxJobRecord['status'] =
-    params.status === 'succeeded'
-      ? 'published'
-      : params.status === 'dry_run_passed'
-        ? 'dry_run_passed'
-        : job.attempts >= job.maxAttempts
-          ? 'delivery_failed'
-          : 'retry_scheduled';
-
-  const updatedJob: MarketingOutboxJobRecord = {
-    ...job,
-    status: nextStatus,
-    externalPostIds: { ...job.externalPostIds, ...(params.postIds || {}) },
-    lastError: params.errorMessage || null,
-    completedAt: nextStatus === 'published' || nextStatus === 'dry_run_passed' ? nowIso : job.completedAt,
-    updatedAt: nowIso,
-  };
-  await adapter.setDoc(C.marketingOutbox, updatedJob.id, updatedJob);
-
-  if (nextStatus === 'published') {
-    const content = await adapter.getDoc<MarketingContentItemRecord>(C.marketingContent, job.contentId);
-    if (content) {
-      await adapter.setDoc(C.marketingContent, content.id, {
-        ...content,
-        status: 'published',
-        externalPostIds: { ...content.externalPostIds, ...(params.postIds || {}) },
-        updatedAt: nowIso,
-      });
-    }
-  }
-  return updatedJob;
 }
 
 // ============================================================================
@@ -1038,69 +812,12 @@ export async function updateOutletWorkflowSchedule(params: {
   return updated;
 }
 
-export function getMarketingOs10MakeBlueprints(params: { appBaseUrl?: string; outletId?: string }) {
-  const baseUrl = (params.appBaseUrl || 'https://YOUR_PAANAGAM_INTELLIGENCE_DOMAIN').replace(/\/+$/, '');
-  const outletId = normalizeMarketingOutletId(params.outletId);
-
-  const scenarios = [
-    { key: 'fb_page_publish', name: '1. Facebook Page Publishing', trigger: 'Instant Custom Webhook (scenarioKey=fb_page_publish)', destination: 'Facebook Pages: Create a Post', callbackUrl: `${baseUrl}/api/v1/marketing-os/callbacks/make` },
-    { key: 'ig_business_publish', name: '2. Instagram Business Publishing', trigger: 'Instant Custom Webhook (scenarioKey=ig_business_publish)', destination: 'Instagram Business: Create Post', callbackUrl: `${baseUrl}/api/v1/marketing-os/callbacks/make` },
-    { key: 'gbp_local_post', name: '3. Google Business Profile Update', trigger: 'Instant Custom Webhook (scenarioKey=gbp_local_post)', destination: 'Google Business Profile: Create Local Post', callbackUrl: `${baseUrl}/api/v1/marketing-os/callbacks/make` },
-    { key: 'whatsapp_campaign_dispatch', name: '4. Consented WhatsApp Campaign', trigger: 'Instant Custom Webhook (consent-verified batch)', destination: 'Meta WhatsApp Business Cloud API Template', callbackUrl: `${baseUrl}/api/v1/marketing-os/callbacks/make` },
-    { key: 'website_content_sync', name: '5. Website Firebase Content Sync', trigger: 'Instant Custom Webhook (approved blog/landing)', destination: 'Paanagam Website Storefront Bridge', callbackUrl: `${baseUrl}/api/v1/marketing-os/callbacks/make` },
-    { key: 'social_performance_collect', name: '6. Performance Metrics Collection', trigger: 'Daily 20:30 IST / Webhook', destination: 'Facebook/Instagram/GBP Insights -> Callback', callbackUrl: `${baseUrl}/api/v1/make/callbacks/analytics` },
-    { key: 'daily_marketing_report', name: '7. Daily Marketing Summary Report', trigger: 'Daily 20:45 IST', destination: 'Owner Summary Notification', callbackUrl: `${baseUrl}/api/v1/marketing-os/callbacks/make` },
-    { key: 'failed_job_alert', name: '8. Failed Job & Safety Escalation Alert', trigger: 'Error Webhook Event', destination: 'Administrator Alert (WhatsApp/Email)', callbackUrl: `${baseUrl}/api/v1/marketing-os/callbacks/make` },
-    { key: 'winback_campaign_trigger', name: '9. Consented Win-Back Campaign', trigger: 'Weekly Approved Win-Back Batch', destination: 'Meta WhatsApp Template (Opt-In Only)', callbackUrl: `${baseUrl}/api/v1/marketing-os/callbacks/make` },
-    { key: 'weekly_strategic_report', name: '10. Weekly Strategic Report', trigger: 'Sunday 18:00 IST', destination: 'Owner Weekly Growth Brief', callbackUrl: `${baseUrl}/api/v1/marketing-os/callbacks/make` },
-  ].map((s) => ({
-    ...s,
-    freePlanNote: `Free Plan allows max ${MAKE_FREE_PLAN_LIMITS.maxActiveScenarios} concurrently active scenarios (${MAKE_FREE_PLAN_LIMITS.monthlyCreditsLimit} ops/mo). Route scenarios through the consolidated Webhook Router to stay on Free Plan; activating >2 independent scenarios requires a Make paid plan.`,
-    blueprint: {
-      name: `Paanagam Marketing OS — ${s.name}`,
-      flow: [
-        {
-          id: 1,
-          module: 'gateway:CustomWebHook',
-          version: 1,
-          parameters: { hook: `__MAKE_WEBHOOK_${s.key.toUpperCase()}__`, maxResults: 1 },
-        },
-        {
-          id: 2,
-          module: 'http:ActionSendData',
-          version: 3,
-          mapper: {
-            url: s.callbackUrl,
-            method: 'post',
-            headers: [
-              { name: 'Content-Type', value: 'application/json' },
-              { name: 'X-Make-Callback-Secret', value: '{{MAKE_CALLBACK_SECRET}}' },
-            ],
-            data: JSON.stringify({
-              outletId,
-              jobId: '{{1.jobId}}',
-              scenarioKey: s.key,
-              status: 'succeeded',
-            }),
-          },
-        },
-      ],
-    },
-  }));
-
-  return {
-    freePlanLimits: MAKE_FREE_PLAN_LIMITS,
-    scenarios,
-  };
-}
-
 // ============================================================================
 // PRODUCTION READINESS REPORT & WORKSPACE AGGREGATOR (ZERO FABRICATION)
 // ============================================================================
 
 export function buildProductionReadinessReport(params: {
   geminiConfigured: boolean;
-  makeConfig?: MakeAutomationConfigRecord;
   whatsappConfigured: boolean;
   metaConfigured: boolean;
   gbpConfigured: boolean;
