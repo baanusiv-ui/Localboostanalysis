@@ -133,3 +133,22 @@ test('Project 2 pull fails closed when handshake credential is absent', async ()
     clearProject1Cache();
   }
 });
+
+
+test('Project 2 upstream errors never expose provider payloads, request URLs or transport details', async () => {
+  const originalFetch = globalThis.fetch;
+  const config = {
+    supplierLatestDataUrl: 'https://example.invalid/latest?marker=private-url-fixture',
+    handshakeSecret: 'test-secret-123',
+  };
+  clearProject1Cache();
+  try {
+    globalThis.fetch = (async () => { throw new Error('private-transport-fixture'); }) as typeof fetch;
+    await assert.rejects(fetchProject2Data(config, { forceRefresh: true }), { message: 'Failed to pull Project 2 data.' });
+    globalThis.fetch = (async () => new Response('private-provider-fixture', { status: 502 })) as typeof fetch;
+    await assert.rejects(fetchProject2Data(config, { forceRefresh: true }), { message: 'Project 2 data pull failed with status 502.' });
+  } finally {
+    globalThis.fetch = originalFetch;
+    clearProject1Cache();
+  }
+});
