@@ -1,9 +1,7 @@
 name: PBOS retired provider residue inventory
 on:
   pull_request:
-    paths:
-      - 'scripts/audit-retired-provider-residue.mjs'
-      - '.github/workflows/pbos-retired-provider-audit.yml'
+    branches: [main]
   workflow_dispatch:
 permissions:
   contents: read

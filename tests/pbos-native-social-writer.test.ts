@@ -6,7 +6,7 @@ import { generateNativeSocialPostWriterPackage, buildNativeContentPerformanceIns
 
 test('native social draft ignores retired provider analytics and stores only an approval-gated draft', async () => {
   const adapter = createInMemoryPbosAdapter();
-  await adapter.setDoc(C.makeAnalytics, 'isolated-test-record', { outletId: 'valayapatty-main', reach: 9000 });
+  await adapter.setDoc('pbosMakeAnalytics', 'isolated-test-record', { outletId: 'valayapatty-main', reach: 9000 });
   let calls = 0;
   const result = await generateNativeSocialPostWriterPackage({
     outletId: 'valayapatty-main', restaurantId: 1, kind: 'social_post', channel: 'instagram',
@@ -27,8 +27,8 @@ test('native social draft ignores retired provider analytics and stores only an 
   assert.ok(stored);
   assert.ok(!('makeJobId' in stored));
   assert.ok(!('lastDryRunJobId' in stored));
-  assert.equal((await adapter.queryDocs(C.makeJobs, {field: 'outletId', value: 'valayapatty-main'})).length, 0);
-  assert.equal(await adapter.getDoc(C.makeConfig, 'valayapatty-main'), null);
+  assert.equal((await adapter.queryDocs('pbosMakeJobs', {field: 'outletId', value: 'valayapatty-main'})).length, 0);
+  assert.equal(await adapter.getDoc('pbosMakeConfig', 'valayapatty-main'), null);
 });
 
 test('native writer rejects retired channels before generating content', async () => {

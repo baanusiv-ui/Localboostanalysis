@@ -261,7 +261,7 @@ export const NAV_SECTIONS: NavSectionConfig[] = [
         id: 'marketing_os',
         label: 'AI Marketing OS',
         shortLabel: 'AI Marketing OS',
-        description: '20-Skill Gemini Router, Brand Guardian, Transactional Outbox & 10 Make Scenarios',
+        description: '20-Skill AI Router, Brand Guardian, Content Approval & Native Scheduling',
       },
     ],
   },
