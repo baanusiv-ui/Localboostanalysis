@@ -18,7 +18,12 @@ test('active navigation and analytics workspaces do not activate Make', () => {
   assert.ok(!nav.includes("id: 'make_automation'"));
   assert.ok(!app.includes('MakeAutomationModule'));
   assert.ok(!growth.includes('getOrCreateMakeConfig'));
-  assert.ok(growth.includes('directOnly: true'));
+  assert.ok(growth.includes('native-social-content-writer.ts'));
+  assert.ok(!growth.includes('make-automation-engine.ts'));
+  const writer = readFileSync('src/services/native-social-content-writer.ts', 'utf8');
+  assert.ok(!writer.includes('C.makeAnalytics'));
+  assert.ok(!writer.includes('C.makeConfig'));
+  assert.ok(!writer.includes('makeJobId'));
   const workspace = marketing.slice(marketing.indexOf('export async function getMarketingOsWorkspace'));
   assert.ok(!workspace.includes('getOrCreateMakeConfig'));
   assert.ok(!workspace.includes('C.makeAnalytics'));
