@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 
 test('retired Make runtime has no mounted router or automatic scheduler', () => {
   const s = readFileSync('server.ts', 'utf8');
@@ -28,4 +28,10 @@ test('active navigation and analytics workspaces do not activate Make', () => {
   assert.ok(!workspace.includes('getOrCreateMakeConfig'));
   assert.ok(!workspace.includes('C.makeAnalytics'));
   assert.ok(!workspace.includes('C.marketingOutbox'));
+});
+
+test('retired external automation engine is physically absent', () => {
+  assert.equal(existsSync('src/services/make-automation-engine.ts'), false);
+  const marketing = readFileSync('src/services/marketing-os-service.ts', 'utf8');
+  assert.ok(!marketing.includes('make-automation-engine.ts'));
 });
