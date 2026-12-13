@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
@@ -170,7 +170,6 @@ export interface MakeAutomationModuleProps {
 }
 
 const MAKE_WEBHOOK_PLACEHOLDER = 'https://hook.eu2.make.com/...';
-const DEFAULT_MAKE_SCENARIO_ID = '10258030';
 
 const cardClass =
   'rounded-xl border border-[#E8DEC8] dark:border-[#3E2B21] bg-white dark:bg-[#231812] p-4';
@@ -216,17 +215,13 @@ export function MakeAutomationModule({
   const [analyticsWebhookUrl, setAnalyticsWebhookUrl] = useState('');
   const [authMode, setAuthMode] = useState<MakeAuthMode>('hmac_and_bearer');
   const [webhookAuthToken, setWebhookAuthToken] = useState('');
-  const [scenarioId, setScenarioId] = useState(DEFAULT_MAKE_SCENARIO_ID);
+  const [scenarioId, setScenarioId] = useState('');
   const [scenarioName, setScenarioName] = useState('');
-  const [scenarioStatus, setScenarioStatus] = useState<MakeScenarioStatus>('draft');
-  const [activeScenariosCount, setActiveScenariosCount] = useState(1);
-  const [autoDaily6Am, setAutoDaily6Am] = useState(true);
+  const [scenarioStatus, setScenarioStatus] = useState<MakeScenarioStatus>('not_configured');
+  const [activeScenariosCount, setActiveScenariosCount] = useState(0);
+  const [autoDaily6Am, setAutoDaily6Am] = useState(false);
   const [preferredLanguage, setPreferredLanguage] = useState<'bilingual' | 'ta' | 'en' | 'tanglish'>('bilingual');
-  const [targetPlatforms, setTargetPlatforms] = useState<MakePublishPlatform[]>([
-    'facebook',
-    'instagram',
-    'google_business',
-  ]);
+  const [targetPlatforms, setTargetPlatforms] = useState<MakePublishPlatform[]>([]);
 
   const [issuedSecretOnce, setIssuedSecretOnce] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -237,7 +232,14 @@ export function MakeAutomationModule({
   const [activeLogTab, setActiveLogTab] = useState<'history' | 'errors' | 'analytics' | 'blueprints'>('history');
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
+  const workspaceRequest = useRef<AbortController | null>(null);
+  const scope = JSON.stringify([restaurantId, outletId]);
+  const [loadedScope, setLoadedScope] = useState<string | null>(null);
+  const workspaceReady = Boolean(data && loadedScope === scope && !loading && !errorMsg);
   const loadWorkspace = useCallback(async () => {
+    workspaceRequest.current?.abort();
+    const request = new AbortController();
+    workspaceRequest.current = request;
     setLoading(true);
     setErrorMsg(null);
     try {
@@ -245,31 +247,30 @@ export function MakeAutomationModule({
         restaurantId: String(restaurantId),
         outletId,
       });
-      const res = await apiRequest<MakeWorkspaceResponse>(`/api/v1/pbos/make/workspace?${qs.toString()}`);
+      const res = await apiRequest<MakeWorkspaceResponse>(`/api/v1/pbos/make/workspace?${qs.toString()}`, { signal: request.signal });
+      if (request.signal.aborted) return;
       setData(res);
+      setLoadedScope(scope);
       setWebhookUrl(res.config.webhookUrl || '');
       setAnalyticsWebhookUrl(res.config.analyticsWebhookUrl || '');
       setAuthMode(res.config.authMode);
-      setScenarioId(res.config.scenarioId || DEFAULT_MAKE_SCENARIO_ID);
+      setScenarioId(res.config.scenarioId || '');
       setScenarioName(res.config.scenarioName || '');
       setScenarioStatus(res.config.scenarioStatus);
       setActiveScenariosCount(res.config.activeScenariosCount);
       setAutoDaily6Am(res.config.autoDaily6AmIstEnabled);
       setPreferredLanguage(res.config.preferredDailyLanguage);
-      setTargetPlatforms(
-        res.config.defaultTargetPlatforms.length > 0
-          ? res.config.defaultTargetPlatforms
-          : ['facebook', 'instagram', 'google_business']
-      );
+      setTargetPlatforms(res.config.defaultTargetPlatforms);
     } catch (err: any) {
-      setErrorMsg(err?.message || 'Unable to load Make.com Automation workspace.');
+      if (!request.signal.aborted) setErrorMsg(err?.message || 'Unable to load Make.com Automation workspace.');
     } finally {
-      setLoading(false);
+      if (!request.signal.aborted) setLoading(false);
     }
-  }, [restaurantId, outletId]);
+  }, [restaurantId, outletId, scope]);
 
   useEffect(() => {
     void loadWorkspace();
+    return () => workspaceRequest.current?.abort();
   }, [loadWorkspace]);
 
   const handleCopy = async (key: string, text: string) => {
@@ -289,7 +290,8 @@ export function MakeAutomationModule({
   };
 
   const handleSaveConfig = async (rotateSecret = false) => {
-    if (!canManage) return;
+    if (!canManage || !workspaceReady) return;
+    if (!targetPlatforms.length) { setBanner({ kind: 'error', text: 'Select the intended target channels explicitly before saving.' }); return; }
     setSaving(true);
     setBanner(null);
     try {
@@ -303,8 +305,7 @@ export function MakeAutomationModule({
         activeScenariosCount,
         autoDaily6AmIstEnabled: autoDaily6Am,
         preferredDailyLanguage: preferredLanguage,
-        defaultTargetPlatforms:
-          targetPlatforms.length > 0 ? targetPlatforms : ['facebook', 'instagram', 'google_business'],
+        defaultTargetPlatforms: targetPlatforms,
         rotateCallbackSecret: rotateSecret,
       };
       if (webhookUrl.trim()) {
@@ -353,7 +354,7 @@ export function MakeAutomationModule({
   };
 
   const handleClearAuthToken = async () => {
-    if (!canManage) return;
+    if (!canManage || !workspaceReady) return;
     setSaving(true);
     setBanner(null);
     try {
@@ -379,7 +380,7 @@ export function MakeAutomationModule({
   };
 
   const handleDryRunTest = async () => {
-    if (!canManage) return;
+    if (!canManage || !workspaceReady) return;
     setTesting(true);
     setBanner(null);
     try {
@@ -402,7 +403,7 @@ export function MakeAutomationModule({
   };
 
   const handleRunDaily6AmDraft = async () => {
-    if (!canManage) return;
+    if (!canManage || !workspaceReady) return;
     setGeneratingBatch(true);
     setBanner(null);
     try {
@@ -434,7 +435,7 @@ export function MakeAutomationModule({
   };
 
   const handleDispatch = async (itemId: string, dryRun: boolean) => {
-    if (!canManage) return;
+    if (!canManage || !workspaceReady) return;
     setDispatchingId(itemId);
     setBanner(null);
     try {
@@ -458,7 +459,7 @@ export function MakeAutomationModule({
   };
 
   const handleRetryJob = async (jobId: string) => {
-    if (!canManage) return;
+    if (!canManage || !workspaceReady) return;
     setRetryingJobId(jobId);
     setBanner(null);
     try {
@@ -478,7 +479,7 @@ export function MakeAutomationModule({
     }
   };
 
-  if (loading && !data) {
+  if (loading || (loadedScope !== scope && !errorMsg)) {
     return (
       <div className={cardClass}>
         <div className="text-xs text-[#6B5142] dark:text-[#D4C2AD]">
@@ -488,7 +489,7 @@ export function MakeAutomationModule({
     );
   }
 
-  if (errorMsg && !data) {
+  if (errorMsg) {
     return (
       <div className={cardClass}>
         <div className="text-xs text-rose-700 dark:text-rose-300">{errorMsg}</div>
@@ -503,7 +504,7 @@ export function MakeAutomationModule({
     );
   }
 
-  if (!data) return null;
+  if (!data || !workspaceReady) return null;
 
   const { config, scenarioReadiness, executionHistory, errorLogs, analyticsRecords, performanceInsights, approvedQueue, blueprintsBundle } =
     data;
@@ -754,7 +755,7 @@ export function MakeAutomationModule({
                   type="text"
                   value={scenarioId}
                   onChange={(e) => setScenarioId(e.target.value)}
-                  placeholder={`e.g. ${DEFAULT_MAKE_SCENARIO_ID}`}
+                  placeholder="Enter configured scenario ID"
                   className="w-full px-2.5 py-2 rounded-lg border border-[#E8DEC8] dark:border-[#3E2B21] bg-[#FFF8E7] dark:bg-[#19110D]"
                 />
               </label>
