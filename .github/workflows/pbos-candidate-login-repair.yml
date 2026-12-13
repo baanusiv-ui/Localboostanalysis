@@ -50,6 +50,21 @@ jobs:
                   with urllib.request.urlopen(req, timeout=25) as res:
                       return json.load(res)
               except urllib.error.HTTPError as err:
+                  try:
+                      error = json.loads(err.read()).get("error", {})
+                  except (ValueError, TypeError):
+                      error = {}
+                  # Report only structured, allowlisted diagnostic fields.
+                  parsed = urllib.parse.urlsplit(url)
+                  print("Denied API:", parsed.hostname, method, "HTTP", err.code)
+                  for detail in error.get("details", []):
+                      if detail.get("@type") == "type.googleapis.com/google.rpc.ErrorInfo":
+                          reason = detail.get("reason", "")
+                          if reason in {"IAM_PERMISSION_DENIED", "SERVICE_DISABLED", "USER_PROJECT_DENIED", "ACCESS_TOKEN_SCOPE_INSUFFICIENT", "CONSUMER_INVALID", "BILLING_DISABLED", "API_KEY_SERVICE_BLOCKED", "SECURITY_POLICY_VIOLATED"}:
+                              print("Google error reason:", reason)
+                          permission = detail.get("metadata", {}).get("permission", "")
+                          if permission in {"apikeys.keys.get", "apikeys.keys.update", "serviceusage.operations.get", "serviceusage.services.use", "firebaseauth.configs.get", "firebaseauth.configs.update", "resourcemanager.projects.get"}:
+                              print("Required permission:", permission)
                   raise SystemExit("API request failed: HTTP " + str(err.code)) from None
           key_fields = "?fields=name,etag,restrictions"
           old = request(key_url + key_fields)
