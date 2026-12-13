@@ -32,7 +32,6 @@ import {
   type OrchestratorWorkflowKey,
 } from '../services/marketing-skill-engine.ts';
 import {
-  cancelOutboxJob,
   createMarketingContentDraft,
   decideMarketingContentApproval,
   getMarketingOsWorkspace,
@@ -353,25 +352,7 @@ marketingOsProtectedRouter.post('/marketing-os/outbox/:jobId/dispatch', (_req, r
 
 marketingOsProtectedRouter.post('/marketing-os/outbox/:jobId/reconcile', (_req, res) => res.status(410).json({ error: 'External dispatch retired.' }));
 
-marketingOsProtectedRouter.post(
-  '/marketing-os/outbox/:jobId/cancel',
-  requireMarketingPermission('marketing:manage'),
-  async (req: AuthRequest, res: Response) => {
-    try {
-      const job = await cancelOutboxJob({
-        outletId: req.outletId!,
-        jobId: String(req.params.jobId),
-        actorUid: req.user!.uid,
-        reason: req.body?.reason ? String(req.body.reason) : undefined,
-        adapter: resolvePbosPersistenceAdapter(req.idToken),
-        idToken: req.idToken,
-      });
-      res.json({ ok: true, job });
-    } catch (err: any) {
-      res.status(resolveStatus(err, 400)).json({ error: err?.message || 'Failed to cancel job.' });
-    }
-  }
-);
+marketingOsProtectedRouter.post('/marketing-os/outbox/:jobId/cancel', (_req, res) => res.status(410).json({ error: 'External dispatch retired.' }));
 
 marketingOsProtectedRouter.post(
   '/marketing-os/whatsapp-order-extract',
