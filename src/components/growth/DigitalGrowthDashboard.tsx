@@ -618,7 +618,6 @@ export function DigitalGrowthDashboard({
   // Recommendation filter
   const [recDisciplineFilter, setRecDisciplineFilter] = useState<string>('ALL');
 
-  const [dispatchingMakeId, setDispatchingMakeId] = useState<string | null>(null);
 
   // Copy feedback
   const [copiedId, setCopiedId] = useState<string | null>(null);
@@ -751,27 +750,6 @@ export function DigitalGrowthDashboard({
     }
   };
 
-  const handleDispatchToMake = async (itemId: string, dryRun: boolean) => {
-    if (!canManage) return;
-    setDispatchingMakeId(itemId);
-    setBannerMsg(null);
-    try {
-      const res = await apiRequest<{ ok: boolean; message: string }>('/api/v1/pbos/make/dispatch', {
-        method: 'POST',
-        body: JSON.stringify({
-          outletId: growthData?.outletId,
-          itemId,
-          dryRun,
-        }),
-      });
-      setBannerMsg({ kind: res.ok ? 'success' : 'error', text: res.message });
-      await loadWorkspace();
-    } catch (err: any) {
-      setBannerMsg({ kind: 'error', text: err?.message || 'Could not dispatch to Make.' });
-    } finally {
-      setDispatchingMakeId(null);
-    }
-  };
 
   const handleDownloadExport = async (format: 'csv' | 'json') => {
     try {
@@ -1519,20 +1497,6 @@ export function DigitalGrowthDashboard({
                       : '—'}
                   </div>
                 </div>
-                <div className={cardClass}>
-                  <div className="flex items-center justify-between">
-                    <span className="text-[11px] text-[#6B5142] dark:text-[#D4C2AD]">Make.com Automation</span>
-                    <StatusMarker status={growthData.socialContentIntelligence.makeAutomation.status} />
-                  </div>
-                  <div className="mt-1 text-xs font-semibold capitalize">
-                    {growthData.socialContentIntelligence.makeAutomation.webhookConfigured
-                      ? `${growthData.socialContentIntelligence.makeAutomation.scenarioStatus} · ${growthData.socialContentIntelligence.makeAutomation.creditsUsedThisMonth}/${growthData.socialContentIntelligence.makeAutomation.monthlyCreditsLimit} ops`
-                      : 'Not Configured — Setup in Settings'}
-                  </div>
-                  <div className="mt-1 text-[11px] text-[#6B5142] dark:text-[#D4C2AD]">
-                    06:00 IST Daily Writer: {growthData.socialContentIntelligence.makeAutomation.autoDaily6AmIstEnabled ? 'On' : 'Paused'} · Best Windows: 05:30–07:30 · 16:00–18:30
-                  </div>
-                </div>
               </div>
 
               {/* AI Bilingual Content Studio + Human Approval Queue */}
@@ -1542,7 +1506,7 @@ export function DigitalGrowthDashboard({
                     Gemini Social Media Post Writer (Tamil / English / Bilingual / Tanglish)
                   </h3>
                   <p className="text-xs text-[#6B5142] dark:text-[#D4C2AD] mb-3">
-                    Generates hooks, 3 alternative hooks, captions, CTAs, hashtags, image prompts, and Reels scripts informed by analytics. Drafts stay locked in Human Approval Queue before Make dispatch.
+                    Generates hooks, 3 alternative hooks, captions, CTAs, hashtags, image prompts, and Reels scripts informed by analytics. Drafts stay locked in Human Approval Queue before any approved publishing action.
                   </p>
                   <div className="space-y-3 text-xs">
                     <div className="grid grid-cols-3 gap-2">
@@ -1552,7 +1516,6 @@ export function DigitalGrowthDashboard({
                         className="px-2.5 py-2 rounded-lg border border-[#E8DEC8] dark:border-[#3E2B21] bg-[#FFF8E7] dark:bg-[#19110D]"
                       >
                         <option value="social_post">Social Post / Reel</option>
-                        <option value="make_scheduled_post">Make Scheduled Post</option>
                         <option value="voice_qa">Voice Search Q&A</option>
                         <option value="geo_faq">Website Bilingual FAQ</option>
                         <option value="retention_offer_draft">Loyalty Offer Draft</option>
@@ -1562,7 +1525,6 @@ export function DigitalGrowthDashboard({
                         onChange={(e) => setAiChannel(e.target.value as any)}
                         className="px-2.5 py-2 rounded-lg border border-[#E8DEC8] dark:border-[#3E2B21] bg-[#FFF8E7] dark:bg-[#19110D]"
                       >
-                        <option value="make_router">Make Router (FB+IG+GBP)</option>
                         <option value="instagram">Instagram</option>
                         <option value="facebook">Facebook</option>
                         <option value="google_business">Google Business</option>
@@ -1664,33 +1626,6 @@ export function DigitalGrowthDashboard({
                                 className="px-2.5 py-1 rounded-md bg-rose-600 text-white text-[11px] font-medium"
                               >
                                 Reject
-                              </button>
-                            </div>
-                          )}
-                          {canManage && item.approvalStatus === 'approved_ready' && (
-                            <div className="flex flex-wrap items-center gap-2 pt-1">
-                              <button
-                                type="button"
-                                disabled={
-                                  dispatchingMakeId === item.id ||
-                                  !growthData.socialContentIntelligence.makeAutomation.webhookConfigured
-                                }
-                                onClick={() => void handleDispatchToMake(item.id, true)}
-                                className="px-2.5 py-1 rounded-md border border-[#E8DEC8] dark:border-[#3E2B21] bg-white dark:bg-[#231812] text-[11px] font-medium disabled:opacity-50"
-                              >
-                                {dispatchingMakeId === item.id ? 'Testing...' : 'Send Dry Run to Make'}
-                              </button>
-                              <button
-                                type="button"
-                                disabled={
-                                  dispatchingMakeId === item.id ||
-                                  !growthData.socialContentIntelligence.makeAutomation.webhookConfigured ||
-                                  Boolean(item.makeJobId)
-                                }
-                                onClick={() => void handleDispatchToMake(item.id, false)}
-                                className="px-2.5 py-1 rounded-md bg-[#3E2723] dark:bg-[#D97706] text-white text-[11px] font-medium disabled:opacity-50"
-                              >
-                                {item.makeJobId ? `Queued (${item.makeJobId})` : 'Schedule via Make'}
                               </button>
                             </div>
                           )}
@@ -2368,7 +2303,6 @@ export function DigitalGrowthDashboard({
                     ['settings', 'google_services', 'Google connections'],
                     ['settings', 'meta_connections', 'Meta connections'],
                     ['settings', 'whatsapp_setup', 'PBOS WhatsApp'],
-                    ['automations', 'make_automation', 'Make.com'],
                   ] as const).map(([section, tab, label]) => (
                     <button key={tab} type="button" onClick={() => onNavigate(section, tab)}
                       className="rounded-lg border px-3 py-2 font-medium focus-visible:ring-2 focus-visible:ring-[#D6A437]">
