@@ -207,6 +207,8 @@ digitalGrowthRouter.post(
         'bilingual',
       ];
 
+      if (req.body?.kind != null && !allowedKinds.includes(req.body.kind)) return res.status(400).json({ error: 'Unsupported content kind.' });
+      if (req.body?.channel != null && !allowedChannels.includes(req.body.channel)) return res.status(400).json({ error: 'Unsupported publishing channel.' });
       const kind = allowedKinds.includes(req.body?.kind) ? req.body.kind : 'social_post';
       const channel = allowedChannels.includes(req.body?.channel) ? req.body.channel : 'instagram';
       const language = allowedLanguages.includes(req.body?.language)
