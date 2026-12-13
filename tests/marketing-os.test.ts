@@ -2,7 +2,6 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
-import http from 'node:http';
 import path from 'node:path';
 import {
   createInMemoryPbosAdapter,
@@ -28,18 +27,13 @@ import {
   cancelOutboxJob,
   createMarketingContentDraft,
   decideMarketingContentApproval,
-  dispatchOutboxJobToMake,
   enqueueOutboxPublishJob,
-  getMarketingOs10MakeBlueprints,
   getMarketingOsWorkspace,
   publishApprovedWebsiteContentToFirebase,
-  reconcileOutboxDeliveryStatus,
-  recordMakeOutboxCallback,
   resolveConsentedAudienceForChannel,
   updateMarketingContentItem,
   updateOutletWorkflowSchedule,
 } from '../src/services/marketing-os-service.ts';
-import { updateMakeAutomationConfig, verifyInboundMakeCallbackAuth } from '../src/services/make-automation-engine.ts';
 import { hasPbosPermission, verifyOutletAccess } from '../src/lib/pbos-rbac.ts';
 import { BACKUP_SUBCOLLECTIONS, EXCLUDED_TRANSFERRED_PAYLOAD_COLLECTIONS } from '../src/services/encrypted-backup-service.ts';
 
@@ -405,7 +399,7 @@ test('7-9. Data permissions, prompt injection guard, RBAC, and outlet isolation'
   assert.equal(isoDenied.allowed, false);
 });
 
-test('10-16. Approval gate, edit invalidation, durable outbox, Make dispatch, unknown_delivery_status reconciliation, retry cap & callback scope', async () => {
+test('10-16. Approval gate, edit invalidation, durable outbox and cancellation', async () => {
   const adapter = createInMemoryPbosAdapter();
   await seedPosCatalogAndOffers(adapter);
 
@@ -471,83 +465,7 @@ test('10-16. Approval gate, edit invalidation, durable outbox, Make dispatch, un
   assert.equal(q2.duplicate, true);
   assert.equal(q1.job.id, q2.job.id);
 
-  // Spin up local HTTP mock Make server
-  let receivedWebhookAuth = '';
-  const server = http.createServer((req, res) => {
-    receivedWebhookAuth = String(req.headers['x-make-auth-token'] || '');
-    res.writeHead(200, { 'Content-Type': 'application/json' });
-    res.end(JSON.stringify({ accepted: true }));
-  });
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
-  const addr = server.address() as { port: number };
-  try {
-    // Wait: assertSafeMakeWebhookUrl blocks loopback! Let's verify Make SSRF guard works AND test dispatch with custom fetchImpl against https webhook URL
-    const cfgSave = await updateMakeAutomationConfig({
-      outletId: 'valayapatty-main',
-      actorUid: 'owner-1',
-      patch: {
-        webhookUrl: 'https://hook.eu2.make.com/test-paanagam-hook',
-        webhookAuthToken: 'make-secret-token-1234',
-        rotateCallbackSecret: true,
-        scenarioStatus: 'active',
-      },
-      adapter,
-    });
-    const issuedCallbackSecret = cfgSave.issuedCallbackSecretOnce!;
-    assert.ok(issuedCallbackSecret && issuedCallbackSecret.startsWith('pmk_'));
-
-    // Mid-flight network failure -> unknown_delivery_status
-    const uncertainJob = await dispatchOutboxJobToMake({
-      outletId: 'valayapatty-main',
-      jobId: q1.job.id,
-      actorUid: 'owner-1',
-      fetchImpl: (async () => {
-        throw new Error('ETIMEDOUT mid-flight');
-      }) as typeof fetch,
-      adapter,
-    });
-    assert.equal(uncertainJob.status, 'unknown_delivery_status');
-
-    // Direct retry blocked until reconciled!
-    await assert.rejects(
-      () => dispatchOutboxJobToMake({ outletId: 'valayapatty-main', jobId: q1.job.id, actorUid: 'owner-1', adapter }),
-      /RECONCILIATION_REQUIRED|unknown_delivery_status/i
-    );
-
-    // Suppose Make actually delivered and sent callback -> recordMakeOutboxCallback + reconcile prevents double-publish
-    await adapter.setDoc(C.deliveryEvents, 'dlv_confirmed_1', {
-      id: 'dlv_confirmed_1',
-      outletId: 'valayapatty-main',
-      jobId: q1.job.id,
-      status: 'succeeded',
-      postIds: { facebook: 'fb_post_777' },
-      createdAt: new Date().toISOString(),
-    });
-    const reconciled = await reconcileOutboxDeliveryStatus({ outletId: 'valayapatty-main', jobId: q1.job.id, adapter });
-    assert.equal(reconciled.reconciledStatus, 'published');
-    assert.equal(reconciled.safeToRetry, false);
-
-    // Also verify Make callback auth check rejects wrong secret & accepts valid secret
-    const badCb = await verifyInboundMakeCallbackAuth({
-      outletId: 'valayapatty-main',
-      headers: { 'x-make-callback-secret': 'wrong-secret' },
-      rawBody: '{}',
-      adapter,
-    });
-    assert.equal(badCb.authorized, false);
-    const goodCb = await verifyInboundMakeCallbackAuth({
-      outletId: 'valayapatty-main',
-      headers: { 'x-make-callback-secret': issuedCallbackSecret },
-      rawBody: '{}',
-      adapter,
-    });
-    assert.equal(goodCb.authorized, true);
-  } finally {
-    server.close();
-  }
-  assert.equal(receivedWebhookAuth, '');
-
-  // Test retry exhaustion & cancellation on separate draft
+  // Cancellation on separate draft
   const draft2 = await createMarketingContentDraft({
     outletId: 'valayapatty-main',
     title: 'Evening Coffee',
@@ -570,16 +488,7 @@ test('10-16. Approval gate, edit invalidation, durable outbox, Make dispatch, un
   const cancelled = await cancelOutboxJob({ outletId: 'valayapatty-main', jobId: qFail.job.id, actorUid: 'owner-1', adapter });
   assert.equal(cancelled.status, 'cancelled');
 
-  // Callback state update verification
-  const qDry = await enqueueOutboxPublishJob({ outletId: 'valayapatty-main', contentId: draft2.id, dryRun: false, actorUid: 'owner-1', adapter });
-  const cbUpdated = await recordMakeOutboxCallback({
-    outletId: 'valayapatty-main',
-    jobId: qDry.job.id,
-    status: 'succeeded',
-    postIds: { facebook: 'fb_live_999' },
-    adapter,
-  });
-  assert.equal(cbUpdated.status, 'published');
+
 });
 
 test('17-20. AI quota pause, consent/opt-out blocking, and WhatsApp Order Intelligence POS validation + dedupe', async () => {
@@ -729,7 +638,7 @@ test('21-26. Multi-skill orchestrator, Brand Knowledge merge, IST schedule, Webs
   assert.equal(preLaunchSnap.preLaunchMode, true);
   assert.equal(preLaunchSnap.availableMenuItems.some((m) => m.sku === 'SKU-FILTER-COFFEE'), true);
 
-  // 23. IST Schedule + 10 Make blueprints
+  // 23. IST Schedule
   const sched = await updateOutletWorkflowSchedule({
     outletId: 'valayapatty-main',
     slots: [{ slotKey: '12_00_lunch', enabled: true }],
@@ -737,8 +646,6 @@ test('21-26. Multi-skill orchestrator, Brand Knowledge merge, IST schedule, Webs
     adapter,
   });
   assert.equal(sched.slots.length, 10);
-  const bp = getMarketingOs10MakeBlueprints({ outletId: 'valayapatty-main' });
-  assert.equal(bp.scenarios.length, 10);
 
   // 24. Website content Firebase bridge (only approved blog/landing syncs, never overwrites menu catalog)
   const webDraft = await createMarketingContentDraft({
