@@ -20,8 +20,7 @@
 
 import crypto from 'node:crypto';
 import net from 'node:net';
-import { GoogleGenAI, Type } from '@google/genai';
-import { executeAIRouterJson, shouldUseAIRouterForText } from './airouter-provider.ts';
+import { generateSocialContentFields } from './native-social-content-writer.ts';
 import { DEFAULT_PBOS_OUTLET_ID } from '../lib/pbos-rbac.ts';
 import {
   decryptCredential,
@@ -2353,194 +2352,20 @@ export async function generateSocialPostWriterPackage(params: {
     idToken: params.idToken,
   });
 
-  const useAIRouter = !params.aiClientOverride && shouldUseAIRouterForText();
-  const apiKey = String(process.env.GEMINI_API_KEY || '').trim();
-  if (!apiKey && !params.aiClientOverride && !useAIRouter) {
-    throw new Error('AIROUTER_API_KEY / GEMINI_API_KEY is not configured on the server.');
-  }
-
-  const candidateGeminiModels = Array.from(
-    new Set(
-      [
-        String(process.env.GEMINI_MODEL || '').trim(),
-        MAKE_GEMINI_MODEL,
-        String(process.env.GEMINI_DATA_ANALYST_FALLBACK_MODEL || 'gemini-3.1-flash-lite').trim(),
-        'gemini-2.5-flash',
-      ].filter(Boolean)
-    )
-  );
-
-  const analyticsContextBlock = insightsUsed.hasObservedData
-    ? `Observed Performance Insights (adapt tone, hooks, and CTAs from real past posts):
-- ${insightsUsed.promptGuidanceSummary}
-- Best IST Windows: ${insightsUsed.bestIstWindows.join(', ')}
-- High-performing Hooks: ${insightsUsed.winningHooks.join(' | ') || 'N/A'}
-- Top Menu/Content Themes: ${insightsUsed.topThemes.join(', ') || 'Filter Coffee, Karupatti Coffee'}`
-    : `Analytics Baseline: No historical post metrics synced yet. Focus on clear local hooks for Salem–Trichy highway commuters and Valayapatty families.`;
-
-  const prompt = `You are the Social Media Post Writer for ${OFFICIAL_VALAYAPATTY_IDENTITY.displayTitle} (பானகம் — காபியும் கதையும்).
-Verified Identity (use accurately, NEVER invent facts):
-- Address: ${OFFICIAL_VALAYAPATTY_IDENTITY.fullAddress}
-- Phone & WhatsApp: ${OFFICIAL_VALAYAPATTY_IDENTITY.phone}
-- Website: ${VALAYAPATTY_CANONICAL_URL}
-- Opening: 27.12.2026 | Hours: 05:00–20:00 daily
-- Signature Menu: Traditional Filter Coffee ₹20, Karupatti Coffee ₹30, Sukku Coffee ₹25, Ginger Honey Tea ₹25, Traditional Paanagam ₹30, Bun Muska, Evening Snacks.
-
-${analyticsContextBlock}
-
-Assignment:
-- Channel / Router: "${params.channel}"
-- Kind: "${params.kind || 'make_scheduled_post'}"
-- Language Style: "${params.language}" ("ta" = natural fluent Tamil script; "en" = crisp warm English; "tanglish" = conversational Romanized Tamil + English; "bilingual" = both natural Tamil script + English)
-- Topic / Campaign: "${params.topic}"
-
-Social Media Post Writer Skill Requirements:
-1. "hook": A scroll-stopping opening hook tailored to Valayapatty / Namakkal / Trichy Road commuters or local families.
-2. "alternativeHooks": Exactly 3 distinct A/B test alternative hooks (same language mode) using curiosity, hyperlocal commute, or traditional craft angles.
-3. "captionOrBody": Engaging platform-ready body copy matching the chosen language style. No fake reviews, no fake ratings, no unverified health claims.
-4. "cta": Clear action (stop by 3/15 Trichy Road Valayapatty, WhatsApp +91 7871797171, or visit 96degree.co.in/valayapatty-cafe).
-5. "hashtags": 5 to 10 relevant local Tamil & English hashtags.
-6. "imagePrompt": Detailed photography/creative prompt (warm brass davara aesthetic, natural lighting, authentic South Indian café setting).
-7. "videoScript": Concise 15–30 second Reels/Shorts script with scene visual cues and voiceover line.`;
-
-  const generationConfig = {
-    responseMimeType: 'application/json',
-    responseSchema: {
-      type: Type.OBJECT,
-      properties: {
-        title: { type: Type.STRING },
-        hook: { type: Type.STRING },
-        alternativeHooks: {
-          type: Type.ARRAY,
-          items: { type: Type.STRING },
-        },
-        captionOrBody: { type: Type.STRING },
-        cta: { type: Type.STRING },
-        hashtags: {
-          type: Type.ARRAY,
-          items: { type: Type.STRING },
-        },
-        imagePrompt: { type: Type.STRING },
-        videoScript: { type: Type.STRING },
-      },
-      required: [
-        'title',
-        'hook',
-        'alternativeHooks',
-        'captionOrBody',
-        'cta',
-        'hashtags',
-        'imagePrompt',
-        'videoScript',
-      ],
-    },
-  };
-
-  let response: { text?: string } | null = null;
-  let modelUsed = MAKE_GEMINI_MODEL;
-
-  if (params.aiClientOverride) {
-    response = await params.aiClientOverride.models.generateContent({
-      model: MAKE_GEMINI_MODEL,
-      contents: prompt,
-      config: generationConfig,
-    });
-  } else {
-    let lastGenerationError: unknown = null;
-    if (useAIRouter) {
-      try {
-        const res = await executeAIRouterJson<any>({
-          systemPrompt:
-            'You are a bilingual Tamil/English South Indian café social media copywriter. Return ONLY valid JSON with keys: title, hook, alternativeHooks (array of 3 strings), captionOrBody, cta, hashtags (array of strings), imagePrompt, videoScript.',
-          userPrompt: prompt,
-          temperature: 0.5,
-          maxTokens: 1500,
-        });
-        response = { text: res.rawText || JSON.stringify(res.parsed) };
-        modelUsed = 'airouter';
-      } catch (err) {
-        lastGenerationError = err;
-      }
-    }
-
-    if (!response && apiKey) {
-      const geminiClient = new GoogleGenAI({
-        apiKey,
-        httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
-      });
-      for (const candidateModel of candidateGeminiModels) {
-        try {
-          response = await geminiClient.models.generateContent({
-            model: candidateModel,
-            contents: prompt,
-            config: generationConfig,
-          });
-          modelUsed = candidateModel;
-          break;
-        } catch (err) {
-          lastGenerationError = err;
-        }
-      }
-    }
-
-    if (!response) {
-      throw lastGenerationError instanceof Error
-        ? lastGenerationError
-        : new Error('Unable to generate Make social post draft.');
-    }
-  }
-
-  const rawText = String(response.text || '{}')
-    .trim()
-    .replace(/^```(?:json)?\s*/i, '')
-    .replace(/\s*```$/i, '')
-    .trim();
-  const parsed = JSON.parse(rawText || '{}');
-  const nowIso = new Date().toISOString();
-  const id = `gc_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`;
-
-  const altHooks = Array.isArray(parsed.alternativeHooks)
-    ? parsed.alternativeHooks.map((h: unknown) => String(h).trim()).filter(Boolean).slice(0, 5)
-    : [];
-
-  const hashtags = Array.isArray(parsed.hashtags)
-    ? parsed.hashtags.map((h: unknown) => String(h).trim()).filter(Boolean).slice(0, 15)
-    : ['#PaanagamCafe', '#Valayapatty', '#Namakkal', '#FilterCoffee', '#பானகம்'];
-
+  const fields = await generateSocialContentFields(params, insightsUsed);
   const item: MakeQueueItemContract = {
-    id,
-    outletId,
+    ...fields, outletId,
     kind: params.kind || (params.directOnly ? 'social_post' : 'make_scheduled_post'),
-    channel: params.channel,
-    language: params.language,
-    title: String(parsed.title || params.topic).slice(0, 180),
-    hook: parsed.hook ? String(parsed.hook).slice(0, 320) : null,
-    alternativeHooks: altHooks,
-    captionOrBody: String(parsed.captionOrBody || '').slice(0, 2600),
-    cta: parsed.cta ? String(parsed.cta).slice(0, 300) : null,
-    hashtags,
-    imagePrompt: parsed.imagePrompt ? String(parsed.imagePrompt).slice(0, 900) : null,
-    videoScript: parsed.videoScript ? String(parsed.videoScript).slice(0, 1600) : null,
-    analyticsAppliedSummary: insightsUsed.promptGuidanceSummary,
+    channel: params.channel, language: params.language,
     scheduledForIst: params.scheduledForIst ?? null,
     targetPlatforms: params.targetPlatforms || ['facebook', 'instagram', 'google_business'],
-    makeJobId: null,
-    lastDryRunJobId: null,
-    lastDryRunAt: null,
-    publishedPostIds: null,
-    publishedAt: null,
-    dailyBatchIstDate: params.dailyBatchIstDate ?? null,
-    approvalStatus: 'pending_human_approval',
-    requiresHumanApproval: true,
-    approvedByUid: null,
-    approvedAt: null,
-    rejectionReason: null,
-    generatedByModel: modelUsed,
-    createdAt: nowIso,
-    updatedAt: nowIso,
+    makeJobId: null, lastDryRunJobId: null, lastDryRunAt: null,
+    publishedPostIds: null, publishedAt: null, dailyBatchIstDate: params.dailyBatchIstDate ?? null,
+    approvalStatus: 'pending_human_approval', requiresHumanApproval: true,
+    approvedByUid: null, approvedAt: null, rejectionReason: null,
   };
 
-  if (!params.deferPersistence) await adapter.setDoc(C.growthContentQueue, id, item);
+  if (!params.deferPersistence) await adapter.setDoc(C.growthContentQueue, item.id, item);
   return { item, insightsUsed };
 }
 
