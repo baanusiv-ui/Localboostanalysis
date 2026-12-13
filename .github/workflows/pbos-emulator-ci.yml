@@ -49,6 +49,8 @@ jobs:
         run: |
           set -o pipefail
           npm test 2>&1 | tee pbos-test.log
+      - name: Verify named Firestore database rules on local emulator
+        run: npx --no-install firebase emulators:exec --config firebase.named-emulator.json --project demo-pbos-parity --only firestore "npx --no-install tsx --test tests/firebase-named-database.emulator.ts"
       - name: TypeScript typecheck
         id: typecheck
         if: always()
