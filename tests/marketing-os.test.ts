@@ -681,6 +681,9 @@ test('21-26. Multi-skill orchestrator, Brand Knowledge merge, IST schedule, Webs
   // 25. Zero-fabrication analytics + 5-status Readiness Report
   const ws = await getMarketingOsWorkspace({ outletId: 'valayapatty-main', adapter });
   assert.equal(ws.analytics.observedImpressions, null);
+  assert.equal(ws.analytics.confirmedPostsPublished, null);
+  assert.equal(ws.analytics.observedEngagements, null);
+  assert.equal('outboxJobs' in ws, false);
   assert.equal(ws.analytics.confirmedAttributionRevenueInr, null);
   assert.ok(ws.readinessReport.every((r) =>
     [
