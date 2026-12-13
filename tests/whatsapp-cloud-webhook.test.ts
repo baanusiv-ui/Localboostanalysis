@@ -22,16 +22,16 @@ import {
 
 test('getWhatsAppCloudConfig resolves non-secret account defaults and reads secrets strictly from env', () => {
   const cfg = getWhatsAppCloudConfig({});
-  assert.equal(cfg.phoneNumberId, '1538899789298059');
+  assert.equal(cfg.phoneNumberId, '');
   assert.equal(cfg.businessAccountId, '1153607770460877');
   assert.equal(cfg.metaBusinessId, '1220162205109484');
   assert.equal(cfg.displayNumber, '919488713616');
   assert.equal(cfg.apiVersion, 'v27.0');
   assert.equal(cfg.accessToken, '');
   assert.equal(cfg.verifyToken, '');
-  assert.equal(resolveEffectiveWhatsappPhoneNumberId('1353107624562971', ''), '1538899789298059');
-  assert.equal(resolveEffectiveWhatsappPhoneNumberId('779454168588200', ''), '1538899789298059');
-  assert.equal(resolveEffectiveWhatsappPhoneNumberId('', ''), '1538899789298059');
+  assert.equal(resolveEffectiveWhatsappPhoneNumberId('1353107624562971', ''), '');
+  assert.equal(resolveEffectiveWhatsappPhoneNumberId('779454168588200', ''), '');
+  assert.equal(resolveEffectiveWhatsappPhoneNumberId('', ''), '');
 });
 
 test('GET /webhook verifies hub.challenge strictly against WHATSAPP_VERIFY_TOKEN', () => {
@@ -81,7 +81,7 @@ test('POST /webhook acknowledges status webhooks immediately without calling Gem
               messaging_product: 'whatsapp',
               metadata: {
                 display_phone_number: '919488713616',
-                phone_number_id: '1538899789298059',
+                phone_number_id: '999999999999998',
               },
               statuses: [
                 {
@@ -142,7 +142,7 @@ test('POST /webhook routes incoming text message to Gemini and sends reply via M
               messaging_product: 'whatsapp',
               metadata: {
                 display_phone_number: '919488713616',
-                phone_number_id: '1538899789298059',
+                phone_number_id: '999999999999998',
               },
               contacts: [{ profile: { name: 'Karthik' }, wa_id: '919840011223' }],
               messages: [
@@ -165,7 +165,7 @@ test('POST /webhook routes incoming text message to Gemini and sends reply via M
     payload: textPayload,
     env: {
       WHATSAPP_ACCESS_TOKEN: 'live_env_token_placeholder',
-      WHATSAPP_PHONE_NUMBER_ID: '1538899789298059',
+      WHATSAPP_PHONE_NUMBER_ID: '999999999999998',
       WHATSAPP_GRAPH_API_VERSION: 'v27.0',
     },
     generateReply: async ({ messageText, senderName }) => {
@@ -192,7 +192,7 @@ test('POST /webhook routes incoming text message to Gemini and sends reply via M
   assert.equal(result.sendResult?.sent, true);
   assert.equal(result.sendResult?.messageId, 'wamid.outbound_reply_1');
   assert.equal(geminiInput, 'Karthik:Vanakkam! Is Paanagam open today for dinner?');
-  assert.equal(capturedUrl, 'https://graph.facebook.com/v27.0/1538899789298059/messages');
+  assert.equal(capturedUrl, 'https://graph.facebook.com/v27.0/999999999999998/messages');
   assert.equal(capturedAuth, 'Bearer live_env_token_placeholder');
   assert.equal(capturedBody.to, '919840011223');
   assert.equal(capturedBody.type, 'text');
@@ -216,7 +216,7 @@ test('POST /webhook handles missing WHATSAPP_ACCESS_TOKEN cleanly without crashi
               messaging_product: 'whatsapp',
               metadata: {
                 display_phone_number: '919488713616',
-                phone_number_id: '1538899789298059',
+                phone_number_id: '999999999999998',
               },
               messages: [
                 {
@@ -236,7 +236,7 @@ test('POST /webhook handles missing WHATSAPP_ACCESS_TOKEN cleanly without crashi
   const result = await processWhatsAppCloudWebhookEvent({
     payload: textPayload,
     env: {
-      WHATSAPP_PHONE_NUMBER_ID: '1538899789298059',
+      WHATSAPP_PHONE_NUMBER_ID: '999999999999998',
       WHATSAPP_GRAPH_API_VERSION: 'v27.0',
       WHATSAPP_ACCESS_TOKEN: '',
     },
@@ -257,17 +257,17 @@ test('probeWhatsAppCloudAccountAndTemplates fetches live phone metadata and appr
   const requestedUrls: string[] = [];
 
   const result = await probeWhatsAppCloudAccountAndTemplates({
-    phoneNumberId: '1538899789298059',
+    phoneNumberId: '999999999999998',
     wabaId: '1153607770460877',
     apiVersion: 'v27.0',
     accessToken: 'live_test_token_value',
     fetchImpl: async (input) => {
       const url = String(input);
       requestedUrls.push(url);
-      if (url.includes('/1538899789298059?fields=')) {
+      if (url.includes('/999999999999998?fields=')) {
         return new Response(
           JSON.stringify({
-            id: '1538899789298059',
+            id: '999999999999998',
             display_phone_number: '+91 94887 13616',
             verified_name: 'Paanagam Messaging',
             quality_rating: 'GREEN',
@@ -290,7 +290,7 @@ test('probeWhatsAppCloudAccountAndTemplates fetches live phone metadata and appr
   });
 
   assert.equal(result.cloudApiConnected, true);
-  assert.equal(result.phoneNumberId, '1538899789298059');
+  assert.equal(result.phoneNumberId, '999999999999998');
   assert.equal(result.wabaId, '1153607770460877');
   assert.equal(result.displayPhoneNumber, '+91 94887 13616');
   assert.equal(result.verifiedName, 'Paanagam Messaging');
@@ -301,14 +301,14 @@ test('probeWhatsAppCloudAccountAndTemplates fetches live phone metadata and appr
     ['hello_world', 'table_confirm']
   );
   assert.equal(requestedUrls.length, 2);
-  assert.ok(requestedUrls[0].startsWith('https://graph.facebook.com/v27.0/1538899789298059?fields='));
+  assert.ok(requestedUrls[0].startsWith('https://graph.facebook.com/v27.0/999999999999998?fields='));
   assert.ok(requestedUrls[1].startsWith('https://graph.facebook.com/v27.0/1153607770460877/message_templates'));
 });
 
 test('probeWhatsAppCloudAccountAndTemplates returns clean fallback without calling fetch when token is missing', async () => {
   let fetchCalled = false;
   const result = await probeWhatsAppCloudAccountAndTemplates({
-    phoneNumberId: '1538899789298059',
+    phoneNumberId: '999999999999998',
     wabaId: '1153607770460877',
     accessToken: '',
     env: {},
@@ -323,7 +323,7 @@ test('probeWhatsAppCloudAccountAndTemplates returns clean fallback without calli
   assert.match(result.error || '', /WHATSAPP_ACCESS_TOKEN/i);
 });
 
-test('queued webhook messages drain for Phone ID 1538899789298059 and outbound Cloud API replies persist idempotently', async () => {
+test('queued webhook messages drain for Phone ID 999999999999998 and outbound Cloud API replies persist idempotently', async () => {
   const parsed = parseMetaWebhookPayload({
     object: 'whatsapp_business_account',
     entry: [
@@ -336,7 +336,7 @@ test('queued webhook messages drain for Phone ID 1538899789298059 and outbound C
               messaging_product: 'whatsapp',
               metadata: {
                 display_phone_number: '919488713616',
-                phone_number_id: '1538899789298059',
+                phone_number_id: '999999999999998',
               },
               contacts: [{ profile: { name: 'Meenakshi' }, wa_id: '919840099887' }],
               messages: [
@@ -357,12 +357,12 @@ test('queued webhook messages drain for Phone ID 1538899789298059 and outbound C
 
   const queuedCount = enqueuePendingWebhookMessages(parsed.messages);
   assert.equal(queuedCount, 1);
-  assert.equal(drainPendingWebhookMessages({restaurantId:999401,phoneNumberId:'1538899789298059'}).length,0);
-  registerRuntimeWhatsappWebhookConfig({restaurantId:999401,phoneNumberId:'1538899789298059'});
+  assert.equal(drainPendingWebhookMessages({restaurantId:999401,phoneNumberId:'999999999999998'}).length,0);
+  registerRuntimeWhatsappWebhookConfig({restaurantId:999401,phoneNumberId:'999999999999998'});
 
   const drained = drainPendingWebhookMessages({
     restaurantId: 999401,
-    phoneNumberId: '1538899789298059',
+    phoneNumberId: '999999999999998',
   });
   assert.equal(drained.length, 1);
   assert.equal(drained[0].customerPhone, '919840099887');

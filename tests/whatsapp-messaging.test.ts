@@ -146,8 +146,9 @@ async function runWhatsAppTests() {
     const secondDrain = drainPendingWebhookMessages({ restaurantId: 901, phoneNumberId: '555000111222' });
     assert.strictEqual(secondDrain.length, 0);
 
-    // Verify Phone Number ID 1538899789298059 text + media (image & document) parsing
-    assert.strictEqual(DEFAULT_WHATSAPP_PHONE_NUMBER_ID, '1538899789298059');
+    // Verify Phone Number ID 999999999999998 text + media (image & document) parsing
+    assert.strictEqual(DEFAULT_WHATSAPP_PHONE_NUMBER_ID, '');
+    const fixturePhoneId = '999999999999998';
     const mediaWebhookPayload = {
       object: 'whatsapp_business_account',
       entry: [
@@ -159,7 +160,7 @@ async function runWhatsAppTests() {
                 messaging_product: 'whatsapp',
                 metadata: {
                   display_phone_number: '919488713616',
-                  phone_number_id: DEFAULT_WHATSAPP_PHONE_NUMBER_ID,
+                  phone_number_id: fixturePhoneId,
                 },
                 contacts: [{ profile: { name: 'Meena S' }, wa_id: '919840011223' }],
                 messages: [
@@ -186,22 +187,22 @@ async function runWhatsAppTests() {
 
     const parsedMedia = parseMetaWebhookMessages(mediaWebhookPayload);
     assert.strictEqual(parsedMedia.length, 2);
-    assert.strictEqual(parsedMedia[0].phoneNumberId, '1538899789298059');
+    assert.strictEqual(parsedMedia[0].phoneNumberId, '999999999999998');
     assert.strictEqual(parsedMedia[0].messageType, 'image');
     assert.strictEqual(parsedMedia[0].body, 'Catering menu photo inquiry');
     assert.strictEqual(parsedMedia[1].messageType, 'document');
     assert.strictEqual(parsedMedia[1].body, '[Document: EventGuestList.pdf] 50 guests');
 
     enqueuePendingWebhookMessages(parsedMedia);
-    assert.strictEqual(drainPendingWebhookMessages({restaurantId:1,phoneNumberId:DEFAULT_WHATSAPP_PHONE_NUMBER_ID}).length,0);
-    registerRuntimeWhatsappWebhookConfig({restaurantId:1,phoneNumberId:DEFAULT_WHATSAPP_PHONE_NUMBER_ID});
+    assert.strictEqual(drainPendingWebhookMessages({restaurantId:1,phoneNumberId:fixturePhoneId}).length,0);
+    registerRuntimeWhatsappWebhookConfig({restaurantId:1,phoneNumberId:fixturePhoneId});
     const drainedDefault = drainPendingWebhookMessages({
       restaurantId: 1,
-      phoneNumberId: DEFAULT_WHATSAPP_PHONE_NUMBER_ID,
+      phoneNumberId: fixturePhoneId,
     });
     assert.strictEqual(drainedDefault.length, 2);
 
-    return 'Parsed Meta text/interactive/media payloads for 1538899789298059 and verified tenant-isolated queue draining';
+    return 'Parsed Meta text/interactive/media payloads for 999999999999998 and verified tenant-isolated queue draining';
   });
 
   // 4. Schema-safe WhatsappMessage record builder & Graph API payload builder

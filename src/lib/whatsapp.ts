@@ -239,8 +239,8 @@ export function registerRuntimeWhatsappOwnerSession(params: {
   webhookVerifyToken?: string | null;
 }) {
   if (!params.restaurantId || !params.uid || !params.token) return;
-  const effectivePhoneId =
-    String(params.phoneNumberId || '').trim() || DEFAULT_WHATSAPP_PHONE_NUMBER_ID;
+  const effectivePhoneId = resolveEffectiveWhatsappPhoneNumberId(params.phoneNumberId);
+  if (!effectivePhoneId || isObsoleteWhatsappAssetId(effectivePhoneId)) return;
   registerRuntimeWhatsappWebhookConfig({
     restaurantId: params.restaurantId,
     webhookVerifyToken: params.webhookVerifyToken,
@@ -257,7 +257,6 @@ export function registerRuntimeWhatsappOwnerSession(params: {
   };
   runtimeOwnerSessionsByRestaurant.set(params.restaurantId, session);
   runtimeOwnerSessionsByPhone.set(effectivePhoneId, session);
-  runtimeOwnerSessionsByPhone.set(DEFAULT_WHATSAPP_PHONE_NUMBER_ID, session);
 }
 
 export function resolveRuntimeWhatsappOwnerSession(params: {
