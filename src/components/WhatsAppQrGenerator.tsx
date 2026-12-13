@@ -20,19 +20,22 @@ export interface WhatsAppQrGeneratorProps {
   restaurantName: string;
   initialPhone: string;
   compact?: boolean;
+  lockPhone?: boolean;
 }
 
 export function WhatsAppQrGenerator({
   restaurantName,
   initialPhone,
   compact = false,
+  lockPhone = false,
 }: WhatsAppQrGeneratorProps) {
   const presets = useMemo(
     () => buildWhatsAppGreetingPresets(restaurantName),
     [restaurantName]
   );
 
-  const [phoneInput, setPhoneInput] = useState<string>(initialPhone);
+  const [editablePhone, setPhoneInput] = useState<string>(initialPhone);
+  const phoneInput = lockPhone ? initialPhone : editablePhone;
   const [prefilledMessage, setPrefilledMessage] = useState<string>(
     presets[0]?.message || `Vanakkam ${restaurantName}! I would like to chat with your team.`
   );
@@ -281,8 +284,9 @@ export function WhatsAppQrGenerator({
               id="wa-qr-phone-input"
               type="tel"
               value={phoneInput}
-              onChange={(e) => setPhoneInput(e.target.value)}
-              placeholder="+91 78717 97171"
+              readOnly={lockPhone}
+              onChange={(e) => { if (!lockPhone) setPhoneInput(e.target.value); }}
+              placeholder={lockPhone ? "Configure PBOS WhatsApp in Settings & Connections" : "Enter WhatsApp number with country code"}
               className={`w-full px-3 py-2 text-xs font-mono border rounded-md bg-white focus:outline-hidden focus:ring-2 ${
                 phoneValidation.valid
                   ? 'border-slate-300 focus:ring-emerald-500'
