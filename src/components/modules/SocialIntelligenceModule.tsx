@@ -889,15 +889,15 @@ export function SocialIntelligenceView({
       <div className="border-b border-slate-200 flex items-center gap-6 overflow-x-auto">
         {(
           [
-            { id: 'posts', label: `All Posts (${overview?.summary.totalPosts ?? 0})` },
+            { id: 'posts', label: `All Posts (${overview?.summary.totalPosts ?? '—'})` },
             { id: 'post_detail', label: 'Post Details' },
             {
               id: 'sentiment',
-              label: `Sentiment Intelligence (${overview?.summary.totalCommentsAndReviews ?? 0})`,
+              label: `Sentiment Intelligence (${overview?.summary.totalCommentsAndReviews ?? '—'})`,
             },
             {
               id: 'replies',
-              label: `AI Reply Assistant (${overview?.summary.unrepliedCount ?? 0} pending)`,
+              label: `AI Reply Assistant (${overview?.summary.unrepliedCount ?? '—'} pending)`,
             },
             { id: 'growth', label: 'Social Growth Intelligence' },
           ] as const
@@ -941,9 +941,9 @@ export function SocialIntelligenceView({
                 )}
               </div>
               <p className="text-2xl font-semibold font-mono tabular-nums text-slate-900 mt-1">
-                {syncingPlatform !== null && (overview?.summary.totalPosts ?? 0) === 0
+                {syncingPlatform !== null && (overview?.summary.totalPosts === 0 || !overview)
                   ? '…'
-                  : (overview?.summary.totalPosts ?? 0)}
+                  : (overview?.summary.totalPosts ?? '—')}
               </p>
               <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] text-slate-500 font-mono tabular-nums mt-1">
                 <button
@@ -953,7 +953,7 @@ export function SocialIntelligenceView({
                     platformFilter === 'facebook' ? 'text-slate-900 font-semibold underline' : ''
                   }`}
                 >
-                  FB {overview?.summary.facebookPosts ?? 0}
+                  FB {overview?.summary.facebookPosts ?? '—'}
                 </button>
                 <span>·</span>
                 <button
@@ -963,7 +963,7 @@ export function SocialIntelligenceView({
                     platformFilter === 'instagram' ? 'text-slate-900 font-semibold underline' : ''
                   }`}
                 >
-                  IG {overview?.summary.instagramPosts ?? 0}
+                  IG {overview?.summary.instagramPosts ?? '—'}
                 </button>
                 <span>·</span>
                 <button
@@ -975,7 +975,7 @@ export function SocialIntelligenceView({
                     platformFilter === 'google_business' ? 'text-slate-900 font-semibold underline' : ''
                   }`}
                 >
-                  GBP {overview?.summary.googlePosts ?? 0}
+                  GBP {overview?.summary.googlePosts ?? '—'}
                 </button>
               </div>
             </div>
@@ -1041,10 +1041,10 @@ export function SocialIntelligenceView({
             <div className="bg-white border border-slate-200 rounded-lg p-4">
               <p className="text-[11px] font-medium text-slate-500">Comments &amp; Reviews</p>
               <p className="text-2xl font-semibold font-mono tabular-nums text-slate-900 mt-1">
-                {overview?.summary.totalCommentsAndReviews ?? 0}
+                {overview?.summary.totalCommentsAndReviews ?? '—'}
               </p>
               <p className="text-[11px] text-amber-700 font-mono tabular-nums mt-1">
-                {overview?.summary.unrepliedCount ?? 0} awaiting reply
+                {overview?.summary.unrepliedCount ?? '—'} awaiting reply
               </p>
             </div>
           </div>
@@ -1457,7 +1457,7 @@ export function SocialIntelligenceView({
               <span>
                 {analyzingSentiment
                   ? 'Analyzing EN/TA/Tanglish...'
-                  : `Analyze Unanalyzed (${sentimentData?.summary.unanalyzedCount ?? 0})`}
+                  : `Analyze Unanalyzed (${sentimentData?.summary.unanalyzedCount ?? '—'})`}
               </span>
             </button>
           </div>
@@ -1624,11 +1624,11 @@ export function SocialIntelligenceView({
           <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">
             <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between">
               <h3 className="text-sm font-semibold text-slate-900">
-                Original Comments &amp; Reviews ({sentimentData?.items.length ?? 0})
+                Original Comments &amp; Reviews ({sentimentData?.items.length ?? '—'})
               </h3>
               <span className="text-[11px] font-mono text-slate-500">
-                Escalations: {sentimentData?.summary.escalationsCount ?? 0} · Sarcasm Detected:{' '}
-                {sentimentData?.summary.sarcasmDetectedCount ?? 0}
+                Escalations: {sentimentData?.summary.escalationsCount ?? '—'} · Sarcasm Detected:{' '}
+                {sentimentData?.summary.sarcasmDetectedCount ?? '—'}
               </span>
             </div>
             <div className="divide-y divide-slate-100">
