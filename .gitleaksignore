@@ -1,7 +1,14 @@
 # Exact historical matches for reviewed synthetic credential fixtures.
-# The Firebase Web API key matches are deliberately kept active pending restriction verification
-# (adding production origin https://paanagaminteligence.ai.studio/* and restricting unused APIs in GCP Console).
 84a6a3b8d5a46321371b1ede8f5d5e573ff77754:tests/integration.test.ts:generic-api-key:274
 84a6a3b8d5a46321371b1ede8f5d5e573ff77754:tests/integration.test.ts:generic-api-key:280
 84a6a3b8d5a46321371b1ede8f5d5e573ff77754:tests/openrouter-integration.test.ts:generic-api-key:168
 84a6a3b8d5a46321371b1ede8f5d5e573ff77754:tests/openrouter-integration.test.ts:generic-api-key:342
+
+# Reviewed historical AES-256-GCM authentication tag (16 bytes), not a token or encryption key.
+# Exact commit/path/rule/line only. Encrypted record provenance and live key custody are separate checks.
+69fec77844e0baa77a6a43544e6400e996ca21ee:data/meta-persistent-connection.json:generic-api-key:5
+
+# Owner-approved historical Firebase browser identifier disposition, 2026-12-13.
+# Exact two matches only; residual API scope risk tracked in docs/FIREBASE_BROWSER_KEY_DISPOSITION.md.
+984a2181beb876f40b82e85974de8cf60654155d:tests/ecosystem-federation.test.ts:gcp-api-key:85
+84a6a3b8d5a46321371b1ede8f5d5e573ff77754:firebase-applet-config.json:gcp-api-key:4

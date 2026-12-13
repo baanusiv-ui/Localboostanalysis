@@ -459,8 +459,10 @@ test('5. All 7 standardized HTTP API routes authenticate, register, heartbeat, a
     assert.equal(manifestRes.status, 200);
     const manifest: any = await manifestRes.json();
     assert.equal(manifest.ok, true);
-    assert.equal(manifest.applications.length, 4);
-    assert.equal(manifest.events.canonical.length, 13);
+    assert.equal(manifest.applications.length, 3);
+    assert.equal(manifest.events.canonical.length, 5);
+    assert.ok(manifest.events.canonical.includes('pos.analysis.updated'));
+    assert.ok(!manifest.events.canonical.includes('payment.confirmed'));
     assert.equal(manifest.authentication.secretsExposedInManifest, false);
     const manifestStr = JSON.stringify(manifest);
     assert.equal(manifestStr.includes(getPersistentAppSigningSecret('pos')), false);
@@ -539,9 +541,9 @@ test('5. All 7 standardized HTTP API routes authenticate, register, heartbeat, a
       headers: { 'Content-Type': 'application/json', ...ackHeaders1 },
       body: JSON.stringify(ackBody1),
     });
-    assert.equal(ackRes1.status, 200);
+    assert.equal(ackRes1.status, 404);
     const ackJson1: any = await ackRes1.json();
-    assert.equal(ackJson1.ok, true);
+    assert.equal(ackJson1.ok, false);
     assert.equal(ackJson1.acknowledgedBy, 'pos');
 
     const ackBody2 = { eventId: 'evt_test_ack_2', status: 'acknowledged', destinationAckId: 'web_ack_2' };
@@ -556,9 +558,9 @@ test('5. All 7 standardized HTTP API routes authenticate, register, heartbeat, a
       headers: { 'Content-Type': 'application/json', ...ackHeaders2 },
       body: JSON.stringify(ackBody2),
     });
-    assert.equal(ackRes2.status, 200);
+    assert.equal(ackRes2.status, 404);
     const ackJson2: any = await ackRes2.json();
-    assert.equal(ackJson2.ok, true);
+    assert.equal(ackJson2.ok, false);
     assert.equal(ackJson2.acknowledgedBy, 'website');
 
     // 5f. POST /api/hub/telemetry

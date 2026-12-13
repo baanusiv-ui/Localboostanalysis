@@ -304,6 +304,13 @@ export function EcosystemConnectionsModule({
   const loadData = useCallback(async () => {
     setLoading(true);
     try {
+      if (mode === 'personalized_loyalty' || mode === 'win_back') {
+        const loy = await apiRequest<PersonalizedLoyaltyResponse>(
+          `/api/v1/restaurants/${restaurantId}/routing/loyalty/personalized`
+        );
+        setLoyaltyData(loy.analytics);
+        return;
+      }
       const [ov, servicesRes] = await Promise.all([
         apiRequest<RoutingOverviewResponse>(`/api/v1/restaurants/${restaurantId}/routing/overview`),
         mode === 'connections_all'
@@ -320,12 +327,6 @@ export function EcosystemConnectionsModule({
       }
       setEndpointDrafts(drafts);
 
-      if (mode === 'personalized_loyalty' || mode === 'win_back') {
-        const loy = await apiRequest<PersonalizedLoyaltyResponse>(
-          `/api/v1/restaurants/${restaurantId}/routing/loyalty/personalized`
-        );
-        setLoyaltyData(loy.analytics);
-      }
     } catch (err: any) {
       setFeedback({ kind: 'err', text: err?.message || 'Unable to load ecosystem diagnostics.' });
     } finally {
@@ -436,7 +437,7 @@ export function EcosystemConnectionsModule({
     }
   };
 
-  if (loading && !overview) {
+  if (loading && (mode === 'personalized_loyalty' || mode === 'win_back' ? !loyaltyData : !overview)) {
     return (
       <div className="space-y-4">
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -507,15 +508,17 @@ export function EcosystemConnectionsModule({
               </span>
             </div>
             <div>
-              <span className="text-[#7A6458] dark:text-[#A99585]">Last transfer: </span>
+              <span className="text-[#7A6458] dark:text-[#A99585]">{app.appKey === 'pos' ? 'Last verified sales sync: ' : 'Last transfer: '}</span>
               <span className="font-mono text-[#3E2723] dark:text-[#FFF8E7]">
-                {formatTs(app.lastSuccessfulTransferAt)}
+                {formatTs(app.appKey === 'pos' ? app.dimensions?.lastSuccessfulSync : app.lastSuccessfulTransferAt)}
               </span>
             </div>
             <div>
               <span className="text-[#7A6458] dark:text-[#A99585]">Availability: </span>
               <span className="font-medium text-[#3E2723] dark:text-[#FFF8E7]">
-                {app.serviceAvailable ? 'Available' : 'Unavailable / Unverified'}
+                {app.appKey === 'pos'
+                  ? app.verifiedLive ? 'Handshake verified' : 'Handshake unverified'
+                  : app.serviceAvailable ? 'Available' : 'Unavailable / Unverified'}
               </span>
             </div>
             <div>
@@ -796,10 +799,10 @@ export function EcosystemConnectionsModule({
             <div className="rounded-lg border border-[#E8DEC8] dark:border-[#3E2B21] bg-[#FFFBF2] dark:bg-[#221712] p-4 space-y-2">
               <h3 className="text-sm font-bold text-[#3E2723] dark:text-[#FFF8E7] flex items-center gap-2">
                 <Activity className="w-4 h-4 text-[#D97706]" />
-                Immediate Automatic Routing Workflows (17 Supported Event Types)
+                Retained Intelligence &amp; Growth Events ({overview.supportedEventTypes.length} Supported Event Types)
               </h3>
               <p className="text-xs text-[#6B5449] dark:text-[#C5B3A4]">
-                Zero approval queues · Zero Send button · Zero manual Sync required. Failed deliveries return failure status so the originating app retains and retries automatically.
+                Signed analytics and customer events only. Marketing publishing uses its separate authorization and approval workflow. POS handles orders, payments and receipts independently.
               </p>
               <div className="flex flex-wrap gap-x-3 gap-y-1.5 pt-1 text-xs font-mono text-[#3E2723] dark:text-[#FFF8E7]">
                 {overview.supportedEventTypes.map((ev) => (
@@ -844,7 +847,7 @@ export function EcosystemConnectionsModule({
                       <td colSpan={5} className="px-4 py-8 text-center text-[#6B5449] dark:text-[#C5B3A4]">
                         {mode === 'failures'
                           ? 'No failed deliveries recorded.'
-                          : 'No live routed events yet. Signed events from POS, Website, or SOP appear here automatically.'}
+                          : 'No live retained events yet. Signed analytics and customer events from POS or Website appear here automatically.'}
                       </td>
                     </tr>
                   ) : (
@@ -988,7 +991,7 @@ export function EcosystemConnectionsModule({
 
             {(() => {
               const list = (loyaltyData?.recommendations || []).filter((r) =>
-                mode === 'win_back' ? r.rewardCategory === 'smart_winback' : true
+                mode === 'win_back' ? r.rewardCategory === 'smart_winback' : r.rewardCategory !== 'smart_winback'
               );
               if (list.length === 0) {
                 return (

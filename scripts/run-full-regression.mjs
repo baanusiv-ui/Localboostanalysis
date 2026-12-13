@@ -26,6 +26,8 @@ const temp=path.join(isolated,'.tmp');fs.mkdirSync(temp);
 const env={...process.env,NODE_ENV:'test',PBOS_ALLOW_IN_MEMORY_STORE:'1',DOTENV_CONFIG_PATH:path.join(isolated,'tests/fixtures/test-environment.txt'),FIRESTORE_EMULATOR_HOST:'127.0.0.1:8085',FIREBASE_AUTH_EMULATOR_HOST:'127.0.0.1:9099',GCLOUD_PROJECT:'demo-pbos-parity',GOOGLE_CLOUD_PROJECT:'demo-pbos-parity',SQL_HOST:'127.0.0.1',PGHOST:'127.0.0.1',PGPORT:'1'};
 for(const name of Object.keys(env))if(/API_KEY|TOKEN|SECRET|PASSWORD|CREDENTIAL|^(AI_|OPENAI_|GEMINI_|OPENROUTER_|META_|WHATSAPP_|POYO_|PAANAGAM_|LOCALBOOST_|GOOGLE_|SQL_|PG)|^(DATABASE_URL|APP_URL|PRODUCTION_APP_URL)$/.test(name))delete env[name];
 Object.assign(env,{TMP:temp,TEMP:temp,TMPDIR:temp,SQL_HOST:'127.0.0.1',PGHOST:'127.0.0.1',PGPORT:'1',GOOGLE_CLOUD_PROJECT:'demo-pbos-parity'});
+// Synthetic browser config is only for the network-isolated local test/build harness.
+env.VITE_FIREBASE_API_KEY='pbos-emulator-only-config';
 env.PBOS_TEST_INSTANCE=crypto.randomUUID();
 env.LOCALBOOST_API_KEY=crypto.randomBytes(32).toString('hex');
 env.PBOS_ISOLATED_TEST_RUN='1';

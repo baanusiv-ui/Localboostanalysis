@@ -2,10 +2,12 @@ import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import fs from 'fs';
 import path from 'path';
-import {defineConfig} from 'vite';
+import {defineConfig, loadEnv} from 'vite';
 import {VitePWA} from 'vite-plugin-pwa';
 
-export default defineConfig(() => {
+export default defineConfig(({command, mode}) => {
+  const publicKey = String(process.env.VITE_FIREBASE_API_KEY || loadEnv(mode, process.cwd(), 'VITE_').VITE_FIREBASE_API_KEY || '').trim();
+  if (command === 'build' && !publicKey) throw new Error('VITE_FIREBASE_API_KEY is required for a browser build. Supply the restricted public Firebase web key through build configuration.');
   return {
     plugins: [
       react(),

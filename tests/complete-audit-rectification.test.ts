@@ -146,8 +146,24 @@ test('02. HTTP health alone yields Connected — awaiting initial sync (never Co
     errorMessage: null,
     probeMethod: 'https_endpoint',
   });
-  assert.equal(synced.displayStatus, 'Connected — synchronized');
+  // A historical POS event acknowledgement is not an authoritative sales sync.
+  assert.equal(synced.displayStatus, 'Connected — awaiting initial sync');
+  assert.equal(synced.dimensions.lastSuccessfulSync, null);
   assert.ok(synced.dimensions.lastAcknowledgedEvent);
+
+  const websiteSynced = deriveEcosystemDisplayStatusAndDimensions({
+    appKey: 'website',
+    status: 'Verified connected',
+    deploymentUrl: 'https://example.test',
+    lastHeartbeatAt: new Date().toISOString(),
+    lastSuccessfulTransferAt: new Date().toISOString(),
+    errorCode: null,
+    errorMessage: null,
+    probeMethod: 'https_endpoint',
+  });
+  assert.equal(websiteSynced.displayStatus, 'Connected — synchronized');
+  assert.ok(websiteSynced.dimensions.lastSuccessfulSync);
+  assert.ok(websiteSynced.dimensions.lastAcknowledgedEvent);
 });
 
 // 3. Phase 7: Meta App ID (29188659877407279) strictly rejected as Facebook Page ID & Instagram Business ID

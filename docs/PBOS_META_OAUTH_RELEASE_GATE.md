@@ -1,0 +1,9 @@
+# PBOS Meta OAuth release gate
+
+The release candidate uses an authorization-code popup and durable single-use state, scoped to the signed-in user, organisation, restaurant, marketing app and exact configured callback. The state digest is stored in private collection pbosMetaOAuthStates for ten minutes. Browser access must remain denied. No credentials are stored in this state collection. No live Meta settings or credentials were changed.
+
+The Settings screen no longer treats local Page binding as a successful connection after backend failure. The exchange verifies the provider token app ID, actual scope list and expiry; it refuses to substitute an unrelated Page or replace an existing Instagram identity if discovery fails. A provider expiry of zero is recorded as null rather than an invented 60-day expiry. It does not guarantee that a token cannot be revoked.
+
+Before release: verify runtime Admin IAM, private collection denial and TTL/retention cleanup; configure the existing approved stable HTTPS META_REDIRECT_URI and marketing app secret; test popup on supported mobile and desktop browsers (same callback origin required). Verify Meta Graph token debug and Page/IG discovery, including pagination, granular permissions, system-user eligibility and Page-token validity. Current selection requires the existing Page in discovery and a Page token; absent or incomplete discovery fails closed. Legacy SDK flows outside this Settings component, manual Page selection, token storage atomicity and central registry freshness require further reconciliation. The server-token path is owner-only; no token exchange is initiated by this change. Never expose app secret or access token. No WhatsApp/POS/website credential or callback changes.
+
+All exact-SHA CI and secret scanning must pass before production cutover. Existing connected accounts must not be reauthorized unnecessarily.

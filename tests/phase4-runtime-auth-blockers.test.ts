@@ -62,7 +62,10 @@ test('Phase 4 regression: Firebase browser config matches target project and ind
     'ai-studio-7386f56b-34d5-4005-a1a8-985829db20a7'
   );
   assert.equal(cfg.messagingSenderId, '135557955895');
-  assert.ok(typeof cfg.apiKey === 'string' && cfg.apiKey.length > 20);
+  assert.equal(cfg.apiKey, '', 'Tracked Firebase config must not contain the deployed browser key');
+  const viteConfig = fs.readFileSync(path.resolve(process.cwd(), 'vite.config.ts'), 'utf8');
+  assert.match(viteConfig, /command === 'build' && !publicKey/);
+  assert.match(viteConfig, /VITE_FIREBASE_API_KEY is required for a browser build/);
 
   const indexHtml = fs.readFileSync(path.resolve(process.cwd(), 'index.html'), 'utf8');
   assert.match(
@@ -178,4 +181,21 @@ test('Phase 4 regression: firestore.rules binds member create/update organisatio
     matches.length >= 2,
     `Expected at least 2 organisationId == orgId member rule checks, found ${matches.length}`
   );
+});
+
+test('Candidate revision explicitly gates known automatic startup jobs without disabling production defaults', () => {
+  const source = fs.readFileSync(path.resolve(process.cwd(), 'server.ts'), 'utf8');
+  const startup = source.slice(source.indexOf('async function startServer()'));
+  assert.match(startup, /const candidateMode = process\.env\.PBOS_CANDIDATE_MODE === '1'/);
+  assert.match(startup, /if \(!candidateMode && configuredProductionUrl\)/);
+  const schedulers = startup.match(/if \(!candidateMode && !\(process\.env\.NODE_ENV === 'test' && process\.env\.PBOS_TEST_HARNESS === '1'\)\) \{([\s\S]*?)\n  \}/);
+  assert.ok(schedulers);
+  for (const call of ['gbpSyncManager.start()', 'geminiDataAnalyst.startSchedulerHeartbeat()', 'startReviewResponderScheduler()', 'startMasterUpgradeScheduler()', 'startComplianceDeadlineScheduler()', 'makeDaily6AmScheduler.start()']) {
+    assert.ok(schedulers[1].includes(call), call);
+  }
+  // POS now owns receipt delivery independently; no PBOS receipt recovery may start.
+  assert.doesNotMatch(startup, /startPbosReceiptRecoveryWorker\s*\(/);
+  assert.doesNotMatch(source, /import[^\n]*startPbosReceiptRecoveryWorker/);
+  assert.match(startup, /const stopWhatsappInboxWorker = !candidateMode &&/);
+  assert.match(startup, /const stopWebsiteMonitoring = candidateMode \? async \(\) => \{\} : startConfiguredWebsiteMonitoring\(process.env\)/);
 });

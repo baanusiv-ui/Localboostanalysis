@@ -45,12 +45,6 @@ import {
 } from '../../lib/api';
 import { auth } from '../../lib/firebase';
 import { ResponsiveTableContainer } from '../ResponsiveTableContainer';
-import { SmartGmbConnectionPanel } from '../SmartGmbConnectionPanel';
-import { MasterConnectedServicesModule } from '../modules/MasterConnectedServicesModule';
-import { CompetitorWatchView, GoogleBusinessView } from '../modules/VisibilityAndReputation';
-import { ReviewsIntelligenceView } from '../modules/ReviewsIntelligenceModule';
-import { SocialIntelligenceView } from '../modules/SocialIntelligenceModule';
-import { MakeAutomationModule } from '../modules/MakeAutomationModule';
 
 export type GrowthStatusState =
   | 'healthy'
@@ -518,7 +512,6 @@ const GROWTH_SUBTABS: Array<{
   { id: 'ai_visibility', label: 'AI Visibility', icon: Bot },
   { id: 'local_intelligence', label: 'Local Intelligence', icon: MapPin },
   { id: 'voice_search', label: 'Voice Search', icon: Mic },
-  { id: 'competitor_intelligence', label: 'Competitor Intelligence', icon: LineChartIcon },
   { id: 'social_content', label: 'Social & Content', icon: Instagram },
   { id: 'conversion_intelligence', label: 'Conversion Intelligence', icon: Sparkles },
   { id: 'reputation_sentiment', label: 'Reputation & Sentiment', icon: MessageSquareHeart },
@@ -593,7 +586,11 @@ export function DigitalGrowthDashboard({
   onGmbConnectionStatusChange,
   initialSubTab = 'growth_overview',
 }: DigitalGrowthDashboardProps) {
-  const [activeSubTab, setActiveSubTab] = useState<GrowthSubTabId>(initialSubTab);
+  const [activeSubTab, setActiveSubTab] = useState<GrowthSubTabId>(initialSubTab === 'competitor_intelligence' ? 'growth_overview' : initialSubTab);
+  const openGrowthSubTab = (tab: GrowthSubTabId) => {
+    if (tab === 'competitor_intelligence') onNavigate('competitor_intelligence', 'competitor_radar');
+    else setActiveSubTab(tab);
+  };
   const [dateRange, setDateRange] = useState<GrowthDateRangePreset>('weekly');
   const [customStart, setCustomStart] = useState<string>('');
   const [customEnd, setCustomEnd] = useState<string>('');
@@ -619,13 +616,6 @@ export function DigitalGrowthDashboard({
   // Recommendation filter
   const [recDisciplineFilter, setRecDisciplineFilter] = useState<string>('ALL');
 
-  // Settings form
-  const [cfgPublicUrl, setCfgPublicUrl] = useState<string>('');
-  const [cfgGscSiteUrl, setCfgGscSiteUrl] = useState<string>('');
-  const [cfgBingUrl, setCfgBingUrl] = useState<string>('');
-  const [cfgGscConnected, setCfgGscConnected] = useState<boolean>(false);
-  const [cfgBingConnected, setCfgBingConnected] = useState<boolean>(false);
-  const [cfgSaving, setCfgSaving] = useState<boolean>(false);
   const [dispatchingMakeId, setDispatchingMakeId] = useState<string | null>(null);
 
   // Copy feedback
@@ -648,11 +638,6 @@ export function DigitalGrowthDashboard({
       );
       setGrowthData(res);
       setAuditUrlInput((prev) => prev || res.technicalAudit.configuredUrl || res.businessIdentity.canonicalUrl);
-      setCfgPublicUrl(res.config.publicWebsiteUrl);
-      setCfgGscSiteUrl(res.config.searchConsoleSiteUrl);
-      setCfgBingUrl(res.config.bingSiteUrl);
-      setCfgGscConnected(res.config.googleSearchConsoleConnected);
-      setCfgBingConnected(res.config.bingWebmasterConnected);
     } catch (err: any) {
       setErrorMsg(err?.message || 'Unable to load Digital Growth Intelligence workspace.');
     } finally {
@@ -782,30 +767,6 @@ export function DigitalGrowthDashboard({
       setBannerMsg({ kind: 'error', text: err?.message || 'Could not dispatch to Make.' });
     } finally {
       setDispatchingMakeId(null);
-    }
-  };
-
-  const handleSaveConfig = async () => {
-    if (!canManage) return;
-    setCfgSaving(true);
-    setBannerMsg(null);
-    try {
-      await apiRequest('/api/v1/pbos/growth/config', {
-        method: 'PATCH',
-        body: JSON.stringify({
-          publicWebsiteUrl: cfgPublicUrl.trim(),
-          searchConsoleSiteUrl: cfgGscSiteUrl.trim(),
-          bingSiteUrl: cfgBingUrl.trim(),
-          googleSearchConsoleConnected: cfgGscConnected,
-          bingWebmasterConnected: cfgBingConnected,
-        }),
-      });
-      setBannerMsg({ kind: 'success', text: 'Digital Growth settings saved securely.' });
-      await loadWorkspace();
-    } catch (err: any) {
-      setBannerMsg({ kind: 'error', text: err?.message || 'Failed to save Digital Growth settings.' });
-    } finally {
-      setCfgSaving(false);
     }
   };
 
@@ -941,7 +902,7 @@ export function DigitalGrowthDashboard({
           </div>
         </div>
 
-        {/* Subtab Bar — 14 Organized Digital Growth Subtabs */}
+        {/* Growth-specific evidence tabs; shared full modules live at canonical routes. */}
         <div className="mt-4 pt-3 border-t border-[#E8DEC8] dark:border-[#3E2B21] flex flex-wrap gap-1.5">
           {GROWTH_SUBTABS.map((tab) => {
             const Icon = tab.icon;
@@ -1176,7 +1137,7 @@ export function DigitalGrowthDashboard({
                         <td className="py-2.5 text-right">
                           <button
                             type="button"
-                            onClick={() => setActiveSubTab(disc.targetSubTab)}
+                            onClick={() => openGrowthSubTab(disc.targetSubTab)}
                             className="text-[#3478C9] hover:underline font-medium"
                           >
                             {disc.primaryAction}
@@ -1526,14 +1487,9 @@ export function DigitalGrowthDashboard({
                 </div>
               </div>
 
-              <GoogleBusinessView
-                workspace={workspace}
-                userRole={userRole}
-                onRefresh={async () => { await onRefresh(); }}
-                onNavigate={onNavigate}
-                gmbConnectionStatus={gmbConnectionStatus}
-                onGmbConnectionStatusChange={onGmbConnectionStatusChange}
-              />
+              <button type="button" className="min-h-[44px] rounded-lg border px-3 py-2 text-xs font-medium" onClick={() => onNavigate('seo_geo', 'gbp')}>
+                Open Google Business Profile
+              </button>
             </div>
           )}
 
@@ -1598,26 +1554,6 @@ export function DigitalGrowthDashboard({
                 </table>
                 </ResponsiveTableContainer>
               </div>
-            </div>
-          )}
-
-          {/* 6. COMPETITOR INTELLIGENCE */}
-          {activeSubTab === 'competitor_intelligence' && (
-            <div className="space-y-4">
-              <div className={cardClass}>
-                <h3 className="font-display text-sm font-bold">
-                  Local & AI Competitor Benchmarking Guardrail
-                </h3>
-                <p className="text-xs text-[#6B5142] dark:text-[#D4C2AD] mt-1">
-                  Uses only workspace-tracked and authorized Google Business Profile competitor signals near Valayapatty & Namakkal. No fabricated traffic estimates.
-                </p>
-              </div>
-              <CompetitorWatchView
-                workspace={workspace}
-                userRole={userRole}
-                onRefresh={async () => { await onRefresh(); }}
-                onNavigate={onNavigate}
-              />
             </div>
           )}
 
@@ -1826,12 +1762,9 @@ export function DigitalGrowthDashboard({
                 </div>
               </div>
 
-              <SocialIntelligenceView
-                workspace={workspace}
-                userRole={userRole}
-                onRefresh={async () => { await onRefresh(); }}
-                onNavigate={onNavigate}
-              />
+              <button type="button" className="min-h-[44px] rounded-lg border px-3 py-2 text-xs font-medium" onClick={() => onNavigate('marketing', 'meta_social')}>
+                Open Facebook & Instagram insights
+              </button>
             </div>
           )}
 
@@ -2006,12 +1939,9 @@ export function DigitalGrowthDashboard({
                 </div>
               </div>
 
-              <ReviewsIntelligenceView
-                workspace={workspace}
-                userRole={userRole}
-                onRefresh={async () => { await onRefresh(); }}
-                onNavigate={onNavigate}
-              />
+              <button type="button" className="min-h-[44px] rounded-lg border px-3 py-2 text-xs font-medium" onClick={() => onNavigate('seo_geo', 'review_intelligence')}>
+                Open Review Intelligence
+              </button>
             </div>
           )}
 
@@ -2391,7 +2321,7 @@ export function DigitalGrowthDashboard({
                     <div className="flex flex-wrap items-center gap-2 pt-1">
                       <button
                         type="button"
-                        onClick={() => setActiveSubTab(rec.targetSubTab)}
+                        onClick={() => openGrowthSubTab(rec.targetSubTab)}
                         className="text-[#3478C9] hover:underline font-medium"
                       >
                         Open Related Tab
@@ -2469,7 +2399,7 @@ export function DigitalGrowthDashboard({
                         </div>
                         <button
                           type="button"
-                          onClick={() => setActiveSubTab(al.targetSubTab)}
+                          onClick={() => openGrowthSubTab(al.targetSubTab)}
                           className="text-[#3478C9] hover:underline font-medium shrink-0"
                         >
                           Inspect
@@ -2485,96 +2415,29 @@ export function DigitalGrowthDashboard({
           {/* 14. SETTINGS AND CONNECTIONS */}
           {activeSubTab === 'settings_connections' && (
             <div className="space-y-5">
-              <div className={cardClass}>
-                <h3 className="font-display text-sm font-bold mb-2">
-                  Website URL, Google Search Console & Bing Webmaster Configuration
-                </h3>
-                <p className="text-xs text-[#6B5142] dark:text-[#D4C2AD] mb-4">
-                  Configure the verified public website URL inspected by the Technical Audit engine and authorize external search connectors.
-                </p>
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
-                  <label className="space-y-1">
-                    <span className="font-medium">Public Website URL (Live Audit Target)</span>
-                    <input
-                      type="url"
-                      value={cfgPublicUrl}
-                      onChange={(e) => setCfgPublicUrl(e.target.value)}
-                      className="w-full px-3 py-2 rounded-lg border border-[#E8DEC8] dark:border-[#3E2B21] bg-[#FFF8E7] dark:bg-[#19110D]"
-                    />
-                  </label>
-                  <label className="space-y-1">
-                    <span className="font-medium">Google Search Console Property URL</span>
-                    <input
-                      type="url"
-                      value={cfgGscSiteUrl}
-                      onChange={(e) => setCfgGscSiteUrl(e.target.value)}
-                      className="w-full px-3 py-2 rounded-lg border border-[#E8DEC8] dark:border-[#3E2B21] bg-[#FFF8E7] dark:bg-[#19110D]"
-                    />
-                  </label>
-                  <label className="space-y-1">
-                    <span className="font-medium">Bing Webmaster Property URL</span>
-                    <input
-                      type="url"
-                      value={cfgBingUrl}
-                      onChange={(e) => setCfgBingUrl(e.target.value)}
-                      className="w-full px-3 py-2 rounded-lg border border-[#E8DEC8] dark:border-[#3E2B21] bg-[#FFF8E7] dark:bg-[#19110D]"
-                    />
-                  </label>
-                  <div className="flex flex-col justify-end gap-2">
-                    <label className="flex items-center gap-2">
-                      <input
-                        type="checkbox"
-                        checked={cfgGscConnected}
-                        onChange={(e) => setCfgGscConnected(e.target.checked)}
-                      />
-                      <span>Google Search Console Authorized</span>
-                    </label>
-                    <label className="flex items-center gap-2">
-                      <input
-                        type="checkbox"
-                        checked={cfgBingConnected}
-                        onChange={(e) => setCfgBingConnected(e.target.checked)}
-                      />
-                      <span>Bing Webmaster Authorized</span>
-                    </label>
-                  </div>
+              <section className={cardClass}>
+                <h3 className="font-display text-sm font-bold">Website and search properties</h3>
+                <p className="text-xs mt-2">Property addresses and connection verification are managed centrally in Settings &amp; Connections. A saved address is not proof of authorization.</p>
+                <button type="button" onClick={() => onNavigate('settings', 'google_services')} className="mt-3 rounded-lg border px-3 py-2 min-h-[44px] text-xs font-medium">Manage growth properties</button>
+              </section>
+
+              <section className={cardClass} aria-label="Provider connection settings">
+                <h3 className="font-display text-sm font-bold">Provider connections</h3>
+                <p className="text-xs mt-2">Manage credentials and verify connections in their dedicated settings. Growth reports use the existing connection services.</p>
+                <div className="mt-3 flex flex-wrap gap-2 text-xs">
+                  {([
+                    ['settings', 'google_services', 'Google connections'],
+                    ['settings', 'meta_connections', 'Meta connections'],
+                    ['settings', 'whatsapp_setup', 'PBOS WhatsApp'],
+                    ['automations', 'make_automation', 'Make.com'],
+                  ] as const).map(([section, tab, label]) => (
+                    <button key={tab} type="button" onClick={() => onNavigate(section, tab)}
+                      className="rounded-lg border px-3 py-2 font-medium focus-visible:ring-2 focus-visible:ring-[#D6A437]">
+                      {label}
+                    </button>
+                  ))}
                 </div>
-                {canManage && (
-                  <button
-                    type="button"
-                    disabled={cfgSaving}
-                    onClick={() => void handleSaveConfig()}
-                    className="mt-4 px-4 py-2 rounded-lg bg-[#3E2723] text-[#FFF8E7] dark:bg-[#D97706] text-xs font-semibold disabled:opacity-60"
-                  >
-                    {cfgSaving ? 'Saving...' : 'Save Growth Configuration'}
-                  </button>
-                )}
-              </div>
-
-              <MakeAutomationModule
-                restaurantId={restaurantId}
-                outletId={growthData.outletId}
-                canManage={canManage}
-                onRefreshGrowth={loadWorkspace}
-              />
-
-              <SmartGmbConnectionPanel
-                restaurantId={restaurantId}
-                canManage={canManage}
-                initialStatus={gmbConnectionStatus}
-                onStatusChange={onGmbConnectionStatusChange}
-                onWorkspaceRefresh={async () => { await onRefresh(); }}
-              />
-
-              <MasterConnectedServicesModule
-                restaurantId={restaurantId}
-                providerGroup="google"
-                onOpenLegacyProviderSetup={(provider) => {
-                  if (provider === 'meta') onNavigate('marketing', 'meta_connections');
-                  else if (provider === 'whatsapp') onNavigate('whatsapp_communications', 'whatsapp_setup');
-                  else onNavigate('seo_geo', 'google_services');
-                }}
-              />
+              </section>
             </div>
           )}
         </>

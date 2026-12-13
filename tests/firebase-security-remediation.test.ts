@@ -75,28 +75,31 @@ test('Firebase Admin SDK enforces target project ID match and rejects malformed 
   );
 });
 
-test('Historical Gitleaks test remediation: active Firebase API key is absent from tests/', () => {
-  const cfg = JSON.parse(
-    fs.readFileSync(path.resolve(process.cwd(), 'firebase-applet-config.json'), 'utf8')
-  );
-  const activeKeyHash = crypto
-    .createHash('sha256')
-    .update(String(cfg.apiKey || ''))
-    .digest('hex');
-
-  const testSource = fs.readFileSync(
-    path.resolve(process.cwd(), 'tests/ecosystem-federation.test.ts'),
-    'utf8'
-  );
-  const aizaMatches = testSource.match(/AIza[0-9A-Za-z_-]{20,}/g) || [];
-  for (const match of aizaMatches) {
-    const hash = crypto.createHash('sha256').update(match).digest('hex');
-    assert.notEqual(
-      hash,
-      activeKeyHash,
-      'Active Firebase Web API key must never appear in test files'
-    );
+test('Firebase browser keys remain external and the historical deployed key never reappears in tests', () => {
+  const cfg = JSON.parse(fs.readFileSync(path.resolve(process.cwd(), 'firebase-applet-config.json'), 'utf8'));
+  assert.equal(cfg.apiKey, '');
+  assert.equal(resolveFirebaseClientConfig({}).sdkConfig.apiKey, '');
+  // Fingerprint only: the raw historical key is deliberately never stored in a fixture.
+  const forbiddenHashes = new Set(['90cb3efe334de62676befd4db430d61c35cfd0bb805cad4415a7f63cdd4fd307']);
+  for (const candidate of [process.env.VITE_FIREBASE_API_KEY, process.env.FIREBASE_WEB_API_KEY]) {
+    if (candidate && candidate.trim()) forbiddenHashes.add(crypto.createHash('sha256').update(candidate.trim()).digest('hex'));
   }
+  let checked = 0;
+  function scan(dir: string): void {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const file = path.join(dir, entry.name);
+      if (entry.isDirectory()) { scan(file); continue; }
+      if (!entry.isFile() || !/\.(?:[cm]?[jt]sx?|json|txt|md|ya?ml)$/.test(entry.name)) continue;
+      checked++;
+      const source = fs.readFileSync(file, 'utf8');
+      for (const match of source.match(/AIza[0-9A-Za-z_-]{20,}/g) || []) {
+        assert.ok(!forbiddenHashes.has(crypto.createHash('sha256').update(match).digest('hex')),
+          'Deployed Firebase web key found in fixture: ' + path.relative(process.cwd(), file));
+      }
+    }
+  }
+  scan(path.resolve(process.cwd(), 'tests'));
+  assert.ok(checked > 0, 'At least one test fixture must be inspected');
 });
 
 test('Firestore security rules enforce verified email on credentials/integrations list, org ownership on restaurant creation, and zero public allow-all rules', () => {

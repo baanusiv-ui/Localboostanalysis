@@ -185,6 +185,10 @@ export function ComplianceFacilitiesModule({
   const loadData = useCallback(async () => {
     setLoading(true);
     setError(null);
+    setComplianceData(null);
+    setCctvData(null);
+    setEnergyData(null);
+    setHousekeepingData(null);
     try {
       if (mode === 'compliance_licences') {
         const res = await apiRequest<ComplianceResponse>(
@@ -614,7 +618,7 @@ export function ComplianceFacilitiesModule({
                   (complianceData?.summary.expiredCount || 0) > 0 ? 'text-red-600 dark:text-red-400' : ''
                 }`}
               >
-                {complianceData?.summary.expiredCount ?? 0}
+                {complianceData?.summary.expiredCount ?? '—'}
               </p>
             </div>
             <div className="p-4 rounded-xl bg-white dark:bg-[#221712] border border-[#E8DEC8] dark:border-[#3E2B21]">
@@ -626,19 +630,19 @@ export function ComplianceFacilitiesModule({
                     : ''
                 }`}
               >
-                {complianceData?.summary.expiringSoonCount ?? 0}
+                {complianceData?.summary.expiringSoonCount ?? '—'}
               </p>
             </div>
             <div className="p-4 rounded-xl bg-white dark:bg-[#221712] border border-[#E8DEC8] dark:border-[#3E2B21]">
               <p className="text-[#6B5142] dark:text-[#D4C2AD]">Active / Compliant</p>
               <p className="text-xl font-bold font-mono mt-1 text-emerald-700 dark:text-emerald-400">
-                {complianceData?.summary.activeCount ?? 0}
+                {complianceData?.summary.activeCount ?? '—'}
               </p>
             </div>
             <div className="p-4 rounded-xl bg-white dark:bg-[#221712] border border-[#E8DEC8] dark:border-[#3E2B21]">
               <p className="text-[#6B5142] dark:text-[#D4C2AD]">Annual Renewal Budget</p>
               <p className="text-xl font-bold font-mono mt-1">
-                {formatInrFromPaise(complianceData?.summary.annualRenewalBudgetPaise ?? 0)}
+                {complianceData ? formatInrFromPaise(complianceData.summary.annualRenewalBudgetPaise) : '—'}
               </p>
             </div>
           </div>
@@ -743,7 +747,7 @@ export function ComplianceFacilitiesModule({
               </p>
             ) : !complianceData || complianceData.items.length === 0 ? (
               <p className="text-xs text-[#6B5142] dark:text-[#D4C2AD] py-6 text-center">
-                No statutory licences registered yet. Click &ldquo;Register Statutory Licence&rdquo; to track FSSAI, GSTIN, TN Shops &amp; Establishments, Fire NOC, Trade Licence, and Weighing Scale renewals.
+                {!complianceData ? 'Licence records unavailable.' : 'No statutory licences registered yet. Register licences to track renewals.'}
               </p>
             ) : (
               <ResponsiveTableContainer ariaLabel="Statutory compliance licences register table">
@@ -965,7 +969,7 @@ export function ComplianceFacilitiesModule({
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             {(cctvData?.cameras || []).length === 0 ? (
               <div className="md:col-span-3 p-6 rounded-xl bg-white dark:bg-[#221712] border border-[#E8DEC8] dark:border-[#3E2B21] text-xs text-center text-[#6B5142] dark:text-[#D4C2AD]">
-                No local NVR/ONVIF cameras registered yet. Register approved operational zones (Cash Counter, Brewing Line, Dining Entry) — restrooms and break areas are blocked automatically.
+                {!cctvData ? (loading ? 'Loading camera records…' : 'Camera records unavailable.') : 'No local NVR/ONVIF cameras registered yet. Register approved operational zones only.'}
               </div>
             ) : (
               cctvData!.cameras.map((cam) => (
@@ -1040,20 +1044,20 @@ export function ComplianceFacilitiesModule({
             <div className="p-5 rounded-xl bg-white dark:bg-[#221712] border border-[#E8DEC8] dark:border-[#3E2B21]">
               <p className="text-[#6B5142] dark:text-[#D4C2AD]">Recorded Orders</p>
               <p className="text-2xl font-bold font-mono mt-1">
-                {cctvData?.workforceSummary.recordedOrdersCount ?? 0}
+                {cctvData?.workforceSummary.recordedOrdersCount ?? '—'}
               </p>
             </div>
             <div className="p-5 rounded-xl bg-white dark:bg-[#221712] border border-[#E8DEC8] dark:border-[#3E2B21]">
               <p className="text-[#6B5142] dark:text-[#D4C2AD]">Completed / In Queue</p>
               <p className="text-2xl font-bold font-mono mt-1">
-                {cctvData?.workforceSummary.completedOrdersCount ?? 0} /{' '}
-                {cctvData?.workforceSummary.inQueueCount ?? 0}
+                {cctvData?.workforceSummary.completedOrdersCount ?? '—'} /{' '}
+                {cctvData?.workforceSummary.inQueueCount ?? '—'}
               </p>
             </div>
             <div className="p-5 rounded-xl bg-white dark:bg-[#221712] border border-[#E8DEC8] dark:border-[#3E2B21]">
               <p className="text-[#6B5142] dark:text-[#D4C2AD]">Workstation Flow Status</p>
               <p className="text-sm font-semibold mt-2">
-                {cctvData?.workforceSummary.kdsStatus || 'Awaiting live order flow'}
+                {cctvData?.workforceSummary.kdsStatus || 'Live POS flow not verified'}
               </p>
             </div>
           </div>
@@ -1247,7 +1251,7 @@ export function ComplianceFacilitiesModule({
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             {(energyData?.devices || []).length === 0 ? (
               <div className="md:col-span-2 p-6 rounded-xl bg-white dark:bg-[#221712] border border-[#E8DEC8] dark:border-[#3E2B21] text-xs text-center text-[#6B5142] dark:text-[#D4C2AD]">
-                No energy-monitored equipment logged yet. Add cafe assets to track daily kWh against baselines and lock Protected Cutoff Exemptions.
+                {!energyData ? (loading ? 'Loading equipment records…' : 'Equipment records unavailable.') : 'No energy-monitored equipment logged yet. Add cafe assets to track energy baselines.'}
               </div>
             ) : (
               energyData!.devices.map((dev) => (
@@ -1300,11 +1304,11 @@ export function ComplianceFacilitiesModule({
           <div className="p-5 rounded-xl bg-white dark:bg-[#221712] border border-[#E8DEC8] dark:border-[#3E2B21] space-y-3 text-xs">
             <h2 className="font-display text-sm font-bold flex items-center gap-2">
               <Wrench className="w-4 h-4 text-[#C66A32] dark:text-[#D6A437]" />
-              <span>Preventive Equipment Maintenance Schedule ({energyData?.maintenance.length ?? 0})</span>
+              <span>Preventive Equipment Maintenance Schedule ({energyData?.maintenance.length ?? '—'})</span>
             </h2>
             {(energyData?.maintenance || []).length === 0 ? (
               <p className="text-[#6B5142] dark:text-[#D4C2AD] py-2">
-                No preventive maintenance tasks scheduled yet.
+                {!energyData ? (loading ? 'Loading maintenance records…' : 'Maintenance records unavailable.') : 'No preventive maintenance tasks scheduled yet.'}
               </p>
             ) : (
               <div className="space-y-2">

@@ -4,13 +4,15 @@ import net from 'node:net';
 import { discoverTestSuites } from '../scripts/test-inventory.mjs';
 import { assertLocalTestHost } from '../scripts/test-network-guard.mjs';
 
-test('readiness discovery assigns every existing test once, including original, finance, legacy and UI suites',()=>{
+test('readiness discovery assigns retained tests once and excludes retired POS UI acceptance',()=>{
  const groups=discoverTestSuites();const all=Object.values(groups).flat();
  assert.equal(new Set(all).size,all.length);
  for(const name of ['tests/pbos-capital-terms.test.ts','tests/readiness-runner.test.ts','tests/integration.test.ts','tests/g1-finance-rbac.emulator.test.ts'])assert.ok(groups.node.includes(name));
  assert.ok(groups.vitest.includes('tests/g1-certification.emulator.test.ts'));
  assert.ok(groups.vitest.includes('tests/original-pos/src/__tests__/businessOs.test.ts'));
- assert.ok(groups.ui.includes('tests/ui/canonical-pos.test.tsx'));assert.ok(groups.emulator.includes('tests/emulator/pbos-firestore.test.ts'));
+ assert.ok(!groups.ui.includes('tests/ui/canonical-pos.test.tsx'), 'Retired POS UI must not gate PBOS Intelligence & Growth');
+ assert.ok(groups.ui.includes('tests/ui/intelligence-growth.test.tsx'));
+ assert.ok(groups.emulator.includes('tests/emulator/pbos-firestore.test.ts'));
 });
 test('test network guard blocks external fetch and sockets before connecting, while permitting loopback fixtures',async()=>{
  for(const host of ['example.com','169.254.169.254','8.8.8.8','firestore.googleapis.com'])assert.throws(()=>assertLocalTestHost(host),/TEST_EXTERNAL_NETWORK_BLOCKED/);

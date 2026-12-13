@@ -1,3 +1,4 @@
+import { deduplicatePosSummaries } from '../lib/posSummaryDedup.ts';
 import { Router, type Response } from 'express';
 import {
   requireAuth,
@@ -264,7 +265,6 @@ masterUpgradeRouter.get(
         seoKeywords,
         growthAudits,
         posSalesSummariesRaw,
-        pbosOrdersRaw,
       ] = await Promise.all([
         getDoc<AppPreferencesDoc>(
           `restaurants/${ctx.restaurantId}/appPreferences/default`,
@@ -295,9 +295,6 @@ masterUpgradeRouter.get(
           [],
           ctx.idToken
         ).catch(() => []),
-        pbosAdapter
-          .queryDocs<Record<string, any>>(PBOS_FIRESTORE_COLLECTIONS.orders)
-          .catch(() => []),
       ]);
 
       const posTelemetry = getInMemoryHubTelemetryState(ctx.restaurantId);
@@ -598,16 +595,17 @@ masterUpgradeRouter.get(
             }
           >();
           let syntheticId = 1;
-          const nowIso = new Date().toISOString();
-
-          for (const raw of posSalesSummariesRaw) {
+          for (const raw of deduplicatePosSummaries(posSalesSummariesRaw)) {
+            // Only daily summaries with explicit provenance may enter POS history.
+            const provider = String(raw.sourceProvider || '').trim();
+            if (raw.periodType !== 'daily' || !provider || /^pbos_orders$/i.test(provider)) continue;
             const periodDate = String(raw.periodDate || raw.date || '').trim().slice(0, 10);
             if (!/^\d{4}-\d{2}-\d{2}$/.test(periodDate)) continue;
             const orderCount = Math.max(0, Math.round(Number(raw.orderCount || 0)));
             const grossSales = Math.max(0, Number(raw.grossSales || 0));
             const netRaw = Number(raw.netSales);
-            const netSales = Math.max(0, Number.isFinite(netRaw) && netRaw > 0 ? netRaw : grossSales);
-            if (orderCount === 0 && netSales === 0) continue;
+            const netSales = Math.max(0, raw.netSales != null && Number.isFinite(netRaw) && netRaw >= 0 ? netRaw : grossSales);
+            if (![orderCount, grossSales, netSales].every(Number.isFinite)) continue;
             const prev = byDate.get(periodDate);
             const mergedOrders = (prev?.orderCount || 0) + orderCount;
             const mergedGross = (prev?.grossSales || 0) + grossSales;
@@ -623,81 +621,13 @@ masterUpgradeRouter.get(
               netSales: Math.round(mergedNet * 100) / 100,
               avgOrderValue:
                 mergedOrders > 0 ? Math.round((mergedNet / mergedOrders) * 100) / 100 : 0,
-              dedupeKey: String(raw.dedupeKey || `pos:${ctx.restaurantId}:${periodDate}`),
-              sourceProvider: String(raw.sourceProvider || 'paanagam_pos'),
-              syncedAt: String(raw.syncedAt || raw.updatedAt || nowIso),
+              dedupeKey: `reported-daily:${ctx.restaurantId}:${periodDate}`,
+              sourceProvider: prev && prev.sourceProvider !== provider ? 'mixed_reported_pos_sources' : provider,
+              syncedAt: [prev?.syncedAt || '', String(raw.syncedAt || raw.updatedAt || '')].sort().at(-1) || '',
             });
           }
 
-          // Backfill any dates present in PBOS orders that are not yet in posSalesSummaries
-          const pbosByDate = new Map<string, { orders: number; gross: number; net: number }>();
-          for (const ordDoc of pbosOrdersRaw) {
-            const ord = (ordDoc?.data ?? ordDoc) as Record<string, any>;
-            const status = String(ord.status || '').toLowerCase();
-            if (status === 'cancelled' || status === 'void' || status === 'refunded') continue;
-            const tsRaw = String(ord.createdAt || ord.orderDate || ord.updatedAt || '');
-            const ts = Date.parse(tsRaw);
-            if (!Number.isFinite(ts)) continue;
-            const istDay = new Date(ts + 5.5 * 60 * 60 * 1000).toISOString().slice(0, 10);
-            if (byDate.has(istDay)) continue;
-            const total = Math.max(
-              0,
-              Number(ord.grandTotal ?? ord.totalAmount ?? ord.total ?? ord.netTotal ?? 0)
-            );
-            const entry = pbosByDate.get(istDay) || { orders: 0, gross: 0, net: 0 };
-            entry.orders += 1;
-            entry.gross += total;
-            entry.net += total;
-            pbosByDate.set(istDay, entry);
-          }
-          for (const [periodDate, agg] of pbosByDate.entries()) {
-            byDate.set(periodDate, {
-              id: syntheticId++,
-              restaurantId: ctx.restaurantId,
-              periodDate,
-              periodType: 'daily',
-              orderCount: agg.orders,
-              grossSales: Math.round(agg.gross * 100) / 100,
-              netSales: Math.round(agg.net * 100) / 100,
-              avgOrderValue:
-                agg.orders > 0 ? Math.round((agg.net / agg.orders) * 100) / 100 : 0,
-              dedupeKey: `pbos:${ctx.restaurantId}:${periodDate}`,
-              sourceProvider: 'pbos_orders',
-              syncedAt: nowIso,
-            });
-          }
-
-          // Include live in-memory POS telemetry for today if not yet persisted
-          if (latestPosMetrics) {
-            const todayIst = new Date(Date.now() + 5.5 * 60 * 60 * 1000)
-              .toISOString()
-              .slice(0, 10);
-            const liveOrders = Math.max(
-              0,
-              Math.round(Number(latestPosMetrics.totalOrders ?? latestPosMetrics.orderCount ?? 0))
-            );
-            const liveSales = Math.max(
-              0,
-              Number(latestPosMetrics.netSalesInr ?? latestPosMetrics.totalSales ?? 0)
-            );
-            if (!byDate.has(todayIst) && (liveOrders > 0 || liveSales > 0)) {
-              byDate.set(todayIst, {
-                id: syntheticId++,
-                restaurantId: ctx.restaurantId,
-                periodDate: todayIst,
-                periodType: 'daily',
-                orderCount: liveOrders,
-                grossSales: Math.round(liveSales * 100) / 100,
-                netSales: Math.round(liveSales * 100) / 100,
-                avgOrderValue:
-                  liveOrders > 0 ? Math.round((liveSales / liveOrders) * 100) / 100 : 0,
-                dedupeKey: `live:${ctx.restaurantId}:${todayIst}`,
-                sourceProvider: 'paanagam_pos_live',
-                syncedAt: posTelemetry?.lastUpdatedIso || nowIso,
-              });
-            }
-          }
-
+          // Do not backfill POS history from legacy PBOS orders or undated push telemetry.
           return Array.from(byDate.values()).sort((a, b) =>
             a.periodDate.localeCompare(b.periodDate)
           );
@@ -793,14 +723,14 @@ masterUpgradeRouter.get(
           .filter(Boolean),
         growthOpportunity: {
           title: latestPosMetrics && (latestPosMetrics.netSalesInr || latestPosMetrics.totalSales || 0) > 0 
-            ? 'Verified POS Sales Momentum & Menu Mix Expansion' 
+            ? 'Reported POS Sales Momentum — Verification Pending' 
             : avgRating !== null && avgRating >= 4.5 
               ? 'High Customer Sentiment & Local SEO Conversion' 
               : 'WhatsApp Ordering & Automated Win-Back Campaigns',
           category: 'Revenue Acceleration',
-          impact: latestPosMetrics && (latestPosMetrics.netSalesInr || latestPosMetrics.totalSales || 0) > 0 ? 'High (POS Verified)' : 'Medium (Engagement)',
+          impact: latestPosMetrics && (latestPosMetrics.netSalesInr || latestPosMetrics.totalSales || 0) > 0 ? 'Potential (POS telemetry only)' : 'Medium (Engagement)',
           summary: latestPosMetrics && (latestPosMetrics.netSalesInr || latestPosMetrics.totalSales || 0) > 0
-            ? `Active POS sales recorded with average order value. Expand high-margin beverage specials during peak evening hours.`
+            ? `Reported POS telemetry indicates sales activity. Verify authoritative sales and item-level trends before expanding promotions.`
             : 'Leverage 4-star+ guest sentiment and WhatsApp ordering to drive repeat weekend orders and capture local Valayapatty footfall.',
           actionLabel: 'Launch Campaign in Studio',
           targetModule: 'marketing',

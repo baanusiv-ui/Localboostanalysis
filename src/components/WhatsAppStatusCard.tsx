@@ -21,13 +21,14 @@ import {
   type WhatsAppHealthPanelResponse,
 } from '../lib/api';
 
+import { ConnectionStatusBadge } from './ConnectionStatusBadge';
+
 const WHATSAPP_META_APP_ID = '2778182889262054';
 const DEFAULT_BUSINESS_PORTFOLIO_ID = '1220162205109484';
 const DEFAULT_PHONE_NUMBER_ID = '1538899789298059';
 const DEFAULT_WABA_ID = '1153607770460877';
 const DEFAULT_DISPLAY_PHONE = '+91 94887 13616';
 const DEFAULT_GRAPH_API_VERSION = 'v27.0';
-const PRESERVED_WEBSITE_WEBHOOK_URL = 'https://96degree.co.in/api/webhooks/whatsapp';
 const OBSOLETE_WHATSAPP_ASSET_IDS = new Set([
   '1353107624562971',
   '779454168588200',
@@ -71,13 +72,13 @@ export function WhatsAppStatusCard({
   onRunDiagnostics,
   diagnostics,
   loadingDiagnostics,
-  savedVerifyToken,
   onOpenInbox,
   onSendTestMessageClick,
 }: WhatsAppStatusCardProps) {
   const [webhookEnv, setWebhookEnv] = useState<'shared' | 'dev'>('shared');
   const [copiedKey, setCopiedKey] = useState<'callback_url' | 'verify_token' | null>(null);
   const [healthData, setHealthData] = useState<WhatsAppHealthPanelResponse | null>(null);
+  const [registryStatus, setRegistryStatus] = useState<{ restaurantId: number; canonicalState?: string; displayStatus?: string } | null>(null);
   const [testingWebhook, setTestingWebhook] = useState(false);
   const [webhookTestResult, setWebhookTestResult] = useState<{
     ok: boolean;
@@ -102,6 +103,22 @@ export function WhatsAppStatusCard({
   useEffect(() => {
     void loadHealth();
   }, [loadHealth, diagnostics?.checkedAt]);
+
+  useEffect(() => {
+    setRegistryStatus(null);
+    if (!restaurantId) return;
+    const request = new AbortController();
+    apiRequest<{ services: Array<{ provider: string; canonicalState?: string; displayStatus?: string }> }>(
+      `/api/v1/restaurants/${restaurantId}/master/connection-registry?group=whatsapp`,
+      { signal: request.signal }
+    ).then(({ services }) => {
+      const service = services.find((item) => item.provider === 'whatsapp_cloud_api');
+      if (!request.signal.aborted && service) setRegistryStatus({ restaurantId, canonicalState: service.canonicalState, displayStatus: service.displayStatus });
+    }).catch(() => {
+      if (!request.signal.aborted) setRegistryStatus(null);
+    });
+    return () => request.abort();
+  }, [restaurantId, diagnostics?.checkedAt, integration?.status]);
 
   const handleTestWebhook = async () => {
     if (!restaurantId) return;
@@ -131,7 +148,7 @@ export function WhatsAppStatusCard({
     }
   };
 
-  const isConnected = integration?.status === 'connected' || healthData?.connectionStatus === 'connected';
+  const currentRegistry = registryStatus?.restaurantId === restaurantId ? registryStatus : null;
   const meta = (integration?.metadata || {}) as Record<string, any>;
   const rawPhoneNumberId = String(
     healthData?.phoneNumberId || meta.phoneNumberId || diagnostics?.phoneNumberId || DEFAULT_PHONE_NUMBER_ID
@@ -171,13 +188,6 @@ export function WhatsAppStatusCard({
         : 'UNKNOWN'
   );
 
-  const verifyToken = String(
-    savedVerifyToken ||
-      healthData?.webhookVerifyToken ||
-      meta.webhookVerifyToken ||
-      diagnostics?.webhookVerifyToken ||
-      'localboost_wa_verify'
-  ).trim();
 
   const sharedUrl =
     healthData?.webhookUrls?.primaryShared ||
@@ -187,10 +197,6 @@ export function WhatsAppStatusCard({
     healthData?.webhookUrls?.primaryDev ||
     diagnostics?.devWebhookUrl ||
     RUNTIME_WEBHOOK_URL;
-  const preservedWebsiteWebhookUrl =
-    healthData?.webhookUrls?.preservedWebsite ||
-    diagnostics?.preservedWebsiteWebhookUrl ||
-    PRESERVED_WEBSITE_WEBHOOK_URL;
   const activeCallbackUrl = webhookEnv === 'shared' ? sharedUrl : devUrl;
 
   const health = healthData?.health || diagnostics?.health;
@@ -211,8 +217,6 @@ export function WhatsAppStatusCard({
   const campaignReady =
     healthData?.campaignReady ?? Boolean(diagnostics?.campaignReadiness?.ready);
 
-  const isOperational =
-    Boolean(phoneNumberId) && hasVaultToken && (isConnected || Boolean(diagnostics));
 
   const handleCopy = async (key: 'callback_url' | 'verify_token', value: string) => {
     try {
@@ -255,17 +259,7 @@ export function WhatsAppStatusCard({
         </div>
 
         <div className="flex flex-wrap items-center gap-2 shrink-0">
-          {isOperational ? (
-            <span className="inline-flex items-center gap-1.5 text-xs font-medium text-emerald-700 bg-emerald-50 border border-emerald-200 px-2.5 py-1 rounded">
-              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
-              <span>Connected</span>
-            </span>
-          ) : (
-            <span className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-600 bg-slate-100 px-2.5 py-1 rounded">
-              <XCircle className="w-3.5 h-3.5 text-slate-400" />
-              <span>Disconnected</span>
-            </span>
-          )}
+          <ConnectionStatusBadge canonicalState={currentRegistry?.canonicalState || 'UNKNOWN'} displayStatus={currentRegistry?.displayStatus} />
           {onOpenInbox && (
             <button
               type="button"
@@ -308,10 +302,10 @@ export function WhatsAppStatusCard({
         <div className="p-2.5 bg-slate-50 rounded-md">
           <p className="text-[11px] font-medium text-slate-500">Webhook Status</p>
           <p className={`font-semibold mt-0.5 ${health?.webhookVerified ? 'text-emerald-700' : 'text-amber-700'}`}>
-            {health?.webhookVerified ? 'Verified' : 'Awaiting Forwarding'}
+            {health?.webhookVerified ? 'Verified' : 'Awaiting Direct Verification'}
           </p>
-          <p className="text-[10px] text-slate-500 truncate" title={preservedWebsiteWebhookUrl}>
-            Origin: 96degree.co.in
+          <p className="text-[10px] text-slate-500 truncate" title={activeCallbackUrl}>
+            PBOS callback
           </p>
         </div>
       </div>
@@ -390,10 +384,10 @@ export function WhatsAppStatusCard({
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
           <div>
             <p className="font-semibold text-slate-900">
-              Website Forwarding &amp; Localboost Webhook Endpoint
+              Direct PBOS WhatsApp Webhook Endpoint
             </p>
             <p className="text-[11px] text-slate-500">
-              Primary Meta callback stays at <code className="font-mono text-slate-700">{preservedWebsiteWebhookUrl}</code>. Forward signed payloads to Localboost (<code className="font-mono text-slate-700">/api/webhooks/whatsapp</code>) below.
+              Configure the dedicated PBOS callback in its Meta messaging app. Keep website and POS callbacks independent.
             </p>
           </div>
           <div className="inline-flex items-center gap-1 p-1 bg-slate-100 rounded-md self-start sm:self-center shrink-0">
@@ -454,35 +448,11 @@ export function WhatsAppStatusCard({
             </button>
           </div>
 
-          <div className="lg:col-span-4 p-3 bg-slate-50 rounded-md flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5">
-            <div className="min-w-0 space-y-0.5">
-              <p className="text-[11px] font-medium text-slate-500">Verify Token</p>
-              <p
-                data-testid="whatsapp-webhook-verify-token"
-                className="font-mono tabular-nums text-xs text-slate-900 truncate select-all"
-              >
-                {verifyToken}
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={() => handleCopy('verify_token', verifyToken)}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-md hover:bg-slate-100 cursor-pointer whitespace-nowrap shrink-0 self-start sm:self-center"
-            >
-              {copiedKey === 'verify_token' ? (
-                <>
-                  <Check className="w-3.5 h-3.5 text-emerald-600" />
-                  <span className="text-emerald-700">Copied Token</span>
-                </>
-              ) : (
-                <>
-                  <Copy className="w-3.5 h-3.5 text-slate-500" />
-                  <span>Copy Verify Token</span>
-                </>
-              )}
-            </button>
-            </div>
+          <div className="lg:col-span-4 p-3 bg-slate-50 rounded-md text-slate-600">
+            <p className="font-medium">Verify token</p>
+            <p>Managed server-side; existing token is never displayed.</p>
           </div>
+        </div>
 
           <p className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded-md px-3 py-2">
             Meta’s validator requires a publicly reachable HTTPS URL (no Google login redirect). AI Studio preview URLs (<code className="font-mono">ais-dev-*</code>) redirect external callers (<code className="font-mono">302</code>) — deploy/publish your app to Cloud Run first, then paste your live Cloud Run URL ending in <code className="font-mono">/api/webhooks/whatsapp</code> or <code className="font-mono">/webhook</code>.

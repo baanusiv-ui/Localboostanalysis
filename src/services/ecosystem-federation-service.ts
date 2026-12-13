@@ -555,7 +555,8 @@ export function isPublicFirebaseApiKey(candidate: string): boolean {
   const trimmed = String(candidate || '').trim();
   if (!trimmed) return false;
   if (/^AIza[0-9A-Za-z\-_]{20,}$/.test(trimmed)) return true;
-  if (firebaseConfig.apiKey && trimmed === firebaseConfig.apiKey) return true;
+  const configured = String(process.env.FIREBASE_WEB_API_KEY || process.env.VITE_FIREBASE_API_KEY || '').trim();
+  if (configured && trimmed === configured) return true;
   return false;
 }
 
@@ -982,7 +983,7 @@ export function validateExternalEndpointUrl(
 export function getAutoDetectedOwnFirebaseConfig(): OwnFirebasePublicConfig {
   return {
     projectId: String(firebaseConfig.projectId || ''),
-    apiKey: String(firebaseConfig.apiKey || ''),
+    apiKey: String(process.env.FIREBASE_WEB_API_KEY || process.env.VITE_FIREBASE_API_KEY || '').trim(),
     authDomain: String(firebaseConfig.authDomain || ''),
     storageBucket: String(firebaseConfig.storageBucket || ''),
     messagingSenderId: String(firebaseConfig.messagingSenderId || ''),

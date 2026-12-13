@@ -1,4 +1,5 @@
 import { publicStorefrontRateLimiter } from '../middleware/rate-limit.ts';
+import { isRetainedInternalWorkflow } from '../services/retained-ecosystem-scope.ts';
 import { getReceiptEngagementOptions, recordReceiptEngagement, submitReceiptFeedback, getReceiptRetentionIntelligence } from '../services/pbos-receipt-engagement.ts';
 import {createWebsiteMonitoringAccess} from '../services/website-monitoring-access.ts';
 import {createVerifiedWebsiteLookup} from '../services/website-monitoring-registry.ts';
@@ -36,7 +37,6 @@ import {
   getPrivacyProtectedReceipt,
   getPublicStorefrontPayload,
   ingestReviewAndAnalyzeSentiment,
-  retryFailedReceiptDispatches,
   submitPublicWebsiteOrder,
   updatePosOrderStatus,
 } from '../services/pbos-internal-workflows.ts';
@@ -192,7 +192,7 @@ pbosProtectedRouter.get('/overview', async (req: AuthRequest, res: Response) => 
       loyaltyMembersCount: state.loyaltyCustomers.length,
       winBackEligibleCount: state.winBackRecommendations.length,
       reviewsCount: state.reviews.length,
-      recentWorkflows: canSeeFinance ? state.workflowLogs.slice(0, 20) : state.workflowLogs.slice(0, 20).map(
+      recentWorkflows: canSeeFinance ? state.workflowLogs.filter(log => isRetainedInternalWorkflow(log.workflow)).slice(0, 20) : state.workflowLogs.filter(log => isRetainedInternalWorkflow(log.workflow)).slice(0, 20).map(
         ({ executionId, workflow, status, executedAt }) => ({ executionId, workflow, status, executedAt })
       ),
       // Strictly omit revenue, GST, and cash balances when role is Cashier, Kitchen, or Marketing
@@ -208,19 +208,9 @@ pbosProtectedRouter.get('/overview', async (req: AuthRequest, res: Response) => 
 pbosProtectedRouter.post(
   '/events/retry',
   requirePbosPermission('automations:manage'),
-  async (req: AuthRequest, res: Response) => {
-    try {
-      const outletId = req.outletId!;
-      const result = await retryFailedReceiptDispatches({
-        outletId,
-        idToken: req.idToken,
-      });
-      res.json({ ok: true, outletId, ...result });
-    } catch (err: any) {
-      res.status(resolveRouteErrorStatus(err, 500)).json({
-        error: err?.message || 'Retry processing failed.',
-      });
-    }
+  (_req: AuthRequest, res: Response) => {
+    // Retain auth and outlet permission checks; never dispatch POS receipts from PBOS.
+    res.status(410).json({ ok: false, error: 'POS receipt retry is retired from PBOS. Use the independent POS application.' });
   }
 );
 
@@ -340,9 +330,9 @@ pbosProtectedRouter.get('/workflows', requirePbosPermission('automations:read'),
     res.json({
       ok: true,
       outletId,
-      workflows: state.workflowLogs,
-      failedEventRetries: state.failedEventRetries,
-      receiptDeliveries: state.receiptDeliveries,
+      workflows: state.workflowLogs.filter(log => isRetainedInternalWorkflow(log.workflow)),
+      failedEventRetries: [],
+      receiptDeliveries: [],
     });
   } catch (err: any) {
     res.status(resolveRouteErrorStatus(err, 500)).json({ error: err?.message || 'Unable to load workflows.' });

@@ -26,7 +26,8 @@ export interface ConnectedServiceItem {
     | 'google_search_console'
     | 'whatsapp_cloud_api'
     | 'google_drive_backup'
-    | 'gemini_ai';
+    | 'gemini_ai'
+    | 'airouter';
   providerGroup?: 'google' | 'meta' | 'whatsapp' | 'ai';
   label: string;
   state: 'CONNECTED' | 'DISCONNECTED' | 'DEGRADED' | 'EXPIRED' | 'SYNCING' | 'ACTION_REQUIRED';

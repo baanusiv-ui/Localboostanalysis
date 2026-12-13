@@ -808,3 +808,26 @@ test('Fastify IAM handles sessions, password rotation, invitations, and tenant-s
     await app.close();
   }
 });
+
+test('Fastify fallback health reports dependency failure and recovery without exposing errors', async () => {
+  let available = false;
+  const app = await buildFastifyApp({
+    jwtConfig: TEST_JWT_CONFIG,
+    enableRateLimit: false,
+    readinessProbe: async () => {
+      if (!available) throw new Error('internal dependency failure');
+    },
+  });
+  try {
+    const failed = await app.inject({ method: 'GET', url: '/api/v1/health' });
+    assert.equal(failed.statusCode, 503);
+    assert.equal(failed.json().status, 'unavailable');
+    assert.doesNotMatch(failed.body, /internal dependency failure/);
+    available = true;
+    const recovered = await app.inject({ method: 'GET', url: '/api/v1/health' });
+    assert.equal(recovered.statusCode, 200);
+    assert.equal(recovered.json().status, 'ok');
+  } finally {
+    await app.close();
+  }
+});

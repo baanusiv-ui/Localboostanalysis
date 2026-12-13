@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import { RETAINED_CANONICAL_EVENTS, RETAINED_ROUTING_EVENTS, isRetainedRoutingEvent } from './retained-ecosystem-scope.ts';
 import fs from 'node:fs';
 import path from 'node:path';
 import { GoogleGenAI } from '@google/genai';
@@ -725,6 +726,7 @@ export async function routeEcosystemEvent(params: {
   rawEnvelope: unknown;
   authenticatedOrigin?: EcosystemAppKey;
   timeoutMs?: number;
+  retainedOnly?: boolean;
 }): Promise<RouteEventResult> {
   const startedAt = Date.now();
   const timeoutMs = Math.max(1500, Math.min(25_000, params.timeoutMs ?? 8000));
@@ -749,6 +751,17 @@ export async function routeEcosystemEvent(params: {
   }
 
   const envelope = validation.envelope;
+  if (params.retainedOnly && !isRetainedRoutingEvent(envelope.eventType)) {
+    return {
+      ok: false, statusCode: 410, duplicate: false,
+      eventId: envelope.eventId, eventType: envelope.eventType,
+      originApp: envelope.originApp, destinationApp: envelope.destinationApp,
+      destinationAckId: null, providerMessageId: null,
+      errorCode: 'RETIRED_OPERATIONAL_EVENT',
+      error: 'Event is outside PBOS Intelligence & Growth. Use the authoritative application.',
+      payloadRetained: false, retryAtOriginRequired: false,
+    };
+  }
   if (!checkOriginRateLimit(envelope.originApp)) {
     return {
       ok: false,
@@ -1771,6 +1784,7 @@ export function acknowledgeRoutedEvent(params: {
   ackStatus: 'acknowledged' | 'failed' | 'rejected';
   destinationAckId?: string | null;
   errorMessage?: string | null;
+  retainedOnly?: boolean;
 }): {
   ok: boolean;
   statusCode: number;
@@ -1788,6 +1802,15 @@ export function acknowledgeRoutedEvent(params: {
   const sanitizedErr = params.errorMessage ? redactRoutingError(params.errorMessage) : null;
 
   const existing = meta.activity.find((a) => a.eventId === eventId);
+  if (params.retainedOnly && (!existing || !isRetainedRoutingEvent(existing.eventType) ||
+      existing.destinationApp !== params.authenticatedApp ||
+      (params.idempotencyKey && params.idempotencyKey !== existing.idempotencyKey))) {
+    return {
+      ok: false, statusCode: existing ? 403 : 404, eventId, ackId: '',
+      acknowledgedBy: params.authenticatedApp, ackStatus: params.ackStatus,
+      recordedAt: nowIso, payloadRetained: false,
+    };
+  }
   if (existing) {
     existing.status =
       params.ackStatus === 'acknowledged'
@@ -1870,5 +1893,21 @@ export function getRoutingMonitorSnapshot(): {
     payloadRetainedCount: 0,
     recentActivity: activity.slice(0, 100),
     receipts: receipts.slice(0, 100),
+  };
+}
+
+/** Active monitoring excludes retired events without deleting historical records. */
+export function getRetainedRoutingMonitorSnapshot() {
+  const activity = loadRoutingMeta().activity.filter((a) => isRetainedRoutingEvent(a.eventType));
+  return {
+    canonicalEventTypes: RETAINED_CANONICAL_EVENTS,
+    supportedEventTypes: RETAINED_ROUTING_EVENTS,
+    totalProcessed: activity.length,
+    acknowledgedCount: activity.filter((a) => a.status === 'acknowledged').length,
+    duplicateBlockedCount: activity.filter((a) => a.status === 'duplicate_blocked').length,
+    failedCount: activity.filter((a) => a.status === 'failed_at_destination' || a.status === 'uncertain_provider_state').length,
+    payloadRetainedCount: 0 as const,
+    recentActivity: activity.slice(0, 100),
+    receipts: [],
   };
 }

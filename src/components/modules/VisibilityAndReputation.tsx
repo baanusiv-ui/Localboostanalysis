@@ -25,8 +25,6 @@ import { SeoChecklist } from '../SeoChecklist';
 import { deriveGoogleSeoAuditSummary } from '../GoogleSeoAuditWidget';
 import {
   clearLegacyGoogleOAuthClientCache,
-  DEFAULT_GMB_ACCOUNT_EMAIL,
-  parseGoogleOAuthError,
 } from '../../lib/firebase';
 import {
   Activity,
@@ -155,7 +153,6 @@ export function GoogleBusinessView({
   );
 
   // Diagnostics & quick reconnect state
-  const [oauthBusy, setOauthBusy] = useState(false);
   const [testingConn, setTestingConn] = useState(false);
   const [selectingLoc, setSelectingLoc] = useState(false);
   const [diagnostics, setDiagnostics] = useState<GoogleDiagnosticsReport | null>(null);
@@ -475,51 +472,9 @@ export function GoogleBusinessView({
     }
   };
 
-  const handleConnectBackendOAuth = async () => {
-    setOauthBusy(true);
-    setFeedback(null);
-    try {
-      const res = await apiRequest<{
-        url: string;
-        redirectUri: string;
-        scopes: string[];
-        loginHint: string | null;
-      }>(`/api/v1/restaurants/${workspace.restaurant.id}/google/oauth/authorize-url`, {
-        method: 'POST',
-        body: JSON.stringify({
-          loginHint: activeGmbStatus?.accountEmail || DEFAULT_GMB_ACCOUNT_EMAIL,
-          locationIndex: selectedLocIdx,
-          origin: typeof window !== 'undefined' ? window.location.origin : undefined,
-        }),
-      });
-
-      const popup = window.open(
-        res.url,
-        'localboost_google_oauth',
-        'width=600,height=720,scrollbars=yes,resizable=yes'
-      );
-      if (!popup) {
-        setOauthBusy(false);
-        setFeedback({
-          type: 'err',
-          text: 'Your browser blocked the Google OAuth popup window. Allow popups for this site and try again.',
-        });
-        return;
-      }
-
-      const pollTimer = window.setInterval(() => {
-        if (popup.closed) {
-          window.clearInterval(pollTimer);
-          setOauthBusy(false);
-          void handleTestConnection();
-          void onRefresh();
-        }
-      }, 600);
-    } catch (err: any) {
-      setOauthBusy(false);
-      const parsed = parseGoogleOAuthError(err);
-      setFeedback({ type: 'err', text: parsed.message });
-    }
+  const handleConnectBackendOAuth = () => {
+    if (onNavigate) onNavigate('settings:google_services');
+    else setFeedback({ type: 'err', text: 'Open Settings & Connections → Google Connections to manage authorization.' });
   };
 
   const handleRunDiagnostics = async () => {
@@ -585,17 +540,12 @@ export function GoogleBusinessView({
           {canManage && (
             <button
               type="button"
-              disabled={oauthBusy}
               onClick={handleConnectBackendOAuth}
               className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-white bg-blue-700 hover:bg-blue-800 disabled:opacity-60 rounded-md cursor-pointer whitespace-nowrap"
             >
               <Globe className="w-3.5 h-3.5" />
               <span>
-                {oauthBusy
-                  ? 'Connecting...'
-                  : isGmbVerifiedConnected
-                    ? 'Reconnect'
-                    : 'Connect'}
+                Manage Google connection
               </span>
             </button>
           )}
@@ -750,12 +700,11 @@ export function GoogleBusinessView({
             {canManage && (
               <button
                 type="button"
-                disabled={oauthBusy}
                 onClick={handleConnectBackendOAuth}
                 className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-white bg-blue-700 hover:bg-blue-800 disabled:opacity-60 rounded-md cursor-pointer whitespace-nowrap shrink-0"
               >
                 <Globe className="w-3.5 h-3.5" />
-                <span>{oauthBusy ? 'Reconnecting...' : 'Reconnect Google Business Profile'}</span>
+                <span>Manage Google connection</span>
               </button>
             )}
           </div>
@@ -783,12 +732,11 @@ export function GoogleBusinessView({
             {canManage && (
               <button
                 type="button"
-                disabled={oauthBusy}
                 onClick={handleConnectBackendOAuth}
                 className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-white bg-blue-700 hover:bg-blue-800 disabled:opacity-60 rounded-md cursor-pointer whitespace-nowrap shrink-0 self-start"
               >
                 <Globe className="w-3.5 h-3.5" />
-                <span>{oauthBusy ? 'Reconnecting...' : 'Reconnect Google Account'}</span>
+                <span>Manage Google connection</span>
               </button>
             )}
           </div>
@@ -1104,12 +1052,11 @@ export function GoogleBusinessView({
               <div className="flex flex-wrap items-center gap-2 pt-1">
                 <button
                   type="button"
-                  disabled={oauthBusy}
                   onClick={handleConnectBackendOAuth}
                   className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-white bg-blue-700 hover:bg-blue-800 disabled:opacity-60 rounded-md cursor-pointer"
                 >
                   <Globe className="w-3.5 h-3.5" />
-                  <span>{oauthBusy ? 'Connecting...' : 'Connect Google Business Profile'}</span>
+                  <span>Manage Google connection</span>
                 </button>
                 <button
                   type="button"

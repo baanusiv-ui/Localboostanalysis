@@ -1,11 +1,11 @@
 # Preserve default rules. Exceptions are exact reviewed non-secret source lines, only in the specified paths.
-# Firebase API key restrictions remain unverified; those findings are not excluded.
+# Two verified historical Firebase browser-key fingerprints are separately documented in .gitleaksignore.
 [extend]
 useDefault = true
 
 # Gitleaks 8.24.2 supports per-rule plural allowlists (since 8.21),
 # but global plural allowlists require 8.25. Restrict reviewed exceptions
-# to generic-api-key only; all GCP key findings remain active.
+# to generic-api-key only; GCP rules remain active with the existing exact synthetic fixture rule below.
 [[rules]]
 id = "generic-api-key"
 

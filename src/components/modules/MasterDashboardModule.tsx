@@ -30,6 +30,8 @@ import { getGoogleDriveAccessToken } from '../../lib/firebase';
 import { PlaceCard, type PlaceCardData } from '../PlaceCard';
 import { ApplicationHealthSummary } from '../ApplicationHealthSummary';
 import { DemandForecastChart } from '../DemandForecastChart';
+import { DailyActivityHeatmap } from '../DailyActivityHeatmap';
+import { ModuleErrorBoundary } from '../ErrorBoundary';
 import {
   ConnectionStatusBadge,
   type CanonicalConnectionState,
@@ -168,6 +170,7 @@ export function MasterDashboardModule({
 
   const [briefing, setBriefing] = useState<DailyBriefingData | null>(null);
   const [briefingLoading, setBriefingLoading] = useState(false);
+  const [briefingError, setBriefingError] = useState<string | null>(null);
 
   const loadDashboard = useCallback(async () => {
     setLoading(true);
@@ -195,6 +198,7 @@ export function MasterDashboardModule({
   const loadDailyBriefing = useCallback(
     async (bypassCache = false) => {
       setBriefingLoading(true);
+      setBriefingError(null);
       try {
         const res = await apiRequest<{ briefing: DailyBriefingData }>(
           `/api/v1/restaurants/${restaurantId}/master/ai/daily-briefing`,
@@ -208,7 +212,7 @@ export function MasterDashboardModule({
         );
         setBriefing(res.briefing);
       } catch (err: any) {
-        setError(err?.message || 'Unable to generate Paanagam AI Daily Briefing.');
+        setBriefingError(err?.message || 'Unable to generate Paanagam AI Daily Briefing.');
       } finally {
         setBriefingLoading(false);
       }
@@ -221,10 +225,10 @@ export function MasterDashboardModule({
   }, [loadDashboard]);
 
   useEffect(() => {
-    if (subTab === 'daily_briefing' && !briefing && !briefingLoading) {
+    if (subTab === 'daily_briefing' && data?.range.label) {
       void loadDailyBriefing(false);
     }
-  }, [subTab, briefing, briefingLoading, loadDailyBriefing]);
+  }, [subTab, data?.range.label, loadDailyBriefing]);
 
   if (loading && !data) {
     return (
@@ -343,10 +347,10 @@ export function MasterDashboardModule({
               <div>
                 <h2 className="font-display text-sm font-semibold text-[#3B261C] dark:text-[#FFF8E7] flex items-center gap-2">
                   <Store className="w-4 h-4 text-[#C66A32] dark:text-[#D6A437]" />
-                  <span>1. Actual POS Business Performance ({data.range.label})</span>
+                  <span>1. POS Sales Intelligence</span>
                 </h2>
                 <p className="text-xs text-[#6B5142] dark:text-[#D4C2AD] mt-0.5">
-                  Live in-memory POS telemetry only — zero duplicate business records stored in Intelligence.
+                  Read-only POS sales intelligence. Handshake and authoritative sales verification are separate.
                 </p>
               </div>
               <button
@@ -360,110 +364,34 @@ export function MasterDashboardModule({
             </div>
 
             {pos?.available ? (
-              <div className="grid grid-cols-2 lg:grid-cols-6 gap-3 text-xs tabular-nums">
-                <div className="rounded-lg bg-[#FFF8E7]/70 dark:bg-[#2C1E17] p-3">
-                  <p className="text-[#6B5142] dark:text-[#D4C2AD]">Sales</p>
-                  <p className="mt-1 font-display text-lg font-bold text-[#3B261C] dark:text-[#FFF8E7]">
-                    {formatInrOrUnavailable(pos.todaySalesInr)}
-                  </p>
+              <div className="space-y-3">
+                <p className="text-xs text-[#6B5142] dark:text-[#D4C2AD]">
+                  Previously received POS telemetry — not verified by the authoritative sales export.
+                </p>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs tabular-nums">
+                  {[
+                    { label: 'Reported sales', value: formatInrOrUnavailable(pos.todaySalesInr) },
+                    { label: 'Reported orders', value: pos.ordersCount ?? 'No data available' },
+                    { label: 'Reported average bill', value: formatInrOrUnavailable(pos.averageBillInr) },
+                  ].map((metric) => (
+                    <div key={metric.label} className="rounded-lg bg-[#FFF8E7]/70 dark:bg-[#2C1E17] p-3">
+                      <p className="text-[#6B5142] dark:text-[#D4C2AD]">{metric.label}</p>
+                      <p className="mt-1 font-display text-lg font-bold text-[#3B261C] dark:text-[#FFF8E7]">{metric.value}</p>
+                    </div>
+                  ))}
                 </div>
-                <div className="rounded-lg bg-[#FFF8E7]/70 dark:bg-[#2C1E17] p-3">
-                  <p className="text-[#6B5142] dark:text-[#D4C2AD]">Net Profit</p>
-                  <p className="mt-1 font-display text-lg font-bold text-emerald-700 dark:text-emerald-400">
-                    {formatInrOrUnavailable(pos.todayProfitInr)}
-                  </p>
-                </div>
-                <div className="rounded-lg bg-[#FFF8E7]/70 dark:bg-[#2C1E17] p-3">
-                  <p className="text-[#6B5142] dark:text-[#D4C2AD]">Expenses</p>
-                  <p className="mt-1 font-display text-lg font-bold text-[#3B261C] dark:text-[#FFF8E7]">
-                    {formatInrOrUnavailable(pos.todayExpensesInr)}
-                  </p>
-                </div>
-                <div className="rounded-lg bg-[#FFF8E7]/70 dark:bg-[#2C1E17] p-3">
-                  <p className="text-[#6B5142] dark:text-[#D4C2AD]">Orders / Avg Bill</p>
-                  <p className="mt-1 font-display text-lg font-bold text-[#3B261C] dark:text-[#FFF8E7]">
-                    {pos.ordersCount ?? '—'} · {formatInrOrUnavailable(pos.averageBillInr)}
-                  </p>
-                </div>
-                <div className="rounded-lg bg-[#FFF8E7]/70 dark:bg-[#2C1E17] p-3">
-                  <p className="text-[#6B5142] dark:text-[#D4C2AD]">Food Cost</p>
-                  <p className="mt-1 font-display text-lg font-bold text-[#3B261C] dark:text-[#FFF8E7]">
-                    {pos.foodCostPct !== null ? `${pos.foodCostPct.toFixed(1)}%` : '—'}
-                  </p>
-                </div>
-                <div className="rounded-lg bg-[#FFF8E7]/70 dark:bg-[#2C1E17] p-3">
-                  <p className="text-[#6B5142] dark:text-[#D4C2AD]">Wastage</p>
-                  <p className="mt-1 font-display text-lg font-bold text-[#3B261C] dark:text-[#FFF8E7]">
-                    {formatInrOrUnavailable(pos.wastageInr)}
-                  </p>
-                </div>
+                <p className="text-xs text-[#6B5142] dark:text-[#D4C2AD]">Last telemetry received: {pos.lastUpdatedAt ? new Date(pos.lastUpdatedAt).toLocaleString() : 'Unknown'}</p>
               </div>
             ) : (
-              <div className="rounded-lg border border-dashed border-[#E8DEC8] dark:border-[#3E2B21] bg-[#FFFBF2] dark:bg-[#1C130E] px-4 py-3.5 text-xs text-[#6B5142] dark:text-[#D4C2AD] flex flex-wrap items-center justify-between gap-2">
-                <span>
-                  No live POS sales/expense/wastage summary pushed yet for this window. Metrics populate automatically as soon as POS commits signed updates.
-                </span>
-                <span className="font-mono text-[11px] text-[#8E7463]">
-                  POS Last Sync: {data.freshness.posLastSyncAt ? new Date(data.freshness.posLastSyncAt).toLocaleString() : 'Not yet received'}
-                </span>
+              <div className="rounded-lg border border-dashed border-[#E8DEC8] dark:border-[#3E2B21] bg-[#FFFBF2] dark:bg-[#1C130E] px-4 py-3.5 text-xs text-[#6B5142] dark:text-[#D4C2AD]">
+                No POS sales telemetry received. Authoritative sales remain unavailable until the authenticated export is verified. Missing sales are not zero sales.
               </div>
             )}
-
-            {/* Daily Revenue vs Target Circular Progress Widget */}
-            <div className="pt-4 border-t border-[#E8DEC8] dark:border-[#3E2B21] flex flex-col md:flex-row items-center justify-between gap-4">
-              <div className="flex items-center gap-4 w-full md:w-auto">
-                <div className="relative w-20 h-20 flex items-center justify-center shrink-0">
-                  <svg className="w-20 h-20 transform -rotate-90" viewBox="0 0 80 80">
-                    <circle
-                      cx="40"
-                      cy="40"
-                      r="32"
-                      stroke="currentColor"
-                      strokeWidth="7"
-                      className="text-[#E8DEC8] dark:text-[#3E2B21] fill-none"
-                    />
-                    <circle
-                      cx="40"
-                      cy="40"
-                      r="32"
-                      stroke="currentColor"
-                      strokeWidth="7"
-                      strokeDasharray="201.06"
-                      strokeDashoffset={201.06 - (Math.min(100, Math.max(0, (pos?.todaySalesInr || 0) / (pos?.dailyTargetInr || 25000))) * 201.06)}
-                      strokeLinecap="round"
-                      className="text-[#C66A32] dark:text-[#D6A437] fill-none transition-all duration-700 ease-out"
-                    />
-                  </svg>
-                  <div className="absolute inset-0 flex flex-col items-center justify-center text-center tabular-nums">
-                    <span className="font-display text-xs font-bold text-[#3B261C] dark:text-[#FFF8E7]">
-                      {Math.round((((pos?.todaySalesInr || 0) / (pos?.dailyTargetInr || 25000)) * 100))}%
-                    </span>
-                    <span className="text-[10px] text-[#6B5142] dark:text-[#D4C2AD]">Target</span>
-                  </div>
-                </div>
-                <div>
-                  <h3 className="font-display text-xs font-semibold text-[#3B261C] dark:text-[#FFF8E7]">
-                    Daily Revenue vs. Target Tracking
-                  </h3>
-                  <p className="text-xs text-[#6B5142] dark:text-[#D4C2AD] mt-0.5 tabular-nums">
-                    Actual: <strong className="text-[#3B261C] dark:text-[#FFF8E7]">{formatInrOrUnavailable(pos?.todaySalesInr ?? 0)}</strong> · Target: <strong className="text-[#3B261C] dark:text-[#FFF8E7]">{formatInrOrUnavailable(pos?.dailyTargetInr || 25000)}</strong>
-                  </p>
-                  <p className="text-[11px] text-[#8E7463] dark:text-[#A89080] mt-1">
-                    {(pos?.todaySalesInr || 0) >= (pos?.dailyTargetInr || 25000)
-                      ? 'Daily revenue target achieved successfully.'
-                      : `₹${(((pos?.dailyTargetInr || 25000) - (pos?.todaySalesInr || 0))).toLocaleString('en-IN')} remaining to hit daily target.`}
-                  </p>
-                </div>
-              </div>
-              <div className="flex items-center gap-2 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => onNavigateTarget('finance', 'financial_economics')}
-                  className="px-3.5 py-2 rounded-lg bg-[#3B261C] hover:bg-[#4F3528] dark:bg-[#D6A437] dark:hover:bg-[#C6922B] text-[#FFF8E7] dark:text-[#17100C] text-xs font-medium transition-colors cursor-pointer"
-                >
-                  View Finance &amp; P&amp;L
-                </button>
-              </div>
+            <div className="pt-3 border-t border-[#E8DEC8] dark:border-[#3E2B21]">
+              <button type="button" onClick={() => onNavigateTarget('sales_intelligence', 'sales_analytics')}
+                className="px-3.5 py-2 min-h-[44px] rounded-lg bg-[#3B261C] dark:bg-[#D6A437] text-[#FFF8E7] dark:text-[#17100C] text-xs font-medium cursor-pointer">
+                View Sales Intelligence
+              </button>
             </div>
           </section>
 
@@ -474,6 +402,21 @@ export function MasterDashboardModule({
             onNavigateTarget={onNavigateTarget}
             sectionHeading="7-Day Predictive Demand Forecast"
           />
+
+          {/* Restore the corrected engagement heatmap on the active overview route. */}
+          {workspace && workspace.restaurant.id === restaurantId && (
+            <ModuleErrorBoundary moduleLabel="Daily Customer Engagement Heatmap" resetKey={`heatmap:${restaurantId}`}>
+              <DailyActivityHeatmap
+                key={restaurantId}
+                workspace={workspace}
+                onNavigate={(target) => {
+                  if (target === 'studio') onNavigateTarget('marketing', 'content_studio');
+                  else if (target === 'growth_suite') onNavigateTarget('seo_geo', 'digital_growth');
+                  else if (target === 'connections') onNavigateTarget('executive_dashboard', 'connection_health');
+                }}
+              />
+            </ModuleErrorBoundary>
+          )}
 
           {/* 2. Google Business Profile Performance */}
           <section className="space-y-4">
@@ -672,7 +615,7 @@ export function MasterDashboardModule({
                 </h3>
                 <button
                   type="button"
-                  onClick={() => onNavigateTarget('executive_dashboard', 'data_intelligence')}
+                  onClick={() => onNavigateTarget('ai_advisor', 'advisor_brief')}
                   className="text-xs font-medium text-[#C66A32] dark:text-[#D6A437] hover:underline cursor-pointer"
                 >
                   Open Daily Briefing →
@@ -766,6 +709,7 @@ export function MasterDashboardModule({
               </button>
             </div>
 
+            {briefingError && <p role="alert" className="text-xs text-red-700 dark:text-red-300">{briefingError} Use Regenerate Briefing to retry.</p>}
             {briefing ? (
               <div className="space-y-5">
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -863,7 +807,7 @@ export function MasterDashboardModule({
               </div>
             ) : (
               <p className="text-xs text-[#6B5142] dark:text-[#D4C2AD]">
-                Loading grounded Tamil &amp; English executive briefing...
+                {briefingLoading ? 'Loading Tamil & English executive briefing…' : 'No briefing available yet.'}
               </p>
             )}
           </div>

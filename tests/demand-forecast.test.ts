@@ -74,3 +74,14 @@ test('buildSevenDayDemandForecast produces 7 forecast points with 80% confidence
   );
   assert.equal(result.summary.trailingAvgOrderValue, 260);
 });
+
+
+test('Demand forecast does not double-count repeated imports or replace zero net sales', () => {
+  const first = {...makeSummary('2026-11-20',3,900),grossSales:1000,syncedAt:'2026-11-20T10:00:00Z'};
+  const latest = {...first,netSales:0,syncedAt:'2026-11-20T11:00:00Z'};
+  const result = buildSevenDayDemandForecast([latest,first,latest],14);
+  const day = result.points.find(p=>!p.isForecast);
+  assert.ok(day);
+  assert.equal(day.actualOrders,3);
+  assert.equal(day.actualNetSales,0);
+});

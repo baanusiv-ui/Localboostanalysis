@@ -19,7 +19,7 @@ export const SCOPES = [
 
 const viteEnv =
   (typeof import.meta !== 'undefined' && (import.meta as { env?: Record<string, string | undefined> }).env) ||
-  {};
+  (typeof process !== 'undefined' && process.env.NODE_ENV === 'test' ? { VITE_FIREBASE_API_KEY: process.env.VITE_FIREBASE_API_KEY || 'pbos-emulator-only-config' } : {});
 
 export interface ResolvedFirebaseClientConfig {
   sdkConfig: {
@@ -44,7 +44,7 @@ export function resolveFirebaseClientConfig(
   // Pass ONLY required public Firebase Web SDK fields (omit unused oAuthClientId, recaptchaSiteKey, measurementId)
   return {
     sdkConfig: {
-      apiKey: pick('VITE_FIREBASE_API_KEY', firebaseConfig.apiKey),
+      apiKey: pick('VITE_FIREBASE_API_KEY', env.MODE === 'test' ? 'pbos-emulator-only-config' : firebaseConfig.apiKey),
       authDomain: pick('VITE_FIREBASE_AUTH_DOMAIN', firebaseConfig.authDomain),
       projectId: pick('VITE_FIREBASE_PROJECT_ID', firebaseConfig.projectId),
       storageBucket: pick('VITE_FIREBASE_STORAGE_BUCKET', firebaseConfig.storageBucket),
