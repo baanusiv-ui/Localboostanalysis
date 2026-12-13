@@ -1116,7 +1116,7 @@ export function DataIntelligenceView({
                     Cross-Channel Reach vs Engagement
                   </h2>
                   <p className="text-[11px] text-slate-500">
-                    Measured Data · Verified active channels only
+                    Reported metrics · Missing values are not zero; blank bars indicate unavailable data
                   </p>
                 </div>
                 <BarChart3 className="w-4 h-4 text-slate-400" />
@@ -1127,8 +1127,8 @@ export function DataIntelligenceView({
                     <BarChart
                       data={det.charts.channelComparison.map((c) => ({
                         channel: c.channel,
-                        reachOrUsers: c.reachOrUsers ?? 0,
-                        engagementsOrClicks: c.engagementsOrClicks ?? 0,
+                        reachOrUsers: c.reachOrUsers,
+                        engagementsOrClicks: c.engagementsOrClicks,
                       }))}
                       margin={{ top: 8, right: 8, left: -16, bottom: 0 }}
                     >
