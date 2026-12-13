@@ -1,6 +1,6 @@
 # Paanagam development standard
 
-Owner intelligence, growth, marketing, CRM, reviews, analytics, AI recommendations, Make automations and approved POS/website integration. Target boundary excludes duplicate operational POS, finance, inventory/FIFO, recipe/SOP and staff modules. Legacy implementation remains in this tree; removal is separate scoped work, not part of documentation adoption.
+Owner intelligence, growth, marketing, CRM, reviews, analytics, AI recommendations, native automations and approved POS/website integration. Target boundary excludes duplicate operational POS, finance, inventory/FIFO, recipe/SOP and staff modules. Legacy implementation remains in this tree; removal is separate scoped work, not part of documentation adoption.
 
 ## Required workflow
 Before nontrivial work read `docs/PRD.md`, `docs/ARCHITECTURE.md`, `docs/SECURITY.md`, `docs/TESTING.md` and relevant entries below. Inspect actual code, schemas, rules, workflows and tests; identify conflicts rather than silently resolving them. The latest explicit owner-approved scope and verified implementation evidence take precedence over historical docs; do not treat undocumented behavior as automatically approved.

@@ -6,7 +6,7 @@
 React, Vite, TypeScript, Express (`server.ts`), Firebase/Firestore, PostgreSQL/Drizzle (`src/db`); `src/routes` and `src/services` contain domain integrations.
 
 ## Boundaries
-Owner intelligence, growth, marketing, CRM, reviews, analytics, AI recommendations, Make automations and approved POS/website integration. Target boundary excludes duplicate operational POS, finance, inventory/FIFO, recipe/SOP and staff modules. Legacy implementation remains in this tree; removal is separate scoped work, not part of documentation adoption.
+Owner intelligence, growth, marketing, CRM, reviews, analytics, AI recommendations, native automations and approved POS/website integration. Target boundary excludes duplicate operational POS, finance, inventory/FIFO, recipe/SOP and staff modules. Legacy implementation remains in this tree; removal is separate scoped work, not part of documentation adoption.
 
 Exactly three product repositories: `baanusiv-ui/paanagam-ai-pos`, `baanusiv-ui/Paanagam-website-v2`, `baanusiv-ui/Localboostanalysis`. No new standalone Intelligence application. Preserve existing data, integrations and behavior outside the approved scope.
 

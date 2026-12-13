@@ -5,6 +5,6 @@
 ## Domain invariants
 No AI-invented metrics. Preserve source, timestamp and tenant. Human approval for external marketing actions; no duplicate operational records or independent POS accounting.
 
-Owner intelligence, growth, marketing, CRM, reviews, analytics, AI recommendations, Make automations and approved POS/website integration. Target boundary excludes duplicate operational POS, finance, inventory/FIFO, recipe/SOP and staff modules. Legacy implementation remains in this tree; removal is separate scoped work, not part of documentation adoption.
+Owner intelligence, growth, marketing, CRM, reviews, analytics, AI recommendations, native automations and approved POS/website integration. Target boundary excludes duplicate operational POS, finance, inventory/FIFO, recipe/SOP and staff modules. Legacy implementation remains in this tree; removal is separate scoped work, not part of documentation adoption.
 
 Keep currency, timestamps, source provenance and permissions explicit. Do not invent missing amounts, stock, operational status or performance metrics. Document owner-approved changes and acceptance tests.
