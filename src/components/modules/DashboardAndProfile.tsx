@@ -12,6 +12,7 @@ import { DailyActivityHeatmap } from '../DailyActivityHeatmap';
 import { DailySalesVolumeTrendChart } from '../DailySalesVolumeTrendChart';
 import { WhatsAppStatusCard } from '../WhatsAppStatusCard';
 import { WhatsAppInboxCard } from '../WhatsAppInboxCard';
+import { resolvePbosWhatsAppNumber } from '../../lib/whatsapp-qr';
 import { WhatsAppAutoRepliesConfigCard } from '../WhatsAppAutoRepliesConfigCard';
 import { WhatsAppInquiryAnalyticsDashboard } from '../WhatsAppInquiryAnalyticsDashboard';
 import { ConnectionStatusBadge } from '../ConnectionStatusBadge';
@@ -2204,14 +2205,10 @@ export function ConnectionsHubView({
       {(!isWhatsAppOnly || showWaInbox) && (
         <div id="pbos-whatsapp-inbox" className="space-y-5">
           <WhatsAppInboxCard
+            key={workspace.restaurant.id}
             restaurantId={workspace.restaurant.id}
             restaurantName={workspace.restaurant.name}
-            whatsappPhone={
-              waInt?.metadata?.displayPhoneNumber ||
-              waInt?.accountIdentity ||
-              workspace.locations.find((l) => l.isPrimary)?.phone ||
-              ''
-            }
+            whatsappPhone={resolvePbosWhatsAppNumber(workspace)}
             canManage={canManage}
             refreshSignal={waInboxRefreshKey}
             onAutoReplyTriggered={() => setWaAutoReplyRefreshKey((prev) => prev + 1)}
