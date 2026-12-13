@@ -598,7 +598,7 @@ const BASE_SKILL_SEEDS: Array<Omit<MarketingSkillDefinition, 'lastExecutionAt' |
     skillId: 'marketing-performance',
     name: 'Marketing Performance Analyst',
     category: 'paanagam_cafe_extension',
-    description: 'Evaluates verified platform metrics and Make callbacks without treating estimated attribution as confirmed revenue.',
+    description: 'Evaluates verified native platform metrics without treating estimated attribution as confirmed revenue.',
     triggerPhrases: ['marketing performance', 'roi', 'engagement metrics', 'post analytics'],
     requiredInputs: ['window'],
     optionalInputs: ['channel'],
