@@ -105,7 +105,7 @@ export async function fetchProject2Data(
   try {
     response = await fetch(latestUrl, { method: 'GET', headers });
   } catch (err: any) {
-    throw new Error(`Failed to pull Project 2 data from ${latestUrl}: ${err?.message || err}`);
+    throw new Error('Failed to pull Project 2 data.');
   }
 
   if (response.status === 404 && options.triggerIfMissing) {
@@ -125,13 +125,13 @@ export async function fetchProject2Data(
       // Retry fetch latest
       response = await fetch(latestUrl, { method: 'GET', headers });
     } catch (dispatchErr: any) {
-      console.warn(`Project 2 dispatch trigger error: ${dispatchErr?.message || dispatchErr}`);
+      console.warn('Project 2 dispatch trigger failed.');
     }
   }
 
   if (!response.ok) {
-    const errorBody = await response.text().catch(() => '');
-    throw new Error(`Project 2 data pull failed with status ${response.status}: ${errorBody}`);
+    await response.body?.cancel().catch(() => {});
+    throw new Error(`Project 2 data pull failed with status ${response.status}.`);
   }
 
   const payload = (await response.json()) as Project2Payload;
@@ -212,6 +212,8 @@ Analyze the supplied data above. Return strictly valid JSON adhering to the spec
       responseMimeType: 'application/json',
       responseSchema: responseSchema as any,
     },
+  }).catch(() => {
+    throw new Error('Project 1 AI API enrichment request failed.');
   });
 
   const rawText = String(response.text || '').trim();
@@ -221,7 +223,7 @@ Analyze the supplied data above. Return strictly valid JSON adhering to the spec
   try {
     parsed = JSON.parse(cleaned);
   } catch (parseErr: any) {
-    throw new Error(`Failed to parse Project 1 AI enrichment JSON response: ${parseErr?.message || parseErr}\nRaw text: ${rawText}`);
+    throw new Error('Failed to parse Project 1 AI enrichment JSON response.');
   }
 
   return reconcileProject1Enrichment(payload, parsed);
