@@ -113,11 +113,11 @@ export function buildSevenDayDemandForecast(
   const byDate = new Map<string, { orders: number; netSales: number; grossSales: number }>();
   for (const row of deduplicatePosSummaries(sourceRows)) {
     const day = parseIsoDay(row.periodDate);
-    if (!day) continue;
+    if (!day || !Number.isFinite(row.netSales) || !Number.isFinite(row.grossSales) || !Number.isSafeInteger(row.orderCount) || row.orderCount < 0) continue;
     const prev = byDate.get(day) || { orders: 0, netSales: 0, grossSales: 0 };
     const gross = Math.max(0, Number(row.grossSales || 0));
     const netRaw = Number(row.netSales);
-    const net = Math.max(0, row.netSales != null && Number.isFinite(netRaw) && netRaw >= 0 ? netRaw : gross);
+    const net = netRaw;
     const orders = Math.max(0, Math.round(Number(row.orderCount || 0)));
 
     prev.orders += orders;
@@ -134,7 +134,6 @@ export function buildSevenDayDemandForecast(
       grossSales: round2(agg.grossSales),
       ...getDateMeta(date),
     }))
-    .filter((d) => d.orders > 0 || d.netSales > 0)
     .sort((a, b) => a.date.localeCompare(b.date));
 
   if (allHistory.length === 0) {
@@ -168,7 +167,7 @@ export function buildSevenDayDemandForecast(
   // Overall mean orders and recency-weighted baseline
   const totalCalOrders = calibrationSlice.reduce((s, d) => s + d.orders, 0);
   const totalCalNetSales = calibrationSlice.reduce((s, d) => s + d.netSales, 0);
-  const trailingAov = totalCalOrders > 0 ? round2(totalCalNetSales / totalCalOrders) : 0;
+  const trailingAov = totalCalOrders > 0 ? Math.max(0, round2(totalCalNetSales / totalCalOrders)) : 0;
   const meanOrders = totalCalOrders / n;
 
   // Recency-weighted moving baseline (exponential decay toward latest days)
@@ -268,7 +267,7 @@ export function buildSevenDayDemandForecast(
     const seasonal = dowSeasonalIndex[meta.dowIdx] || 1;
     const trendComponent = slopePerDay * Math.sqrt(h);
     const rawPredicted = Math.max(0, (weightedBaseline + trendComponent) * seasonal);
-    const predictedOrders = Math.max(1, Math.round(rawPredicted));
+    const predictedOrders = Math.max(0, Math.round(rawPredicted));
 
     // 80% CI (~1.28 * sigma * sqrt(1 + 0.12*h))
     const halfBand = Math.max(1, Math.round(1.28 * effectiveSigma * Math.sqrt(1 + 0.12 * h)));
