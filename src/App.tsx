@@ -879,6 +879,7 @@ function AuthenticatedApp() {
       case 'executive_dashboard:business_summary':
         return (
           <MasterDashboardModule
+            key={'overview:' + restaurantId}
             restaurantId={restaurantId}
             workspace={workspace}
             subTab="overview"
@@ -914,6 +915,7 @@ function AuthenticatedApp() {
       case 'reports_alerts:priority_alerts':
         return (
           <MasterDashboardModule
+            key={'alerts:' + restaurantId}
             restaurantId={restaurantId}
             subTab="alerts"
             onNavigateTarget={(sec, sub) => navigateTo(sec, sub)}

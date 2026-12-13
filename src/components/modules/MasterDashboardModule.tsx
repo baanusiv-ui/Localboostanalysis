@@ -1,5 +1,5 @@
 import { ChartCard, KpiCard, KpiGrid, StateBlock } from '../ui/primitives';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowUpRight,
@@ -173,9 +173,20 @@ export function MasterDashboardModule({
   const [briefingLoading, setBriefingLoading] = useState(false);
   const [briefingError, setBriefingError] = useState<string | null>(null);
 
+  const dashboardRequest = useRef<AbortController | null>(null);
+  const briefingRequest = useRef<AbortController | null>(null);
+  const [dataScope, setDataScope] = useState<string | null>(null);
+  const selectedScope = JSON.stringify([restaurantId, range, customFrom, customTo]);
   const invalidDateRange = range === 'custom' && Boolean(customFrom && customTo && customFrom > customTo);
   const loadDashboard = useCallback(async () => {
     if (invalidDateRange) return;
+    dashboardRequest.current?.abort();
+    briefingRequest.current?.abort();
+    const request = new AbortController();
+    dashboardRequest.current = request;
+    setBriefing(null);
+    setBriefingLoading(false);
+    setBriefingError(null);
     setLoading(true);
     setError(null);
     try {
@@ -187,19 +198,25 @@ export function MasterDashboardModule({
       const res = await apiRequest<MasterDashboardPayload>(
         `/api/v1/restaurants/${restaurantId}/master/dashboard?${params.toString()}`,
         {
+          signal: request.signal,
           headers: driveToken ? { 'X-Google-Drive-Token': driveToken } : undefined,
         }
       );
-      setData(res);
+      if (!request.signal.aborted) { setData(res); setDataScope(selectedScope); }
     } catch (err: any) {
-      setError(err?.message || 'Unable to load dashboard telemetry.');
+      if (!request.signal.aborted) setError(err?.message || 'Unable to load dashboard telemetry.');
     } finally {
-      setLoading(false);
+      if (!request.signal.aborted) setLoading(false);
     }
-  }, [restaurantId, range, customFrom, customTo, invalidDateRange]);
+  }, [restaurantId, range, customFrom, customTo, invalidDateRange, selectedScope]);
 
   const loadDailyBriefing = useCallback(
     async (bypassCache = false) => {
+      if (!data || dataScope !== selectedScope || loading || error || invalidDateRange) return;
+      briefingRequest.current?.abort();
+      const request = new AbortController();
+      briefingRequest.current = request;
+      setBriefing(null);
       setBriefingLoading(true);
       setBriefingError(null);
       try {
@@ -207,30 +224,33 @@ export function MasterDashboardModule({
           `/api/v1/restaurants/${restaurantId}/master/ai/daily-briefing`,
           {
             method: 'POST',
+            signal: request.signal,
             body: JSON.stringify({
               bypassCache,
-              rangeLabel: data?.range.label || 'Last 30 Days',
+              rangeLabel: data.range.label,
             }),
           }
         );
-        setBriefing(res.briefing);
+        if (!request.signal.aborted) setBriefing(res.briefing);
       } catch (err: any) {
-        setBriefingError(err?.message || 'Unable to generate Paanagam AI Daily Briefing.');
+        if (!request.signal.aborted) setBriefingError(err?.message || 'Unable to generate Paanagam AI Daily Briefing.');
       } finally {
-        setBriefingLoading(false);
+        if (!request.signal.aborted) setBriefingLoading(false);
       }
     },
-    [restaurantId, data?.range.label]
+    [restaurantId, data, dataScope, selectedScope, loading, error, invalidDateRange]
   );
 
   useEffect(() => {
     void loadDashboard();
+    return () => { dashboardRequest.current?.abort(); briefingRequest.current?.abort(); };
   }, [loadDashboard]);
 
   useEffect(() => {
     if (subTab === 'daily_briefing' && data?.range.label) {
       void loadDailyBriefing(false);
     }
+    return () => { briefingRequest.current?.abort(); };
   }, [subTab, data?.range.label, loadDailyBriefing]);
 
   if (loading && !data) return <StateBlock kind="loading" title="Loading executive dashboard" />;
@@ -242,7 +262,9 @@ export function MasterDashboardModule({
   const fbService = data.services.find((s) => s.provider === 'meta_facebook');
   const igService = data.services.find((s) => s.provider === 'meta_instagram');
   const waService = data.services.find((s) => s.provider === 'whatsapp_cloud_api');
-  const nonConnectedAlerts = data.services.filter((s) => s.state !== 'CONNECTED');
+  const nonConnectedAlerts = data.services.filter((s) => s.canonicalState !== 'CONNECTED_VERIFIED');
+  const serviceEvidenceAvailable = data.services.length > 0;
+  const staleDashboard = Boolean(error || loading || invalidDateRange || dataScope !== selectedScope);
 
   return (
     <div className="space-y-6">
@@ -302,7 +324,7 @@ export function MasterDashboardModule({
           )}
           <span className="inline-flex items-center gap-1 tabular-nums">
             <Clock className="w-3.5 h-3.5" />
-            Refreshed {new Date(data.freshness.dashboardComputedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+            Computed {new Date(data.freshness.dashboardComputedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
           </span>
           <button
             type="button"
@@ -314,6 +336,8 @@ export function MasterDashboardModule({
           </button>
         </div>
       </div>
+
+      {staleDashboard && <p role="status" className="rounded-lg border p-3 text-xs">Showing previous dashboard results ({data.range.label}). {error ? 'Refresh failed: ' + error : 'Current selection is not yet verified.'}</p>}
 
       {/* SUB-TAB 1: BUSINESS SUMMARY (Executive Scorecard + 6 Ordered Sections) */}
       {subTab === 'overview' && (
@@ -616,7 +640,7 @@ export function MasterDashboardModule({
                   Diagnostics →
                 </button>
               </div>
-              {nonConnectedAlerts.length === 0 ? (
+              {!serviceEvidenceAvailable ? <p className="py-4 text-xs">No connection verification evidence available.</p> : nonConnectedAlerts.length === 0 ? (
                 <div className="py-4 flex items-center gap-2 text-xs text-emerald-700 dark:text-emerald-400">
                   <ShieldCheck className="w-4 h-4" />
                   <span>All monitored external services are verified and connected.</span>
@@ -665,7 +689,7 @@ export function MasterDashboardModule({
               </div>
               <button
                 type="button"
-                disabled={briefingLoading}
+                disabled={briefingLoading || staleDashboard}
                 onClick={() => void loadDailyBriefing(true)}
                 className="inline-flex items-center gap-1.5 px-4 py-2 min-h-[40px] rounded-lg bg-[#3B261C] text-[#FFF8E7] dark:bg-[#D6A437] dark:text-[#17100C] text-xs font-medium disabled:opacity-60 cursor-pointer"
               >
@@ -675,7 +699,7 @@ export function MasterDashboardModule({
             </div>
 
             {briefingError && <p role="alert" className="text-xs text-red-700 dark:text-red-300">{briefingError} Use Regenerate Briefing to retry.</p>}
-            {briefing ? (
+            {briefing && !staleDashboard ? (
               <div className="space-y-5">
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   <div className="rounded-lg bg-[#FFF8E7] dark:bg-[#2C1E17] p-4 space-y-1.5">
@@ -753,7 +777,7 @@ export function MasterDashboardModule({
                 <div className="rounded-lg border border-[#E8DEC8] dark:border-[#3E2B21] bg-[#FFF8E7]/50 dark:bg-[#1C130E] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                   <div>
                     <p className="text-xs font-semibold text-[#3B261C] dark:text-[#FFF8E7]">
-                      Optimal Posting Window (Asia/Kolkata):{' '}
+                      Suggested Posting Window (Asia/Kolkata):{' '}
                       <span className="text-[#C66A32] dark:text-[#D6A437]">
                         {briefing.postingTimeRecommendation.bestWindowIst}
                       </span>
@@ -766,7 +790,7 @@ export function MasterDashboardModule({
                     </p>
                   </div>
                   <p className="text-[11px] font-mono text-[#6B5142] dark:text-[#D4C2AD] shrink-0">
-                    {briefing.modelUsed} {briefing.cached ? '· cached' : '· live'}
+                    {briefing.modelUsed} · {briefing.cached ? 'cached' : 'generated'} · {new Date(briefing.generatedAt).toLocaleString()}
                   </p>
                 </div>
               </div>
@@ -906,7 +930,8 @@ export function MasterDashboardModule({
                 </button>
               </div>
             ))}
-            {nonConnectedAlerts.length === 0 && (
+            {!serviceEvidenceAvailable && <p className="py-6 text-xs">No connection verification evidence available.</p>}
+            {serviceEvidenceAvailable && nonConnectedAlerts.length === 0 && (
               <div className="py-6 flex items-center gap-2 text-xs text-emerald-700 dark:text-emerald-400">
                 <ShieldCheck className="w-4 h-4" />
                 <span>All monitored integrations are verified and connected.</span>
