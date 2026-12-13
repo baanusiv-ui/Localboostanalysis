@@ -14,7 +14,6 @@ import { WhatsAppStatusCard } from '../WhatsAppStatusCard';
 import { WhatsAppInboxCard } from '../WhatsAppInboxCard';
 import { WhatsAppAutoRepliesConfigCard } from '../WhatsAppAutoRepliesConfigCard';
 import { WhatsAppInquiryAnalyticsDashboard } from '../WhatsAppInquiryAnalyticsDashboard';
-import { ConnectionStatusBadge } from '../ConnectionStatusBadge';
 import {
   Activity,
   ArrowUpRight,
@@ -2237,24 +2236,14 @@ export function ConnectionsHubView({
         <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4">
           <div className="space-y-1">
             <div className="flex items-center gap-2">
-              <span className="relative flex h-3.5 w-3.5 shrink-0">
-                {waConnected ? (
-                  <>
-                    <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
-                    <span className="relative inline-flex rounded-full h-3.5 w-3.5 bg-emerald-500 border-2 border-white" />
-                  </>
-                ) : (
-                  <span className="relative inline-flex rounded-full h-3.5 w-3.5 bg-slate-300 border-2 border-white" />
-                )}
-              </span>
               <h2 className="text-base font-semibold text-slate-900">
-                Paanagam Messaging — WhatsApp Cloud API (Meta Graph v27.0)
+                PBOS WhatsApp Cloud API configuration
               </h2>
             </div>
             <p className="text-xs text-slate-600 break-words">
               {waConnected ? (
                 <span>
-                  Connected Phone:{' '}
+                  Configured phone:{' '}
                   <strong className="text-slate-900">
                     {waInt?.accountIdentity || waForm.displayPhoneNumber}
                   </strong>{' '}
@@ -2286,15 +2275,6 @@ export function ConnectionsHubView({
                 <span>Collapse</span>
               </button>
             ) : null}
-            <ConnectionStatusBadge
-              canonicalState={
-                waConnected && waInt?.metadata?.hasVaultToken
-                  ? 'CONNECTED_VERIFIED'
-                  : waForm.phoneNumberId || waForm.wabaId
-                    ? 'CONFIGURED_UNVERIFIED'
-                    : 'NOT_CONFIGURED'
-              }
-            />
           </div>
         </div>
 
