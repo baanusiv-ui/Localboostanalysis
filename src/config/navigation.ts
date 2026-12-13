@@ -489,7 +489,7 @@ export const NAV_SECTIONS: NavSectionConfig[] = [
         id: 'users_and_permissions',
         label: 'Users & 7-Role Permissions',
         shortLabel: 'Team & Roles',
-        description: 'Manage Owner, Administrator, Manager, Cashier, Kitchen, Marketing & Customer roles',
+        description: 'Manage user roles and access permissions',
       },
       {
         id: 'ai_preferences',
