@@ -10,7 +10,7 @@
  *      locations, purchase history, or treats clicks/enquiries as confirmed orders/revenue.
  *   3. Disconnected integrations return null external metrics and explicit `'disconnected'`
  *      or `'insufficient_data'` states — never synthetic charts.
- *   4. AI-generated social posts, voice answers, Make.com schedules, and customer/review
+ *   4. AI-generated social posts, voice answers, and customer/review
  *      replies ALWAYS require explicit human approval before publishing/sending.
  *   5. Technical Website Audit reads public URLs & authorized endpoints only and produces
  *      patch suggestions + copy-ready Google AI Studio prompts without modifying Paanagam Web.
@@ -230,15 +230,13 @@ export interface GrowthContentQueueItem {
     | 'voice_qa'
     | 'geo_faq'
     | 'reply_draft'
-    | 'make_scheduled_post'
     | 'retention_offer_draft';
   channel:
     | 'instagram'
     | 'facebook'
     | 'google_business'
     | 'whatsapp'
-    | 'website_faq'
-    | 'make_router';
+    | 'website_faq';
   language: 'ta' | 'en' | 'tanglish' | 'bilingual';
   title: string;
   hook?: string | null;
@@ -251,12 +249,8 @@ export interface GrowthContentQueueItem {
   analyticsAppliedSummary?: string | null;
   scheduledForIst?: string | null;
   targetPlatforms?: SocialPublishPlatform[];
-  makeJobId?: string | null;
-  lastDryRunJobId?: string | null;
-  lastDryRunAt?: string | null;
   publishedPostIds?: Partial<Record<SocialPublishPlatform, string>> | null;
   publishedAt?: string | null;
-  dailyBatchIstDate?: string | null;
   approvalStatus: 'pending_human_approval' | 'approved_ready' | 'rejected' | 'published';
   requiresHumanApproval: true;
   approvedByUid: string | null;
@@ -265,6 +259,17 @@ export interface GrowthContentQueueItem {
   generatedByModel: string;
   createdAt: string;
   updatedAt: string;
+}
+
+// Historical rows can still exist until the guarded production cleanup runs.
+// Do not expose or rewrite retired transport metadata in native growth records.
+export function normalizeNativeGrowthContentRecord(raw: Record<string, any>): GrowthContentQueueItem | null {
+  const kinds = ['social_post', 'voice_qa', 'geo_faq', 'reply_draft', 'retention_offer_draft'];
+  const channels = ['instagram', 'facebook', 'google_business', 'whatsapp', 'website_faq'];
+  if (!kinds.includes(raw.kind) || !channels.includes(raw.channel)) return null;
+  const cleaned = { ...raw };
+  for (const key of ['makeJobId', 'lastDryRunJobId', 'lastDryRunAt', 'dailyBatchIstDate']) delete cleaned[key];
+  return cleaned as GrowthContentQueueItem;
 }
 
 export interface GrowthAlertRecord {
@@ -1440,8 +1445,9 @@ export async function decideGrowthContentQueueItem(params: {
 }): Promise<GrowthContentQueueItem> {
   const outletId = String(params.outletId || DEFAULT_PBOS_OUTLET_ID).trim().toLowerCase();
   const adapter = params.adapter || resolvePbosPersistenceAdapter(params.idToken);
-  const existing = await adapter.getDoc<GrowthContentQueueItem>(C.growthContentQueue, params.itemId);
-  if (!existing || existing.outletId !== outletId) {
+  const raw = await adapter.getDoc<Record<string, any>>(C.growthContentQueue, params.itemId);
+  const existing = raw && raw.outletId === outletId ? normalizeNativeGrowthContentRecord(raw) : null;
+  if (!existing) {
     throw new Error(`Growth content queue item '${params.itemId}' not found.`);
   }
   const nowIso = new Date().toISOString();
@@ -1475,7 +1481,7 @@ export async function updateRecommendationStatus(params: {
     C.growthRecommendations,
     params.recommendationId
   );
-  if (!existing || existing.outletId !== outletId) {
+  if (!existing || existing.outletId !== outletId || existing.id === `rec_${outletId}_make_connect`) {
     throw new Error(`Recommendation '${params.recommendationId}' not found.`);
   }
   const updated: GrowthRecommendationRecord = {
@@ -1702,8 +1708,8 @@ export async function buildDigitalGrowthWorkspace(params: {
   const latestAudit = audits[0] || null;
 
   const contentQueue = queueDocs
-    .map((d) => d.data)
-    .filter(item => item.channel !== 'make_router' && item.kind !== 'make_scheduled_post')
+    .map((d) => normalizeNativeGrowthContentRecord(d.data))
+    .filter((item): item is GrowthContentQueueItem => item !== null && item.outletId === outletId)
     .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
 
   // Period-filtered confirmed bills & orders
