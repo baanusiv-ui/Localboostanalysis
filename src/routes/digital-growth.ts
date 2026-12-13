@@ -191,7 +191,6 @@ digitalGrowthRouter.post(
         'voice_qa',
         'geo_faq',
         'reply_draft',
-        'make_scheduled_post',
         'retention_offer_draft',
       ];
       const allowedChannels: GrowthContentQueueItem['channel'][] = [
@@ -200,7 +199,6 @@ digitalGrowthRouter.post(
         'google_business',
         'whatsapp',
         'website_faq',
-        'make_router',
       ];
       const allowedLanguages: GrowthContentQueueItem['language'][] = [
         'ta',
@@ -210,7 +208,7 @@ digitalGrowthRouter.post(
       ];
 
       const kind = allowedKinds.includes(req.body?.kind) ? req.body.kind : 'social_post';
-      const channel = allowedChannels.includes(req.body?.channel) ? req.body.channel : 'make_router';
+      const channel = allowedChannels.includes(req.body?.channel) ? req.body.channel : 'instagram';
       const language = allowedLanguages.includes(req.body?.language)
         ? req.body.language
         : 'bilingual';
