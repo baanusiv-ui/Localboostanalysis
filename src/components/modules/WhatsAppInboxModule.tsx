@@ -1,3 +1,4 @@
+import { StateBlock } from '../ui/primitives';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
@@ -1255,15 +1256,11 @@ export function WhatsAppInboxView({
             <div className="flex-1 overflow-y-auto divide-y divide-slate-200/70 max-h-[560px]">
               {filteredConversations.length === 0 ? (
                 <div className="p-6 text-center space-y-3">
-                  <MessageSquare className="w-8 h-8 text-slate-300 mx-auto" />
-                  <p className="text-xs text-slate-600 font-medium">
-                    {conversations.length === 0
-                      ? 'No WhatsApp chats fetched yet'
-                      : 'No conversations match this filter'}
-                  </p>
-                  <p className="text-[11px] text-slate-500">
-                    Incoming WhatsApp webhook messages from customers appear here in real time. Click Fetch Chats to drain queued webhooks, sync Firestore chats, and verify Meta Cloud API v27.0.
-                  </p>
+                  <StateBlock
+                    kind={loading || fetchingChats ? 'loading' : 'empty'}
+                    title={loading || fetchingChats ? 'Loading chats' : conversations.length ? 'No conversations match this filter' : 'No WhatsApp chats fetched yet'}
+                    message={conversations.length ? 'Choose another filter to see more conversations.' : 'Fetch chats to sync this PBOS inbox.'}
+                  />
                   <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
                     <button
                       type="button"
