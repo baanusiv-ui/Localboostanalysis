@@ -1,0 +1,42 @@
+name: PBOS Google Cloud connection check
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+  id-token: write
+concurrency:
+  group: pbos-gcp-connection-check
+  cancel-in-progress: false
+jobs:
+  verify:
+    if: github.repository_id == '1466735985' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Authenticate with short-lived identity
+        id: auth
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
+        with:
+          project_id: gen-lang-client-0958063085
+          workload_identity_provider: ${{ vars.PBOS_GCP_WIF_PROVIDER || 'projects/135557955895/locations/global/workloadIdentityPools/pbos-github/providers/github-main' }}
+          service_account: ${{ vars.PBOS_GCP_AUDIT_SA || 'pbos-github-audit@gen-lang-client-0958063085.iam.gserviceaccount.com' }}
+          token_format: access_token
+          access_token_lifetime: 600s
+          create_credentials_file: false
+          export_environment_variables: false
+      - name: Verify Cloud Run access without exposing configuration
+        env:
+          CLOUD_ACCESS_TOKEN: ${{ steps.auth.outputs.access_token }}
+        run: |
+          python3 - <<'PY'
+          import json, os, urllib.request, urllib.parse
+          base = "https://run.googleapis.com/v2/projects/gen-lang-client-0958063085/locations/asia-east1/services/paanagaminteligence"
+          query = urllib.parse.urlencode({"fields": "name,latestReadyRevision,trafficStatuses"})
+          request = urllib.request.Request(base + "?" + query, headers={"Authorization": "Bearer " + os.environ["CLOUD_ACCESS_TOKEN"]})
+          with urllib.request.urlopen(request, timeout=30) as response:
+              data = json.load(response)
+          print("Google Cloud read-only authentication verified")
+          print("Latest ready revision:", data.get("latestReadyRevision", "unknown"))
+          for item in data.get("trafficStatuses", []):
+              print("Revision:", item.get("revision", "unknown"), "Traffic:", item.get("percent", 0), "Tag:", item.get("tag", "none"))
+          PY
