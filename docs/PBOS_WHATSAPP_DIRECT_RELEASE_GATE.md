@@ -53,3 +53,18 @@ Newly projected inbound records now create or link a CRM customer by normalized 
 - Preserve the existing Meta callback https://96degree.co.in/api/webhooks/whatsapp and reconcile the provider-reported ngrok override / empty app subscription before any cutover. Do not attach competing callbacks. Only one owner of replies per event; POS owns receipt delivery, PBOS owns non-receipt business messages. Keep receipt and campaign queues independent and never resend uncertain acceptance automatically. Existing website dispatch must be reconciled and disabled for migrated flows before activating any new consumer. No data migration or callback change in this PR.
 - The latest provider response reports NOT_VERIFIED for phone verification. Retain the registered active SIM and use official Meta verification and applicable India DoT requirements. No unofficial WhatsApp Web automation. Complete consent, utility/marketing template, confidentiality and retention gates.
 - Composio runtime adapter, approved secure API credential provisioning, ingress routing, report/alert scheduling and actual delivery validation remain outstanding. No messages sent or production activation authorized by this PR.
+
+## Composio message routing agent — configuration candidate
+
+Source: `src/config/paanagamComposioRouting.ts`. Unit tests: `tests/paanagam-composio-routing.test.ts`.
+The configuration is deliberately disabled and side-effect-free; it is not yet connected to the inbound handler, AI classifier, dispatch worker or SDK runtime.
+
+Use the existing PBOS host and the approved Composio account. In the Composio Platform project, obtain a scoped project API key, actual SDK user ID, and canonical WhatsApp connected-account ID. The ChatGPT alias Paanagam Shared POS PBOS identifies the intended connection but is not a runtime credential. Confirm the Platform project owns that connection. Do not create another WABA or use a different account silently.
+
+Create a saved session policy with WhatsApp only and the three read tools in the source configuration. No connection management, no sandbox. Keep sending/media tools outside the model's classifier session; use a separate server-side dispatcher after authorization, consent, template, durable claim and identity checks. The code prepares the documented SDK create(userId, options) shape. It does not install @composio/core or start a session.
+
+Verified inbound events must be durably staged and deduplicated by provider ID before analysis. Treat message content and model output as untrusted. POS handles billing and receipt intents only after customer ownership checks; PBOS handles customer questions, consent and campaigns, and staff-only reports/alerts. Ambiguous, low-confidence or unauthorized messages go to human review. A route alone cannot authorize a receipt lookup or send. Exact opt-out detection must precede model classification in the future handler. Neither classifier nor SDK connection is allowed to create or modify Meta subscriptions.
+
+Before enabling: reconcile the existing webhook and phone verification, verify actual WhatsApp trigger slug or retain the direct Meta ingress, implement signed internal delivery, atomic routing/deduplication and transport, connect the classifier to verified AI output, and verify runtime scope, sender authorization and real delivery. No customer message sends, paid plan changes, deployment or live data changes in this commit.
+
+SDK documentation: https://docs.composio.dev/docs/sessions/create-and-reuse ; https://docs.composio.dev/docs/sessions/saved-session-policies ; https://docs.composio.dev/toolkits/whatsapp .
