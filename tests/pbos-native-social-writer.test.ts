@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createInMemoryPbosAdapter, PBOS_FIRESTORE_COLLECTIONS as C } from '../src/services/pbos-firestore-store.ts';
+import { normalizeNativeGrowthContentRecord } from '../src/services/digital-growth-engine.ts';
 import { generateNativeSocialPostWriterPackage, buildNativeContentPerformanceInsights } from '../src/services/native-social-content-writer.ts';
 
 test('native social draft ignores retired provider analytics and stores only an approval-gated draft', async () => {
@@ -40,4 +41,18 @@ test('native writer rejects retired channels before generating content', async (
   assert.equal(insights.hasObservedData, false);
   assert.equal(insights.topPlatform, null);
   assert.deepEqual(insights.bestIstWindows, []);
+});
+
+test('historical transport-only drafts are excluded, but native draft data survives normalization', () => {
+  assert.equal(normalizeNativeGrowthContentRecord({ kind: 'make_scheduled_post', channel: 'instagram' }), null);
+  assert.equal(normalizeNativeGrowthContentRecord({ kind: 'social_post', channel: 'make_router' }), null);
+  const raw = { kind: 'social_post', channel: 'instagram', title: 'Native post', captionOrBody: 'Coffee',
+    outletId: 'valayapatty-main', makeJobId: 'legacy', lastDryRunJobId: 'legacy', lastDryRunAt: 'old',
+    dailyBatchIstDate: 'old', publishedPostIds: { instagram: 'confirmed-native-id' } };
+  const cleaned = normalizeNativeGrowthContentRecord(raw);
+  assert.ok(cleaned);
+  assert.equal(cleaned.title, raw.title);
+  assert.deepEqual(cleaned.publishedPostIds, raw.publishedPostIds);
+  for (const key of ['makeJobId', 'lastDryRunJobId', 'lastDryRunAt', 'dailyBatchIstDate']) assert.equal(key in cleaned, false);
+  assert.equal(raw.makeJobId, 'legacy');
 });
