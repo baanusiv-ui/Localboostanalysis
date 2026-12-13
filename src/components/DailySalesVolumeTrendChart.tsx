@@ -93,13 +93,13 @@ function CustomSalesTooltip({
           <span className="font-medium text-slate-900">{formatInrFull(point.avgOrderValue, 2)}</span>
         </div>
       </div>
-      {(point.dineInOrders !== null || point.takeawayOrders !== null) && (
+      {(point.dineInOrders !== null || point.takeawayOrders !== null || point.deliveryOrders !== null) && (
         <div className="pt-1.5 border-t border-slate-100 flex items-center justify-between gap-2 text-[11px] text-slate-500 font-mono">
-          <span>Dine-in {point.dineInOrders ?? 0}</span>
+          <span>Dine-in {point.dineInOrders ?? '—'}</span>
           <span>·</span>
-          <span>Takeaway {point.takeawayOrders ?? 0}</span>
+          <span>Takeaway {point.takeawayOrders ?? '—'}</span>
           <span>·</span>
-          <span>Deliv {point.deliveryOrders ?? 0}</span>
+          <span>Deliv {point.deliveryOrders ?? '—'}</span>
         </div>
       )}
     </div>
