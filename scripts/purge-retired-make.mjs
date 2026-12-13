@@ -5,7 +5,8 @@
  */
 import { createHash } from 'node:crypto';
 import { applicationDefault, initializeApp } from 'firebase-admin/app';
-import { getFirestore } from 'firebase-admin/firestore';
+import { FieldValue, getFirestore } from 'firebase-admin/firestore';
+import { classifyRetiredGrowthRecord } from './retired-growth-record-plan.mjs';
 
 const PROJECT = 'gen-lang-client-0958063085';
 const DATABASE = 'ai-studio-7386f56b-34d5-4005-a1a8-985829db20a7';
@@ -27,6 +28,9 @@ const db = getFirestore(app, DATABASE);
 const candidates = [];
 const blocked = [];
 const counts = {};
+const fieldUpdateCounts = {};
+const manualReviewCounts = {};
+const byAction = { delete: 0, strip_fields: 0 };
 async function scan(collection, predicate) {
   counts[collection] = 0;
   const snapshot = await db.collection(collection).get();
@@ -36,37 +40,62 @@ async function scan(collection, predicate) {
       blocked.push(collection);
       continue;
     }
-    candidates.push({ ref: doc.ref, path: doc.ref.path, updateTime: doc.updateTime });
+    candidates.push({ ref: doc.ref, path: doc.ref.path, updateTime: doc.updateTime, action: 'delete', fields: [] });
     counts[collection]++;
+    byAction.delete++;
   }
 }
 for (const collection of DEDICATED) await scan(collection, () => true);
 await scan('pbosIdempotency', doc => IDEM_PREFIXES.some(prefix => doc.id.startsWith(prefix)));
 await scan('pbosGrowthRecommendations', doc => /^rec_[a-z0-9_-]+_make_connect$/.test(doc.id));
-await scan('pbosGrowthContentQueue', doc => {
-  const data = doc.data();
-  return data.channel === 'make_router' || data.kind === 'make_scheduled_post';
-});
+const growthCollection = 'pbosGrowthContentQueue';
+counts[growthCollection] = 0;
+fieldUpdateCounts[growthCollection] = 0;
+manualReviewCounts[growthCollection] = 0;
+const growthSnapshot = await db.collection(growthCollection).get();
+for (const doc of growthSnapshot.docs) {
+  const plan = classifyRetiredGrowthRecord(doc.data());
+  if (!plan) continue;
+  if (plan.action === 'review') {
+    manualReviewCounts[growthCollection]++;
+    continue;
+  }
+  if (plan.action === 'delete' && (await doc.ref.listCollections()).length) {
+    blocked.push(growthCollection);
+    continue;
+  }
+  candidates.push({ ref: doc.ref, path: doc.ref.path, updateTime: doc.updateTime, ...plan });
+  if (plan.action === 'delete') counts[growthCollection]++;
+  else fieldUpdateCounts[growthCollection]++;
+  byAction[plan.action]++;
+}
 candidates.sort((a, b) => a.path.localeCompare(b.path));
 const digest = createHash('sha256').update(JSON.stringify(candidates.map(item => [
-  item.path, item.updateTime.seconds, item.updateTime.nanoseconds,
+  item.path, item.updateTime.seconds, item.updateTime.nanoseconds, item.action, item.fields,
 ]))).digest('hex');
 console.log(JSON.stringify({ project: PROJECT, database: DATABASE, mode: apply ? 'apply' : 'read-only',
-  counts, candidateCount: candidates.length, blockedNestedDocuments: blocked.length, planSha256: digest,
+  counts, fieldUpdateCounts, manualReviewCounts, byAction, candidateCount: candidates.length, blockedNestedDocuments: blocked.length, planSha256: digest,
   exclusions: ['Shared marketing outbox/delivery events require per-record provenance review',
-    'Mixed native content and provider credential stores require field-specific review',
+    'Unknown growth record types and shared provider credential stores require manual review',
     'Cloud environment variables and external account settings are not changed by this utility'],
 }, null, 2));
 if (apply) {
   if (blocked.length) throw new Error('Nested documents require a separately reviewed cleanup. No deletes performed.');
   if (digestArg !== digest) throw new Error('Deletion plan changed. No deletes performed.');
   let deleted = 0;
+  let updated = 0;
   for (let i = 0; i < candidates.length; i += 200) {
     const batch = db.batch();
-    for (const item of candidates.slice(i, i + 200)) batch.delete(item.ref, { lastUpdateTime: item.updateTime });
+    const chunk = candidates.slice(i, i + 200);
+    for (const item of chunk) {
+      if (item.action === 'delete') batch.delete(item.ref, { lastUpdateTime: item.updateTime });
+      else if (item.action === 'strip_fields') batch.update(item.ref, Object.fromEntries(item.fields.map(key => [key, FieldValue.delete()])), { lastUpdateTime: item.updateTime });
+      else throw new Error('Unknown cleanup operation.');
+    }
     await batch.commit();
-    deleted += Math.min(200, candidates.length - i);
-    console.log(JSON.stringify({ deletedSoFar: deleted }));
+    deleted += chunk.filter(item => item.action === 'delete').length;
+    updated += chunk.filter(item => item.action === 'strip_fields').length;
+    console.log(JSON.stringify({ deletedSoFar: deleted, updatedSoFar: updated }));
   }
-  console.log(JSON.stringify({ deleted, note: 'Run read-only again to confirm remaining candidates; shared record review is separate.' }));
+  console.log(JSON.stringify({ deleted, updated, note: 'Run read-only again to confirm remaining candidates; shared record review is separate.' }));
 }
