@@ -20,3 +20,7 @@ Reviewed 31fdde998b5f6de952a84190dc2447a01f63da77. Main already removes the reti
 ## Signed POS export branch — first reconciliation increment
 
 Recovered strict read-only HMAC handshake contract, no-store response checks, 64 KiB JSON bound, independently verified unavailable dataset evidence, and reported (not proven) replay mode from e9ff8c025d4053a2dc61c915fdd1d97fe9834383. Verified that POS repository main baba5b31309fd7d04dca84d489b40ec8217e30ae advertises this exact v1 contract and returns 503 for authoritative sales/inventory exports. PBOS health route cannot return success based solely on transport HTTP 200; authoritative export verification remains false. No live provider credentials used, no POS changes, no importer or inventory workflow restored. Remaining signed-export branch changes (legacy federation retirement, candidate aggregate validation, tests and documentation) still require reconciliation. No original branch ancestry is claimed merged by this increment.
+
+## Active federation capability correction
+
+The mounted retained federation router no longer advertises a cross-application WhatsApp gateway. Connection metadata and persisted verification messages in the retained scope describe direct independent POS/PBOS messaging. Existing retired endpoint guards and authenticated website customer communication remain unchanged. The unmounted archived router retains legacy response compatibility for historical tests. This increment does not prove live provider connectivity or complete the original signed-export branch reconciliation.
