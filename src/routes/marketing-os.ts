@@ -6,10 +6,6 @@
  *     (`marketing:read`, `marketing:manage`, `website:manage`, `automations:manage`),
  *     organisation scope, and fail-closed outlet isolation.
  *     Cashiers, kitchen staff, and customers are strictly denied (403).
- *
- * - `marketingOsCallbackRouter` (mounted at `/api/v1/marketing-os`):
- *     Authenticated inbound Make.com callbacks (`verifyInboundMakeCallbackAuth`)
- *     enforcing strict workflow scope isolation (never overwrites POS/SOP/Website).
  */
 
 import { Router, type NextFunction, type Request, type Response } from 'express';
@@ -41,11 +37,9 @@ import {
   decideMarketingContentApproval,
   getMarketingOsWorkspace,
   publishApprovedWebsiteContentToFirebase,
-  recordMakeOutboxCallback,
   updateMarketingContentItem,
   updateOutletWorkflowSchedule,
 } from '../services/marketing-os-service.ts';
-import { verifyInboundMakeCallbackAuth } from '../services/make-automation-engine.ts';
 
 function resolveStatus(err: unknown, fallback = 400): number {
   if (err instanceof PbosPersistenceError) return err.statusCode;
@@ -421,57 +415,3 @@ marketingOsProtectedRouter.patch(
     }
   }
 );
-
-// ============================================================================
-// AUTHENTICATED MAKE.COM CALLBACK ROUTER (STRICT AUTHORITY BOUNDARY)
-// ============================================================================
-
-export const marketingOsCallbackRouter = Router();
-
-marketingOsCallbackRouter.post('/callbacks/make', async (req: Request, res: Response) => {
-  try {
-    const outletId = String(req.body?.outletId || req.headers['x-outlet-id'] || DEFAULT_PBOS_OUTLET_ID);
-    const targetDomain = String(req.body?.targetDomain || req.body?.collection || '').toLowerCase();
-    if (
-      targetDomain &&
-      ['pos', 'pos_bills', 'pos_menu', 'website_menu', 'sop', 'finance', 'pbosbills', 'pbossops', 'pbosaccounts'].includes(
-        targetDomain
-      )
-    ) {
-      return res.status(403).json({
-        error: 'Forbidden: Make.com callbacks cannot modify authoritative POS, Website menu, Finance, or SOP collections.',
-      });
-    }
-
-    const rawBody = JSON.stringify(req.body || {});
-    const authCheck = await verifyInboundMakeCallbackAuth({
-      outletId,
-      headers: req.headers,
-      rawBody,
-    });
-    if (!authCheck.authorized) {
-      return res.status(401).json({ error: authCheck.reason || 'Unauthorized Make callback.' });
-    }
-
-    const jobId = String(req.body?.jobId || '').trim();
-    if (!jobId) {
-      return res.status(400).json({ error: 'jobId is required.' });
-    }
-    const status = ['succeeded', 'dry_run_passed', 'failed'].includes(req.body?.status)
-      ? req.body.status
-      : 'succeeded';
-
-    const updatedJob = await recordMakeOutboxCallback({
-      outletId,
-      jobId,
-      status,
-      postIds: req.body?.postIds,
-      errorMessage: req.body?.errorMessage,
-    });
-    res.json({ ok: true, job: updatedJob });
-  } catch (err: any) {
-    res.status(resolveStatus(err, 400)).json({
-      error: err?.message || 'Failed to process Make callback.',
-    });
-  }
-});
