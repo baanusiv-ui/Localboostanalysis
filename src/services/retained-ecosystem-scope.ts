@@ -39,6 +39,9 @@ export const RETAINED_FEDERATION_PROJECTS = [
   'paanagam-intelligence', 'paanagam-ai-pos', 'paanagam-website', 'paanagam-campaign',
 ] as const;
 
+// Publishing channels are not a cross-application WhatsApp dispatch gateway.
+export const RETAINED_FEDERATION_GATEWAY_CHANNELS = ['meta_facebook', 'meta_instagram', 'google_business_profile'] as const;
+
 export const RETAINED_FEDERATION_CAPABILITIES = [
   'read_only_analytics_catalogue', 'independent_pbos_whatsapp',
   'approved_publishing_submission', 'customer_intelligence',

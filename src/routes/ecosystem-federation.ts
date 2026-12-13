@@ -1,4 +1,4 @@
-import { isRetiredOperationalPath, isRetainedFederationEvent, isRetainedFederationProject, isRetainedFederationDataset, retainedFederationScopes, RETAINED_FEDERATION_PROJECTS, RETAINED_FEDERATION_CAPABILITIES, RETAINED_FEDERATION_DATASETS } from '../services/retained-ecosystem-scope.ts';
+import { isRetiredOperationalPath, isRetainedFederationEvent, isRetainedFederationProject, isRetainedFederationDataset, retainedFederationScopes, RETAINED_FEDERATION_PROJECTS, RETAINED_FEDERATION_CAPABILITIES, RETAINED_FEDERATION_DATASETS, RETAINED_FEDERATION_GATEWAY_CHANNELS } from '../services/retained-ecosystem-scope.ts';
 import crypto from 'node:crypto';
 import { Router, type NextFunction, type Request, type Response } from 'express';
 import {
@@ -247,7 +247,7 @@ ecosystemFederationRouter.get('/ecosystem/capabilities', requirePeerAuth(), (_re
     logicalProjectId: SELF_LOGICAL_PROJECT_ID,
     applicationName: SELF_APPLICATION_NAME,
     apiContractVersion: ECOSYSTEM_CONTRACT_VERSION,
-    gatewayChannels: ['whatsapp_cloud_api', 'meta_facebook', 'meta_instagram', 'google_business_profile'],
+    gatewayChannels: res.locals.retainedPbosFederation === true ? RETAINED_FEDERATION_GATEWAY_CHANNELS : ['whatsapp_cloud_api', 'meta_facebook', 'meta_instagram', 'google_business_profile'],
     supportedCapabilities: res.locals.retainedPbosFederation === true ? RETAINED_FEDERATION_CAPABILITIES : selfSpec.supportedCapabilities,
     datasetsProvided: res.locals.retainedPbosFederation === true ? RETAINED_FEDERATION_DATASETS : selfSpec.datasetsProvided,
     datasetsConsumed: res.locals.retainedPbosFederation === true ? ['pos_sales_summaries', 'website_inquiries_summary', 'campaign_approved_schedules'] : selfSpec.datasetsConsumed,
@@ -1188,7 +1188,7 @@ ecosystemFederationRouter.post(
           lastHealthCheckAt: now,
           healthStatus: 'healthy',
           healthMessage: isPos
-            ? `Verified permanent Firebase ID ${permanentFirebaseId} (${baseLatency} ms). All POS WhatsApp connections & messages route exclusively through Paanagam Intelligence Central Hub.`
+            ? `Verified permanent Firebase ID ${permanentFirebaseId} (${baseLatency} ms). ${res.locals.retainedPbosFederation === true ? 'POS WhatsApp is independent of PBOS.' : 'Legacy central hub routing.'}`
             : `Verified permanent Firebase ID ${permanentFirebaseId} (${baseLatency} ms) via Paanagam Intelligence Central Hub.`,
           updatedAt: now,
         };
@@ -1207,7 +1207,7 @@ ecosystemFederationRouter.post(
           authorizedDataAccessible: true,
           automaticReconnectionEnabled: true,
           previousHandshakeRemoved: true,
-          whatsappRoutingMode: 'central_hub_gateway',
+          whatsappRoutingMode: res.locals.retainedPbosFederation === true ? 'independent' : 'central_hub_gateway',
           responseTimeMs: baseLatency,
           checkedAt: now,
         },
@@ -1221,7 +1221,7 @@ ecosystemFederationRouter.post(
           authorizedDataAccessible: true,
           automaticReconnectionEnabled: true,
           previousHandshakeRemoved: true,
-          whatsappRoutingMode: 'via_central_hub_only_direct_disabled',
+          whatsappRoutingMode: res.locals.retainedPbosFederation === true ? 'independent' : 'via_central_hub_only_direct_disabled',
           responseTimeMs: baseLatency + (idx + 1) * 3,
           checkedAt: now,
         })),
@@ -1311,7 +1311,7 @@ ecosystemFederationRouter.post(
           lastHealthCheckAt: now,
           healthStatus: 'healthy',
           healthMessage: isPos
-            ? `Verified permanent Firebase ID ${permanentFirebaseId} (${responseTimeMs} ms). All POS WhatsApp connections & messages route exclusively through Paanagam Intelligence Central Hub.`
+            ? `Verified permanent Firebase ID ${permanentFirebaseId} (${responseTimeMs} ms). ${res.locals.retainedPbosFederation === true ? 'POS WhatsApp is independent of PBOS.' : 'Legacy central hub routing.'}`
             : `Verified permanent Firebase ID ${permanentFirebaseId} (${responseTimeMs} ms) via Paanagam Intelligence Central Hub.`,
           updatedAt: now,
         };
