@@ -530,7 +530,7 @@ export async function verifyLocalboostWhatsappWebhookRequest(params: {
         };
       }
       const expectedPid = resolveWhatsappPhoneId(undefined, process.env);
-      if (pid && expectedPid && pid !== expectedPid && pid !== 'automated_probe_sandbox_test') {
+      if (pid && (!expectedPid || pid !== expectedPid) && pid !== 'automated_probe_sandbox_test') {
         return {
           valid: false,
           statusCode: 403,
