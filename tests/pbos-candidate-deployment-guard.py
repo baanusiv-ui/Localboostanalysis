@@ -1,0 +1,103 @@
+"""Offline candidate release tests. No Google Cloud, registry or network calls."""
+import copy
+import importlib.util
+import os
+from pathlib import Path
+import unittest
+from unittest.mock import patch
+
+spec = importlib.util.spec_from_file_location("candidate", Path(__file__).resolve().parents[1] / "scripts" / "pbos-candidate-deploy.py")
+candidate = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(candidate)
+
+LIVE = candidate.SERVICE + "-00003-qch"
+READY = candidate.SERVICE + "-00004-qxt"
+REV = candidate.SERVICE + "-rc-01234567-100-1"
+TAG = "pbos-rc-01234567-100-1"
+REPO = "asia-east1-docker.pkg.dev/" + candidate.PROJECT + "/existing/fixture"
+PIN = REPO + "@sha256:" + "a" * 64
+OP = "projects/" + candidate.PROJECT + "/locations/" + candidate.REGION + "/operations/fixture"
+
+def service():
+    return {
+        "etag": "fixture-version",
+        "latestReadyRevision": READY,
+        "trafficStatuses": [
+            {"revision": LIVE, "percent": 100},
+            {"revision": READY, "percent": 0, "tag": "prior-validation"},
+        ],
+        "template": {
+            "revision": READY,
+            "serviceAccount": "fixture-runtime@example.invalid",
+            "containers": [{"image": REPO + ":prior", "env": [
+                {"name": "FIXTURE_CONFIG", "value": "preserve"},
+                {"name": "FIXTURE_BINDING", "valueSource": {"secretKeyRef": {"secret": "fixture-secret-reference", "version": "1"}}},
+                {"name": "PBOS_CANDIDATE_MODE", "value": "0"},
+            ]}],
+        },
+    }
+
+class CandidateGuardTests(unittest.TestCase):
+    def test_template_changes_only_image_revision_and_candidate_mode(self):
+        before = service()["template"]
+        snapshot = copy.deepcopy(before)
+        actual = candidate.candidate_template(before, PIN, REV)
+        self.assertEqual(before, snapshot)
+        self.assertEqual(actual["revision"], REV)
+        self.assertEqual(actual["containers"][0]["image"], PIN)
+        self.assertEqual(actual["serviceAccount"], before["serviceAccount"])
+        self.assertEqual(actual["containers"][0]["env"][:-1], before["containers"][0]["env"][:-1])
+        self.assertEqual(actual["containers"][0]["env"][-1], {"name": "PBOS_CANDIDATE_MODE", "value": "1"})
+
+    def test_rejects_unsettled_unexpected_or_conflicting_state(self):
+        for mutate in (
+            lambda s: s.update(reconciling=True),
+            lambda s: s.update(etag=""),
+            lambda s: s.update(latestReadyRevision=LIVE),
+            lambda s: s["trafficStatuses"][0].update(percent=90),
+            lambda s: s["trafficStatuses"][0].update(revision=READY),
+            lambda s: s["trafficStatuses"][1].update(tag=TAG),
+            lambda s: s["template"].update(revision=LIVE),
+            lambda s: s["template"].update(scaling={"minInstanceCount": 1}),
+        ):
+            with self.subTest(mutate=mutate):
+                state = service()
+                mutate(state)
+                with self.assertRaises(RuntimeError):
+                    candidate.check_service(state, LIVE, READY, TAG, REV)
+
+    def test_mock_release_keeps_live_traffic_and_previous_tags(self):
+        before = service()
+        final = copy.deepcopy(before)
+        final["latestReadyRevision"] = REV
+        final["template"] = candidate.candidate_template(before["template"], PIN, REV)
+        final["trafficStatuses"].append({"revision": REV, "percent": 0, "tag": TAG})
+        env = {"GITHUB_SHA": "01234567" + "8" * 32, "GITHUB_RUN_ID": "100",
+               "GITHUB_RUN_ATTEMPT": "1", "EXPECTED_LIVE_REVISION": LIVE,
+               "EXPECTED_TEMPLATE_REVISION": READY, "CLOUD_ACCESS_TOKEN": "fixture"}
+        with patch.dict(os.environ, env), patch.object(candidate, "api", side_effect=[before, copy.deepcopy(before), {"name": OP}, {"done": True}, final]) as api, patch.object(candidate, "docker", side_effect=["", "", "", '["' + PIN + '"]', ""]), patch("builtins.print"):
+            candidate.main()
+        patches = [call for call in api.call_args_list if call.args[0] == "PATCH"]
+        self.assertEqual(len(patches), 1)
+        payload = patches[0].args[2]
+        self.assertEqual(payload["etag"], before["etag"])
+        self.assertEqual(payload["traffic"][0]["revision"], LIVE)
+        self.assertEqual(payload["traffic"][0]["percent"], 100)
+        self.assertEqual(payload["traffic"][1]["tag"], "prior-validation")
+        self.assertEqual(payload["traffic"][2], {"type": candidate.REVISION_TYPE, "revision": REV, "percent": 0, "tag": TAG})
+        self.assertEqual(payload["template"]["containers"][0]["image"], PIN)
+
+    def test_changed_etag_prevents_any_patch(self):
+        before = service()
+        changed = copy.deepcopy(before)
+        changed["etag"] = "different-version"
+        env = {"GITHUB_SHA": "01234567" + "8" * 32, "GITHUB_RUN_ID": "100",
+               "GITHUB_RUN_ATTEMPT": "1", "EXPECTED_LIVE_REVISION": LIVE,
+               "EXPECTED_TEMPLATE_REVISION": READY, "CLOUD_ACCESS_TOKEN": "fixture"}
+        with patch.dict(os.environ, env), patch.object(candidate, "api", side_effect=[before, changed]) as api, patch.object(candidate, "docker", side_effect=["", "", "", '["' + PIN + '"]', ""]):
+            with self.assertRaisesRegex(RuntimeError, "Service changed"):
+                candidate.main()
+        self.assertTrue(all(call.args[0] == "GET" for call in api.call_args_list))
+
+if __name__ == "__main__":
+    unittest.main()
