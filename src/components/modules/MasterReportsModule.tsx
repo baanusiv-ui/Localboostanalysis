@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Download, FileSpreadsheet, FileText, RefreshCw, ShieldCheck } from 'lucide-react';
 import { apiRequest } from '../../lib/api';
 
@@ -30,7 +30,22 @@ export function MasterReportsModule({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
+  const requestRef = useRef<AbortController | null>(null);
+  const scope = JSON.stringify([restaurantId, effectivePeriod, fromDate, toDate]);
+  const [reportScope, setReportScope] = useState<string | null>(null);
+  const canExport = Boolean(report && reportScope === scope && report.restaurant.id === restaurantId && report.credentialsIncluded === false && !loading && !error);
+
   const loadReport = useCallback(async () => {
+    requestRef.current?.abort();
+    const request = new AbortController();
+    requestRef.current = request;
+    setReport(null);
+    setReportScope(null);
+    if (effectivePeriod === 'custom' && (!fromDate || !toDate || fromDate > toDate)) {
+      setLoading(false);
+      setError('Select a valid start and end date.');
+      return;
+    }
     setLoading(true);
     setError(null);
     try {
@@ -39,22 +54,26 @@ export function MasterReportsModule({
       if (effectivePeriod === 'custom' && toDate) params.set('to', toDate);
 
       const res = await apiRequest<{ report: ReportPayload }>(
-        `/api/v1/restaurants/${restaurantId}/master/reports?${params.toString()}`
+        `/api/v1/restaurants/${restaurantId}/master/reports?${params.toString()}`, { signal: request.signal }
       );
+      if (request.signal.aborted) return;
+      if (res.report.restaurant.id !== restaurantId || res.report.credentialsIncluded !== false) throw new Error('Report identity or credential exclusion could not be verified.');
       setReport(res.report);
+      setReportScope(scope);
     } catch (err: any) {
-      setError(err?.message || 'Unable to generate report.');
+      if (!request.signal.aborted) setError(err?.message || 'Unable to generate report.');
     } finally {
-      setLoading(false);
+      if (!request.signal.aborted) setLoading(false);
     }
-  }, [restaurantId, effectivePeriod, fromDate, toDate]);
+  }, [restaurantId, effectivePeriod, fromDate, toDate, scope]);
 
   useEffect(() => {
     void loadReport();
+    return () => requestRef.current?.abort();
   }, [loadReport]);
 
   const handleDownloadJson = () => {
-    if (!report) return;
+    if (!report || !canExport) return;
     const blob = new Blob([JSON.stringify(report, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -67,9 +86,9 @@ export function MasterReportsModule({
   };
 
   const handleDownloadCsv = () => {
-    if (!report) return;
+    if (!report || !canExport) return;
     const rows = [
-      ['Collection', 'Verified Record Count', 'Period', 'Generated At'].join(','),
+      ['Collection', 'Reported Record Count', 'Period', 'Generated At'].join(','),
       ...Object.entries(report.recordCounts).map(([col, cnt]) =>
         [col, String(cnt), report.period, report.generatedAt].join(',')
       ),
@@ -124,7 +143,7 @@ export function MasterReportsModule({
           </button>
           <button
             type="button"
-            disabled={!report}
+            disabled={!canExport}
             onClick={handleDownloadJson}
             className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[38px] rounded-lg bg-[#3B261C] text-[#FFF8E7] dark:bg-[#D6A437] dark:text-[#17100C] text-xs font-medium disabled:opacity-60 cursor-pointer"
           >
@@ -133,7 +152,7 @@ export function MasterReportsModule({
           </button>
           <button
             type="button"
-            disabled={!report}
+            disabled={!canExport}
             onClick={handleDownloadCsv}
             className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[38px] rounded-lg border border-[#3B261C] dark:border-[#D6A437] text-[#3B261C] dark:text-[#FFF8E7] text-xs font-medium disabled:opacity-60 cursor-pointer"
           >
@@ -149,7 +168,7 @@ export function MasterReportsModule({
         </div>
       )}
 
-      {report && (
+      {report && canExport && (
         <div className="rounded-xl border border-[#E8DEC8] dark:border-[#3E2B21] bg-white dark:bg-[#221712] p-5 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[#E8DEC8] dark:border-[#3E2B21] text-xs">
             <div>
@@ -157,7 +176,7 @@ export function MasterReportsModule({
                 {report.restaurant.name} · {report.range.label}
               </p>
               <p className="text-[11px] text-[#6B5142] dark:text-[#D4C2AD] tabular-nums">
-                Filename: <span className="font-mono">{report.exportFilename}</span> · {report.totalRecords} total verified records
+                Filename: <span className="font-mono">{report.exportFilename}</span> · {report.totalRecords} total reported records
               </p>
             </div>
             <span className="inline-flex items-center gap-1 text-[11px] text-emerald-700 dark:text-emerald-400">
