@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  Activity,
   AlertTriangle,
   Bot,
   Calendar,
@@ -30,7 +29,6 @@ type MarketingOsTab =
   | 'customer_intelligence'
   | 'growth_intelligence'
   | 'analytics'
-  | 'automation'
   | 'settings';
 
 interface BrandGuardianResult {
@@ -87,21 +85,6 @@ interface MarketingContentItem {
   brandGuardian: BrandGuardianResult | null;
   externalPostIds: Record<string, string>;
   updatedAt: string;
-}
-
-interface OutboxJob {
-  id: string;
-  contentId: string;
-  scenarioKey: string;
-  targetPlatforms: string[];
-  scheduledForIst: string | null;
-  dryRun: boolean;
-  status: string;
-  attempts: number;
-  maxAttempts: number;
-  lastError: string | null;
-  externalPostIds: Record<string, string>;
-  createdAt: string;
 }
 
 interface IstSlot {
@@ -169,7 +152,6 @@ interface MarketingOsWorkspace {
     slots: IstSlot[];
   };
   contentItems: MarketingContentItem[];
-  outboxJobs: OutboxJob[];
   recentExecutions: Array<{
     executionId: string;
     skillId: string;
@@ -188,7 +170,7 @@ interface MarketingOsWorkspace {
     dataStatus: string;
     observedImpressions: number | null;
     observedEngagements: number | null;
-    confirmedPostsPublished: number;
+    confirmedPostsPublished: number | null;
     confirmedAttributionRevenueInr: number | null;
     attributionNotice: string;
   };
@@ -204,7 +186,6 @@ const SUBTABS: Array<{ id: MarketingOsTab; label: string }> = [
   { id: 'customer_intelligence', label: 'Customer Intelligence' },
   { id: 'growth_intelligence', label: 'Growth Intelligence' },
   { id: 'analytics', label: 'Analytics' },
-  { id: 'automation', label: 'Automation' },
   { id: 'settings', label: 'Settings' },
 ];
 
@@ -462,23 +443,6 @@ export function MarketingOsModule({
     }
   }
 
-  async function handleOutboxAction(jobId: string, action: 'cancel') {
-    setBusyAction(`${action}_${jobId}`);
-    setErrorMsg(null);
-    try {
-      await apiRequest(`/api/v1/pbos/marketing-os/outbox/${encodeURIComponent(jobId)}/${action}`, {
-        method: 'POST',
-        body: JSON.stringify({ outletId: effectiveOutlet }),
-      });
-      setNoticeMsg(`Outbox job '${action}' executed.`);
-      await loadWorkspace();
-    } catch (err: any) {
-      setErrorMsg(err?.message || `Outbox ${action} failed.`);
-    } finally {
-      setBusyAction(null);
-    }
-  }
-
   async function handleToggleScheduleSlot(slotKey: string, nextEnabled: boolean) {
     setBusyAction(`sched_${slotKey}`);
     try {
@@ -630,7 +594,7 @@ export function MarketingOsModule({
       {/* TAB 1: OVERVIEW + PRODUCTION READINESS REPORT */}
       {activeTab === 'overview' && workspace && (
         <div className="space-y-6">
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
             <div className="rounded-xl border border-[#3E2723]/15 bg-white p-4">
               <div className="text-xs font-medium text-[#3E2723]/65">Registered AI Skills</div>
               <div className="mt-1 text-2xl font-bold tabular-nums">{workspace.skillCount}</div>
@@ -644,14 +608,6 @@ export function MarketingOsModule({
               <div className="mt-1 text-xs text-[#3E2723]/70 tabular-nums">
                 {workspace.contentItems.filter((c) => c.status === 'approved' || c.status === 'scheduled').length} Approved •{' '}
                 {workspace.contentItems.filter((c) => c.status === 'validation_failed').length} Blocked
-              </div>
-            </div>
-            <div className="rounded-xl border border-[#3E2723]/15 bg-white p-4">
-              <div className="text-xs font-medium text-[#3E2723]/65">Transactional Outbox</div>
-              <div className="mt-1 text-2xl font-bold tabular-nums">{workspace.outboxJobs.length} Jobs</div>
-              <div className="mt-1 text-xs text-[#3E2723]/70 tabular-nums">
-                {workspace.outboxJobs.filter((j) => j.status === 'published').length} Published •{' '}
-                {workspace.outboxJobs.filter((j) => j.status === 'unknown_delivery_status').length} Needs Reconcile
               </div>
             </div>
             <div className="rounded-xl border border-[#3E2723]/15 bg-white p-4">
@@ -1196,8 +1152,8 @@ export function MarketingOsModule({
               </div>
             </div>
             <div className="rounded-lg border border-[#3E2723]/15 p-4">
-              <div className="text-xs text-[#3E2723]/65">Confirmed Outbox Publishes</div>
-              <div className="mt-1 text-xl font-bold tabular-nums">{workspace.analytics.confirmedPostsPublished}</div>
+              <div className="text-xs text-[#3E2723]/65">Confirmed Published Posts</div>
+              <div className="mt-1 text-xl font-bold tabular-nums">{workspace.analytics.confirmedPostsPublished ?? 'Unavailable'}</div>
             </div>
             <div className="rounded-lg border border-[#3E2723]/15 p-4">
               <div className="text-xs text-[#3E2723]/65">Confirmed Attribution Revenue</div>
@@ -1208,75 +1164,6 @@ export function MarketingOsModule({
               </div>
             </div>
           </div>
-        </div>
-      )}
-
-      {/* TAB 8: AUTOMATION (10 MAKE SCENARIOS + PERSISTENT OUTBOX) */}
-      {activeTab === 'automation' && workspace && (
-        <div className="space-y-6">
-          <div className="rounded-xl border border-[#3E2723]/15 bg-white p-5">
-            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-              <h3 className="flex items-center gap-2 text-base font-semibold">
-                <Activity className="h-4 w-4 text-[#D97706]" />
-                Persistent Transactional Outbox &amp; Delivery Reconciliation
-              </h3>
-            </div>
-            <ResponsiveTableContainer ariaLabel="Transactional outbox jobs table">
-              <table className="w-full border-collapse text-left text-sm">
-                <thead>
-                  <tr className="border-b border-[#3E2723]/15 text-xs uppercase text-[#3E2723]/65">
-                    <th className="py-2 pr-3">Job &amp; Scenario</th>
-                    <th className="py-2 pr-3">Status</th>
-                    <th className="py-2 pr-3">Attempts</th>
-                    <th className="py-2 pr-3">Error / Post IDs</th>
-                    <th className="py-2">Controls</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[#3E2723]/10">
-                  {workspace.outboxJobs.map((job) => (
-                    <tr key={job.id}>
-                      <td className="py-2.5 pr-3">
-                        <div className="font-mono text-xs font-medium">{job.id}</div>
-                        <div className="text-xs text-[#3E2723]/70">
-                          {job.scenarioKey} • {job.dryRun ? 'DRY RUN' : 'LIVE'} • {job.targetPlatforms.join(', ')}
-                        </div>
-                      </td>
-                      <td className="py-2.5 pr-3">
-                        <StatusBadge status={job.status} />
-                      </td>
-                      <td className="py-2.5 pr-3 font-mono text-xs tabular-nums">
-                        {job.attempts} / {job.maxAttempts}
-                      </td>
-                      <td className="py-2.5 pr-3 text-xs text-[#3E2723]/75">
-                        {job.lastError || JSON.stringify(job.externalPostIds)}
-                      </td>
-                      <td className="py-2.5">
-                        <div className="flex flex-wrap gap-1.5">
-                          {job.status !== 'published' && job.status !== 'cancelled' && (
-                            <button
-                              type="button"
-                              onClick={() => void handleOutboxAction(job.id, 'cancel')}
-                              className="rounded border border-red-300 bg-red-50 px-2 py-1 text-xs font-medium text-red-900"
-                            >
-                              Cancel
-                            </button>
-                          )}
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
-                  {workspace.outboxJobs.length === 0 && (
-                    <tr>
-                      <td colSpan={5} className="py-6 text-center text-xs text-[#3E2723]/65">
-                        No historical outbox jobs.
-                      </td>
-                    </tr>
-                  )}
-                </tbody>
-              </table>
-            </ResponsiveTableContainer>
-          </div>
-
         </div>
       )}
 

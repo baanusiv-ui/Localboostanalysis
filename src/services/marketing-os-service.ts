@@ -840,9 +840,9 @@ export function buildProductionReadinessReport(params: {
       missingConfiguration: [],
     },
     {
-      capability: 'Human Approval Gate, Invalidation & Transactional Outbox',
+      capability: 'Human Approval Gate & Invalidation',
       status: 'Implemented and verified',
-      detail: 'Strict approval gating, edit invalidation, Brand Guardian fail blocking, idempotency, and unknown_delivery_status reconciliation.',
+      detail: 'Strict approval gating, edit invalidation and Brand Guardian blocking. External dispatch is retired; publication requires a separate verified native provider workflow.',
       missingConfiguration: [],
     },
     {
@@ -908,8 +908,6 @@ export async function getMarketingOsWorkspace(params: {
   const contentItems = contentDocs
     .map((d) => d.data)
     .sort((a, b) => Date.parse(b.updatedAt || b.createdAt) - Date.parse(a.updatedAt || a.createdAt));
-  const outboxJobs: MarketingOutboxJobRecord[] = [];
-  const observedMetrics: Record<string, any>[] = [];
   const recentExecutions = executionDocs
     .map((d) => d.data)
     .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))
@@ -922,15 +920,6 @@ export async function getMarketingOsWorkspace(params: {
     .map((d) => d.data)
     .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))
     .slice(0, 40);
-
-  // Honest zero-fabrication analytics aggregation
-  const hasObservedMetrics = observedMetrics.length > 0;
-  const totalImpressions = hasObservedMetrics
-    ? observedMetrics.reduce((s, m) => s + Number(m.impressions || 0), 0)
-    : null;
-  const totalEngagements = hasObservedMetrics
-    ? observedMetrics.reduce((s, m) => s + Number(m.engagementTotal || 0), 0)
-    : null;
 
   const geminiConfigured = Boolean((process.env.GEMINI_API_KEY || '').trim());
   const whatsappConfigured = Boolean((process.env.WHATSAPP_CLOUD_ACCESS_TOKEN || process.env.META_WHATSAPP_TOKEN || '').trim());
@@ -955,19 +944,17 @@ export async function getMarketingOsWorkspace(params: {
     aiUsage,
     schedule,
     contentItems,
-    outboxJobs,
     recentExecutions,
     orchestrations,
     auditLogs,
     analytics: {
-      dataStatus: hasObservedMetrics ? 'observed' : 'insufficient_data',
-      observedImpressions: totalImpressions,
-      observedEngagements: totalEngagements,
-      confirmedPostsPublished: outboxJobs.filter((j) => j.status === 'published').length,
+      dataStatus: 'insufficient_data',
+      observedImpressions: null,
+      observedEngagements: null,
+      confirmedPostsPublished: null,
       confirmedAttributionRevenueInr: null, // Strictly null until explicit campaign-tracked order attribution exists
       attributionNotice:
-        'Observed social engagement is strictly separated from unverified sales attribution. Disconnected integrations display null rather than estimated metrics.',
-      records: observedMetrics,
+        'No verified publishing or analytics evidence is available in this workspace. Use the native provider intelligence views; unavailable metrics are not zero.',
     },
     integrations: {
       gemini: { connected: geminiConfigured, status: geminiConfigured ? 'connected' : 'config_required' },
