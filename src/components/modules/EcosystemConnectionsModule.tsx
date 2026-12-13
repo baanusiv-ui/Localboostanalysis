@@ -949,25 +949,25 @@ export function EcosystemConnectionsModule({
             <div className="rounded-lg border border-[#E8DEC8] dark:border-[#3E2B21] bg-[#FFFBF2] dark:bg-[#221712] p-3.5">
               <div className="text-xs text-[#6B5449] dark:text-[#C5B3A4]">Preserved Loyalty Accounts</div>
               <div className="mt-1 text-xl font-bold font-mono tabular-nums text-[#3E2723] dark:text-[#FFF8E7]">
-                {loyaltyData?.preservedAccountsCount ?? 0}
+                {loyaltyData?.preservedAccountsCount ?? '—'}
               </div>
             </div>
             <div className="rounded-lg border border-[#E8DEC8] dark:border-[#3E2B21] bg-[#FFFBF2] dark:bg-[#221712] p-3.5">
               <div className="text-xs text-[#6B5449] dark:text-[#C5B3A4]">Preserved Points Balance</div>
               <div className="mt-1 text-xl font-bold font-mono tabular-nums text-[#D97706]">
-                {loyaltyData?.preservedTotalPointsBalance ?? 0}
+                {loyaltyData?.preservedTotalPointsBalance ?? '—'}
               </div>
             </div>
             <div className="rounded-lg border border-[#E8DEC8] dark:border-[#3E2B21] bg-[#FFFBF2] dark:bg-[#221712] p-3.5">
               <div className="text-xs text-[#6B5449] dark:text-[#C5B3A4]">Active VIP Customers</div>
               <div className="mt-1 text-xl font-bold font-mono tabular-nums text-[#26966C]">
-                {loyaltyData?.activeVipCount ?? 0}
+                {loyaltyData?.activeVipCount ?? '—'}
               </div>
             </div>
             <div className="rounded-lg border border-[#E8DEC8] dark:border-[#3E2B21] bg-[#FFFBF2] dark:bg-[#221712] p-3.5">
               <div className="text-xs text-[#6B5449] dark:text-[#C5B3A4]">Win-Back Candidates</div>
               <div className="mt-1 text-xl font-bold font-mono tabular-nums text-[#8B65C6]">
-                {loyaltyData?.inactiveWinBackCandidatesCount ?? 0}
+                {loyaltyData?.inactiveWinBackCandidatesCount ?? '—'}
               </div>
             </div>
           </div>
@@ -985,12 +985,13 @@ export function EcosystemConnectionsModule({
                   : 'Personalized Rewards (Deterministic Eligibility + Budget & Consent Guardrails)'}
               </h3>
               <span className="text-xs font-mono text-[#6B5449] dark:text-[#C5B3A4]">
-                Conversion: {loyaltyData?.redemptionConversionRatePct ?? 0}%
+                Conversion: {loyaltyData?.redemptionConversionRatePct == null ? '—' : `${loyaltyData.redemptionConversionRatePct}%`}
               </span>
             </div>
 
             {(() => {
-              const list = (loyaltyData?.recommendations || []).filter((r) =>
+              if (!loyaltyData) return <p className="text-xs py-4">Loyalty data unavailable. Refresh to retrieve actual records.</p>;
+              const list = (loyaltyData.recommendations || []).filter((r) =>
                 mode === 'win_back' ? r.rewardCategory === 'smart_winback' : r.rewardCategory !== 'smart_winback'
               );
               if (list.length === 0) {

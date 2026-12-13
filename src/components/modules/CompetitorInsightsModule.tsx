@@ -351,7 +351,7 @@ function VisibilityChartTooltip({
         <div className="mt-2 pt-1.5 border-t border-slate-100 text-[11px] text-slate-600 font-mono tabular-nums flex items-center justify-between gap-2">
           <span>GBP Search + Maps</span>
           <span>
-            {point.userObservedViews.toLocaleString()} views ({(point.userSearchViews ?? 0).toLocaleString()}S / {(point.userMapsViews ?? 0).toLocaleString()}M)
+            {point.userObservedViews.toLocaleString()} views ({point.userSearchViews?.toLocaleString() ?? '—'}S / {point.userMapsViews?.toLocaleString() ?? '—'}M)
           </span>
         </div>
       )}
@@ -881,9 +881,9 @@ export function CompetitorInsightsModule({
             </span>
           </div>
           <div className="mt-1 text-[11px] text-slate-500 font-mono tabular-nums">
-            Reviews {benchmark?.summary.competitorsWithReviewsCount ?? 0} · Social{' '}
-            {benchmark?.summary.competitorsWithSocialCount ?? 0} · Offerings{' '}
-            {benchmark?.summary.competitorsWithOfferingsCount ?? 0}
+            Reviews {benchmark?.summary.competitorsWithReviewsCount ?? '—'} · Social{' '}
+            {benchmark?.summary.competitorsWithSocialCount ?? '—'} · Offerings{' '}
+            {benchmark?.summary.competitorsWithOfferingsCount ?? '—'}
           </div>
         </div>
 
@@ -891,12 +891,12 @@ export function CompetitorInsightsModule({
           <div className="text-xs font-medium text-slate-500">Popular Offering Gaps</div>
           <div className="mt-1.5 flex items-baseline gap-2">
             <span className="text-2xl font-semibold text-slate-900 font-mono tabular-nums">
-              {benchmark?.summary.unmatchedPopularOfferingsCount ?? 0}
+              {benchmark?.summary.unmatchedPopularOfferingsCount ?? '—'}
             </span>
             <span className="text-xs text-slate-500">not on your menu</span>
           </div>
           <div className="mt-1 text-[11px] text-slate-500 font-mono tabular-nums">
-            {benchmark?.offeringComparison.length ?? 0} competitor dishes tracked vs{' '}
+            {benchmark?.offeringComparison.length ?? '—'} competitor dishes tracked vs{' '}
             {benchmark?.restaurant.menuItemsCount ?? workspace.menuItems.length} menu items
           </div>
         </div>
