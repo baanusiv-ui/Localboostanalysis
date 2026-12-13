@@ -193,7 +193,9 @@ test('Candidate revision explicitly gates known automatic startup jobs without d
   for (const call of ['gbpSyncManager.start()', 'geminiDataAnalyst.startSchedulerHeartbeat()', 'startReviewResponderScheduler()', 'startMasterUpgradeScheduler()', 'startComplianceDeadlineScheduler()', 'makeDaily6AmScheduler.start()']) {
     assert.ok(schedulers[1].includes(call), call);
   }
-  assert.match(startup, /const workerEnabled = !candidateMode && \(/);
+  // POS now owns receipt delivery independently; no PBOS receipt recovery may start.
+  assert.doesNotMatch(startup, /startPbosReceiptRecoveryWorker\s*\(/);
+  assert.doesNotMatch(source, /import[^\n]*startPbosReceiptRecoveryWorker/);
   assert.match(startup, /const stopWhatsappInboxWorker = !candidateMode &&/);
   assert.match(startup, /const stopWebsiteMonitoring = candidateMode \? async \(\) => \{\} : startConfiguredWebsiteMonitoring\(process.env\)/);
 });

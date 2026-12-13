@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { RETAINED_ROUTING_EVENTS, isRetainedRoutingEvent, isRetiredOperationalPath, isRetainedFederationEvent } from '../src/services/retained-ecosystem-scope.ts';
+import { RETAINED_ROUTING_EVENTS, isRetainedRoutingEvent, isRetiredOperationalPath, isRetainedFederationEvent, retainedFederationScopes, isRetainedFederationProject, isRetainedFederationDataset } from '../src/services/retained-ecosystem-scope.ts';
 import { routeEcosystemEvent } from '../src/services/data-routing-engine.ts';
 
 test('retained ecosystem supports signed analytics and customer intelligence, not operations', () => {
@@ -29,4 +29,14 @@ test('operational endpoint aliases are retired but native PBOS WhatsApp and anal
   assert.equal(isRetainedFederationEvent('whatsapp.customer_communication','paanagam-website'), true);
   assert.equal(isRetainedFederationEvent('publishing.approved_request','paanagam-campaign'), true);
   assert.equal(isRetainedFederationEvent('publishing.approved_request','paanagam-ai-pos'), false);
+});
+
+test('federation discovery and token scopes exclude retired SOP and POS operations', () => {
+  assert.equal(isRetainedFederationProject('paanagam-sop'), false);
+  assert.equal(isRetainedFederationProject('paanagam-ai-pos'), true);
+  assert.equal(isRetainedFederationDataset('approved_recipe_images_mirror'), false);
+  assert.equal(isRetainedFederationDataset('reviews_sentiment_summary'), true);
+  assert.deepEqual(retainedFederationScopes(['analytics:read','gateway:whatsapp.receipt_request','hub:receive_routed_orders','gateway:meta.publish_request']), ['analytics:read','gateway:meta.publish_request']);
+  assert.equal(isRetiredOperationalPath('/restaurants/1/ecosystem/connections/paanagam-sop/test'), true);
+  assert.equal(isRetiredOperationalPath('/ecosystem/datasets/approved_recipe_images_mirror/download'), true);
 });

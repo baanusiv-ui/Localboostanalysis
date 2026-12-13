@@ -1,4 +1,4 @@
-import { isRetiredOperationalPath, isRetainedFederationEvent } from '../services/retained-ecosystem-scope.ts';
+import { isRetiredOperationalPath, isRetainedFederationEvent, isRetainedFederationProject, isRetainedFederationDataset, retainedFederationScopes, RETAINED_FEDERATION_PROJECTS, RETAINED_FEDERATION_CAPABILITIES, RETAINED_FEDERATION_DATASETS } from '../services/retained-ecosystem-scope.ts';
 import crypto from 'node:crypto';
 import { Router, type NextFunction, type Request, type Response } from 'express';
 import {
@@ -132,6 +132,9 @@ function requirePeerAuth(requiredScope?: string) {
         apiContractVersion: ECOSYSTEM_CONTRACT_VERSION,
       });
     }
+    if (res.locals.retainedPbosFederation === true && !isRetainedFederationProject(verified.claims.iss)) {
+      return res.status(403).json({ error: 'Retired federation peer.' });
+    }
     req.peerClaims = verified.claims;
     next();
   };
@@ -206,14 +209,14 @@ ecosystemFederationRouter.get('/ecosystem/identity', requirePeerAuth(), (_req: P
   res.json({
     logicalProjectId: SELF_LOGICAL_PROJECT_ID,
     applicationName: SELF_APPLICATION_NAME,
-    role: selfSpec.role,
+    role: res.locals.retainedPbosFederation === true ? 'PBOS Intelligence & Growth with independent WhatsApp' : selfSpec.role,
     firebaseProjectId: own.projectId,
     firestoreDatabaseId: own.firestoreDatabaseId,
     currentDeploymentUri: peerRuntime.registeredDeploymentUri || getCurrentDeploymentUri(),
     apiContractVersion: ECOSYSTEM_CONTRACT_VERSION,
     independentBackend: true,
     whatsappCrmExcluded: true,
-    supportedCapabilities: selfSpec.supportedCapabilities,
+    supportedCapabilities: res.locals.retainedPbosFederation === true ? RETAINED_FEDERATION_CAPABILITIES : selfSpec.supportedCapabilities,
     timestamp: new Date().toISOString(),
   });
 });
@@ -245,11 +248,11 @@ ecosystemFederationRouter.get('/ecosystem/capabilities', requirePeerAuth(), (_re
     applicationName: SELF_APPLICATION_NAME,
     apiContractVersion: ECOSYSTEM_CONTRACT_VERSION,
     gatewayChannels: ['whatsapp_cloud_api', 'meta_facebook', 'meta_instagram', 'google_business_profile'],
-    supportedCapabilities: selfSpec.supportedCapabilities,
-    datasetsProvided: selfSpec.datasetsProvided,
-    datasetsConsumed: selfSpec.datasetsConsumed,
-    participatingProjects: Object.keys(PARTICIPATING_APPLICATIONS),
-    excludedApplications: ['whatsapp-crm'],
+    supportedCapabilities: res.locals.retainedPbosFederation === true ? RETAINED_FEDERATION_CAPABILITIES : selfSpec.supportedCapabilities,
+    datasetsProvided: res.locals.retainedPbosFederation === true ? RETAINED_FEDERATION_DATASETS : selfSpec.datasetsProvided,
+    datasetsConsumed: res.locals.retainedPbosFederation === true ? ['pos_sales_summaries', 'website_inquiries_summary', 'campaign_approved_schedules'] : selfSpec.datasetsConsumed,
+    participatingProjects: res.locals.retainedPbosFederation === true ? RETAINED_FEDERATION_PROJECTS : Object.keys(PARTICIPATING_APPLICATIONS),
+    excludedApplications: res.locals.retainedPbosFederation === true ? ['whatsapp-crm', 'paanagam-sop'] : ['whatsapp-crm'],
   });
 });
 
@@ -267,12 +270,14 @@ ecosystemFederationRouter.post('/ecosystem/handshake/request', (req, res) => {
     });
   }
 
+  if (res.locals.retainedPbosFederation === true && !isRetainedFederationProject(verified.sourceProjectId)) return res.status(403).json({ approved: false, error: 'Retired federation peer.' });
+  const approvedScopes = res.locals.retainedPbosFederation === true ? retainedFederationScopes(verified.approvedScopes) : verified.approvedScopes;
   const own = getAutoDetectedOwnFirebaseConfig();
   const { token, expiresAt } = signFederationToken({
     issuer: SELF_LOGICAL_PROJECT_ID,
     audience: verified.sourceProjectId,
     subject: `peer:${verified.sourceProjectId}`,
-    scopes: verified.approvedScopes,
+    scopes: approvedScopes,
     firebaseProjectId: own.projectId,
     ttlSeconds: 900,
   });
@@ -282,7 +287,7 @@ ecosystemFederationRouter.post('/ecosystem/handshake/request', (req, res) => {
     firebaseProjectId: String(req.body.sourceFirebaseProjectId),
     firestoreDatabaseId: String(req.body.sourceFirestoreDatabaseId),
     deploymentUri: String(req.body.sourceDeploymentUri),
-    approvedScopes: verified.approvedScopes,
+    approvedScopes,
     approvedAt: new Date().toISOString(),
     expiresAt,
   });
@@ -295,8 +300,8 @@ ecosystemFederationRouter.post('/ecosystem/handshake/request', (req, res) => {
     firestoreDatabaseId: own.firestoreDatabaseId,
     currentDeploymentUri: peerRuntime.registeredDeploymentUri || getCurrentDeploymentUri(),
     contractVersion: ECOSYSTEM_CONTRACT_VERSION,
-    approvedScopes: verified.approvedScopes,
-    availableDatasets: PARTICIPATING_APPLICATIONS[SELF_LOGICAL_PROJECT_ID].datasetsProvided,
+    approvedScopes,
+    availableDatasets: res.locals.retainedPbosFederation === true ? RETAINED_FEDERATION_DATASETS : PARTICIPATING_APPLICATIONS[SELF_LOGICAL_PROJECT_ID].datasetsProvided,
     sessionToken: token,
     expiresAt,
     warnings: verified.warnings,
@@ -307,9 +312,12 @@ ecosystemFederationRouter.post('/ecosystem/handshake/request', (req, res) => {
 ecosystemFederationRouter.post('/ecosystem/handshake/approve', requirePeerAuth(), (req: PeerAuthRequest, res) => {
   const sourceId = req.peerClaims!.iss;
   const peer = peerRuntime.approvedPeers.get(sourceId);
-  const requestedScopes = Array.isArray(req.body?.approvedScopes)
+  const requested = Array.isArray(req.body?.approvedScopes)
     ? req.body.approvedScopes.map(String)
     : req.peerClaims!.scopes;
+  const requestedScopes = res.locals.retainedPbosFederation === true
+    ? retainedFederationScopes(requested.filter((scope: string) => req.peerClaims!.scopes.includes(scope)))
+    : requested;
   const own = getAutoDetectedOwnFirebaseConfig();
   const { token, expiresAt } = signFederationToken({
     issuer: SELF_LOGICAL_PROJECT_ID,
@@ -350,9 +358,10 @@ ecosystemFederationRouter.get('/ecosystem/health', requirePeerAuth(), (_req: Pee
 // 6. Authorized Read-Only Data Catalogue
 ecosystemFederationRouter.get('/ecosystem/catalogue', requirePeerAuth(), (req: PeerAuthRequest, res) => {
   const grantedScopes = new Set(req.peerClaims?.scopes || []);
-  const datasets = AUTHORIZED_DATA_CATALOGUE.map((ds) => ({
+  const scoped = res.locals.retainedPbosFederation === true;
+  const datasets = AUTHORIZED_DATA_CATALOGUE.filter(ds => !scoped || isRetainedFederationDataset(ds.datasetId)).map((ds) => ({
     ...ds,
-    authorizedForCaller: grantedScopes.has(ds.requiredScope) || grantedScopes.size > 0,
+    authorizedForCaller: grantedScopes.has(ds.requiredScope) || (!scoped && grantedScopes.size > 0),
   }));
   res.json({
     logicalProjectId: SELF_LOGICAL_PROJECT_ID,
@@ -742,7 +751,7 @@ ecosystemFederationRouter.get(
       const registryByApp = new Map(
         getEcosystemRegistrySnapshot().map((entry) => [entry.spec.appKey, entry])
       );
-      const enriched = connections.map((conn) => {
+      const enriched = connections.filter(conn => res.locals.retainedPbosFederation !== true || isRetainedFederationProject(conn.logicalProjectId)).map((conn) => {
         const pendingOutbox = outbox.filter(
           (e) =>
             e.destinationProjectId === conn.logicalProjectId &&
@@ -777,10 +786,10 @@ ecosystemFederationRouter.get(
           responseTimeMs: regEntry?.runtime.lastLatencyMs ?? null,
           autoReconnectEnabled: true,
           legacyHandshakeRemoved: true,
-          whatsappRoutingMode: 'via_central_hub_only_direct_disabled' as const,
-          whatsappRoutingSummary: isPos
-            ? 'All POS WhatsApp connections & messages route exclusively through Paanagam Intelligence Central Hub (direct standalone POS WhatsApp disabled).'
-            : 'All external messaging mediated exclusively by Paanagam Intelligence Central Hub.',
+          whatsappRoutingMode: res.locals.retainedPbosFederation === true ? 'independent' : 'via_central_hub_only_direct_disabled',
+          whatsappRoutingSummary: res.locals.retainedPbosFederation === true
+            ? (isPos ? 'POS owns its own WhatsApp credentials, webhook, queues and receipts.' : 'PBOS messaging is independently configured.')
+            : (isPos ? 'Legacy central hub routing.' : 'Legacy mediated messaging.'),
           healthStatus: verifiedLive
             ? ('healthy' as const)
             : truthfulStatus === 'Offline'
@@ -851,9 +860,10 @@ ecosystemFederationRouter.get(
         responseTimeMs: selfReg?.runtime.lastLatencyMs ?? null,
         autoReconnectEnabled: true,
         legacyHandshakeRemoved: true,
-        whatsappRoutingMode: 'central_hub_gateway' as const,
-        whatsappRoutingSummary:
-          'Exclusive Central Hub Gateway for WhatsApp, Meta & Google Business Profile (routes all POS WhatsApp messages).',
+        whatsappRoutingMode: res.locals.retainedPbosFederation === true ? 'independent' : 'central_hub_gateway',
+        whatsappRoutingSummary: res.locals.retainedPbosFederation === true
+          ? 'PBOS direct WhatsApp, Meta and Google Business Profile; POS WhatsApp is independent.'
+          : 'Legacy central hub gateway.',
         healthMessage:
           selfReg?.runtime.lastError ||
           (selfVerified
@@ -864,7 +874,7 @@ ecosystemFederationRouter.get(
 
       const fourPermanentCards = [
         selfCard,
-        ...CENTRAL_CONNECTED_APP_IDS.map((pid) => {
+        ...CENTRAL_CONNECTED_APP_IDS.filter(pid => res.locals.retainedPbosFederation !== true || isRetainedFederationProject(pid)).map((pid) => {
           const match = enriched.find((c) => c.logicalProjectId === pid)!;
           return {
             ...match,
@@ -886,14 +896,14 @@ ecosystemFederationRouter.get(
           apiContractVersion: ECOSYSTEM_CONTRACT_VERSION,
           topology: 'central_hub_star',
           excludedApplications: ['whatsapp-crm'],
-          posWhatsappRouting: 'central_hub_exclusive_direct_disabled',
+          posWhatsappRouting: res.locals.retainedPbosFederation === true ? 'independent' : 'central_hub_exclusive_direct_disabled',
         },
         fourPermanentCards,
         simpleDashboard: {
           connectedApplicationsCount: connectedAppsCount,
           totalApplicationsCount: enriched.length,
           fourCoreConnectedCount: fourPermanentCards.filter((c) => c.status === 'connected').length,
-          fourCoreTotalCount: 4,
+          fourCoreTotalCount: fourPermanentCards.length,
           firebaseConnectionStatus: 'connected' as const,
           lastSynchronizationAt: syncTimestamps[0] || nowIso,
           availableInformationCount:
@@ -2118,6 +2128,7 @@ ecosystemFederationRouter.post('/ecosystem/central/pair', (req, res) => {
   }
 
   const spokeProjectId = verifiedCode.claims.targetProjectId;
+  if (res.locals.retainedPbosFederation === true && !isRetainedFederationProject(spokeProjectId)) return res.status(403).json({ paired: false, error: 'Retired federation peer.' });
   const spokeEndpoint = String(req.body?.spokeDeploymentUri || req.body?.authorizedBackendEndpoint || '').trim();
   const urlCheck = validateExternalEndpointUrl(spokeEndpoint, {
     allowLoopbackForTests: process.env.NODE_ENV === 'test',
@@ -2151,11 +2162,12 @@ ecosystemFederationRouter.post('/ecosystem/central/pair', (req, res) => {
   }
 
   const spec = PARTICIPATING_APPLICATIONS[spokeProjectId];
+  const approvedScopes = res.locals.retainedPbosFederation === true ? retainedFederationScopes(spec.defaultPermissions) : spec.defaultPermissions;
   const { token, expiresAt } = signFederationToken({
     issuer: SELF_LOGICAL_PROJECT_ID,
     audience: spokeProjectId,
     subject: `central-spoke:${spokeProjectId}`,
-    scopes: spec.defaultPermissions,
+    scopes: approvedScopes,
     firebaseProjectId: own.projectId,
     ttlSeconds: 3600,
   });
@@ -2165,7 +2177,7 @@ ecosystemFederationRouter.post('/ecosystem/central/pair', (req, res) => {
     firebaseProjectId: spokeFirebaseProjectId,
     firestoreDatabaseId: spokeFirestoreDatabaseId,
     deploymentUri: urlCheck.normalizedUrl,
-    approvedScopes: spec.defaultPermissions,
+    approvedScopes,
     approvedAt: new Date().toISOString(),
     expiresAt,
   });
@@ -2179,7 +2191,7 @@ ecosystemFederationRouter.post('/ecosystem/central/pair', (req, res) => {
     spokeProjectId,
     spokeApplicationName: spec.applicationName,
     spokeAppletId: spec.aiStudioAppletId,
-    approvedScopes: spec.defaultPermissions,
+    approvedScopes,
     sessionToken: token,
     expiresAt,
     message: `${spec.applicationName} is now connected to ${SELF_APPLICATION_NAME} (Central Hub).`,

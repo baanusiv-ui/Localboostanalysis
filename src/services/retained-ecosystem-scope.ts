@@ -35,9 +35,40 @@ export function isRetainedFederationEvent(eventType: unknown, source: unknown): 
   return source === 'paanagam-campaign' && eventType === 'publishing.approved_request';
 }
 
+export const RETAINED_FEDERATION_PROJECTS = [
+  'paanagam-intelligence', 'paanagam-ai-pos', 'paanagam-website', 'paanagam-campaign',
+] as const;
+
+export const RETAINED_FEDERATION_CAPABILITIES = [
+  'read_only_analytics_catalogue', 'independent_pbos_whatsapp',
+  'approved_publishing_submission', 'customer_intelligence',
+] as const;
+
+export const RETAINED_FEDERATION_DATASETS = ['reviews_sentiment_summary', 'campaign_performance_summary'] as const;
+
+export function isRetainedFederationProject(project: unknown): boolean {
+  return typeof project === 'string' && (RETAINED_FEDERATION_PROJECTS as readonly string[]).includes(project);
+}
+
+export function isRetainedFederationDataset(dataset: string): boolean {
+  return (RETAINED_FEDERATION_DATASETS as readonly string[]).includes(dataset);
+}
+
+/** A federation token cannot grant retired operations or elevate its original scopes. */
+export function retainedFederationScopes(scopes: readonly string[]): string[] {
+  return scopes.filter(s => [
+    'analytics:read', 'events:route', 'gateway:whatsapp.customer_communication',
+    'gateway:meta.publish_request', 'gateway:gbp.publish_request',
+    'dataset:pos_sales_summaries:read', 'dataset:website_menu_catalogue:read',
+    'dataset:campaign_approved_schedules:read', 'hub:query_business_info',
+  ].includes(s));
+}
+
 export function isRetiredOperationalPath(path: string): boolean {
   const p = path.replace(/^\/v1(?=\/)/i, '').replace(/\/+$/, '').toLowerCase();
   return p === '/routing/whatsapp/receipt-status' ||
+    /^\/ecosystem\/datasets\/approved_recipe_images_mirror\/(?:download|sync)$/.test(p) ||
+    /^\/restaurants\/[^/]+\/ecosystem\/connections\/(?:paanagam-sop(?:\/.*)?|ping-all)$/.test(p) ||
     /^\/restaurants\/[^/]+\/routing\/(?:pos-reconciliation|whatsapp\/classify-order)$/.test(p) ||
     /^\/restaurants\/[^/]+\/ecosystem\/(?:central\/(?:orders|receipts|website-menu)|recipe-images\/sync|events\/retry-outbox|gateway\/analyze-whatsapp|imports\/[^/]+\/decision|connections\/[^/]+\/(?:import|sync|preview))$/.test(p);
 }
