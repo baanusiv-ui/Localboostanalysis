@@ -1163,7 +1163,9 @@ export function DigitalGrowthDashboard({
                         · sitemap.xml:{' '}
                         <strong>
                           {growthData.searchIntelligence.indexingAndTechnical.sitemapPresent
-                            ? `Present (${growthData.searchIntelligence.indexingAndTechnical.sitemapUrlCount ?? 0} URLs)`
+                            ? growthData.searchIntelligence.indexingAndTechnical.sitemapUrlCount == null
+                              ? 'Present (URL count unavailable)'
+                              : `Present (${growthData.searchIntelligence.indexingAndTechnical.sitemapUrlCount} URLs)`
                             : 'Missing'}
                         </strong>
                       </div>
