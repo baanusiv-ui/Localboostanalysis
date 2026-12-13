@@ -34,7 +34,7 @@ import {
   Zap,
 } from 'lucide-react';
 import { apiRequest, getFreshAuthToken, type WorkspaceData } from '../../lib/api';
-import { resolveRestaurantWhatsAppNumber } from '../../lib/whatsapp-qr';
+import { resolvePbosWhatsAppNumber } from '../../lib/whatsapp-qr';
 import {
   deriveConversationMetadataTags,
   getWhatsappTagStyles,
@@ -269,7 +269,7 @@ export function WhatsAppInboxView({
   const restaurantId = workspace.restaurant.id;
   const restaurantName = workspace.restaurant.name;
   const restaurantWhatsAppNumber = useMemo(
-    () => resolveRestaurantWhatsAppNumber(workspace),
+    () => resolvePbosWhatsAppNumber(workspace),
     [workspace]
   );
   const canManage = userRole === 'owner' || userRole === 'manager';
@@ -1031,6 +1031,8 @@ export function WhatsAppInboxView({
 
       {activeTab === 'qr' ? (
         <WhatsAppQrGenerator
+          key={restaurantWhatsAppNumber}
+          lockPhone
           restaurantName={restaurantName}
           initialPhone={restaurantWhatsAppNumber}
         />
