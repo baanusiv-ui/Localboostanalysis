@@ -22,6 +22,8 @@ import { DEFAULT_PBOS_OUTLET_ID } from '../lib/pbos-rbac.ts';
 import {
   PBOS_FIRESTORE_COLLECTIONS as C,
   type PbosPersistenceAdapter,
+  type PbosStoredDoc,
+  getVerifiedTokenScope,
   resolvePbosPersistenceAdapter,
 } from './pbos-firestore-store.ts';
 import {
@@ -281,6 +283,12 @@ export interface GrowthAlertRecord {
   detail: string;
   targetSubTab: GrowthSubTabId;
   acknowledged: boolean;
+  acknowledgedAt?: string;
+  acknowledgedByUid?: string;
+  organisationId?: number;
+  restaurantId?: number;
+  ownerUid?: string;
+  evidenceKey?: string;
   createdAt: string;
 }
 
@@ -823,23 +831,39 @@ function defaultGrowthConfig(outletId: string): GrowthConfigRecord {
   };
 }
 
-export async function getOrCreateGrowthConfig(params: {
-  outletId?: string;
-  adapter?: PbosPersistenceAdapter;
-  idToken?: string;
-}): Promise<GrowthConfigRecord> {
-  const outletId = String(params.outletId || DEFAULT_PBOS_OUTLET_ID).trim().toLowerCase();
-  const adapter = params.adapter || resolvePbosPersistenceAdapter(params.idToken);
-  const existing = await adapter.getDoc<GrowthConfigRecord>(C.growthConfig, outletId).catch(() => null);
+type GrowthConfigScope = { ownerUid: string; organisationId: number };
+type ScopedGrowthConfig = GrowthConfigRecord & Partial<GrowthConfigScope>;
+
+function growthConfigScope(adapter: PbosPersistenceAdapter, idToken?: string): GrowthConfigScope | null {
+  if (adapter.driverName === 'test_in_memory' && !idToken) return null;
+  const scope = getVerifiedTokenScope(idToken);
+  if (!scope?.ownerUid || !Number.isInteger(scope.organisationId) || Number(scope.organisationId) <= 0) {
+    throw new Error('Verified growth configuration scope required.');
+  }
+  return { ownerUid: scope.ownerUid, organisationId: scope.organisationId! };
+}
+
+function matchingGrowthConfig(rows: PbosStoredDoc<ScopedGrowthConfig>[], outletId: string, scope: GrowthConfigScope | null) {
+  const row = rows.find(item => item.id === outletId);
+  if (!row) return null;
+  if (row.data.outletId !== outletId || (scope &&
+      (row.data.ownerUid !== scope.ownerUid || row.data.organisationId !== scope.organisationId))) {
+    throw new Error('Growth settings scope mismatch.');
+  }
+  return row.data;
+}
+
+function normalizeGrowthConfig(existing: GrowthConfigRecord | null, outletId: string): GrowthConfigRecord {
   if (existing) {
     const clean: GrowthConfigRecord = {
       id: existing.id || outletId,
       outletId: existing.outletId || outletId,
       publicWebsiteUrl: existing.publicWebsiteUrl || VALAYAPATTY_CANONICAL_URL,
-      searchConsoleSiteUrl: existing.searchConsoleSiteUrl || VALAYAPATTY_CANONICAL_URL,
-      bingSiteUrl: existing.bingSiteUrl || VALAYAPATTY_CANONICAL_URL,
-      bingWebmasterConnected: Boolean(existing.bingWebmasterConnected),
-      googleSearchConsoleConnected: Boolean(existing.googleSearchConsoleConnected),
+      searchConsoleSiteUrl: existing.searchConsoleSiteUrl ?? VALAYAPATTY_CANONICAL_URL,
+      bingSiteUrl: existing.bingSiteUrl ?? VALAYAPATTY_CANONICAL_URL,
+      // Saved properties or historical booleans do not prove live provider authorization.
+      bingWebmasterConnected: false,
+      googleSearchConsoleConnected: false,
       autoAuditFrequency: existing.autoAuditFrequency || 'weekly',
       alertThresholds: existing.alertThresholds || defaultGrowthConfig(outletId).alertThresholds,
       updatedByUid: existing.updatedByUid || null,
@@ -848,6 +872,18 @@ export async function getOrCreateGrowthConfig(params: {
     return clean;
   }
   return defaultGrowthConfig(outletId);
+}
+
+
+export async function getOrCreateGrowthConfig(params: {
+  outletId?: string; adapter?: PbosPersistenceAdapter; idToken?: string;
+}): Promise<GrowthConfigRecord> {
+  const outletId = String(params.outletId || DEFAULT_PBOS_OUTLET_ID).trim().toLowerCase();
+  const adapter = params.adapter || resolvePbosPersistenceAdapter(params.idToken);
+  const scope = growthConfigScope(adapter, params.idToken);
+  // Owner-scoped query avoids a denied GET on a missing document. Never reinterpret a 403 as absence.
+  const rows = await adapter.queryDocs<ScopedGrowthConfig>(C.growthConfig, { field: 'outletId', value: outletId });
+  return normalizeGrowthConfig(matchingGrowthConfig(rows, outletId, scope), outletId);
 }
 
 export async function updateGrowthConfig(params: {
@@ -859,10 +895,15 @@ export async function updateGrowthConfig(params: {
 }): Promise<GrowthConfigRecord> {
   const outletId = String(params.outletId || DEFAULT_PBOS_OUTLET_ID).trim().toLowerCase();
   const adapter = params.adapter || resolvePbosPersistenceAdapter(params.idToken);
-  const current = await getOrCreateGrowthConfig({ outletId, adapter, idToken: params.idToken });
+  const scope = growthConfigScope(adapter, params.idToken);
+  return adapter.runTransaction(async tx => {
+  const rows = await tx.list<ScopedGrowthConfig>(C.growthConfig, { field: 'outletId', value: outletId });
+  const existing = matchingGrowthConfig(rows, outletId, scope);
+  const current = normalizeGrowthConfig(existing, outletId);
 
   let nextUrl = current.publicWebsiteUrl;
   if (params.patch.publicWebsiteUrl !== undefined) {
+    if (typeof params.patch.publicWebsiteUrl !== 'string' || params.patch.publicWebsiteUrl.length > 300) throw new Error('Invalid public website URL.');
     const check = validateAuditTargetUrl(params.patch.publicWebsiteUrl);
     if (!check.valid || !check.normalizedUrl) {
       throw new Error(check.reason || 'Invalid public website URL.');
@@ -870,25 +911,26 @@ export async function updateGrowthConfig(params: {
     nextUrl = check.normalizedUrl;
   }
 
+  const readProperty = (value: unknown, previous: string, allowDomain: boolean): string => {
+    if (value === undefined) return previous;
+    if (typeof value !== 'string' || value.length > 300) throw new Error('Invalid search property address.');
+    const address = value.trim();
+    if (!address) return '';
+    if (allowDomain && /^sc-domain:(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i.test(address)) return address;
+    const check = validateAuditTargetUrl(address);
+    if (!check.valid) throw new Error('Invalid search property address.');
+    const parsed = new URL(address);
+    if (parsed.username || parsed.password || parsed.hash) throw new Error('Invalid search property address.');
+    return address;
+  };
+
   const next: GrowthConfigRecord = {
     ...current,
     publicWebsiteUrl: nextUrl,
-    searchConsoleSiteUrl:
-      params.patch.searchConsoleSiteUrl !== undefined
-        ? String(params.patch.searchConsoleSiteUrl).trim().slice(0, 300)
-        : current.searchConsoleSiteUrl,
-    bingSiteUrl:
-      params.patch.bingSiteUrl !== undefined
-        ? String(params.patch.bingSiteUrl).trim().slice(0, 300)
-        : current.bingSiteUrl,
-    bingWebmasterConnected:
-      params.patch.bingWebmasterConnected !== undefined
-        ? Boolean(params.patch.bingWebmasterConnected)
-        : current.bingWebmasterConnected,
-    googleSearchConsoleConnected:
-      params.patch.googleSearchConsoleConnected !== undefined
-        ? Boolean(params.patch.googleSearchConsoleConnected)
-        : current.googleSearchConsoleConnected,
+    searchConsoleSiteUrl: readProperty(params.patch.searchConsoleSiteUrl, current.searchConsoleSiteUrl, true),
+    bingSiteUrl: readProperty(params.patch.bingSiteUrl, current.bingSiteUrl, false),
+    bingWebmasterConnected: false,
+    googleSearchConsoleConnected: false,
     autoAuditFrequency:
       params.patch.autoAuditFrequency &&
       ['manual', 'daily', 'weekly'].includes(params.patch.autoAuditFrequency)
@@ -912,8 +954,11 @@ export async function updateGrowthConfig(params: {
     updatedAt: new Date().toISOString(),
   };
 
-  await adapter.setDoc(C.growthConfig, outletId, next);
+  const stored = { ...next, ...scope };
+  if (existing) tx.set(C.growthConfig, outletId, stored);
+  else tx.create(C.growthConfig, outletId, stored);
   return next;
+  });
 }
 
 /**
@@ -1668,6 +1713,7 @@ function buildRetentionIntelligence(params: {
  */
 export async function buildDigitalGrowthWorkspace(params: {
   outletId?: string;
+  organisationId?: number;
   restaurantId?: number;
   ownerUid?: string;
   dateFilter?: Partial<GrowthDateFilter>;
@@ -2134,6 +2180,7 @@ export async function buildDigitalGrowthWorkspace(params: {
 
   // Build real alerts
   const computedAlerts: GrowthAlertRecord[] = [];
+  const evidenceKey = (values: string[]) => crypto.createHash('sha256').update(JSON.stringify([...values].sort())).digest('hex');
   if (sentimentBucketCounts.urgent > 0) {
     computedAlerts.push({
       id: `alert_${outletId}_urgent_reviews`,
@@ -2144,6 +2191,7 @@ export async function buildDigitalGrowthWorkspace(params: {
       detail: 'Open Reputation & Sentiment to inspect root-cause category and approve response.',
       targetSubTab: 'reputation_sentiment',
       acknowledged: false,
+      evidenceKey: evidenceKey(classifiedReviews.filter(r => r.isUrgent).map(r => `${r.reviewId}:${r.analyzedAt}`)),
       createdAt: nowIso,
     });
   }
@@ -2157,6 +2205,7 @@ export async function buildDigitalGrowthWorkspace(params: {
       detail: `${latestAudit.summary.failedCount} failed check(s), ${latestAudit.summary.brokenLinks.length} broken link(s).`,
       targetSubTab: 'technical_audit',
       acknowledged: false,
+      evidenceKey: evidenceKey([latestAudit.auditedAt, latestAudit.targetUrl]),
       createdAt: latestAudit.auditedAt,
     });
   }
@@ -2170,6 +2219,7 @@ export async function buildDigitalGrowthWorkspace(params: {
       detail: 'External search impressions, clicks, CTR, and average position remain null until authorized.',
       targetSubTab: 'settings_connections',
       acknowledged: false,
+      evidenceKey: evidenceKey([config.searchConsoleSiteUrl, config.bingSiteUrl, 'search-authorization-required']),
       createdAt: nowIso,
     });
   }
@@ -2183,12 +2233,19 @@ export async function buildDigitalGrowthWorkspace(params: {
       detail: 'Conversion funnel shows pending payment bills that are excluded from confirmed revenue.',
       targetSubTab: 'conversion_intelligence',
       acknowledged: false,
+      evidenceKey: evidenceKey(pendingBills.map(b => `${b.billId}:${b.createdAt}`)),
       createdAt: nowIso,
     });
   }
   for (const storedAlert of alertDocs.map((d) => d.data)) {
-    if (!computedAlerts.some((a) => a.id === storedAlert.id)) {
-      computedAlerts.push(storedAlert);
+    // Do not attribute unbound historical alerts to the current tenant.
+    if (!params.ownerUid || !params.organisationId || storedAlert.ownerUid !== params.ownerUid ||
+        storedAlert.organisationId !== params.organisationId || storedAlert.restaurantId !== restaurantId ||
+        storedAlert.outletId !== outletId) continue;
+    const index = computedAlerts.findIndex(alert => alert.id === storedAlert.id);
+    if (index < 0 && !storedAlert.acknowledged) computedAlerts.push(storedAlert);
+    else if (index >= 0 && storedAlert.acknowledged && sameGrowthAlert(computedAlerts[index], storedAlert)) {
+      computedAlerts[index] = storedAlert;
     }
   }
 
@@ -2473,6 +2530,37 @@ export async function buildDigitalGrowthWorkspace(params: {
     alerts: computedAlerts,
     config,
   };
+}
+
+function sameGrowthAlert(a: GrowthAlertRecord, b: GrowthAlertRecord): boolean {
+  return Boolean(a.evidenceKey && a.evidenceKey === b.evidenceKey && a.id === b.id &&
+    a.outletId === b.outletId && a.title === b.title && a.detail === b.detail && a.severity === b.severity);
+}
+
+export async function acknowledgeGrowthAlert(params: Parameters<typeof buildDigitalGrowthWorkspace>[0] & {
+  outletId: string; organisationId: number; restaurantId: number; ownerUid: string; alertId: string; actorUid: string; expectedEvidenceKey: string;
+}): Promise<GrowthAlertRecord | null> {
+  if (!params.ownerUid || !params.actorUid || !Number.isInteger(params.organisationId) || params.organisationId <= 0 ||
+      !Number.isInteger(params.restaurantId) || params.restaurantId <= 0) throw new Error('Verified alert scope required.');
+  const adapter = params.adapter ?? resolvePbosPersistenceAdapter(params.idToken);
+  const workspace = await buildDigitalGrowthWorkspace({ ...params, adapter });
+  const alert = workspace.alerts.find(item => item.id === params.alertId && item.outletId === params.outletId);
+  if (!alert || !alert.evidenceKey || alert.evidenceKey !== params.expectedEvidenceKey) return null;
+  if (alert.acknowledged) return alert;
+  // Immutable acknowledgement identity includes the evidence revision. A stale request cannot overwrite another revision.
+  const id = 'ack_' + crypto.createHash('sha256').update(JSON.stringify([params.ownerUid, params.organisationId, params.restaurantId, params.outletId, alert.id, alert.evidenceKey])).digest('hex');
+  return adapter.runTransaction(async tx => {
+    const rows = await tx.list<GrowthAlertRecord>(C.growthAlerts, { field: 'outletId', value: params.outletId });
+    const previous = rows.find(row => row.id === id)?.data;
+    if (previous && (previous.ownerUid !== params.ownerUid || previous.organisationId !== params.organisationId ||
+        previous.restaurantId !== params.restaurantId || previous.outletId !== params.outletId || previous.id !== alert.id)) return null;
+    if (previous?.acknowledged && sameGrowthAlert(alert, previous)) return previous;
+    const updated: GrowthAlertRecord = { ...alert, ownerUid: params.ownerUid, organisationId: params.organisationId,
+      restaurantId: params.restaurantId, acknowledged: true, acknowledgedAt: new Date().toISOString(), acknowledgedByUid: params.actorUid };
+    if (previous) return null;
+    tx.create(C.growthAlerts, id, updated);
+    return updated;
+  });
 }
 
 export function generateGrowthCsvReport(workspace: Awaited<ReturnType<typeof buildDigitalGrowthWorkspace>>): string {

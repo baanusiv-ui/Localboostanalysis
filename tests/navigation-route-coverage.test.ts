@@ -8,6 +8,7 @@ import {
 } from '../src/config/navigation';
 import {
   ROUTE_REGISTRY,
+  LEGACY_ROUTE_REDIRECTS,
   canAccessFacilityRoute,
   getAllConfiguredRoutes,
   resolveNavigationTarget,
@@ -187,6 +188,18 @@ function runNavigationRouteCoverageTests() {
   const configuredIds = new Set(configuredRoutes.map((r) => r.routeId));
   for (const regId of Object.keys(ROUTE_REGISTRY)) {
     assert.ok(configuredIds.has(regId), `Orphan ROUTE_REGISTRY entry not in NAV_SECTIONS: ${regId}`);
+  }
+
+  // Recovered from legacy PR #9: cover every bookmark, not just sampled aliases.
+  // Keep the current canonical route set; do not restore historical module counts.
+  for (const [alias, target] of Object.entries(LEGACY_ROUTE_REDIRECTS)) {
+    assert.ok(configuredIds.has(`${target.section}:${target.subTab}`), `Alias ${alias} points to a missing route`);
+    assert.ok(!ROUTE_REGISTRY[alias], `Alias ${alias} shadows a canonical route`);
+    assert.deepEqual(resolveNavigationTarget(alias), target, `Legacy bookmark ${alias}`);
+    if (alias.includes(':')) {
+      const [section, subTab] = alias.split(':');
+      assert.deepEqual(resolveNavigationTarget(section, subTab), target, `Legacy split target ${alias}`);
+    }
   }
 
   // 4. Verify ModuleErrorBoundary, non-blank default fallback, and Warm Ivory / Dark Walnut palette in App.tsx

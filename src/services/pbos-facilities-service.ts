@@ -149,6 +149,25 @@ function makeId(prefix: string): string {
   return `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
 }
 
+/** Shared physical collections also contain compliance-mode records. Never cast those
+ * records into the older equipment/utility schema or silently overwrite them. */
+export function isLegacyFacilitiesRecord(collection: string, value: unknown): boolean {
+  if (!value || typeof value !== 'object') return false;
+  const d = value as Record<string, unknown>;
+  const str = (key: string) => typeof d[key] === 'string' && String(d[key]).length > 0;
+  const num = (key: string) => typeof d[key] === 'number' && Number.isFinite(d[key]);
+  if (!str('id') || d.recordKind) return false;
+  switch (collection) {
+    case 'pbosFacilitiesEquipment': return str('name') && str('category') && str('condition');
+    case 'pbosFacilitiesEbReadings': return str('meterNumber') && str('readingDate') && num('kwhConsumed') && num('estimatedBillPaise') && num('allocatedDailyPaise');
+    case 'pbosFacilitiesSmartPlugs': return str('deviceName') && str('equipmentCategory') && str('status');
+    case 'pbosFacilitiesCctv': return str('cameraName') && str('location') && str('gatewayStatus');
+    case 'pbosFacilitiesGasWater': return str('utilityType') && str('label') && str('recordedDate') && num('pricePaise');
+    case 'pbosFacilitiesCompliance': return str('licenceType') && str('registrationNumber') && str('expiryDate');
+    default: return false;
+  }
+}
+
 async function listCollection<T extends { organisationId: number; outletId: string }>(
   collection: string,
   organisationId: number,
@@ -156,7 +175,8 @@ async function listCollection<T extends { organisationId: number; outletId: stri
   idToken?: string
 ): Promise<T[]> {
   const docs = await resolvePbosPersistenceAdapter(idToken).queryDocs<T>(collection, { field: 'organisationId', value: organisationId });
-  return docs.map((d) => d.data).filter((d) => d.outletId === outletId);
+  return docs.map((d) => d.data).filter((d) =>
+    d.organisationId === organisationId && d.outletId === outletId && isLegacyFacilitiesRecord(collection, d));
 }
 
 async function saveTenantScopedRecord<T extends { id: string; organisationId: number; outletId: string }>(
@@ -170,6 +190,9 @@ async function saveTenantScopedRecord<T extends { id: string; organisationId: nu
     if (existing) {
       if (existing.organisationId !== record.organisationId || existing.outletId !== record.outletId) {
         throw new Error('CROSS_TENANT_OVERWRITE_DENIED: Record belongs to a different organisation or outlet');
+      }
+      if (!isLegacyFacilitiesRecord(collection, existing)) {
+        throw new Error('FACILITIES_RECORD_TYPE_MISMATCH: Existing record uses another schema');
       }
     }
     tx.set(collection, record.id, record);

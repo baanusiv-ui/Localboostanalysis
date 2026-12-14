@@ -59,14 +59,17 @@ test('Persistent Meta Connection enforces all 7 required scopes and remains disc
     assert.equal(connected.state.missingScopes.length, 0);
     assert.ok((connected.accessToken || '').length > 10);
 
-    // Verify silent refresh promotion when a 60-day token is expiring within 7 days
+    // Failed exchange must retain the real expiry (offline fixture)
     const soonIso = new Date(Date.now() + 2 * 86400_000).toISOString();
     const refreshed = await exchangeOrRefreshLongLivedMetaToken({
       currentToken: 'EAAShortLivedExpiringToken1234567890',
       currentExpiresAt: soonIso,
       nonExpiring: false,
+      fetchImpl: async () => Response.json({}, { status: 400 }),
     });
-    assert.ok(['REFRESHED', 'EXPIRING_SOON'].includes(refreshed.validityStatus));
+    assert.equal(refreshed.validityStatus, 'EXPIRING_SOON');
+    assert.equal(refreshed.expiresAt, soonIso);
+    assert.equal(refreshed.nonExpiring, false);
   } finally {
     if (hadVaultBefore && previousVaultContent !== null) {
       fs.writeFileSync(vaultFile, previousVaultContent, 'utf8');
@@ -160,5 +163,56 @@ test('Bilingual (English + Tamil) feedback classification assigns sentiment, ope
       (OPERATIONAL_TOPIC_TAGS as readonly string[]).includes(tag),
       `Unexpected operational topic tag: ${tag}`
     );
+  }
+});
+
+test('Meta expiry takes precedence over stale non-expiring metadata and failed exchanges', async () => {
+  const expiredAt = new Date(Date.now() - 60_000).toISOString();
+  const soon = new Date(Date.now() + 60_000).toISOString();
+  const rejected: typeof fetch = async () => Response.json({}, { status: 400 });
+  for (const [expiresAt, expected] of [[expiredAt, 'EXPIRED'], [soon, 'EXPIRING_SOON']] as const) {
+    const result = await exchangeOrRefreshLongLivedMetaToken({
+      currentToken: 'fixture', currentExpiresAt: expiresAt, nonExpiring: true, fetchImpl: rejected,
+    });
+    assert.equal(result.validityStatus, expected);
+    assert.equal(result.expiresAt, expiresAt);
+    assert.equal(result.nonExpiring, false);
+  }
+  const invalid = await exchangeOrRefreshLongLivedMetaToken({
+    currentToken: 'fixture', currentExpiresAt: 'invalid-date', nonExpiring: true, fetchImpl: rejected,
+  });
+  assert.equal(invalid.validityStatus, 'UNVERIFIED');
+  assert.equal(invalid.nonExpiring, false);
+  const explicit = await exchangeOrRefreshLongLivedMetaToken({
+    currentToken: 'fixture', currentExpiresAt: null, nonExpiring: true,
+    fetchImpl: async () => { assert.fail('Unexpected exchange'); },
+  });
+  assert.equal(explicit.nonExpiring, true);
+  const unknown = await exchangeOrRefreshLongLivedMetaToken({ currentToken: 'fixture' });
+  assert.equal(unknown.nonExpiring, false);
+});
+
+test('Meta exchange uses provider expiry without inventing a default duration', async () => {
+  const previous = process.env.META_APP_SECRET;
+  process.env.META_APP_SECRET = 'unit-test-placeholder';
+  try {
+    const input = { currentToken: 'fixture', currentExpiresAt: new Date(Date.now() + 60_000).toISOString() };
+    for (const payload of [{ access_token: 'replacement', expires_in: 3600 }, { access_token: 'replacement' }]) {
+      const result = await exchangeOrRefreshLongLivedMetaToken({
+        ...input, fetchImpl: async () => Response.json(payload),
+      });
+      assert.equal(result.validityStatus, 'REFRESHED');
+      assert.equal(result.nonExpiring, false);
+      if ('expires_in' in payload) assert.ok(Date.parse(result.expiresAt!) > Date.now());
+      else assert.equal(result.expiresAt, null);
+    }
+    const failure = await exchangeOrRefreshLongLivedMetaToken({
+      ...input, fetchImpl: async () => { throw new Error('offline'); },
+    });
+    assert.equal(failure.validityStatus, 'EXPIRING_SOON');
+    assert.equal(failure.expiresAt, input.currentExpiresAt);
+  } finally {
+    if (previous === undefined) delete process.env.META_APP_SECRET;
+    else process.env.META_APP_SECRET = previous;
   }
 });

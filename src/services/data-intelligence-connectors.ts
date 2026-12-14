@@ -364,6 +364,8 @@ export interface Ga4ConnectorCredentials {
 
 export interface MetaConnectorCredentials {
   accessToken: string | null;
+  facebookAccessToken?: string | null;
+  instagramAccessToken?: string | null;
   facebookPageId: string | null;
   facebookPageName: string | null;
   instagramBusinessId: string | null;
@@ -927,7 +929,9 @@ export async function fetchMetaInsights(params: {
   };
 
   const accessToken = String(credentials.accessToken || '').trim();
-  if (!accessToken) {
+  const facebookAccessToken = String(credentials.facebookAccessToken === undefined ? accessToken : credentials.facebookAccessToken || '').trim();
+  const instagramAccessToken = String(credentials.instagramAccessToken === undefined ? accessToken : credentials.instagramAccessToken || '').trim();
+  if (!facebookAccessToken && !instagramAccessToken) {
     result.status =
       credentials.facebookPageName || credentials.instagramHandle
         ? 'pending_permission'
@@ -992,10 +996,10 @@ export async function fetchMetaInsights(params: {
   const errors: string[] = [];
 
   // 1. Facebook Page Insights
-  if (credentials.facebookPageId) {
+  if (credentials.facebookPageId && facebookAccessToken) {
     try {
       const pageId = encodeURIComponent(credentials.facebookPageId);
-      const tokenQ = `access_token=${encodeURIComponent(accessToken)}`;
+      const tokenQ = `access_token=${encodeURIComponent(facebookAccessToken)}`;
       const pageInfo = await graphGet(
         `https://graph.facebook.com/v21.0/${pageId}?fields=name,followers_count,fan_count&${tokenQ}`
       );
@@ -1081,10 +1085,10 @@ export async function fetchMetaInsights(params: {
   }
 
   // 2. Instagram Business Insights & Media Performance
-  if (credentials.instagramBusinessId) {
+  if (credentials.instagramBusinessId && instagramAccessToken) {
     try {
       const igId = encodeURIComponent(credentials.instagramBusinessId);
-      const tokenQ = `access_token=${encodeURIComponent(accessToken)}`;
+      const tokenQ = `access_token=${encodeURIComponent(instagramAccessToken)}`;
       const [igProfile, igInsightsCurr, igInsightsPrior, igMedia] = await Promise.all([
         graphGet(`https://graph.facebook.com/v21.0/${igId}?fields=username,followers_count,media_count&${tokenQ}`),
         graphGet(

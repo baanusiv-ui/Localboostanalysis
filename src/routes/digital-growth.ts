@@ -6,11 +6,12 @@
  */
 
 import { Router, type Response } from 'express';
-import { requireAuth, type AuthRequest } from '../middleware/auth.ts';
+import { requireAuth, verifyRestaurantTenant, type AuthRequest } from '../middleware/auth.ts';
 import { aiRateLimiter, handleAiRouteError } from '../middleware/ai-error.ts';
 import { PbosPersistenceError, resolvePbosPersistenceAdapter } from '../services/pbos-firestore-store.ts';
 import { requirePbosPermission } from './pbos.ts';
 import {
+  acknowledgeGrowthAlert,
   buildDigitalGrowthWorkspace,
   decideGrowthContentQueueItem,
   generateGrowthAiContent,
@@ -36,6 +37,19 @@ function resolveErrorStatus(err: unknown, fallback = 400): number {
   return fallback;
 }
 
+async function verifiedGrowthRestaurant(req: AuthRequest, requested: unknown) {
+  const restaurantId = Number(requested ?? 1);
+  if (!req.organisationId || !req.idToken || !Number.isInteger(restaurantId) || restaurantId <= 0) {
+    throw new PbosPersistenceError('GROWTH_SCOPE_DENIED', 'Verified restaurant scope required.', 403);
+  }
+  const restaurant = await verifyRestaurantTenant(restaurantId, req.organisationId, req.idToken);
+  if (!restaurant || typeof restaurant.ownerUid !== 'string' || !restaurant.ownerUid ||
+      (req.ownerUid && restaurant.ownerUid !== req.ownerUid)) {
+    throw new PbosPersistenceError('GROWTH_SCOPE_DENIED', 'Verified restaurant scope required.', 403);
+  }
+  return { restaurantId, ownerUid: restaurant.ownerUid };
+}
+
 digitalGrowthRouter.get(
   '/growth/workspace',
   requirePbosPermission('seo_geo:read'),
@@ -46,11 +60,11 @@ digitalGrowthRouter.get(
         ? (rangeRaw as GrowthDateRangePreset)
         : 'weekly';
 
-      const restaurantId = Number(req.query.restaurantId || 1);
+      const scope = await verifiedGrowthRestaurant(req, req.query.restaurantId);
       const workspace = await buildDigitalGrowthWorkspace({
         outletId: req.outletId!,
-        restaurantId: Number.isInteger(restaurantId) && restaurantId > 0 ? restaurantId : 1,
-        ownerUid: req.user?.uid,
+        ...scope,
+        organisationId: req.organisationId!,
         dateFilter: {
           range,
           startDate: req.query.startDate ? String(req.query.startDate) : undefined,
@@ -79,12 +93,12 @@ digitalGrowthRouter.get(
         ? (rangeRaw as GrowthDateRangePreset)
         : 'weekly';
       const format = String(req.query.format || 'csv').toLowerCase();
-      const restaurantId = Number(req.query.restaurantId || 1);
+      const scope = await verifiedGrowthRestaurant(req, req.query.restaurantId);
 
       const workspace = await buildDigitalGrowthWorkspace({
         outletId: req.outletId!,
-        restaurantId: Number.isInteger(restaurantId) && restaurantId > 0 ? restaurantId : 1,
-        ownerUid: req.user?.uid,
+        ...scope,
+        organisationId: req.organisationId!,
         dateFilter: {
           range,
           startDate: req.query.startDate ? String(req.query.startDate) : undefined,
@@ -264,6 +278,30 @@ digitalGrowthRouter.post(
       res.status(resolveErrorStatus(err, 400)).json({
         error: err?.message || 'Failed to record approval decision.',
       });
+    }
+  }
+);
+
+digitalGrowthRouter.patch(
+  '/growth/alerts/:alertId',
+  requirePbosPermission('seo_geo:manage'),
+  async (req: AuthRequest, res: Response) => {
+    try {
+      const scope = await verifiedGrowthRestaurant(req, req.body?.restaurantId);
+      if (typeof req.body?.expectedEvidenceKey !== 'string' || !/^[a-f0-9]{64}$/.test(req.body.expectedEvidenceKey)) {
+        return res.status(400).json({ error: 'Current alert evidence is required.' });
+      }
+      const rawRange = String(req.body?.range || 'weekly');
+      const range = (['daily','weekly','monthly','custom'].includes(rawRange) ? rawRange : 'weekly') as GrowthDateRangePreset;
+      const alert = await acknowledgeGrowthAlert({
+        ...scope, organisationId: req.organisationId!, outletId: req.outletId!,
+        actorUid: req.user!.uid, alertId: String(req.params.alertId), expectedEvidenceKey: req.body.expectedEvidenceKey, idToken: req.idToken,
+        dateFilter: { range, startDate: req.body?.startDate, endDate: req.body?.endDate },
+      });
+      if (!alert) return res.status(404).json({ error: 'Current growth alert not found or not acknowledgeable.' });
+      res.json({ alert });
+    } catch (err) {
+      res.status(resolveErrorStatus(err, 503)).json({ error: 'Unable to acknowledge growth alert.' });
     }
   }
 );

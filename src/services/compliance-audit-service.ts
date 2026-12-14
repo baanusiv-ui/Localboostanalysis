@@ -66,6 +66,7 @@ export interface ComplianceAuditQueryParams {
   organisationId: number;
   restaurantId: number;
   ownerUid: string;
+  outletId?: string;
   idToken?: string;
   domain?: ComplianceAuditDomain | 'all';
   action?: string;
@@ -208,6 +209,13 @@ export async function recordComplianceAuditEvent(
     expiryDeltaDays,
     changes: safeChanges,
   };
+}
+
+export function hasExactComplianceAuditScope(row: Record<string, any>, restaurantId: number, outletId: string): boolean {
+  const meta = row.metadata && typeof row.metadata === 'object' ? row.metadata : {};
+  const restaurants = [row.restaurantId, meta.restaurantId].filter(value => value !== null && value !== undefined);
+  return restaurants.length > 0 && restaurants.every(value => value === restaurantId) && meta.outletId === outletId &&
+    (row.outletId === undefined || row.outletId === outletId);
 }
 
 function mapRawAuditRowToComplianceEntry(
@@ -404,6 +412,7 @@ export async function listComplianceAuditTrail(params: ComplianceAuditQueryParam
     for (const row of fsRows) {
       if (row.ownerUid !== params.ownerUid) continue;
       if (Number(row.organisationId) !== params.organisationId) continue;
+      if (params.outletId && !hasExactComplianceAuditScope(row, params.restaurantId, params.outletId)) continue;
       const mapped = mapRawAuditRowToComplianceEntry(row, params.organisationId, params.restaurantId);
       if (mapped && mapped.id) {
         byId.set(mapped.id, mapped);
@@ -424,6 +433,7 @@ export async function listComplianceAuditTrail(params: ComplianceAuditQueryParam
     .catch(() => ({ source: 'firestore_fallback' as const, logs: [] }));
 
   for (const row of pgRes.logs) {
+    if (params.outletId && !hasExactComplianceAuditScope(row, params.restaurantId, params.outletId)) continue;
     const mapped = mapRawAuditRowToComplianceEntry(row, params.organisationId, params.restaurantId);
     if (mapped && mapped.id && !byId.has(mapped.id)) {
       byId.set(mapped.id, mapped);

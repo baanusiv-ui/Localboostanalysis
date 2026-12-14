@@ -2,9 +2,15 @@ name: PBOS keyless candidate deployment
 on:
   workflow_dispatch:
     inputs:
+      mode:
+        description: Candidate operation
+        required: true
+        type: choice
+        default: auth-only
+        options: [auth-only, preflight-only, build-only, deploy]
       confirmation:
         description: Type AUTHORIZE-PBOS-ZERO-TRAFFIC-CANDIDATE
-        required: true
+        required: false
         type: string
       commit:
         description: Exact validated main commit (40 hexadecimal characters)
@@ -12,11 +18,11 @@ on:
         type: string
       expected_live_revision:
         description: Exact existing live revision at 100 percent
-        required: true
+        required: false
         type: string
       expected_template_revision:
         description: Exact current latest ready revision whose settings are inherited
-        required: true
+        required: false
         type: string
 permissions:
   contents: read
@@ -27,7 +33,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   candidate:
-    if: github.repository_id == '1466735985' && github.ref == 'refs/heads/main' && inputs.confirmation == 'AUTHORIZE-PBOS-ZERO-TRAFFIC-CANDIDATE'
+    if: github.repository_id == '1466735985' && github.ref == 'refs/heads/main' && (inputs.mode == 'auth-only' || inputs.mode == 'preflight-only' || inputs.mode == 'build-only' || (inputs.mode == 'deploy' && inputs.confirmation == 'AUTHORIZE-PBOS-ZERO-TRAFFIC-CANDIDATE'))
     runs-on: ubuntu-latest
     timeout-minutes: 45
     environment: pbos-candidate
@@ -50,6 +56,7 @@ jobs:
           done
           node scripts/audit-retired-provider-residue.mjs
       - name: Build exact source without cloud credentials
+        if: inputs.mode == 'build-only' || inputs.mode == 'deploy'
         env:
           VITE_FIREBASE_API_KEY: ${{ secrets.PBOS_CANDIDATE_BROWSER_KEY_V2 }}
         run: |
@@ -65,6 +72,7 @@ jobs:
           docker build --build-arg VITE_FIREBASE_API_KEY --label "org.opencontainers.image.revision=$GITHUB_SHA" -t pbos-candidate-local . > "$RUNNER_TEMP/pbos-candidate-build.log" 2>&1 || { echo "::error::Candidate image build failed; inspect locally without printing credentials."; exit 1; }
           echo "Candidate image build completed."
       - name: Authenticate as dedicated candidate deployer
+        if: inputs.mode != 'build-only'
         id: auth
         uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
         with:
@@ -75,7 +83,20 @@ jobs:
           access_token_lifetime: 1800s
           create_credentials_file: false
           export_environment_variables: false
+      - name: Verify dedicated deployer can read the PBOS service
+        if: inputs.mode == 'auth-only'
+        env:
+          CLOUD_ACCESS_TOKEN: ${{ steps.auth.outputs.access_token }}
+        run: python3 scripts/pbos-candidate-deploy.py --auth-only
+      - name: Check exact live traffic and ready-template compatibility without writes
+        if: inputs.mode == 'preflight-only'
+        env:
+          CLOUD_ACCESS_TOKEN: ${{ steps.auth.outputs.access_token }}
+          EXPECTED_LIVE_REVISION: ${{ inputs.expected_live_revision }}
+          EXPECTED_TEMPLATE_REVISION: ${{ inputs.expected_template_revision }}
+        run: python3 scripts/pbos-candidate-deploy.py --preflight-only
       - name: Push immutable image and create candidate only
+        if: inputs.mode == 'deploy'
         env:
           CLOUD_ACCESS_TOKEN: ${{ steps.auth.outputs.access_token }}
           EXPECTED_LIVE_REVISION: ${{ inputs.expected_live_revision }}
