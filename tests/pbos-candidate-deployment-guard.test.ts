@@ -19,7 +19,8 @@ test('candidate deployment remains manual, isolated and traffic preserving', () 
 });
 
 test('candidate deployment Python logic passes offline synthetic cloud tests', () => {
- const result=spawnSync('python3',['-B','tests/pbos-candidate-deployment-guard.py'],{encoding:'utf8'});
+ const pythonBin = ['python3', 'python'].find((cmd) => spawnSync(cmd, ['--version'], { encoding: 'utf8' }).status === 0) ?? 'python3';
+ const result=spawnSync(pythonBin,['-B','tests/pbos-candidate-deployment-guard.py'],{encoding:'utf8'});
  assert.equal(result.status,0, 'Offline candidate deployment tests failed');
 });
 
@@ -31,5 +32,7 @@ test('browser-key transfer is fixed to the approved resource and environment', (
  assert.ok(script.includes('gh secret set "$SECRET" --repo "$REPO" --env "$ENVIRONMENT"'));
  assert.ok(script.includes('trap \'unset VALUE\' EXIT'));
  assert.ok(wf.includes('Missing PBOS_CANDIDATE_BROWSER_KEY_V2'));
- assert.equal(spawnSync('bash',['-n','scripts/configure-pbos-candidate-browser-key.sh']).status,0);
+ const bashCandidates = process.platform === 'win32' ? ['C:\\Program Files\\Git\\bin\\bash.exe', 'bash'] : ['bash'];
+ const bashBin = bashCandidates.find((cmd) => spawnSync(cmd, ['--version'], { encoding: 'utf8' }).status === 0) ?? 'bash';
+ assert.equal(spawnSync(bashBin,['-n','scripts/configure-pbos-candidate-browser-key.sh']).status,0);
 });
