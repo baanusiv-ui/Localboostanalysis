@@ -24,6 +24,7 @@ import {
 } from './lib/api';
 import { SubTabNav } from './components/ui/SubTabNav';
 import { useDialogA11y } from './hooks/useDialogA11y';
+import { useFieldLabels } from './hooks/useFieldLabels';
 import { canAccessPbosSection } from './lib/pbos-rbac';
 import { AuthGate } from './components/AuthGate';
 import { CommandPaletteModal, type CommandPaletteModuleItem } from './components/CommandPaletteModal';
@@ -39,6 +40,7 @@ import {
   ChevronRight,
   LogOut,
   Menu,
+  MessageSquare,
   Moon,
   MoreHorizontal,
   Search,
@@ -47,7 +49,7 @@ import {
 } from 'lucide-react';
 import {
   INTELLIGENCE_SIDEBAR_ITEMS,
-  MOBILE_BOTTOM_TABS,
+  resolveMobileTabs,
   SUBTAB_GROUPS,
   NAV_GROUPS,
   NAV_SECTIONS,
@@ -366,11 +368,19 @@ function AuthenticatedApp() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const drawerRef = useDialogA11y(mobileMenuOpen, () => setMobileMenuOpen(false));
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
+  const [chatOpenSignal, setChatOpenSignal] = useState(0);
+
+  // A new view starts at its top, as in a native navigation stack.
+  useEffect(() => {
+    document.documentElement.scrollTop = 0;
+  }, [route.section, route.subTab]);
 
   const [studioSubTab, setStudioSubTab] = useState<'studio' | 'campaigns'>('studio');
   const [studioDraftCampaignId, setStudioDraftCampaignId] = useState<number | null>(null);
   const [gmbConnectionStatus, setGmbConnectionStatus] =
     useState<GmbConnectionStatusResponse | null>(null);
+  const mainRef = useRef<HTMLElement | null>(null);
+  useFieldLabels(mainRef, Boolean(firebaseUser));
   const activeRestaurantIdRef = useRef<number | null>(null);
   activeRestaurantIdRef.current = activeRestaurantId;
   const loadedUidRef = useRef<string | null>(null);
@@ -661,13 +671,9 @@ function AuthenticatedApp() {
 
   const activeGroupId = activeSectionDef.group;
   const activeGroupLabel = NAV_GROUPS.find((g) => g.id === activeGroupId)?.label;
-  // Only expose group shortcuts with a role-visible destination.
-  const mobileTabs = MOBILE_BOTTOM_TABS.map((tab) => {
-    const inGroup = visibleSections.filter((sec) => sec.group === tab.group && sec.subTabs.length > 0);
-    const target = inGroup.find((sec) => sec.id === tab.preferredSection) || inGroup[0];
-    return target ? { ...tab, target, icon: target.icon } : null;
-  }).filter((t): t is NonNullable<typeof t> => Boolean(t));
-  const isRouteInMobileTabs = mobileTabs.some((tab) => tab.group === activeGroupId);
+  // Only expose shortcuts with a role-visible destination.
+  const mobileTabs = resolveMobileTabs(visibleSections, route.section);
+  const isRouteInMobileTabs = mobileTabs.some((tab) => tab.active);
 
   const restaurantsList = (me?.restaurants || []).filter(Boolean);
   const activeRestaurantName =
@@ -1177,7 +1183,7 @@ function AuthenticatedApp() {
   };
 
   return (
-    <div className="min-h-screen overflow-x-hidden bg-[#FFF8E7] dark:bg-[#17100C] text-[#3E2723] dark:text-[#FFF8E7] flex flex-col">
+    <div className="pbos-app min-h-screen overflow-x-hidden bg-[#FFF8E7] dark:bg-[#17100C] text-[#3E2723] dark:text-[#FFF8E7] flex flex-col">
       <OfflineIndicator />
 
       <div className="flex flex-1 min-h-0">
@@ -1230,7 +1236,7 @@ function AuthenticatedApp() {
               <nav aria-label="Breadcrumb" className="flex items-center gap-2 text-sm min-w-0 truncate">
                 {activeGroupLabel && activeGroupLabel !== activeSectionDef.shortLabel && (
                   <>
-                    <span className="hidden md:inline text-[#8E7463] dark:text-[#C5AE96] whitespace-nowrap">{activeGroupLabel}</span>
+                    <span className="hidden md:inline text-[#75604F] dark:text-[#C5AE96] whitespace-nowrap">{activeGroupLabel}</span>
                     <span className="hidden md:inline text-[#C5B39A] dark:text-[#5B4335]" aria-hidden="true">/</span>
                   </>
                 )}
@@ -1261,15 +1267,26 @@ function AuthenticatedApp() {
             <div className="flex items-center gap-2 shrink-0">
               <PWAInstallButton compact />
 
+              {workspace && role === 'owner' && (
+                <button
+                  type="button"
+                  onClick={() => setChatOpenSignal((n) => n + 1)}
+                  className="lg:hidden min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-lg border border-[#E8DEC8] dark:border-[#3E2B21] cursor-pointer"
+                  aria-label="Open Owner AI Chat"
+                >
+                  <MessageSquare className="w-4 h-4" aria-hidden="true" />
+                </button>
+              )}
+
               <button
                 type="button"
                 onClick={() => setCommandPaletteOpen(true)}
                 title="Quick jump (Cmd+K / Ctrl+K)"
                 className="inline-flex items-center gap-2 px-3 py-1.5 min-h-[36px] text-xs font-medium text-[#6B5142] dark:text-[#D4C2AD] bg-[#FFF8E7] dark:bg-[#2C1E17] border border-[#E8DEC8] dark:border-[#3E2B21] hover:border-[#D6A437]/70 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
               >
-                <Search className="w-3.5 h-3.5 text-[#8E7463] dark:text-[#D4C2AD]" />
+                <Search className="w-3.5 h-3.5 text-[#75604F] dark:text-[#D4C2AD]" />
                 <span className="hidden md:inline">Search</span>
-                <kbd className="hidden sm:inline text-[10px] font-mono text-[#8E7463] dark:text-[#C5AE96]">
+                <kbd className="hidden sm:inline text-[10px] font-mono text-[#75604F] dark:text-[#C5AE96]">
                   {isMacPlatform ? '⌘K' : 'Ctrl+K'}
                 </kbd>
               </button>
@@ -1295,7 +1312,7 @@ function AuthenticatedApp() {
           />
 
           {/* Active Workspace Content */}
-          <main className="flex-1 p-4 sm:p-6 lg:p-8 pb-20 lg:pb-8 max-w-7xl w-full mx-auto">
+          <main ref={mainRef} className="flex-1 p-4 sm:p-6 lg:p-8 pb-20 lg:pb-24 max-w-7xl w-full mx-auto">
             {loading && !workspace ? (
               <ModuleSkeleton />
             ) : loadError ? (
@@ -1342,25 +1359,25 @@ function AuthenticatedApp() {
               <div className="flex flex-wrap items-center gap-5">
                 <a
                   href="/web"
-                  className="hover:text-[#3E2723] dark:hover:text-[#FFF8E7] underline decoration-[#26966C] underline-offset-4"
+                  className="inline-flex items-center min-h-[44px] lg:min-h-0 hover:text-[#3E2723] dark:hover:text-[#FFF8E7] underline decoration-[#26966C] underline-offset-4"
                 >
                   Public Storefront (/web)
                 </a>
                 <a
                   href="/valayapatty-cafe"
-                  className="hover:text-[#3E2723] dark:hover:text-[#FFF8E7] underline decoration-[#D97706] underline-offset-4"
+                  className="inline-flex items-center min-h-[44px] lg:min-h-0 hover:text-[#3E2723] dark:hover:text-[#FFF8E7] underline decoration-[#D97706] underline-offset-4"
                 >
                   Valayapatty Café
                 </a>
                 <a
                   href="/privacy-policy"
-                  className="hover:text-[#3E2723] dark:hover:text-[#FFF8E7] underline decoration-[#D97706] underline-offset-4"
+                  className="inline-flex items-center min-h-[44px] lg:min-h-0 hover:text-[#3E2723] dark:hover:text-[#FFF8E7] underline decoration-[#D97706] underline-offset-4"
                 >
                   Privacy Policy
                 </a>
                 <a
                   href="/data-deletion"
-                  className="hover:text-[#3E2723] dark:hover:text-[#FFF8E7] underline decoration-[#D97706] underline-offset-4"
+                  className="inline-flex items-center min-h-[44px] lg:min-h-0 hover:text-[#3E2723] dark:hover:text-[#FFF8E7] underline decoration-[#D97706] underline-offset-4"
                 >
                   Data Deletion
                 </a>
@@ -1370,7 +1387,7 @@ function AuthenticatedApp() {
         </div>
       </div>
 
-      {/* Mobile Bottom Navigation: Home, Growth, AI, More */}
+      {/* Mobile Bottom Navigation: Home, Growth, AI Advisor, Alerts, More */}
       <nav
         aria-label="Mobile navigation"
         data-bottom-nav
@@ -1378,15 +1395,15 @@ function AuthenticatedApp() {
       >
         <div className="flex items-stretch">
           {mobileTabs.map((tab) => {
-            const Icon = tab.icon;
-            const active = activeGroupId === tab.group;
+            const Icon = tab.target.icon;
+            const { active } = tab;
             return (
               <button
                 key={tab.id}
                 type="button"
                 onClick={() => navigateTo(tab.target.id, tab.target.subTabs.find((t) => t.id === tab.target.defaultSubTab)?.id || tab.target.subTabs[0].id)}
                 aria-current={active ? 'page' : undefined}
-                className={`flex-1 min-w-0 flex flex-col items-center justify-center py-2 px-1 min-h-[56px] text-xs transition-colors cursor-pointer border-t-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#D6A437] ${
+                className={`flex-1 min-w-0 flex flex-col items-center justify-center py-2 px-0.5 min-h-[56px] text-[11px] transition-colors cursor-pointer border-t-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#D6A437] ${
                   active
                     ? 'border-[#D97706] text-[#3E2723] dark:text-[#FFF8E7] font-semibold'
                     : 'border-transparent text-[#6B5142] dark:text-[#C5AE96] font-medium'
@@ -1403,7 +1420,7 @@ function AuthenticatedApp() {
             aria-label="More: open full menu"
             aria-haspopup="dialog"
             aria-expanded={mobileMenuOpen}
-            className={`flex-1 min-w-0 flex flex-col items-center justify-center py-2 px-1 min-h-[56px] text-xs transition-colors cursor-pointer border-t-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#D6A437] ${
+            className={`flex-1 min-w-0 flex flex-col items-center justify-center py-2 px-0.5 min-h-[56px] text-[11px] transition-colors cursor-pointer border-t-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#D6A437] ${
               !isRouteInMobileTabs
                 ? 'border-[#D97706] text-[#3E2723] dark:text-[#FFF8E7] font-semibold'
                 : 'border-transparent text-[#6B5142] dark:text-[#C5AE96] font-medium'
@@ -1428,6 +1445,7 @@ function AuthenticatedApp() {
           restaurantId={workspace.restaurant.id}
           restaurantName={workspace.restaurant.name}
           userRole={role}
+          openSignal={chatOpenSignal}
         />
       )}
     </div>

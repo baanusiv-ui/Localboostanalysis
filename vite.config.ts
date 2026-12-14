@@ -30,7 +30,7 @@ export default defineConfig(({command, mode}) => {
           theme_color: '#3B261C',
           background_color: '#FFF8E7',
           display: 'standalone',
-          orientation: 'portrait',
+          orientation: 'any',
           scope: '/',
           start_url: '/',
           icons: [

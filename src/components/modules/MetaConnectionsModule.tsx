@@ -647,7 +647,7 @@ export function MetaConnectionsView({
             type="button"
             onClick={() => setNotice(null)}
             aria-label="Dismiss notification"
-            className="text-current opacity-60 hover:opacity-100 cursor-pointer shrink-0"
+            className="w-11 h-11 -my-2 -mr-2 inline-flex items-center justify-center text-current opacity-60 hover:opacity-100 cursor-pointer shrink-0"
           >
             <X className="w-3.5 h-3.5" />
           </button>
@@ -745,15 +745,17 @@ export function MetaConnectionsView({
 
               <div className="px-5 py-3 bg-slate-50/70 flex flex-wrap items-center justify-between gap-2 rounded-b-lg">
                 <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    disabled={!canManage || authorizing}
-                    onClick={() => void handleStartOAuth(true)}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded border border-slate-300 bg-white text-slate-800 hover:bg-slate-50 disabled:opacity-45 cursor-pointer whitespace-nowrap"
-                  >
-                    <RefreshCw className="w-3 h-3" />
-                    <span>{health.requiresReauth ? 'Authorize OAuth' : 'Re-authenticate'}</span>
-                  </button>
+                  {health.requiresReauth && (
+                    <button
+                      type="button"
+                      disabled={!canManage || authorizing}
+                      onClick={() => void handleStartOAuth(true)}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded border border-slate-300 bg-white text-slate-800 hover:bg-slate-50 disabled:opacity-45 cursor-pointer whitespace-nowrap"
+                    >
+                      <RefreshCw className="w-3 h-3" />
+                      <span>Authorize OAuth</span>
+                    </button>
+                  )}
                   {integration?.status === 'connected' && (
                     <button
                       type="button"

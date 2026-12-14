@@ -254,12 +254,12 @@ export function GrowthScorecardWidget({
               </p>
             )}
             {(!scorecard || scorecard.trendDirection === 'unavailable') && (
-              <p className="text-xs text-[#8E7463] dark:text-[#A89080]">
+              <p className="text-xs text-[#75604F] dark:text-[#A89080]">
                 Trend delta unavailable until 2+ dated snapshots exist
               </p>
             )}
             {scorecard?.isPartial && (
-              <p className="text-[11px] text-[#8E7463] dark:text-[#A89080]">
+              <p className="text-[11px] text-[#75604F] dark:text-[#A89080]">
                 Weighted from {scorecard.availableModulesCount} reporting module
                 {scorecard.availableModulesCount === 1 ? '' : 's'}; connect remaining modules for complete scoring.
               </p>
@@ -333,7 +333,7 @@ export function GrowthScorecardWidget({
             </div>
           ) : (
             <div className="h-44 rounded-lg border border-dashed border-[#E8DEC8] dark:border-[#3E2B21] flex flex-col items-center justify-center text-center px-4 gap-2">
-              <AlertCircle className="w-5 h-5 text-[#8E7463] dark:text-[#A89080]" />
+              <AlertCircle className="w-5 h-5 text-[#75604F] dark:text-[#A89080]" />
               <p className="text-xs font-medium text-[#3B261C] dark:text-[#FFF8E7]">
                 Trendline data unavailable
               </p>
@@ -361,7 +361,7 @@ export function GrowthScorecardWidget({
                 {pillar.available && pillar.score !== null ? (
                   <span className="font-display text-base font-bold text-[#3B261C] dark:text-[#FFF8E7] tabular-nums">
                     {pillar.score}
-                    <span className="text-[11px] font-normal text-[#8E7463]">/100</span>
+                    <span className="text-[11px] font-normal text-[#75604F]">/100</span>
                   </span>
                 ) : (
                   <span className="text-[11px] font-medium px-2 py-0.5 rounded bg-[#F3E8D3] dark:bg-[#2C1E17] text-[#6B5142] dark:text-[#D4C2AD]">
@@ -399,7 +399,7 @@ export function GrowthScorecardWidget({
             </div>
 
             <div className="pt-2 border-t border-[#E8DEC8]/70 dark:border-[#3E2B21]/70 flex items-center justify-between gap-2">
-              <span className="text-[10px] text-[#8E7463] dark:text-[#A89080] tabular-nums">
+              <span className="text-[10px] text-[#75604F] dark:text-[#A89080] tabular-nums">
                 Weight {Math.round(pillar.weight * 100)}%
               </span>
               <button

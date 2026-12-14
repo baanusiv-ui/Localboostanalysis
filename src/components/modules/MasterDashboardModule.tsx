@@ -17,6 +17,7 @@ import {
   BarChart,
   CartesianGrid,
   Cell,
+  Legend,
   Line,
   LineChart,
   Pie,
@@ -32,6 +33,8 @@ import { PlaceCard, type PlaceCardData } from '../PlaceCard';
 import { ApplicationHealthSummary } from '../ApplicationHealthSummary';
 import { DemandForecastChart } from '../DemandForecastChart';
 import { DailyActivityHeatmap } from '../DailyActivityHeatmap';
+import { DataStateChip, DateRangeControl } from '../ui/primitives';
+import { sourceDataState } from '../../lib/dataState';
 import { ModuleErrorBoundary } from '../ErrorBoundary';
 import {
   ConnectionStatusBadge,
@@ -265,26 +268,31 @@ export function MasterDashboardModule({
   const nonConnectedAlerts = data.services.filter((s) => s.canonicalState !== 'CONNECTED_VERIFIED');
   const serviceEvidenceAvailable = data.services.length > 0;
   const staleDashboard = Boolean(error || loading || invalidDateRange || dataScope !== selectedScope);
+  const sources = [
+    { label: 'Google profile', provider: 'google_business_profile', lastSyncAt: data.freshness.gbpLastSyncAt },
+    { label: 'Meta', provider: 'meta_facebook', lastSyncAt: data.freshness.metaLastSyncAt },
+    { label: 'WhatsApp', provider: 'whatsapp_cloud_api', lastSyncAt: data.freshness.whatsappLastSyncAt },
+  ].map((source) => ({
+    ...source,
+    state: sourceDataState({
+      canonicalState: data.services.find((s) => s.provider === source.provider)?.canonicalState,
+      lastSyncAt: source.lastSyncAt,
+      loading,
+    }),
+  }));
+  const hasChannelActivity = data.channelComparison.some((c) => c.activity > 0);
+  const hasTrend = data.dailyTrendSeries.some((d) => d.reviews + d.campaigns + d.whatsapp > 0);
 
   return (
     <div className="space-y-6">
       {/* Top Toolbar: Date Filter + Opening Countdown + Refresh */}
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-1.5">
-          {DATE_RANGES.map((opt) => (
-            <button
-              key={opt.id}
-              type="button"
-              onClick={() => setRange(opt.id)}
-              className={`px-3 py-1.5 min-h-[36px] rounded-lg text-xs font-medium transition-colors cursor-pointer ${
-                range === opt.id
-                  ? 'bg-[#3B261C] text-[#FFF8E7] dark:bg-[#D6A437] dark:text-[#17100C]'
-                  : 'bg-white dark:bg-[#221712] text-[#6B5142] dark:text-[#D4C2AD] border border-[#E8DEC8] dark:border-[#3E2B21] hover:bg-[#FFF8E7] dark:hover:bg-[#2C1E17]'
-              }`}
-            >
-              {opt.label}
-            </button>
-          ))}
+          <div className="max-w-full overflow-x-auto">
+            <div className="min-w-max">
+              <DateRangeControl value={range} onChange={setRange} options={DATE_RANGES} />
+            </div>
+          </div>
           {range === 'custom' && (
             <div className="flex items-center gap-1.5">
               <input
@@ -342,6 +350,18 @@ export function MasterDashboardModule({
       {/* SUB-TAB 1: BUSINESS SUMMARY (Executive Scorecard + 6 Ordered Sections) */}
       {subTab === 'overview' && (
         <>
+          <ul aria-label="Data source status" className="flex flex-wrap gap-2">
+            {sources.map((source) => (
+              <li key={source.provider}>
+                <DataStateChip
+                  state={source.state}
+                  label={source.label}
+                  detail={source.lastSyncAt ? `synced ${new Date(source.lastSyncAt).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}` : undefined}
+                />
+              </li>
+            ))}
+          </ul>
+
           <GrowthScorecardWidget
             scorecard={data.growthScorecard}
             rangeLabel={data.range.label}
@@ -405,6 +425,7 @@ export function MasterDashboardModule({
 
           {/* Restore the corrected engagement heatmap on the active overview route. */}
           {workspace && workspace.restaurant.id === restaurantId && (
+            <div data-preserve-theme>
             <ModuleErrorBoundary moduleLabel="Daily Customer Engagement Heatmap" resetKey={`heatmap:${restaurantId}`}>
               <DailyActivityHeatmap
                 key={restaurantId}
@@ -416,6 +437,7 @@ export function MasterDashboardModule({
                 }}
               />
             </ModuleErrorBoundary>
+            </div>
           )}
 
           {/* 2. Google Business Profile Performance */}
@@ -499,7 +521,10 @@ export function MasterDashboardModule({
                     )}
                   </div>
                 </div>
-                <div className="h-52 w-full">
+                {!hasChannelActivity ? (
+                  <StateBlock kind="unavailable" title="No channel activity reported" message="Connected channels have not reported activity for this range." />
+                ) : (
+                <div className="h-52 w-full" role="img" aria-label={`Verified activity by channel: ${data.channelComparison.map((c) => `${c.channel} ${c.activity}`).join(', ')}`}>
                   <ResponsiveContainer width="100%" height="100%">
                     <BarChart data={data.channelComparison}>
                       <CartesianGrid strokeDasharray="3 3" stroke="#E8DEC8" opacity={0.45} />
@@ -510,6 +535,7 @@ export function MasterDashboardModule({
                     </BarChart>
                   </ResponsiveContainer>
                 </div>
+                )}
               </div>
             </div>
           </section>
@@ -542,19 +568,24 @@ export function MasterDashboardModule({
                 </button>
               </div>
             </div>
-            <div className="h-56 w-full">
+            {!hasTrend ? (
+              <StateBlock kind="empty" title="No activity in this range" message="No reviews, campaigns or WhatsApp conversations were recorded." />
+            ) : (
+            <div className="h-56 w-full" role="img" aria-label={`Daily reviews, campaigns and WhatsApp activity, ${data.range.label}`}>
               <ResponsiveContainer width="100%" height="100%">
-                <LineChart data={data.dailyTrendSeries}>
+                <LineChart data={data.dailyTrendSeries} margin={{ left: -24, right: 8 }}>
                   <CartesianGrid strokeDasharray="3 3" stroke="#E8DEC8" opacity={0.45} />
                   <XAxis dataKey="date" tick={{ fontSize: 11 }} tickFormatter={(v) => String(v).slice(5)} />
                   <YAxis allowDecimals={false} tick={{ fontSize: 11 }} />
                   <Tooltip />
                   <Line type="monotone" dataKey="reviews" name="Reviews" stroke="#C66A32" strokeWidth={2} dot={false} />
                   <Line type="monotone" dataKey="campaigns" name="Campaigns" stroke="#D6A437" strokeWidth={2} dot={false} />
-                  <Line type="monotone" dataKey="whatsapp" name="WhatsApp" stroke="#3B261C" strokeWidth={2} dot={false} />
+                  <Line type="monotone" dataKey="whatsapp" name="WhatsApp" stroke="#2A64A8" strokeWidth={2} strokeDasharray="5 3" dot={false} />
+                  <Legend iconType="plainline" wrapperStyle={{ fontSize: 12 }} />
                 </LineChart>
               </ResponsiveContainer>
             </div>
+            )}
           </section>
 
           {/* Growth Opportunity Card */}
@@ -714,7 +745,7 @@ export function MasterDashboardModule({
                     <p className="text-xs font-semibold text-[#C66A32] dark:text-[#D6A437]">
                       தமிழ் தினசரி சுருக்கம்
                     </p>
-                    <p className="text-sm text-[#3B261C] dark:text-[#FFF8E7] leading-relaxed">
+                    <p lang="ta" className="text-sm text-[#3B261C] dark:text-[#FFF8E7] leading-relaxed">
                       {briefing.summaryTamil}
                     </p>
                   </div>
@@ -761,7 +792,7 @@ export function MasterDashboardModule({
                           <p className="text-xs font-semibold text-[#3B261C] dark:text-[#FFF8E7]">
                             {act.titleEnglish}
                           </p>
-                          <p className="text-xs text-[#C66A32] dark:text-[#D6A437]">
+                          <p lang="ta" className="text-xs text-[#C66A32] dark:text-[#D6A437]">
                             {act.titleTamil}
                           </p>
                           <p className="text-[11px] text-[#6B5142] dark:text-[#D4C2AD]">

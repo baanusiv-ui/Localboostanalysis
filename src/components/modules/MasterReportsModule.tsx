@@ -201,7 +201,7 @@ export function MasterReportsModule({
             ))}
           </div>
 
-          <div className="flex items-center gap-2 text-[11px] text-[#8E7463] dark:text-[#B8A590]">
+          <div className="flex items-center gap-2 text-[11px] text-[#75604F] dark:text-[#B8A590]">
             <Download className="w-3.5 h-3.5" />
             <span>Generated {new Date(report.generatedAt).toLocaleString()}</span>
           </div>

@@ -573,7 +573,7 @@ export function RestaurantCrmView({
       {error && (
         <div className="flex items-start justify-between gap-3 rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">
           <span>{error}</span>
-          <button type="button" onClick={() => setError(null)} className="text-rose-600">
+          <button type="button" aria-label="Dismiss error" onClick={() => setError(null)} className="min-w-[44px] text-rose-600">
             <X className="h-4 w-4" />
           </button>
         </div>

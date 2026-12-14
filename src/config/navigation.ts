@@ -558,19 +558,45 @@ export const MOBILE_TAB_LABELS: Partial<Record<NavSectionId, string>> = {
   reports_alerts: 'Alerts',
 };
 
-/** Mobile bottom bar: Home, Growth, AI (+ More, which opens the full menu). */
+/** Mobile bottom bar: Home, Growth, AI Advisor, Alerts (+ More, which opens the full menu). */
 export interface MobileTabConfig {
-  id: 'home' | 'growth' | 'ai';
+  id: 'home' | 'growth' | 'ai' | 'alerts';
   label: string;
   group: NavGroupId;
   preferredSection: NavSectionId;
+  /** Named after one section: hidden, never substituted, when the role cannot see it. */
+  exact?: boolean;
 }
 
 export const MOBILE_BOTTOM_TABS: readonly MobileTabConfig[] = [
   { id: 'home', label: 'Home', group: 'my_business', preferredSection: 'executive_dashboard' },
   { id: 'growth', label: 'Growth', group: 'growth', preferredSection: 'seo_geo' },
-  { id: 'ai', label: 'AI', group: 'ai_management', preferredSection: 'ai_advisor' },
+  { id: 'ai', label: 'AI Advisor', group: 'ai_management', preferredSection: 'ai_advisor', exact: true },
+  { id: 'alerts', label: 'Alerts', group: 'my_business', preferredSection: 'reports_alerts', exact: true },
 ] as const;
+
+/**
+ * Bottom-bar tabs for the sections a role can already see. At most one tab is active:
+ * a section with its own tab wins over the tab that merely shares its group.
+ */
+export function resolveMobileTabs<S extends { id: NavSectionId; group: NavGroupId; subTabs: readonly unknown[] }>(
+  visibleSections: readonly S[],
+  activeSectionId: NavSectionId,
+): Array<MobileTabConfig & { target: S; active: boolean }> {
+  const usable = visibleSections.filter((s) => s.subTabs.length > 0);
+  const dedicated = new Set(MOBILE_BOTTOM_TABS.filter((t) => t.exact).map((t) => t.preferredSection));
+  const activeGroup = usable.find((s) => s.id === activeSectionId)?.group;
+  return MOBILE_BOTTOM_TABS.flatMap((tab) => {
+    const target =
+      usable.find((s) => s.id === tab.preferredSection) ??
+      (tab.exact ? undefined : usable.find((s) => s.group === tab.group && !dedicated.has(s.id)));
+    if (!target) return [];
+    const active = tab.exact
+      ? activeSectionId === tab.preferredSection
+      : activeGroup === tab.group && !dedicated.has(activeSectionId);
+    return [{ ...tab, target, active }];
+  });
+}
 
 export function resolveDefaultWorkspaceForRole(role: PbosRole | string | undefined): PbosWorkspaceId {
   // Compatibility API: PBOS has no standalone POS workspace.

@@ -279,7 +279,7 @@ export function DemandForecastChart({
           <p className="font-mono tabular-nums text-xl font-bold text-[#C66A32] dark:text-[#D6A437] mt-0.5">
             {forecast.hasData ? forecast.summary.projected7DayOrders.toLocaleString('en-IN') : '—'}
           </p>
-          <p className="text-[11px] text-[#8E7463] dark:text-[#A89080] font-mono tabular-nums mt-0.5">
+          <p className="text-[11px] text-[#75604F] dark:text-[#A89080] font-mono tabular-nums mt-0.5">
             {forecast.hasData && forecast.summary.avgDailyPredictedOrders !== null
               ? `Avg ${forecast.summary.avgDailyPredictedOrders.toLocaleString('en-IN')} orders/day`
               : 'Sync POS daily history'}
@@ -291,7 +291,7 @@ export function DemandForecastChart({
           <p className="font-mono tabular-nums text-xl font-bold text-[#3B261C] dark:text-[#FFF8E7] mt-0.5">
             {forecast.hasData ? formatInr(forecast.summary.projected7DayRevenue) : '—'}
           </p>
-          <p className="text-[11px] text-[#8E7463] dark:text-[#A89080] font-mono tabular-nums mt-0.5">
+          <p className="text-[11px] text-[#75604F] dark:text-[#A89080] font-mono tabular-nums mt-0.5">
             {forecast.summary.trailingAvgOrderValue !== null
               ? `At trailing AOV ${formatInr(forecast.summary.trailingAvgOrderValue)}`
               : 'Awaiting reported AOV'}
@@ -305,7 +305,7 @@ export function DemandForecastChart({
               ? forecast.summary.historicalAvgDailyOrders.toLocaleString('en-IN')
               : '—'}
           </p>
-          <p className="text-[11px] text-[#8E7463] dark:text-[#A89080] font-mono tabular-nums mt-0.5">
+          <p className="text-[11px] text-[#75604F] dark:text-[#A89080] font-mono tabular-nums mt-0.5">
             {forecast.hasData
               ? `Calibrated on ${forecast.historyDaysUsed} POS day(s)`
               : 'No historical days yet'}
@@ -319,7 +319,7 @@ export function DemandForecastChart({
               ? `${forecast.summary.peakForecastDay.predictedOrders.toLocaleString('en-IN')} orders`
               : '—'}
           </p>
-          <p className="text-[11px] text-[#8E7463] dark:text-[#A89080] font-mono tabular-nums mt-0.5">
+          <p className="text-[11px] text-[#75604F] dark:text-[#A89080] font-mono tabular-nums mt-0.5">
             {forecast.summary.peakForecastDay
               ? `${forecast.summary.peakForecastDay.dayOfWeek}, ${forecast.summary.peakForecastDay.label} · up to ${forecast.summary.peakForecastDay.upperBoundOrders}`
               : 'Awaiting POS history'}
@@ -372,7 +372,7 @@ export function DemandForecastChart({
                 <span>80% Confidence Band</span>
               </span>
             </div>
-            <span className="font-mono tabular-nums text-[#8E7463] dark:text-[#A89080]">
+            <span className="font-mono tabular-nums text-[#75604F] dark:text-[#A89080]">
               Forecast window: {forecast.forecastDays[0]?.label} –{' '}
               {forecast.forecastDays[forecast.forecastDays.length - 1]?.label}
             </span>
@@ -387,13 +387,13 @@ export function DemandForecastChart({
                 <CartesianGrid strokeDasharray="3 3" stroke="#E8DEC8" opacity={0.5} vertical={false} />
                 <XAxis
                   dataKey="label"
-                  tick={{ fontSize: 11, fill: '#8E7463' }}
+                  tick={{ fontSize: 11, fill: '#75604F' }}
                   tickLine={false}
                   axisLine={{ stroke: '#E8DEC8' }}
                   minTickGap={12}
                 />
                 <YAxis
-                  tick={{ fontSize: 11, fill: '#8E7463' }}
+                  tick={{ fontSize: 11, fill: '#75604F' }}
                   tickLine={false}
                   axisLine={false}
                   allowDecimals={false}
@@ -498,7 +498,7 @@ export function DemandForecastChart({
                     : day.prepHint === 'Elevated'
                       ? 'text-amber-700 dark:text-amber-400'
                       : day.prepHint === 'Light'
-                        ? 'text-[#8E7463] dark:text-[#A89080]'
+                        ? 'text-[#75604F] dark:text-[#A89080]'
                         : 'text-emerald-700 dark:text-emerald-400';
                 return (
                   <div
@@ -509,7 +509,7 @@ export function DemandForecastChart({
                       <span className="font-semibold text-[#3B261C] dark:text-[#FFF8E7]">
                         {day.dayOfWeek}
                       </span>
-                      <span className="font-mono tabular-nums text-[#8E7463] dark:text-[#A89080]">
+                      <span className="font-mono tabular-nums text-[#75604F] dark:text-[#A89080]">
                         {day.label}
                       </span>
                     </div>
@@ -519,7 +519,7 @@ export function DemandForecastChart({
                         orders
                       </span>
                     </p>
-                    <p className="font-mono tabular-nums text-[10px] text-[#8E7463] dark:text-[#A89080]">
+                    <p className="font-mono tabular-nums text-[10px] text-[#75604F] dark:text-[#A89080]">
                       Band {day.lowerBoundOrders}–{day.upperBoundOrders}
                     </p>
                     <div className="flex items-center justify-between gap-1 pt-0.5 text-[10px]">
