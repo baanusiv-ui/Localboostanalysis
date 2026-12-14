@@ -25,3 +25,7 @@ Compared each of the five open PR heads against baseline using commit ancestry, 
 ## Release limits
 
 This PR contains documentation and synthetic tests only. No full semantic equivalence claim, no automatic legacy branch closure, no force push, no branch deletion. Remaining divergent files in #7, #8, #9 and #14 must be reviewed before final closure. Keep all required CI and the current Firestore rules blob unchanged. No production promotion.
+
+## Follow-up conflict recovery
+
+PR #70 merged through protected main. #43 closed as a superseded shared-sender proposal, not merged; its original branch is retained. Follow-up recovery of #7/#9 restores own-property legacy alias lookup and a route-level role gate using the current canonical registry, with synthetic acceptance checks. It preserves the present owner-only AI visibility, management-only facilities routes and existing section permission matrix rather than restoring the older route tables or role contracts. The rest of the legacy divergent files remain for semantic review; do not use ancestry-only merges as proof of functionality.

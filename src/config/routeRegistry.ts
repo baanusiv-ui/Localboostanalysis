@@ -1,4 +1,5 @@
 import { NAV_SECTIONS, type NavSectionId } from './navigation.ts';
+import { canAccessPbosSection } from '../lib/pbos-rbac.ts';
 
 export type PrimarySectionId = NavSectionId;
 
@@ -536,10 +537,10 @@ export function resolveNavigationTarget(
     return { section: entry.section, subTab: entry.subTab };
   }
 
-  if (LEGACY_ROUTE_REDIRECTS[combinedKey]) {
+  if (Object.prototype.hasOwnProperty.call(LEGACY_ROUTE_REDIRECTS, combinedKey)) {
     return LEGACY_ROUTE_REDIRECTS[combinedKey];
   }
-  if (LEGACY_ROUTE_REDIRECTS[candidateSection]) {
+  if (Object.prototype.hasOwnProperty.call(LEGACY_ROUTE_REDIRECTS, candidateSection)) {
     return LEGACY_ROUTE_REDIRECTS[candidateSection];
   }
 
@@ -552,6 +553,15 @@ export function resolveNavigationTarget(
   }
 
   return { section: 'executive_dashboard', subTab: 'business_summary' };
+}
+
+/** Use the same role policy for navigation and rendering, not only the sidebar. */
+export function canAccessPbosRoute(role: string | undefined, target: ResolvedNavTarget): boolean {
+  const routeId = `${target.section}:${target.subTab}`;
+  return VALID_ROUTE_IDS.has(routeId)
+    && canAccessPbosSection(role, target.section)
+    && (target.section !== 'ai_advisor' || role === 'owner')
+    && canAccessFacilityRoute(role, routeId);
 }
 
 export function getAllConfiguredRoutes(): Array<{
