@@ -23,6 +23,62 @@ def require(condition, message):
     if not condition:
         raise RuntimeError(message)
 
+def safe_cloud_error(body):
+    """Classify only known error categories and fields; never echo server strings."""
+    try:
+        error = json.loads(body).get("error", {})
+        if not isinstance(error, dict):
+            return "unclassified"
+        status = error.get("status")
+        status = status if status in ("INVALID_ARGUMENT", "FAILED_PRECONDITION",
+            "PERMISSION_DENIED", "NOT_FOUND", "ABORTED", "ALREADY_EXISTS",
+            "RESOURCE_EXHAUSTED", "UNAVAILABLE") else "unclassified"
+        categories = set()
+        fields = set()
+        def classify(message):
+            if not isinstance(message, str):
+                return
+            message = message.lower()
+            for label, terms in (
+                ("traffic-or-tag", ("traffic", "tag")),
+                ("revision", ("revision",)),
+                ("image", ("image", "digest")),
+                ("service-account", ("service account", "serviceaccount", "actas")),
+                ("secret", ("secret",)),
+                ("volume", ("volume", "emptydir")),
+                ("container", ("container", "startup probe")),
+                ("scaling", ("scaling", "instance count")),
+                ("etag", ("etag",)),
+                ("annotation-or-label", ("annotation", "label")),
+                ("network", ("vpc", "network")),
+                ("invalid-field", ("unknown field", "unrecognized field", "output only", "output-only")),
+            ):
+                if any(term in message for term in terms):
+                    categories.add(label)
+        classify(error.get("message"))
+        for detail in error.get("details", []):
+            if not isinstance(detail, dict):
+                continue
+            for violation in detail.get("fieldViolations", []):
+                if not isinstance(violation, dict):
+                    continue
+                field = violation.get("field", "")
+                if isinstance(field, str):
+                    # Only fixed schema roots, never indexed values or map keys.
+                    for root in ("template.containers", "template.volumes",
+                                 "template.serviceAccount", "template.service_account",
+                                 "template.revision", "template.scaling",
+                                 "template.annotations", "template.labels", "template.vpcAccess",
+                                 "template.vpc_access", "template", "traffic", "etag", "name"):
+                        if field == root or field.startswith((root + ".", root + "[")):
+                            fields.add(root)
+                            break
+                classify(violation.get("description"))
+        return json.dumps({"status": status, "categories": sorted(categories),
+                           "fields": sorted(fields)}, sort_keys=True)
+    except (ValueError, TypeError, AttributeError):
+        return "unclassified"
+
 def api(method, path, payload=None):
     token = os.environ["CLOUD_ACCESS_TOKEN"]
     request = urllib.request.Request(BASE + path, method=method,
@@ -32,7 +88,9 @@ def api(method, path, payload=None):
         with urllib.request.urlopen(request, timeout=60) as response:
             return json.load(response)
     except urllib.error.HTTPError as exc:
-        raise RuntimeError(f"Cloud Run request failed: HTTP {exc.code}; details withheld") from None
+        stage = "validate-only" if "validateOnly=true" in path else method
+        detail = safe_cloud_error(exc.read(65536))
+        raise RuntimeError(f"Cloud Run {stage} request failed: HTTP {exc.code}; safe classification: {detail}") from None
 
 def traffic_targets(service):
     targets = []
@@ -218,6 +276,28 @@ def preflight_only():
     print("No image build, registry push, service update or traffic change performed.")
     print("Runtime IAM, secret access and Cloud SQL connectivity still require independent acceptance.")
 
+def release_payload(before, targets, original, image, revision, tag):
+    return {"name": NAME, "etag": before["etag"],
+            "template": candidate_template(original, image, revision),
+            "traffic": targets + [{"type": REVISION_TYPE, "revision": revision,
+                                   "percent": 0, "tag": tag}]}
+
+def validate_release_payload(payload):
+    """Ask Cloud Run to validate, without persisting or updating resources."""
+    result = api("PATCH", NAME + "?updateMask=template,traffic&validateOnly=true", payload)
+    if result.get("error"):
+        raise RuntimeError("Cloud Run validate-only operation rejected; safe classification: " +
+                           safe_cloud_error(json.dumps({"error": result["error"]})))
+    # A dry-run operation need not be persisted; never poll or send a real PATCH here.
+    require(result.get("done") is True, "Cloud Run validate-only did not return a completed result; review required")
+
+def validate_only():
+    before, targets, original, _, _, _, revision, tag = release_preflight()
+    payload = release_payload(before, targets, original, app_container(original)["image"], revision, tag)
+    validate_release_payload(payload)
+    print("Cloud Run validate-only accepted the candidate template using the existing image.")
+    print("No registry push, persisted service update or traffic change performed.")
+
 def main():
     before, targets, original, live, source_revision, suffix, revision, tag = release_preflight()
     repository = IMAGE
@@ -235,9 +315,12 @@ def main():
     after_push = api("GET", NAME)
     require(after_push.get("etag") == before.get("etag"), "Service changed during build/push; no deployment")
     check_service(after_push, live, source_revision, tag, revision)
-    updated_template = candidate_template(original, pinned[0], revision)
-    payload = {"name": NAME, "etag": before["etag"], "template": updated_template,
-               "traffic": targets + [{"type": REVISION_TYPE, "revision": revision, "percent": 0, "tag": tag}]}
+    payload = release_payload(before, targets, original, pinned[0], revision, tag)
+    updated_template = payload["template"]
+    validate_release_payload(payload)
+    after_validation = api("GET", NAME)
+    require(after_validation.get("etag") == before["etag"], "Service changed during validation; no deployment")
+    check_service(after_validation, live, source_revision, tag, revision)
     op = api("PATCH", NAME + "?updateMask=template,traffic", payload)
     operation = op.get("name", "")
     require(re.fullmatch(r"projects/[^/]+/locations/" + REGION + r"/operations/[^/]+", operation), "Unexpected operation name; inspect release")
@@ -269,6 +352,8 @@ if __name__ == "__main__":
             print("Dedicated deployment identity read check passed.")
         elif sys.argv[1:] == ["--preflight-only"]:
             preflight_only()
+        elif sys.argv[1:] == ["--validate-only"]:
+            validate_only()
         else:
             require(not sys.argv[1:], "Unexpected deployment arguments")
             main()
