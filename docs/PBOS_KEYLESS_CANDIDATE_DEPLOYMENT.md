@@ -8,6 +8,10 @@ Candidate mode suppresses the startup self-registration and schedulers, WhatsApp
 
 Use the existing PBOS project only. Do not modify the audit identity or its workload pool. Inspect existing names before creation. If a resource already exists verify its policy rather than overwrite it. In GitHub, create the `pbos-candidate` environment with main-only deployment protection and a manual approval gate where supported; put the already approved restricted V2 Firebase browser configuration value into environment secret `PBOS_CANDIDATE_BROWSER_KEY_V2` through the secure UI. Do not paste the value into chat, logs, repository files or commands. A browser configuration key is not a service account credential. Candidate browser login may need separate reviewed referrer and Firebase authorized domain changes. No account key file is required.
 
+### Alternate: owner-operated secure transfer
+
+If the GitHub environment secret remains empty, use the authenticated Google Cloud Shell and GitHub CLI with the approved administrator account. From a checkout of this reviewed repository run `bash scripts/configure-pbos-candidate-browser-key.sh`. It checks the exact repository and environment, the exact V2 resource and restricted four-service allowlist, retrieves only that browser key into shell memory, pipes it directly into the GitHub environment secret, and verifies the saved secret name. It neither grants IAM nor prints, commits or persists the key. An existing environment and authorized owner CLI sessions are prerequisites. If key restrictions differ from the approved profile, stop for review. Do not grant the deployment identity API-key read access as a workaround.
+
 Create a separate pool `pbos-candidate-deploy`, provider `github-main`, and service account `pbos-candidate-deploy@gen-lang-client-0958063085.iam.gserviceaccount.com` in project `gen-lang-client-0958063085` (project number 135557955895). The OIDC issuer is `https://token.actions.githubusercontent.com`. Map `google.subject=assertion.sub,attribute.repository_id=assertion.repository_id`. Require this exact trust condition:
 
 ```

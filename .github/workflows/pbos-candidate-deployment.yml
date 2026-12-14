@@ -54,7 +54,14 @@ jobs:
           VITE_FIREBASE_API_KEY: ${{ secrets.PBOS_CANDIDATE_BROWSER_KEY_V2 }}
         run: |
           set -euo pipefail
-          test -n "$VITE_FIREBASE_API_KEY"
+          if [[ -z "$VITE_FIREBASE_API_KEY" ]]; then
+            echo "::error::Missing PBOS_CANDIDATE_BROWSER_KEY_V2 in the pbos-candidate environment. Run the owner-operated scripts/configure-pbos-candidate-browser-key.sh or save the approved V2 key in that environment."
+            exit 1
+          fi
+          if [[ ! "$VITE_FIREBASE_API_KEY" =~ ^AIza[0-9A-Za-z_-]{35}$ ]]; then
+            echo "::error::Candidate browser configuration is malformed; use the approved V2 resource only."
+            exit 1
+          fi
           docker build --build-arg VITE_FIREBASE_API_KEY --label "org.opencontainers.image.revision=$GITHUB_SHA" -t pbos-candidate-local . > "$RUNNER_TEMP/pbos-candidate-build.log" 2>&1 || { echo "::error::Candidate image build failed; inspect locally without printing credentials."; exit 1; }
           echo "Candidate image build completed."
       - name: Authenticate as dedicated candidate deployer
