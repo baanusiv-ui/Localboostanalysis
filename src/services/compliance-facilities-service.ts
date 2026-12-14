@@ -308,7 +308,7 @@ export const DEFAULT_CLOSING_CHECKLIST_ITEMS: readonly string[] = [
 /** Require an explicit matching owner, organisation, restaurant and outlet. Legacy
  * records lacking scope must be reviewed, never inferred to belong to a tenant. */
 export function belongsToFacilitiesScope(
-  doc: Record<string, unknown> | null | undefined,
+  doc: { ownerUid?: unknown; organisationId?: unknown; restaurantId?: unknown; outletId?: unknown } | null | undefined,
   ownerUid: string, organisationId: number, restaurantId: number, outletId: string
 ): boolean {
   return Boolean(doc && ownerUid && Number.isInteger(organisationId) && organisationId > 0 &&
