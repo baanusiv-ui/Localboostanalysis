@@ -90,13 +90,16 @@ def check_sql_topology(template, serving, template_rev=None):
     raw_live_image = live_proxy.get("image", "")
     proxy_image = raw_proxy_image
     if not re.fullmatch(r"[^@]+@sha256:[a-f0-9]{64}", proxy_image):
-        if not tmpl_digest:
+        if template_rev is not None and template_rev is not serving:
+            require(re.fullmatch(r"[^@]+@sha256:[a-f0-9]{64}", tmpl_digest), "Cloud SQL proxy digest missing")
+            resolved = tmpl_digest
+        else:
             if re.fullmatch(r"[^@]+@sha256:[a-f0-9]{64}", raw_live_image):
                 require(raw_proxy_image.split(":", 1)[0] == raw_live_image.split("@", 1)[0], "Cloud SQL sidecar differs from serving revision")
             else:
                 require(raw_proxy_image == raw_live_image, "Cloud SQL sidecar differs from serving revision")
-        resolved = tmpl_digest or serving_digest
-        require(re.fullmatch(r"[^@]+@sha256:[a-f0-9]{64}", resolved), "Cloud SQL proxy digest missing")
+            resolved = serving_digest
+            require(re.fullmatch(r"[^@]+@sha256:[a-f0-9]{64}", resolved), "Cloud SQL proxy digest missing")
         require(raw_proxy_image.split(":", 1)[0] == resolved.split("@", 1)[0], "Cloud SQL sidecar differs from serving revision")
         proxy_image = resolved
     live_image = raw_live_image

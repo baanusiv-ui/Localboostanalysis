@@ -254,5 +254,18 @@ class CandidateGuardTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "Cloud SQL sidecar differs from serving revision"):
             candidate.check_sql_topology(template, serving, template_rev)
 
+    def test_sql_proxy_rejects_missing_independent_template_digest(self):
+        template = {
+            "containers": [
+                {"name": "app-container", "dependsOn": ["cloud-sql-proxy"], "volumeMounts": [{"name": "csql", "mountPath": "/cloudsql"}]},
+                {"name": "cloud-sql-proxy", "image": "gcr.io/cloud-sql-connectors/cloud-sql-proxy:2.26.3", "startupProbe": {"httpGet": {"port": 9801}}, "volumeMounts": [{"name": "csql", "mountPath": "/cloudsql"}]},
+            ]
+        }
+        serving = copy.deepcopy(template)
+        serving["containerStatuses"] = [{"name": "cloud-sql-proxy", "imageDigest": "gcr.io/cloud-sql-connectors/cloud-sql-proxy@sha256:" + "b" * 64}]
+        template_rev = {"containerStatuses": []}
+        with self.assertRaisesRegex(RuntimeError, "Cloud SQL proxy digest missing"):
+            candidate.check_sql_topology(template, serving, template_rev)
+
 if __name__ == "__main__":
     unittest.main()
