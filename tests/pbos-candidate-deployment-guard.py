@@ -75,17 +75,59 @@ class CandidateGuardTests(unittest.TestCase):
         env = {"GITHUB_SHA": "01234567" + "8" * 32, "GITHUB_RUN_ID": "100",
                "GITHUB_RUN_ATTEMPT": "1", "EXPECTED_LIVE_REVISION": LIVE,
                "EXPECTED_TEMPLATE_REVISION": READY, "CLOUD_ACCESS_TOKEN": "fixture"}
-        with patch.dict(os.environ, env), patch.object(candidate, "api", side_effect=[before, before["template"], copy.deepcopy(before), {"name": OP}, {"done": True}, final]) as api, patch.object(candidate, "docker", side_effect=["", "", "", '["' + PIN + '"]', ""]), patch("builtins.print"):
+        with patch.dict(os.environ, env), patch.object(candidate, "api", side_effect=[before, before["template"], copy.deepcopy(before), {"done": True}, copy.deepcopy(before), {"name": OP}, {"done": True}, final]) as api, patch.object(candidate, "docker", side_effect=["", "", "", '["' + PIN + '"]', ""]), patch("builtins.print"):
             candidate.main()
         patches = [call for call in api.call_args_list if call.args[0] == "PATCH"]
-        self.assertEqual(len(patches), 1)
-        payload = patches[0].args[2]
+        self.assertEqual(len(patches), 2)
+        self.assertIn("validateOnly=true", patches[0].args[1])
+        self.assertNotIn("validateOnly", patches[1].args[1])
+        self.assertEqual(patches[0].args[2], patches[1].args[2])
+        payload = patches[1].args[2]
         self.assertEqual(payload["etag"], before["etag"])
         self.assertEqual(payload["traffic"][0]["revision"], LIVE)
         self.assertEqual(payload["traffic"][0]["percent"], 100)
         self.assertEqual(payload["traffic"][1]["tag"], "prior-validation")
         self.assertEqual(payload["traffic"][2], {"type": candidate.REVISION_TYPE, "revision": REV, "percent": 0, "tag": TAG})
         self.assertEqual(payload["template"]["containers"][0]["image"], PIN)
+
+    def test_validate_only_does_not_persist_or_push(self):
+        before = service()
+        env = {"GITHUB_SHA": "01234567" + "8" * 32, "GITHUB_RUN_ID": "100",
+               "GITHUB_RUN_ATTEMPT": "1", "EXPECTED_LIVE_REVISION": LIVE,
+               "EXPECTED_TEMPLATE_REVISION": READY, "CLOUD_ACCESS_TOKEN": "fixture"}
+        with patch.dict(os.environ, env), patch.object(candidate, "api", side_effect=[before, before["template"], {"done": True}]) as api, patch.object(candidate, "docker") as docker, patch("builtins.print"):
+            candidate.validate_only()
+        self.assertEqual([c.args[0] for c in api.call_args_list], ["GET", "GET", "PATCH"])
+        self.assertIn("validateOnly=true", api.call_args_list[-1].args[1])
+        payload = api.call_args_list[-1].args[2]
+        self.assertEqual(payload["traffic"][0]["percent"], 100)
+        self.assertEqual(payload["traffic"][-1]["percent"], 0)
+        docker.assert_not_called()
+
+    def test_validation_rejection_prevents_persisting_patch(self):
+        before = service()
+        env = {"GITHUB_SHA": "01234567" + "8" * 32, "GITHUB_RUN_ID": "100",
+               "GITHUB_RUN_ATTEMPT": "1", "EXPECTED_LIVE_REVISION": LIVE,
+               "EXPECTED_TEMPLATE_REVISION": READY, "CLOUD_ACCESS_TOKEN": "fixture"}
+        for rejected in ({"done": True, "error": {"status": "INVALID_ARGUMENT", "message": "private-value"}},
+                         {"name": OP}):
+            with self.subTest(rejected=rejected):
+                with patch.dict(os.environ, env), patch.object(candidate, "api", side_effect=[before, before["template"], copy.deepcopy(before), rejected]) as api, patch.object(candidate, "docker", side_effect=["", "", "", '["' + PIN + '"]', ""]):
+                    with self.assertRaises(RuntimeError):
+                        candidate.main()
+                patches = [c for c in api.call_args_list if c.args[0] == "PATCH"]
+                self.assertEqual(len(patches), 1)
+                self.assertIn("validateOnly=true", patches[0].args[1])
+
+    def test_safe_cloud_error_does_not_echo_values(self):
+        body = '{"error":{"status":"INVALID_ARGUMENT","message":"invalid traffic private-value","details":[{"fieldViolations":[{"field":"template.containers[0].env.private-field","description":"secret private-reference"},{"field":"private-other","description":"unknown field"}]}]}}'
+        safe = candidate.safe_cloud_error(body)
+        self.assertIn("INVALID_ARGUMENT", safe)
+        self.assertIn("traffic-or-tag", safe)
+        self.assertIn("template.containers", safe)
+        self.assertIn("invalid-field", safe)
+        self.assertNotIn("private-", safe)
+        self.assertEqual(candidate.safe_cloud_error("not json"), "unclassified")
 
     def test_two_container_template_retains_proxy_and_socket(self):
         serving = service()["template"]
