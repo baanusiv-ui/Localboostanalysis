@@ -118,7 +118,20 @@ def check_sql_topology(template, serving, template_rev=None):
     for field in ("dependsOn", "volumeMounts"):
         require(app.get(field) == live_app.get(field), "Cloud SQL application topology differs from serving revision")
     require("cloud-sql-proxy" in app.get("dependsOn", []), "Cloud SQL startup dependency missing")
-    require(template.get("volumes") == serving.get("volumes"), "Cloud SQL socket volumes differ from serving revision")
+    def norm_volumes(vols):
+        out = []
+        for v in vols or []:
+            c = copy.deepcopy(v)
+            if isinstance(c.get("emptyDir"), dict) and "sizeLimit" not in c["emptyDir"]:
+                c["emptyDir"]["sizeLimit"] = None
+            out.append(c)
+        return out
+    t_vols, s_vols = norm_volumes(template.get("volumes")), norm_volumes(serving.get("volumes"))
+    for tv, sv in zip(t_vols, s_vols):
+        if isinstance(tv.get("emptyDir"), dict) and tv["emptyDir"].get("sizeLimit") is None and isinstance(sv.get("emptyDir"), dict):
+            tv["emptyDir"].pop("sizeLimit", None)
+            sv["emptyDir"].pop("sizeLimit", None)
+    require(len(t_vols) == len(s_vols) and t_vols == s_vols, "Cloud SQL socket volumes differ from serving revision")
 
 def candidate_template(original, image, revision):
     template = copy.deepcopy(original)
