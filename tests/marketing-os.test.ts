@@ -689,6 +689,7 @@ test('21-26. Multi-skill orchestrator, Brand Knowledge merge, IST schedule, Webs
     [
       'Implemented and verified',
       'Implemented but awaiting external configuration',
+      'Configured; live verification pending',
       'Partially implemented',
       'Blocked',
       'Not implemented',
@@ -703,4 +704,16 @@ test('21-26. Multi-skill orchestrator, Brand Knowledge merge, IST schedule, Webs
   }
   const rulesText = fs.readFileSync(path.resolve(process.cwd(), 'firestore.rules'), 'utf8');
   assert.ok(rulesText.includes('MarketingSkills') && rulesText.includes('MarketingOutbox'));
+});
+
+
+test('marketing readiness does not infer live provider connectivity from credentials', async () => {
+  const { buildProductionReadinessReport } = await import('../src/services/marketing-os-service.ts');
+  const rows = buildProductionReadinessReport({ geminiConfigured:true, whatsappConfigured:true, metaConfigured:true, gbpConfigured:true });
+  assert.equal(rows.filter(row=>row.status==='Implemented and verified').length,1);
+  for(const row of rows.filter(row=>row.capability!=='Human Approval Gate & Invalidation')) {
+    assert.equal(row.status,'Configured; live verification pending');
+  }
+  const absent = buildProductionReadinessReport({ geminiConfigured:false, whatsappConfigured:false, metaConfigured:false, gbpConfigured:false });
+  assert.equal(absent.filter(row=>row.status==='Implemented but awaiting external configuration').length,4);
 });
