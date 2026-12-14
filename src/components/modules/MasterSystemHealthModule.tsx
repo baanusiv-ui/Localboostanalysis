@@ -164,7 +164,7 @@ export function MasterSystemHealthModule({ restaurantId }: { restaurantId: numbe
               <p className="mt-1 font-display text-xl font-bold text-[#3B261C] dark:text-[#FFF8E7]">
                 {health.overallStatus}
               </p>
-              <p className="mt-1 text-[11px] text-[#8E7463] tabular-nums">
+              <p className="mt-1 text-[11px] text-[#75604F] tabular-nums">
                 Checked {new Date(health.checkedAt).toLocaleTimeString()} ({health.timezone})
               </p>
             </div>
@@ -173,21 +173,21 @@ export function MasterSystemHealthModule({ restaurantId }: { restaurantId: numbe
               <p className="mt-1 font-display text-xl font-bold text-[#3B261C] dark:text-[#FFF8E7] tabular-nums">
                 {health.queuedJobsCount}
               </p>
-              <p className="mt-1 text-[11px] text-[#8E7463]">Idempotent Asia/Kolkata queue</p>
+              <p className="mt-1 text-[11px] text-[#75604F]">Idempotent Asia/Kolkata queue</p>
             </div>
             <div className="rounded-xl border border-[#E8DEC8] dark:border-[#3E2B21] bg-white dark:bg-[#221712] p-4">
               <p className="text-xs text-[#6B5142] dark:text-[#D4C2AD]">Dead-Letter Jobs</p>
               <p className="mt-1 font-display text-xl font-bold text-[#3B261C] dark:text-[#FFF8E7] tabular-nums">
                 {health.deadLetterCount}
               </p>
-              <p className="mt-1 text-[11px] text-[#8E7463]">Retryable via Safe Repair Now</p>
+              <p className="mt-1 text-[11px] text-[#75604F]">Retryable via Safe Repair Now</p>
             </div>
           </div>
 
           <div className="rounded-xl border border-[#E8DEC8] dark:border-[#3E2B21] bg-white dark:bg-[#221712] overflow-hidden">
             <div className="px-5 py-3 border-b border-[#E8DEC8] dark:border-[#3E2B21] flex items-center justify-between text-xs font-semibold text-[#3B261C] dark:text-[#FFF8E7]">
               <span>Monitored Subsystems &amp; Circuit Breakers</span>
-              <span className="font-normal text-[11px] text-[#8E7463]">
+              <span className="font-normal text-[11px] text-[#75604F]">
                 Operational Health vs Authentication State
               </span>
             </div>
@@ -221,7 +221,7 @@ export function MasterSystemHealthModule({ restaurantId }: { restaurantId: numbe
                       <p className="text-[#6B5142] dark:text-[#D4C2AD] pl-6">{sub.message}</p>
                     </div>
 
-                    <div className="pl-6 lg:pl-0 text-[11px] font-mono text-[#8E7463] dark:text-[#B8A590] shrink-0 tabular-nums space-y-0.5 lg:text-right">
+                    <div className="pl-6 lg:pl-0 text-[11px] font-mono text-[#75604F] dark:text-[#B8A590] shrink-0 tabular-nums space-y-0.5 lg:text-right">
                       <div>
                         Circuit: {sub.circuit.state} ({sub.circuit.failureCount} err)
                         {sub.latencyMs !== null ? ` · ${sub.latencyMs}ms` : ''}

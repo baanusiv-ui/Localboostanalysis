@@ -138,7 +138,7 @@ export function PbosOperationsHubModule({
             <div className="p-3.5 rounded-lg bg-[#FFF8E7]/60 dark:bg-[#1B120E] border border-[#E8DEC8] dark:border-[#3E2B21]">
               <p className="text-[#6B5142] dark:text-[#D4C2AD]">Live Website Menu Items</p>
               <p className="text-lg font-bold font-mono text-[#26966C]">
-                {(overview?.catalog || []).filter((c: any) => c.availableOnWebsite).length} / {(overview?.catalog || []).length}
+                {overview ? `${(overview.catalog || []).filter((c: any) => c.availableOnWebsite).length} / ${(overview.catalog || []).length}` : 'Not available'}
               </p>
             </div>
             <div className="p-3.5 rounded-lg bg-[#FFF8E7]/60 dark:bg-[#1B120E] border border-[#E8DEC8] dark:border-[#3E2B21]">

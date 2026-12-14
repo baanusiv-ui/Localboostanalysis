@@ -567,7 +567,7 @@ export function NewMenuLabModule({
                     </div>
                     <p className="text-xs text-[#6B5142] dark:text-[#D4C2AD] mt-1">{p.conceptSummary}</p>
                     {p.localDemandRationale && (
-                      <p className="text-[11px] text-[#8E7463] dark:text-[#B8A590] mt-1">
+                      <p className="text-[11px] text-[#75604F] dark:text-[#B8A590] mt-1">
                         Demand signal: {p.localDemandRationale}
                       </p>
                     )}

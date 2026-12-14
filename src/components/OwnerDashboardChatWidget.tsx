@@ -76,6 +76,8 @@ interface OwnerDashboardChatWidgetProps {
   restaurantId: number;
   restaurantName: string;
   userRole: 'owner' | 'manager' | 'operator';
+  /** Incremented by the shell's header button (phones/tablets, where the floating launcher is hidden). */
+  openSignal?: number;
 }
 
 const QUICK_PROMPTS: Array<{
@@ -140,8 +142,12 @@ export function OwnerDashboardChatWidget({
   restaurantId,
   restaurantName,
   userRole,
+  openSignal = 0,
 }: OwnerDashboardChatWidgetProps) {
   const [isOpen, setIsOpen] = useState(false);
+  useEffect(() => {
+    if (openSignal > 0) setIsOpen(true);
+  }, [openSignal]);
   const [showCollectionsDrawer, setShowCollectionsDrawer] = useState(false);
   const [collections, setCollections] = useState<DiscoveredCollectionStatus[]>([]);
   const [loadingContext, setLoadingContext] = useState(false);
@@ -564,7 +570,7 @@ export function OwnerDashboardChatWidget({
         type="button"
         onClick={() => setIsOpen((prev) => !prev)}
         aria-label={isOpen ? 'Close Owner AI Chat' : 'Open Owner AI Chat'}
-        className="inline-flex items-center gap-2.5 px-4 py-3 rounded-full bg-slate-900 hover:bg-slate-800 text-white shadow-lg border border-slate-700 transition-transform active:scale-95 cursor-pointer"
+        className="hidden lg:inline-flex items-center gap-2.5 px-4 py-3 rounded-full bg-slate-900 hover:bg-slate-800 text-white shadow-lg border border-slate-700 transition-transform active:scale-95 cursor-pointer"
       >
         <div className="relative flex items-center justify-center">
           <MessageSquare className="w-4 h-4 text-emerald-400" />

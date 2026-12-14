@@ -1,5 +1,6 @@
 import { useId, type ReactNode } from 'react';
-import { AlertTriangle, ChevronRight, Inbox, Minus, RefreshCw, TrendingDown, TrendingUp, type LucideIcon } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, ChevronRight, CircleSlash, History, Inbox, Loader2, Minus, RefreshCw, TrendingDown, TrendingUp, type LucideIcon } from 'lucide-react';
+import type { DataState } from '../../lib/dataState';
 import { ResponsiveTableContainer } from '../ResponsiveTableContainer';
 
 /* ───────────────────────── Surfaces ───────────────────────── */
@@ -66,6 +67,29 @@ export function StateBlock({ kind, title, message, onRetry, retryLabel = 'Try ag
         </button>
       )}
     </div>
+  );
+}
+
+/* ───────────────────────── Data state ───────────────────────── */
+
+const DATA_STATE: Record<DataState, { label: string; Icon: LucideIcon; tone: string }> = {
+  loading: { label: 'Loading', Icon: Loader2, tone: 'border-sky-300 dark:border-sky-800 text-sky-800 dark:text-sky-300' },
+  verified: { label: 'Verified', Icon: CheckCircle2, tone: 'border-emerald-300 dark:border-emerald-800 text-emerald-800 dark:text-emerald-300' },
+  stale: { label: 'Stale', Icon: History, tone: 'border-amber-400 dark:border-amber-800 text-amber-900 dark:text-amber-300' },
+  unavailable: { label: 'Unavailable', Icon: CircleSlash, tone: 'border-[#D9CBB0] dark:border-[#4A3328] border-dashed text-[#6B5142] dark:text-[#D4C2AD]' },
+};
+
+/** Icon + word, so the state never depends on colour alone. */
+export function DataStateChip({ state, label, detail }: { state: DataState; label?: string; detail?: string }) {
+  const { label: word, Icon, tone } = DATA_STATE[state];
+  return (
+    <span data-data-state={state} className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium ${tone}`}>
+      <Icon className={`w-3.5 h-3.5 shrink-0 ${state === 'loading' ? 'motion-safe:animate-spin' : ''}`} aria-hidden="true" />
+      <span className="break-words">
+        {label ? `${label}: ` : ''}<strong className="font-semibold">{word}</strong>
+        {detail ? ` · ${detail}` : ''}
+      </span>
+    </span>
   );
 }
 

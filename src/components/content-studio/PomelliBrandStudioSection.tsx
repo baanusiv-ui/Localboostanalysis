@@ -525,8 +525,8 @@ export function PomelliBrandStudioSection({
           <button
             type="button"
             onClick={() => setStatusNotice(null)}
-            className="text-current opacity-60 hover:opacity-100 cursor-pointer shrink-0"
             aria-label="Dismiss message"
+            className="w-11 h-11 -my-2 -mr-2 inline-flex items-center justify-center text-current opacity-60 hover:opacity-100 cursor-pointer shrink-0"
           >
             <X className="w-3.5 h-3.5" />
           </button>

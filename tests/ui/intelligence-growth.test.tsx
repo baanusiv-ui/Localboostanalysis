@@ -5,6 +5,7 @@ import {
   INTELLIGENCE_SIDEBAR_ITEMS,
   MOBILE_PRIMARY_SECTIONS,
   MOBILE_BOTTOM_TABS,
+  resolveMobileTabs,
   NAV_GROUPS,
   SUBTAB_GROUPS,
 } from '../../src/config/navigation';
@@ -28,7 +29,7 @@ describe('Intelligence & Growth 12-Section UI Acceptance', () => {
     ]);
     expect(INTELLIGENCE_SIDEBAR_ITEMS).toHaveLength(12);
     expect(MOBILE_PRIMARY_SECTIONS.length).toBeGreaterThan(0);
-    expect(MOBILE_BOTTOM_TABS.map((t) => t.label)).toEqual(['Home', 'Growth', 'AI']);
+    expect(MOBILE_BOTTOM_TABS.map((t) => t.label)).toEqual(['Home', 'Growth', 'AI Advisor', 'Alerts']);
     expect(NAV_GROUPS.map((g) => g.label)).toEqual(['My Business', 'Growth', 'AI & Management', 'Settings']);
     expect(NAV_SECTIONS.every((s) => NAV_GROUPS.some((g) => g.id === s.group))).toBe(true);
     for (const tab of MOBILE_BOTTOM_TABS) {
@@ -146,4 +147,26 @@ it('route authorization enforces existing AI, facility and section visibility', 
   expect(canAccessPbosRoute('customer',resolveNavigationTarget('executive_dashboard'))).toBe(false);
   expect(canAccessPbosRoute(undefined,resolveNavigationTarget('settings'))).toBe(false);
   expect(canAccessPbosRoute('owner',{section:'settings',subTab:'not_registered'})).toBe(false);
+});
+
+it('bottom navigation shows only role-permitted tabs and marks at most one active', () => {
+  const visibleFor = (role: string) =>
+    NAV_SECTIONS.filter((s) => canAccessPbosSection(role, s.id) && (s.id !== 'ai_advisor' || role === 'owner'));
+  const labels = (role: string) => resolveMobileTabs(visibleFor(role), 'executive_dashboard').map((t) => t.label);
+  expect(labels('owner')).toEqual(['Home', 'Growth', 'AI Advisor', 'Alerts']);
+  expect(labels('viewer')).toEqual(['Home', 'Growth', 'Alerts']);
+  for (const role of ['manager', 'cashier', 'marketing_staff', 'customer']) {
+    expect(labels(role)).not.toContain('AI Advisor');
+    expect(labels(role)).not.toContain('Alerts');
+  }
+  for (const role of ['owner', 'viewer', 'marketing_staff', 'manager']) {
+    const visible = visibleFor(role);
+    for (const section of visible) {
+      const tabs = resolveMobileTabs(visible, section.id);
+      expect(tabs.filter((t) => t.active).length).toBeLessThanOrEqual(1);
+      for (const tab of tabs) expect(visible).toContain(tab.target);
+    }
+  }
+  const onAlerts = resolveMobileTabs(visibleFor('owner'), 'reports_alerts').filter((t) => t.active);
+  expect(onAlerts.map((t) => t.label)).toEqual(['Alerts']);
 });

@@ -134,7 +134,7 @@ export function CommandPaletteModal({
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Jump to any page (orders, finance, whatsapp, reviews, settings...)"
             aria-label="Search application modules"
-            className="flex-1 text-sm text-[#3B261C] dark:text-[#FFF8E7] placeholder:text-[#8E7463] bg-transparent focus:outline-none"
+            className="flex-1 text-sm text-[#3B261C] dark:text-[#FFF8E7] placeholder:text-[#75604F] bg-transparent focus:outline-none"
           />
           {query && (
             <button

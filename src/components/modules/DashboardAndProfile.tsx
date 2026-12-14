@@ -2192,7 +2192,6 @@ export function ConnectionsHubView({
         onRunDiagnostics={handleRunWaDiagnostics}
         diagnostics={waDiag}
         loadingDiagnostics={runningWaDiag}
-        onOpenInbox={() => setShowWaInbox(true)}
         onSendTestMessageClick={() => {
           setExpandedChannels((prev) => ({ ...prev, whatsapp: true }));
           window.setTimeout(() => {
@@ -2234,7 +2233,7 @@ export function ConnectionsHubView({
           <div className="space-y-1">
             <div className="flex items-center gap-2">
               <h2 className="text-base font-semibold text-slate-900">
-                PBOS WhatsApp Cloud API configuration
+                {isWhatsAppOnly ? 'Connection credentials and test message' : 'PBOS WhatsApp Cloud API configuration'}
               </h2>
             </div>
             <p className="text-xs text-slate-600 break-words">
@@ -2373,8 +2372,8 @@ export function ConnectionsHubView({
           </form>
         )}
 
-        {/* Webhook Callback Configuration for Meta App Dashboard */}
-        {(!waConnected || expandedChannels['whatsapp']) && (
+        {/* Webhook callback: the status card above already shows it on the WhatsApp screen. */}
+        {!isWhatsAppOnly && (!waConnected || expandedChannels['whatsapp']) && (
           <div className="pt-4 border-t border-slate-200 space-y-2.5 text-xs">
             <p className="font-semibold text-slate-900">
               Dedicated PBOS WhatsApp Callback

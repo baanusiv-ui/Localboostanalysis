@@ -796,7 +796,8 @@ export function CompetitorInsightsModule({
           <button
             type="button"
             onClick={() => setError(null)}
-            className="text-red-600 hover:text-red-800 cursor-pointer"
+            aria-label="Dismiss error"
+            className="min-w-[44px] text-red-600 hover:text-red-800 cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>

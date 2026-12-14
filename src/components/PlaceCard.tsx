@@ -159,7 +159,7 @@ export function PlaceCard({
                   Facebook
                 </a>
               ) : (
-                <span className="text-[#8E7463]">Facebook Not Linked</span>
+                <span className="text-[#75604F]">Facebook Not Linked</span>
               )}
               <span>·</span>
               {data.instagramUrl ? (
@@ -172,7 +172,7 @@ export function PlaceCard({
                   Instagram
                 </a>
               ) : (
-                <span className="text-[#8E7463]">Instagram Not Linked</span>
+                <span className="text-[#75604F]">Instagram Not Linked</span>
               )}
             </div>
           </div>

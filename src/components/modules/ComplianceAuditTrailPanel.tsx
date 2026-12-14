@@ -573,24 +573,24 @@ export function ComplianceAuditTrailPanel({
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
         <div className="p-4 rounded-xl bg-white dark:bg-[#221712] border border-[#E8DEC8] dark:border-[#3E2B21]">
           <p className="text-[#6B5142] dark:text-[#D4C2AD]">Audited Compliance Events</p>
-          <p className="text-xl font-bold font-mono mt-1">{auditData?.summary.totalEvents ?? 0}</p>
+          <p className="text-xl font-bold font-mono mt-1">{auditData?.summary.totalEvents ?? '—'}</p>
         </div>
         <div className="p-4 rounded-xl bg-white dark:bg-[#221712] border border-[#E8DEC8] dark:border-[#3E2B21]">
           <p className="text-[#6B5142] dark:text-[#D4C2AD]">Regulatory Licence Edits</p>
           <p className="text-xl font-bold font-mono mt-1 text-emerald-700 dark:text-emerald-400">
-            {auditData?.summary.regulatoryLicenceChanges ?? 0}
+            {auditData?.summary.regulatoryLicenceChanges ?? '—'}
           </p>
         </div>
         <div className="p-4 rounded-xl bg-white dark:bg-[#221712] border border-[#E8DEC8] dark:border-[#3E2B21]">
           <p className="text-[#6B5142] dark:text-[#D4C2AD]">Expiry Date Changes</p>
           <p className="text-xl font-bold font-mono mt-1 text-amber-700 dark:text-amber-400">
-            {auditData?.summary.expiryDateChanges ?? 0}
+            {auditData?.summary.expiryDateChanges ?? '—'}
           </p>
         </div>
         <div className="p-4 rounded-xl bg-white dark:bg-[#221712] border border-[#E8DEC8] dark:border-[#3E2B21]">
           <p className="text-[#6B5142] dark:text-[#D4C2AD]">Facility Inspection Logs</p>
           <p className="text-xl font-bold font-mono mt-1 text-sky-700 dark:text-sky-400">
-            {auditData?.summary.facilityInspectionEvents ?? 0}
+            {auditData?.summary.facilityInspectionEvents ?? '—'}
           </p>
         </div>
       </div>

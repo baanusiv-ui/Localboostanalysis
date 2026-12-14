@@ -1029,7 +1029,7 @@ export function ReviewsIntelligenceView({
             <AlertTriangle className="w-4 h-4 mt-0.5 shrink-0" />
             <span>{error}</span>
           </div>
-          <button type="button" onClick={() => setError(null)} className="text-red-700 hover:text-red-900">
+          <button type="button" aria-label="Dismiss error" onClick={() => setError(null)} className="min-w-[44px] text-red-700 hover:text-red-900">
             <X className="w-4 h-4" />
           </button>
         </div>
@@ -1365,7 +1365,7 @@ export function ReviewsIntelligenceView({
                 <div className="bg-white border border-slate-200 rounded-xl p-4">
                   <p className="text-xs font-medium text-slate-500">Positive / Neutral / Negative</p>
                   <p className="text-2xl font-semibold text-slate-900 font-mono tabular-nums mt-1">
-                    {data?.overview.sentimentBreakdown.positivePct ?? 0}%{' '}
+                    {data ? `${data.overview.sentimentBreakdown.positivePct}%` : '—'}{' '}
                     <span className="text-sm font-normal text-slate-500">Positive</span>
                   </p>
                   <p className="text-xs text-slate-500 mt-1 font-mono tabular-nums">
@@ -1378,14 +1378,14 @@ export function ReviewsIntelligenceView({
                 <div className="bg-white border border-slate-200 rounded-xl p-4">
                   <p className="text-xs font-medium text-slate-500">Reply Completion</p>
                   <p className="text-2xl font-semibold text-slate-900 font-mono tabular-nums mt-1">
-                    {cx?.replyPipeline.completedCount ?? 0}{' '}
+                    {cx?.replyPipeline.completedCount ?? '—'}{' '}
                     <span className="text-sm font-normal text-slate-500">
-                      / {(cx?.replyPipeline.completedCount ?? 0) + (cx?.replyPipeline.pendingCount ?? 0)}
+                      / {cx ? cx.replyPipeline.completedCount + cx.replyPipeline.pendingCount : '—'}
                     </span>
                   </p>
                   <p className="text-xs text-slate-500 mt-1 font-mono tabular-nums">
-                    {cx?.replyPipeline.pendingCount ?? 0} pending ·{' '}
-                    {cx?.replyPipeline.awaitingApprovalCount ?? 0} awaiting owner approval
+                    {cx?.replyPipeline.pendingCount ?? '—'} pending ·{' '}
+                    {cx?.replyPipeline.awaitingApprovalCount ?? '—'} awaiting owner approval
                   </p>
                 </div>
               </div>
@@ -1961,6 +1961,7 @@ export function ReviewsIntelligenceView({
                                       <button
                                         type="button"
                                         onClick={() => handleDeleteTemplate(t.id)}
+                                        aria-label="Delete template"
                                         className="p-1 text-slate-500 hover:text-red-700"
                                       >
                                         <Trash2 className="w-3.5 h-3.5" />

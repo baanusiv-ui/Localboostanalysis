@@ -628,13 +628,18 @@ export function SeoChecklist({
                     aria-checked={item.completed}
                     aria-label={`Mark "${item.title}" as ${item.completed ? 'incomplete' : 'complete'}`}
                     onClick={() => toggleItem(item.id, item.autoCompleted, item.completed)}
-                    className={`mt-0.5 w-4 h-4 rounded border flex items-center justify-center shrink-0 transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-400 ${
-                      item.completed
-                        ? 'bg-emerald-600 border-emerald-600 text-white'
-                        : 'bg-white border-slate-300 hover:border-slate-500'
-                    }`}
+                    className="group w-11 h-11 -m-3 flex items-center justify-center shrink-0 cursor-pointer focus:outline-none"
                   >
-                    {item.completed && <Check className="w-3 h-3 stroke-[3]" />}
+                    <span
+                      aria-hidden="true"
+                      className={`w-4 h-4 rounded border flex items-center justify-center transition-colors group-focus-visible:ring-2 group-focus-visible:ring-slate-400 ${
+                        item.completed
+                          ? 'bg-emerald-600 border-emerald-600 text-white'
+                          : 'bg-white border-slate-300 group-hover:border-slate-500'
+                      }`}
+                    >
+                      {item.completed && <Check className="w-3 h-3 stroke-[3]" />}
+                    </span>
                   </button>
 
                   <div className="min-w-0 flex-1 space-y-1">
