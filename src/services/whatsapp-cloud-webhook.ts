@@ -600,7 +600,7 @@ export async function probeWhatsAppCloudAccountAndTemplates(params: {
     const phoneRes = await fetcher(phoneUrl, { headers: authHeaders });
     const phoneJson: any = await phoneRes.json().catch(() => ({}));
 
-    if (phoneRes.ok && phoneJson?.id) {
+    if (phoneRes.ok && String(phoneJson?.id || '') === phoneNumberId) {
       cloudApiConnected = true;
       displayPhoneNumber = phoneJson.display_phone_number
         ? String(phoneJson.display_phone_number).slice(0, 40)
@@ -637,13 +637,13 @@ export async function probeWhatsAppCloudAccountAndTemplates(params: {
           const name = String(item?.name || '').trim().slice(0, 120);
           const status = String(item?.status || '').trim().toUpperCase();
           if (!name || seen.has(name)) continue;
-          if (status && status !== 'APPROVED') continue;
+          if (status !== 'APPROVED') continue;
           seen.add(name);
           approvedTemplates.push({
             name,
             label: formatTemplateLabel(name),
             language: String(item?.language || 'en_US').trim().slice(0, 20),
-            status: status || 'APPROVED',
+            status,
             category: String(item?.category || 'UTILITY').trim().slice(0, 40),
           });
         }

@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   getFacilitiesWorkspace,
+  isLegacyFacilitiesRecord,
   upsertFacilitiesEquipment,
   recordEbReading,
   upsertSmartPlug,
@@ -10,6 +11,8 @@ import {
   upsertComplianceLicence,
 } from '../src/services/pbos-facilities-service.ts';
 import { hasPbosPermission, canAccessPbosSection } from '../src/lib/pbos-rbac.ts';
+
+import { createInMemoryPbosAdapter, InMemoryPbosBackingStore, setPbosPersistenceAdapterForTests } from '../src/services/pbos-firestore-store.ts';
 
 const ORG_ID = 9001;
 const OUTLET_ID = 'valayapatty-main';
@@ -203,4 +206,31 @@ test('6. Cross-organisation and cross-outlet record overwrites are transactional
       }),
     /CROSS_TENANT_OVERWRITE_DENIED/
   );
+});
+
+test('7. Shared facilities collections exclude other record schemas and refuse same-tenant overwrites', async () => {
+  const adapter = createInMemoryPbosAdapter(new InMemoryPbosBackingStore());
+  setPbosPersistenceAdapterForTests(adapter);
+  try {
+    const base = { organisationId: ORG_ID, outletId: OUTLET_ID };
+    const foreignSchema = { ...base, id: 'maintenance-fixture', equipmentName: 'Brewer', taskType: 'Inspection', nextDueAt: '2026-12-27' };
+    await adapter.runTransaction(async tx => {
+      tx.set('pbosFacilitiesEquipment', foreignSchema.id, foreignSchema);
+      tx.set('pbosFacilitiesGasWater', 'checklist-fixture', { ...base, id: 'checklist-fixture', recordKind: 'checklist', title: 'Hygiene' });
+    });
+    const input = { ...base, name: 'Brewer', category: 'Coffee', brand: 'fixture', model: 'fixture', serialNumber: 'fixture', qrCodeId: 'fixture', maintenanceScheduleDays: 30, repairExpensePaise: 0, downtimeHours: 0, condition: 'good' as const, updatedBy: 'fixture' };
+    const created = await upsertFacilitiesEquipment(input);
+    const workspace = await getFacilitiesWorkspace(ORG_ID, OUTLET_ID);
+    assert.deepEqual(workspace.equipment.map(row => row.id), [created.id]);
+    assert.equal(workspace.gasWater.length, 0);
+    await assert.rejects(() => upsertFacilitiesEquipment({ ...input, id: foreignSchema.id }), /FACILITIES_RECORD_TYPE_MISMATCH/);
+    const unchanged = await adapter.runTransaction(async tx => tx.get('pbosFacilitiesEquipment', foreignSchema.id));
+    assert.deepEqual(unchanged, foreignSchema);
+    assert.equal(isLegacyFacilitiesRecord('pbosFacilitiesEbReadings', { id: 'x', meterNumber: 'EB-1', readingDate: '2026-12-11', kwhConsumed: 0, estimatedBillPaise: 0, allocatedDailyPaise: 0 }), true);
+    assert.equal(isLegacyFacilitiesRecord('pbosFacilitiesEbReadings', { id: 'x', name: 'Brewer', dailyKwh: 1 }), false);
+    assert.equal(isLegacyFacilitiesRecord('pbosFacilitiesCctv', { id: 'x', name: 'Entry', zone: 'Entrance', gatewayStatus: 'REQUIRES_LOCAL_GATEWAY' }), false);
+    assert.equal(isLegacyFacilitiesRecord('unlisted', created), false);
+  } finally {
+    setPbosPersistenceAdapterForTests(null);
+  }
 });

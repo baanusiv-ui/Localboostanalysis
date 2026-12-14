@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { probeWhatsAppCloudAccountAndTemplates } from '../src/services/whatsapp-cloud-webhook.ts';
 import crypto from 'node:crypto';
 import { probePosExportHandshake } from '../src/services/pos-export-handshake.ts';
 import assert from 'node:assert/strict';
@@ -478,4 +479,62 @@ test('POS handshake requires approved HTTPS origin, signed tenant identity, and 
   assert.equal((await probePosExportHandshake({...params,fetchImpl:async()=>Response.json({status:'ok'})})).errorCode,'POS_IDENTITY_MISMATCH');
   assert.equal((await probePosExportHandshake({...params,fetchImpl:async()=>new Response('',{status:401})})).status,'Permission required');
   assert.equal((await probePosExportHandshake({...params,fetchImpl:async()=>new Response('',{status:503})})).status,'Error');
+});
+
+test('Scheduled Google renewal preserves current tenant, vault, client and snapshot guards', () => {
+  const source = fs.readFileSync(path.join(ROOT, 'server.ts'), 'utf8');
+  const start = source.indexOf('gbpSyncManager.setTokenRefresher(async (ctx) => {');
+  const end = source.indexOf('gbpSyncManager.setOnStateChanged', start);
+  assert.ok(start >= 0 && end > start);
+  const renewal = source.slice(start, end);
+  for (const required of [
+    "collection('credentials').doc('google_business')",
+    "collection('credentials').doc('google_oauth_client_config')",
+    'row.ownerUid !== ownerUid', 'Number(row.restaurantId) !== restaurantId',
+    'stored.oauthClientId !== cfg.clientId', 'stored.refreshToken !== ctx.refreshToken',
+    'refreshed.refreshToken || stored.refreshToken',
+    'https://www.googleapis.com/auth/business.manage',
+    'db.runTransaction', 'current.updateTime?.isEqual(snapshot.updateTime!)',
+    'currentConfig.updateTime?.isEqual(configSnapshot.updateTime!)',
+    'currentTenant.data()?.ownerUid !== ownerUid',
+    'tx.update(credentialRef', 'encryptCredential(',
+  ]) assert.ok(renewal.includes(required), required);
+  assert.ok(!renewal.includes('.catch(() => {})'));
+});
+
+test('WhatsApp diagnostic route cannot claim approval, connectivity or external webhook delivery without evidence', () => {
+  const source = fs.readFileSync(path.join(ROOT, 'server.ts'), 'utf8');
+  const start = source.indexOf('// Paanagam Messaging WhatsApp Business Cloud API Live Diagnostics');
+  const end = source.indexOf('// Owner-Approved WhatsApp Cloud API Live Test Send', start);
+  assert.ok(start >= 0 && end > start);
+  const diagnostics = source.slice(start, end);
+  assert.ok(diagnostics.includes('/credentials/whatsapp'));
+  assert.ok(!diagnostics.replace(/^\s*\/\/.*$/gm, '').includes('/credentials/meta'));
+  assert.ok(diagnostics.includes("String(phoneJson?.id || '') === phoneNumberId"));
+  assert.ok(diagnostics.includes("status: String(t?.status || 'UNKNOWN')"));
+  assert.ok(!diagnostics.includes("status: String(t.status || 'APPROVED')"));
+  assert.ok(!diagnostics.includes("waInt?.status || 'pending_token'"));
+  assert.ok(diagnostics.includes('external callback delivery remains unverified'));
+  assert.ok(diagnostics.includes('httpStatus: phoneRes?.status ?? null'));
+  assert.ok(diagnostics.includes('httpStatus: tplRes?.status ?? null'));
+});
+
+test('WhatsApp account probe requires exact phone identity and explicit template approval', async () => {
+  const phoneNumberId = '12345678901';
+  const wabaId = '12345678902';
+  const params = { phoneNumberId, wabaId, apiVersion: 'v21.0', accessToken: 'synthetic-fixture', env: {} };
+  let calls = 0;
+  const wrong = await probeWhatsAppCloudAccountAndTemplates({
+    ...params, fetchImpl: async () => { calls++; return Response.json({ id: '12345678903' }); },
+  });
+  assert.equal(wrong.cloudApiConnected, false);
+  assert.deepEqual(wrong.approvedTemplates, []);
+  assert.equal(calls, 1);
+  const valid = await probeWhatsAppCloudAccountAndTemplates({
+    ...params, fetchImpl: async url => String(url).includes('/message_templates')
+      ? Response.json({ data: [{ name: 'approved_fixture', status: 'APPROVED' }, { name: 'unknown_fixture' }, { name: 'pending_fixture', status: 'PENDING' }] })
+      : Response.json({ id: phoneNumberId }),
+  });
+  assert.equal(valid.cloudApiConnected, true);
+  assert.deepEqual(valid.approvedTemplates.map(t => t.name), ['approved_fixture']);
 });
