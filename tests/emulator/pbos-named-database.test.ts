@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto';
 import { initializeApp as initAdmin, deleteApp as deleteAdmin } from 'firebase-admin/app';
 import { getFirestore as adminFirestore } from 'firebase-admin/firestore';
 import { initializeApp, deleteApp } from 'firebase/app';
-import { connectFirestoreEmulator, getFirestore, doc, getDoc, setDoc, updateDoc, terminate } from 'firebase/firestore';
+import { connectFirestoreEmulator, getFirestore, collection, query, where, getDocs, deleteDoc, doc, getDoc, setDoc, updateDoc, terminate } from 'firebase/firestore';
 import { assertFails, assertSucceeds } from '@firebase/rules-unit-testing';
 
 // This suite must never connect to the real project.
@@ -20,6 +20,8 @@ test('named database loads candidate rules, isolates tenants and denies browser 
   const database = adminFirestore(admin, databaseId);
   const ownerApp = initializeApp({ projectId }, 'named-db-owner-test');
   const otherApp = initializeApp({ projectId }, 'named-db-other-test');
+  const unverifiedApp = initializeApp({ projectId }, 'named-db-unverified-test');
+  const unverified = getFirestore(unverifiedApp, databaseId);
   const anonApp = initializeApp({ projectId }, 'named-db-anon-test');
   const owner = getFirestore(ownerApp, databaseId);
   const other = getFirestore(otherApp, databaseId);
@@ -27,6 +29,7 @@ test('named database loads candidate rules, isolates tenants and denies browser 
   const uid = 'named-test-owner';
   connectFirestoreEmulator(owner, '127.0.0.1', 8085, { mockUserToken: { sub: uid, email: 'owner@example.test', email_verified: true } });
   connectFirestoreEmulator(other, '127.0.0.1', 8085, { mockUserToken: { sub: 'named-other-owner', email: 'other@example.test', email_verified: true } });
+  connectFirestoreEmulator(unverified, '127.0.0.1', 8085, { mockUserToken: { sub: uid, email: 'owner@example.test', email_verified: false } });
   connectFirestoreEmulator(anon, '127.0.0.1', 8085);
   const restaurant = 'restaurants/999951';
   const location = restaurant + '/locations/123';
@@ -64,9 +67,37 @@ test('named database loads candidate rules, isolates tenants and denies browser 
     await assertFails(getDoc(doc(owner, state)));
     await assertFails(getDoc(doc(anon, state)));
     assert.equal((await database.doc(location).get()).data()?.restaurantId, 999951);
+
+    // Direct shared operations must preserve the original per-collection grants.
+    const ownerLocations = query(collection(owner, restaurant + '/locations'), where('ownerUid', '==', uid));
+    assert.equal((await assertSucceeds(getDocs(ownerLocations))).size, 1);
+    await assertFails(getDocs(collection(owner, restaurant + '/locations')));
+    await assertFails(getDocs(query(collection(other, restaurant + '/locations'), where('ownerUid', '==', uid))));
+    await assertFails(getDocs(query(collection(unverified, restaurant + '/locations'), where('ownerUid', '==', uid))));
+    await assertFails(getDoc(doc(unverified, location)));
+    await assertFails(deleteDoc(doc(other, location)));
+
+    const immutableMessage = restaurant + '/whatsappMessages/shared-rule-fixture';
+    const unlisted = restaurant + '/unlistedPhaseFourFixture/shared-rule-fixture';
+    const invalidId = restaurant + '/locations/invalid.id';
+    const malformed = restaurant + '/locations/missing-owner';
+    for (const path of [immutableMessage, unlisted, invalidId]) {
+      await database.doc(path).set({ ownerUid: uid });
+    }
+    await database.doc(malformed).set({ restaurantId: 999951 });
+    await assertSucceeds(getDoc(doc(owner, immutableMessage)));
+    await assertFails(deleteDoc(doc(owner, immutableMessage)));
+    await assertFails(getDoc(doc(owner, unlisted)));
+    await assertFails(deleteDoc(doc(owner, unlisted)));
+    await assertFails(getDocs(query(collection(owner, restaurant + '/unlistedPhaseFourFixture'), where('ownerUid', '==', uid))));
+    await assertFails(getDoc(doc(owner, invalidId)));
+    await assertFails(deleteDoc(doc(owner, invalidId)));
+    await assertSucceeds(getDoc(doc(owner, malformed)));
+    await assertFails(getDocs(collection(owner, restaurant + '/locations')));
+    await assertSucceeds(deleteDoc(doc(owner, location)));
     assert.equal((await adminFirestore(admin).doc(location).get()).exists, false);
   } finally {
-    await Promise.allSettled([terminate(owner), terminate(other), terminate(anon)]);
-    await Promise.allSettled([deleteApp(ownerApp), deleteApp(otherApp), deleteApp(anonApp), deleteAdmin(admin)]);
+    await Promise.allSettled([terminate(owner), terminate(other), terminate(anon), terminate(unverified)]);
+    await Promise.allSettled([deleteApp(ownerApp), deleteApp(otherApp), deleteApp(anonApp), deleteApp(unverifiedApp), deleteAdmin(admin)]);
   }
 });
