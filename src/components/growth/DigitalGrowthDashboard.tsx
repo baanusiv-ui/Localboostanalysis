@@ -472,6 +472,8 @@ interface DigitalGrowthWorkspaceResponse {
     detail: string;
     targetSubTab: GrowthSubTabId;
     createdAt: string;
+    acknowledged: boolean;
+    evidenceKey?: string;
   }>;
   config: GrowthConfigRecord;
 }
@@ -735,6 +737,21 @@ export function DigitalGrowthDashboard({
     }
   };
 
+
+  const [acknowledgingAlert, setAcknowledgingAlert] = useState<string | null>(null);
+  const handleAcknowledgeAlert = async (alertId: string) => {
+    if (!canManage || acknowledgingAlert) return;
+    setAcknowledgingAlert(alertId);
+    try {
+      await apiRequest(`/api/v1/pbos/growth/alerts/${encodeURIComponent(alertId)}`, {
+        method: 'PATCH', body: JSON.stringify({ restaurantId, range: dateRange, startDate: customStart || undefined, endDate: customEnd || undefined }),
+      });
+      await loadWorkspace();
+      setBannerMsg({ kind: 'success', text: 'Alert acknowledgement saved.' });
+    } catch (err: any) {
+      setBannerMsg({ kind: 'error', text: err?.message || 'Unable to acknowledge alert.' });
+    } finally { setAcknowledgingAlert(null); }
+  };
 
   const handleDownloadExport = async (format: 'csv' | 'json') => {
     try {
@@ -2214,7 +2231,7 @@ export function DigitalGrowthDashboard({
                 <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
                   <div>
                     <h3 className="font-display text-sm font-bold">
-                      Active Growth Alerts ({growthData.alerts.length})
+                      Active Growth Alerts ({growthData.alerts.filter(al => !al.acknowledged).length})
                     </h3>
                     <p className="text-xs text-[#6B5142] dark:text-[#D4C2AD]">
                       Real-time escalations for urgent feedback, failed audits, disconnected properties, and pending payments
@@ -2256,13 +2273,14 @@ export function DigitalGrowthDashboard({
                           </div>
                           <div className="text-[#6B5142] dark:text-[#D4C2AD] mt-0.5">{al.detail}</div>
                         </div>
-                        <button
-                          type="button"
-                          onClick={() => openGrowthSubTab(al.targetSubTab)}
-                          className="text-[#3478C9] hover:underline font-medium shrink-0"
-                        >
-                          Inspect
-                        </button>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <button type="button" onClick={() => openGrowthSubTab(al.targetSubTab)} className="text-[#3478C9] hover:underline font-medium min-h-[44px]">Inspect</button>
+                          {al.acknowledged ? <span>Acknowledged</span> : canManage && al.evidenceKey ? (
+                            <button type="button" disabled={Boolean(acknowledgingAlert)} onClick={() => void handleAcknowledgeAlert(al.id)} className="rounded-lg border px-2 min-h-[44px] disabled:opacity-50">
+                              {acknowledgingAlert === al.id ? 'Saving…' : 'Acknowledge'}
+                            </button>
+                          ) : null}
+                        </div>
                       </div>
                     ))
                   )}
