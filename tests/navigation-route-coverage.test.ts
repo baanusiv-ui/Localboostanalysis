@@ -18,7 +18,7 @@ function runNavigationRouteCoverageTests() {
   const configuredRoutes = getAllConfiguredRoutes();
   const appSource = fs.readFileSync(path.resolve(process.cwd(), 'src/App.tsx'), 'utf-8');
 
-  const facilitiesSource = fs.readFileSync(path.resolve(process.cwd(), 'src/routes/compliance-facilities.ts'), 'utf-8');
+  const facilitiesSource = fs.readFileSync(path.resolve(process.cwd(), 'src/routes/compliance-facilities.ts'), 'utf-8').replace(/\r\n/g, '\n');
   for (const endpoint of ['compliance', 'inspections', 'cctv-workforce', 'energy-equipment', 'housekeeping']) {
     const routeStart = facilitiesSource.indexOf("complianceFacilitiesRouter.get(\n  '/restaurants/:restaurantId/facilities/" + endpoint + "',");
     assert.ok(routeStart >= 0, `Missing facilities GET ${endpoint}`);
