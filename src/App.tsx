@@ -53,7 +53,7 @@ import {
   NAV_SECTIONS,
   type MainSectionId,
 } from './config/navigation';
-import { canAccessFacilityRoute, resolveNavigationTarget, type PrimarySectionId } from './config/routeRegistry';
+import { canAccessFacilityRoute, canAccessPbosRoute, resolveNavigationTarget, type PrimarySectionId } from './config/routeRegistry';
 
 const NewMenuLabModule = lazy(() =>
   import('./components/modules/NewMenuLabModule').then((m) => ({
@@ -379,8 +379,11 @@ function AuthenticatedApp() {
     typeof navigator !== 'undefined' &&
     /mac|iphone|ipad|ipod/i.test(navigator.platform || navigator.userAgent || '');
 
+  const role: WorkspaceRole = me?.user?.role || 'customer';
+
   const navigateTo = useCallback((section: MainSectionId | string, subTab?: string) => {
     const resolved = resolveNavigationTarget(section, subTab);
+    if (!canAccessPbosRoute(role, resolved)) return;
 
     setRoute((prev) => {
       if (prev.section === resolved.section && prev.subTab === resolved.subTab) return prev;
@@ -397,7 +400,7 @@ function AuthenticatedApp() {
       }
     }
     setMobileMenuOpen(false);
-  }, []);
+  }, [role]);
 
   const handleGoBack = useCallback(() => {
     setHistoryStack((prev) => {
@@ -407,8 +410,6 @@ function AuthenticatedApp() {
       return prev.slice(0, -1);
     });
   }, []);
-
-  const role: WorkspaceRole = me?.user?.role || 'customer';
 
   const visibleSections = useMemo(() => {
     const sections = INTELLIGENCE_SIDEBAR_ITEMS.map((item) => {
@@ -843,6 +844,7 @@ function AuthenticatedApp() {
 
     if (!canAccessPbosSection(role, route.section)) return <div role="alert" className="p-4">Access restricted to authorized PBOS roles.</div>;
     if (!canAccessFacilityRoute(role, activeRouteId)) return <div role="alert" className="p-4">Access restricted to PBOS management roles.</div>;
+    if (!canAccessPbosRoute(role, route)) return <div role="alert" className="p-4">This view is not available for your assigned role.</div>;
     switch (activeRouteId) {
       case 'business_intelligence:cctv_vision':
         return <ComplianceFacilitiesModule key={activeRouteId + ':' + restaurantId} restaurantId={restaurantId} mode="cctv_vision" canManage={role === 'owner' || role === 'administrator'} />;
