@@ -118,7 +118,17 @@ def check_sql_topology(template, serving, template_rev=None):
     for field in ("dependsOn", "volumeMounts"):
         require(app.get(field) == live_app.get(field), "Cloud SQL application topology differs from serving revision")
     require("cloud-sql-proxy" in app.get("dependsOn", []), "Cloud SQL startup dependency missing")
-    require(template.get("volumes") == serving.get("volumes"), "Cloud SQL socket volumes differ from serving revision")
+    # Accept only the observed Cloud Run default for this memory-backed socket.
+    # Unknown defaults, explicit caps, volume names and other fields fail closed.
+    t_vols = copy.deepcopy(template.get("volumes") or [])
+    s_vols = copy.deepcopy(serving.get("volumes") or [])
+    for tv, sv in zip(t_vols, s_vols):
+        t_dir, s_dir = tv.get("emptyDir"), sv.get("emptyDir")
+        if (isinstance(t_dir, dict) and isinstance(s_dir, dict)
+                and t_dir.get("medium") == s_dir.get("medium") == "Memory"
+                and "sizeLimit" not in t_dir and s_dir.get("sizeLimit") == "1664Mi"):
+            s_dir.pop("sizeLimit")
+    require(t_vols == s_vols, "Cloud SQL socket volumes differ from serving revision")
 
 def candidate_template(original, image, revision):
     template = copy.deepcopy(original)
