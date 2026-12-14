@@ -14,7 +14,7 @@ LIVE = candidate.SERVICE + "-00003-qch"
 READY = candidate.SERVICE + "-00004-qxt"
 REV = candidate.SERVICE + "-rc-01234567-100-1"
 TAG = "pbos-rc-01234567-100-1"
-REPO = "asia-east1-docker.pkg.dev/" + candidate.PROJECT + "/existing/fixture"
+REPO = candidate.IMAGE
 PIN = REPO + "@sha256:" + "a" * 64
 OP = "projects/" + candidate.PROJECT + "/locations/" + candidate.REGION + "/operations/fixture"
 
@@ -38,14 +38,14 @@ def service():
     }
 
 class CandidateGuardTests(unittest.TestCase):
-    def test_template_changes_only_image_revision_and_candidate_mode(self):
+    def test_template_pins_runtime_and_preserves_environment(self):
         before = service()["template"]
         snapshot = copy.deepcopy(before)
         actual = candidate.candidate_template(before, PIN, REV)
         self.assertEqual(before, snapshot)
         self.assertEqual(actual["revision"], REV)
         self.assertEqual(actual["containers"][0]["image"], PIN)
-        self.assertEqual(actual["serviceAccount"], before["serviceAccount"])
+        self.assertEqual(actual["serviceAccount"], candidate.RUNTIME)
         self.assertEqual(actual["containers"][0]["env"][:-1], before["containers"][0]["env"][:-1])
         self.assertEqual(actual["containers"][0]["env"][-1], {"name": "PBOS_CANDIDATE_MODE", "value": "1"})
 
@@ -75,7 +75,7 @@ class CandidateGuardTests(unittest.TestCase):
         env = {"GITHUB_SHA": "01234567" + "8" * 32, "GITHUB_RUN_ID": "100",
                "GITHUB_RUN_ATTEMPT": "1", "EXPECTED_LIVE_REVISION": LIVE,
                "EXPECTED_TEMPLATE_REVISION": READY, "CLOUD_ACCESS_TOKEN": "fixture"}
-        with patch.dict(os.environ, env), patch.object(candidate, "api", side_effect=[before, copy.deepcopy(before), {"name": OP}, {"done": True}, final]) as api, patch.object(candidate, "docker", side_effect=["", "", "", '["' + PIN + '"]', ""]), patch("builtins.print"):
+        with patch.dict(os.environ, env), patch.object(candidate, "api", side_effect=[before, before["template"], copy.deepcopy(before), {"name": OP}, {"done": True}, final]) as api, patch.object(candidate, "docker", side_effect=["", "", "", '["' + PIN + '"]', ""]), patch("builtins.print"):
             candidate.main()
         patches = [call for call in api.call_args_list if call.args[0] == "PATCH"]
         self.assertEqual(len(patches), 1)
@@ -87,6 +87,13 @@ class CandidateGuardTests(unittest.TestCase):
         self.assertEqual(payload["traffic"][2], {"type": candidate.REVISION_TYPE, "revision": REV, "percent": 0, "tag": TAG})
         self.assertEqual(payload["template"]["containers"][0]["image"], PIN)
 
+    def test_rejects_a_template_that_drops_the_serving_proxy(self):
+        serving = service()["template"]
+        serving["containers"][0]["name"] = "app-container"
+        serving["containers"].append({"name": "cloud-sql-proxy"})
+        with self.assertRaisesRegex(RuntimeError, "preserve the serving Cloud SQL proxy"):
+            candidate.check_sql_topology(service()["template"], serving)
+
     def test_changed_etag_prevents_any_patch(self):
         before = service()
         changed = copy.deepcopy(before)
@@ -94,7 +101,7 @@ class CandidateGuardTests(unittest.TestCase):
         env = {"GITHUB_SHA": "01234567" + "8" * 32, "GITHUB_RUN_ID": "100",
                "GITHUB_RUN_ATTEMPT": "1", "EXPECTED_LIVE_REVISION": LIVE,
                "EXPECTED_TEMPLATE_REVISION": READY, "CLOUD_ACCESS_TOKEN": "fixture"}
-        with patch.dict(os.environ, env), patch.object(candidate, "api", side_effect=[before, changed]) as api, patch.object(candidate, "docker", side_effect=["", "", "", '["' + PIN + '"]', ""]):
+        with patch.dict(os.environ, env), patch.object(candidate, "api", side_effect=[before, before["template"], changed]) as api, patch.object(candidate, "docker", side_effect=["", "", "", '["' + PIN + '"]', ""]):
             with self.assertRaisesRegex(RuntimeError, "Service changed"):
                 candidate.main()
         self.assertTrue(all(call.args[0] == "GET" for call in api.call_args_list))
