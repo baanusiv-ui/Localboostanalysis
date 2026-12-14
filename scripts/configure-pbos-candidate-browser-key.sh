@@ -3,7 +3,7 @@
 set -euo pipefail
 set +x
 PROJECT=gen-lang-client-0958063085
-KEY_RESOURCE=324b8943-23a2-44be-97dc-cf7078b0cb11
+RESOURCE_ID=324b8943-23a2-44be-97dc-cf7078b0cb11
 REPO=baanusiv-ui/Localboostanalysis
 ENVIRONMENT=pbos-candidate
 SECRET=PBOS_CANDIDATE_BROWSER_KEY_V2
@@ -15,7 +15,7 @@ gh auth status --hostname github.com >/dev/null 2>&1 || { echo "GitHub CLI authe
 test "$(gh api "repos/$REPO" --jq .id)" = 1466735985
 test "$(gh api "repos/$REPO/environments/$ENVIRONMENT" --jq .name)" = "$ENVIRONMENT"
 # Validate the metadata on exactly the reviewed V2 resource, without listing other keys.
-gcloud services api-keys describe "$KEY_RESOURCE" --project="$PROJECT" --format=json |
+gcloud services api-keys describe "$RESOURCE_ID" --project="$PROJECT" --format=json |
 python3 -c '
 import json, sys
 data=json.load(sys.stdin)
@@ -29,7 +29,7 @@ assert targets=={"identitytoolkit.googleapis.com","securetoken.googleapis.com","
 print("Exact restricted V2 key metadata verified.")
 '
 # Capture only in memory, check shape without printing it, then pipe over the authenticated GitHub CLI.
-VALUE="$(gcloud services api-keys get-key-string "$KEY_RESOURCE" --project="$PROJECT" --format='value(keyString)')"
+VALUE="$(gcloud services api-keys get-key-string "$RESOURCE_ID" --project="$PROJECT" --format='value(keyString)')"
 trap 'unset VALUE' EXIT
 [[ "$VALUE" =~ ^AIza[0-9A-Za-z_-]{35}$ ]] || { echo "Unexpected browser key format; stopped."; exit 1; }
 printf '%s' "$VALUE" | gh secret set "$SECRET" --repo "$REPO" --env "$ENVIRONMENT" >/dev/null
