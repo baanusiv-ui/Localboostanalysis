@@ -43,6 +43,8 @@ jobs:
           }
           JS
           exit "$audit_status"
+      - name: Offline candidate deployment guard tests
+        run: python3 tests/pbos-candidate-deployment-guard.py
       - name: Emulator regression
         id: regression
         if: ${{ !cancelled() && steps.dependency_audit.outcome != 'skipped' }}

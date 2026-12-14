@@ -128,6 +128,30 @@ class CandidateGuardTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "preserve the serving Cloud SQL proxy"):
             candidate.check_sql_topology(service()["template"], serving)
 
+    def test_read_only_preflight_uses_only_get_without_registry(self):
+        before = service()
+        env = {"GITHUB_SHA": "01234567" + "8" * 32, "GITHUB_RUN_ID": "100",
+               "GITHUB_RUN_ATTEMPT": "1", "EXPECTED_LIVE_REVISION": LIVE,
+               "EXPECTED_TEMPLATE_REVISION": READY, "CLOUD_ACCESS_TOKEN": "fixture"}
+        with patch.dict(os.environ, env), patch.object(candidate, "api", side_effect=[before, before["template"]]) as api, patch.object(candidate, "docker") as docker, patch("builtins.print"):
+            candidate.preflight_only()
+        self.assertEqual([c.args[0] for c in api.call_args_list], ["GET", "GET"])
+        docker.assert_not_called()
+
+    def test_read_only_preflight_rejects_lost_serving_sql_proxy(self):
+        before = service()
+        serving = copy.deepcopy(before["template"])
+        serving["containers"][0]["name"] = "app-container"
+        serving["containers"].append({"name": "cloud-sql-proxy"})
+        env = {"GITHUB_SHA": "01234567" + "8" * 32, "GITHUB_RUN_ID": "100",
+               "GITHUB_RUN_ATTEMPT": "1", "EXPECTED_LIVE_REVISION": LIVE,
+               "EXPECTED_TEMPLATE_REVISION": READY, "CLOUD_ACCESS_TOKEN": "fixture"}
+        with patch.dict(os.environ, env), patch.object(candidate, "api", side_effect=[before, serving]) as api, patch.object(candidate, "docker") as docker:
+            with self.assertRaisesRegex(RuntimeError, "preserve the serving Cloud SQL proxy"):
+                candidate.preflight_only()
+        self.assertEqual([c.args[0] for c in api.call_args_list], ["GET", "GET"])
+        docker.assert_not_called()
+
     def test_changed_etag_prevents_any_patch(self):
         before = service()
         changed = copy.deepcopy(before)

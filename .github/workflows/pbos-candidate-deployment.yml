@@ -7,7 +7,7 @@ on:
         required: true
         type: choice
         default: auth-only
-        options: [auth-only, build-only, deploy]
+        options: [auth-only, preflight-only, build-only, deploy]
       confirmation:
         description: Type AUTHORIZE-PBOS-ZERO-TRAFFIC-CANDIDATE
         required: false
@@ -33,7 +33,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   candidate:
-    if: github.repository_id == '1466735985' && github.ref == 'refs/heads/main' && (inputs.mode == 'auth-only' || inputs.mode == 'build-only' || (inputs.mode == 'deploy' && inputs.confirmation == 'AUTHORIZE-PBOS-ZERO-TRAFFIC-CANDIDATE'))
+    if: github.repository_id == '1466735985' && github.ref == 'refs/heads/main' && (inputs.mode == 'auth-only' || inputs.mode == 'preflight-only' || inputs.mode == 'build-only' || (inputs.mode == 'deploy' && inputs.confirmation == 'AUTHORIZE-PBOS-ZERO-TRAFFIC-CANDIDATE'))
     runs-on: ubuntu-latest
     timeout-minutes: 45
     environment: pbos-candidate
@@ -56,7 +56,7 @@ jobs:
           done
           node scripts/audit-retired-provider-residue.mjs
       - name: Build exact source without cloud credentials
-        if: inputs.mode != 'auth-only'
+        if: inputs.mode == 'build-only' || inputs.mode == 'deploy'
         env:
           VITE_FIREBASE_API_KEY: ${{ secrets.PBOS_CANDIDATE_BROWSER_KEY_V2 }}
         run: |
@@ -88,6 +88,13 @@ jobs:
         env:
           CLOUD_ACCESS_TOKEN: ${{ steps.auth.outputs.access_token }}
         run: python3 scripts/pbos-candidate-deploy.py --auth-only
+      - name: Check exact live traffic and ready-template compatibility without writes
+        if: inputs.mode == 'preflight-only'
+        env:
+          CLOUD_ACCESS_TOKEN: ${{ steps.auth.outputs.access_token }}
+          EXPECTED_LIVE_REVISION: ${{ inputs.expected_live_revision }}
+          EXPECTED_TEMPLATE_REVISION: ${{ inputs.expected_template_revision }}
+        run: python3 scripts/pbos-candidate-deploy.py --preflight-only
       - name: Push immutable image and create candidate only
         if: inputs.mode == 'deploy'
         env:

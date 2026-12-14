@@ -110,7 +110,8 @@ def docker(args, input_text=None):
     require(p.returncode == 0, "Container registry or image command failed; output withheld")
     return p.stdout
 
-def main():
+def release_preflight():
+    """Read-only checks shared by preflight and deployment. No registry or Cloud Run writes."""
     sha = os.environ["GITHUB_SHA"]
     run = os.environ["GITHUB_RUN_ID"]
     attempt = os.environ["GITHUB_RUN_ATTEMPT"]
@@ -131,6 +132,18 @@ def main():
     old_image = app_container(original)["image"]
     require(re.fullmatch(re.escape(IMAGE) + r"(?::[A-Za-z0-9_.-]+|@sha256:[a-f0-9]{64})?", old_image),
             "Current image is outside the approved PBOS image repository")
+    return before, targets, original, live, source_revision, suffix, revision, tag
+
+def preflight_only():
+    _, _, _, live, source_revision, _, _, _ = release_preflight()
+    print("Read-only candidate preflight passed.")
+    print("Serving revision:", live)
+    print("Approved ready template:", source_revision)
+    print("No image build, registry push, service update or traffic change performed.")
+    print("Runtime IAM, secret access and Cloud SQL connectivity still require independent acceptance.")
+
+def main():
+    before, targets, original, live, source_revision, suffix, revision, tag = release_preflight()
     repository = IMAGE
     image = repository + ":" + suffix
     host = repository.split("/")[0]
@@ -178,6 +191,8 @@ if __name__ == "__main__":
         if sys.argv[1:] == ["--auth-only"]:
             require(api("GET", NAME).get("name") == NAME, "Unexpected Cloud Run service")
             print("Dedicated deployment identity read check passed.")
+        elif sys.argv[1:] == ["--preflight-only"]:
+            preflight_only()
         else:
             require(not sys.argv[1:], "Unexpected deployment arguments")
             main()
