@@ -74,6 +74,37 @@ def app_container(template):
             "Unexpected container topology")
     return by_name["app-container"]
 
+def socket_volume_diagnostics(template_volumes, serving_volumes):
+    """Return only allowlisted volume shape metadata; never arbitrary config."""
+    def shape(v):
+        if not isinstance(v, dict):
+            return {"shape": "invalid"}
+        d = v.get("emptyDir")
+        result = {
+            "emptyDir": isinstance(d, dict),
+            "otherVolumeFields": len(set(v) - {"name", "emptyDir"}),
+        }
+        if isinstance(d, dict):
+            medium = d.get("medium")
+            size = d.get("sizeLimit")
+            result["medium"] = (medium if isinstance(medium, str) and medium in
+                                ("", "Memory", "MEMORY", "MEDIUM_UNSPECIFIED") else
+                                "absent" if "medium" not in d else "other")
+            result["sizeLimit"] = (size if isinstance(size, str) and
+                                  re.fullmatch(r"[0-9]{1,15}(?:[KMGTPE]i?|[kMGTPE]|m)?", size)
+                                  else "absent" if "sizeLimit" not in d else "other")
+            result["otherEmptyDirFields"] = len(set(d) - {"medium", "sizeLimit"})
+        return result
+
+    return {
+        "template": [shape(v) for v in template_volumes],
+        "serving": [shape(v) for v in serving_volumes],
+        "namesMatchByIndex": [
+            isinstance(t, dict) and isinstance(s, dict) and t.get("name") == s.get("name")
+            for t, s in zip(template_volumes, serving_volumes)
+        ],
+    }
+
 def check_sql_topology(template, serving, template_rev=None):
     app = app_container(template)
     live_proxy = next((c for c in serving.get("containers", []) if c.get("name") == "cloud-sql-proxy"), None)
@@ -125,10 +156,14 @@ def check_sql_topology(template, serving, template_rev=None):
     for tv, sv in zip(t_vols, s_vols):
         t_dir, s_dir = tv.get("emptyDir"), sv.get("emptyDir")
         if (isinstance(t_dir, dict) and isinstance(s_dir, dict)
-                and t_dir.get("medium") == s_dir.get("medium") == "Memory"
+                and t_dir.get("medium") == s_dir.get("medium")
+                and t_dir.get("medium") in ("MEMORY", "Memory")
                 and "sizeLimit" not in t_dir and s_dir.get("sizeLimit") == "1664Mi"):
             s_dir.pop("sizeLimit")
-    require(t_vols == s_vols, "Cloud SQL socket volumes differ from serving revision")
+    if t_vols != s_vols:
+        detail = socket_volume_diagnostics(template.get("volumes") or [], serving.get("volumes") or [])
+        raise RuntimeError("Cloud SQL socket volumes differ from serving revision; safe volume shape: " +
+                           json.dumps(detail, sort_keys=True))
 
 def candidate_template(original, image, revision):
     template = copy.deepcopy(original)

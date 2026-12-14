@@ -296,6 +296,55 @@ class CandidateGuardTests(unittest.TestCase):
         serving["volumes"][0]["emptyDir"]["sizeLimit"] = "1Mi"
         candidate.check_sql_topology(template, serving)
 
+    def test_sql_volumes_cloud_run_v2_memory_enum(self):
+        digest = "gcr.io/cloud-sql-connectors/cloud-sql-proxy@sha256:" + "a" * 64
+        template = {
+            "containers": [
+                {"name": "app-container", "dependsOn": ["cloud-sql-proxy"],
+                 "volumeMounts": [{"name": "csql", "mountPath": "/cloudsql"}]},
+                {"name": "cloud-sql-proxy", "image": digest,
+                 "startupProbe": {"httpGet": {"port": 9801}},
+                 "volumeMounts": [{"name": "csql", "mountPath": "/cloudsql"}]},
+            ],
+            "volumes": [{"name": "csql", "emptyDir": {"medium": "MEMORY"}}],
+        }
+        serving = copy.deepcopy(template)
+        serving["volumes"][0]["emptyDir"]["sizeLimit"] = "1664Mi"
+        original = copy.deepcopy(serving)
+        candidate.check_sql_topology(template, serving)
+        self.assertEqual(serving, original)
+        for medium, size in (("MEMORY", "1Mi"), ("MEMORY", "2Gi"),
+                             ("DISK", "1664Mi"), ("MEDIUM_UNSPECIFIED", "1664Mi")):
+            with self.subTest(medium=medium, size=size):
+                template["volumes"][0]["emptyDir"]["medium"] = medium
+                serving["volumes"][0]["emptyDir"].update(medium=medium, sizeLimit=size)
+                with self.assertRaisesRegex(RuntimeError, "Cloud SQL socket volumes differ from serving revision"):
+                    candidate.check_sql_topology(template, serving)
+        template["volumes"][0]["emptyDir"].update(medium="MEMORY", sizeLimit="1Mi")
+        serving["volumes"][0]["emptyDir"].update(medium="MEMORY", sizeLimit="1664Mi")
+        with self.assertRaisesRegex(RuntimeError, "Cloud SQL socket volumes differ from serving revision"):
+            candidate.check_sql_topology(template, serving)
+
+    def test_socket_volume_diagnostics_are_allowlisted(self):
+        template = [{"name": "private-name", "emptyDir": {"medium": "Memory"},
+                     "secret": {"secret": "private-reference"}}]
+        serving = [{"name": "private-other", "emptyDir": {"medium": "MEMORY",
+                    "sizeLimit": "1664Mi", "unknown": "private-value"}},
+                   {"name": "private-extra", "emptyDir": {"medium": "private-medium",
+                    "sizeLimit": "private-size"}}]
+        detail = candidate.socket_volume_diagnostics(template, serving)
+        self.assertEqual(detail["template"][0], {"emptyDir": True,
+            "otherVolumeFields": 1, "medium": "Memory", "sizeLimit": "absent",
+            "otherEmptyDirFields": 0})
+        self.assertEqual(detail["serving"][0]["sizeLimit"], "1664Mi")
+        self.assertEqual(detail["serving"][0]["otherEmptyDirFields"], 1)
+        self.assertEqual(detail["serving"][1]["medium"], "other")
+        self.assertEqual(detail["serving"][1]["sizeLimit"], "other")
+        self.assertEqual(detail["namesMatchByIndex"], [False])
+        self.assertNotIn("private-", str(detail))
+        self.assertEqual(template[0]["name"], "private-name")
+        self.assertEqual(serving[0]["emptyDir"]["sizeLimit"], "1664Mi")
+
     def test_sql_volumes_reject_genuine_volume_mismatch(self):
         digest = "gcr.io/cloud-sql-connectors/cloud-sql-proxy@sha256:" + "a" * 64
         template = {
