@@ -275,13 +275,16 @@ export function MasterDashboardModule({
   ].map((source) => ({
     ...source,
     state: sourceDataState({
-      canonicalState: data.services.find((s) => s.provider === source.provider)?.canonicalState,
-      lastSyncAt: source.lastSyncAt,
+      canonicalState: staleDashboard ? undefined : data.services.find((s) => s.provider === source.provider)?.canonicalState,
+      lastSyncAt: dataScope === selectedScope ? source.lastSyncAt : null,
       loading,
     }),
   }));
-  const hasChannelActivity = data.channelComparison.some((c) => c.activity > 0);
-  const hasTrend = data.dailyTrendSeries.some((d) => d.reviews + d.campaigns + d.whatsapp > 0);
+  const allSourcesVerified = !staleDashboard && sources.every((source) => source.state === 'verified');
+  const hasChannelActivity = !staleDashboard && (data.channelComparison.some((c) => c.activity > 0) ||
+    (allSourcesVerified && data.channelComparison.length > 0));
+  const hasTrend = !staleDashboard && (data.dailyTrendSeries.some((d) => d.reviews + d.campaigns + d.whatsapp > 0) ||
+    (allSourcesVerified && data.dailyTrendSeries.length > 0));
 
   return (
     <div className="space-y-6">
@@ -522,9 +525,9 @@ export function MasterDashboardModule({
                   </div>
                 </div>
                 {!hasChannelActivity ? (
-                  <StateBlock kind="unavailable" title="No channel activity reported" message="Connected channels have not reported activity for this range." />
+                  <StateBlock kind="unavailable" title="Channel activity not confirmed" message="Current activity for this range is not confirmed. Check the source status above; zero alone does not establish availability." />
                 ) : (
-                <div className="h-52 w-full" role="img" aria-label={`Verified activity by channel: ${data.channelComparison.map((c) => `${c.channel} ${c.activity}`).join(', ')}`}>
+                <div className="h-52 w-full" role="img" aria-label={`Reported activity by channel: ${data.channelComparison.map((c) => `${c.channel} ${c.activity}`).join(', ')}`}>
                   <ResponsiveContainer width="100%" height="100%">
                     <BarChart data={data.channelComparison}>
                       <CartesianGrid strokeDasharray="3 3" stroke="#E8DEC8" opacity={0.45} />
@@ -569,7 +572,7 @@ export function MasterDashboardModule({
               </div>
             </div>
             {!hasTrend ? (
-              <StateBlock kind="empty" title="No activity in this range" message="No reviews, campaigns or WhatsApp conversations were recorded." />
+              <StateBlock kind="unavailable" title="Activity trend not confirmed" message="Current activity for this range is not confirmed. Check the source status above." />
             ) : (
             <div className="h-56 w-full" role="img" aria-label={`Daily reviews, campaigns and WhatsApp activity, ${data.range.label}`}>
               <ResponsiveContainer width="100%" height="100%">
