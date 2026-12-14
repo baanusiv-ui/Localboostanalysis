@@ -164,5 +164,41 @@ class CandidateGuardTests(unittest.TestCase):
                 candidate.main()
         self.assertTrue(all(call.args[0] == "GET" for call in api.call_args_list))
 
+    def test_sql_proxy_tagged_image_pins_verified_digest(self):
+        digest = "gcr.io/cloud-sql-connectors/cloud-sql-proxy@sha256:" + "a" * 64
+        template = {
+            "containers": [
+                {"name": "app-container", "dependsOn": ["cloud-sql-proxy"], "volumeMounts": [{"name": "csql", "mountPath": "/cloudsql"}]},
+                {"name": "cloud-sql-proxy", "image": "gcr.io/cloud-sql-connectors/cloud-sql-proxy:2.26.3", "startupProbe": {"httpGet": {"port": 9801}}, "volumeMounts": [{"name": "csql", "mountPath": "/cloudsql"}]},
+            ]
+        }
+        serving = copy.deepcopy(template)
+        serving["containerStatuses"] = [{"name": "cloud-sql-proxy", "imageDigest": digest}]
+        candidate.check_sql_topology(template, serving)
+        self.assertEqual(template["containers"][1]["image"], digest)
+
+    def test_sql_proxy_rejects_missing_digest_when_tagged(self):
+        template = {
+            "containers": [
+                {"name": "app-container", "dependsOn": ["cloud-sql-proxy"], "volumeMounts": [{"name": "csql", "mountPath": "/cloudsql"}]},
+                {"name": "cloud-sql-proxy", "image": "gcr.io/cloud-sql-connectors/cloud-sql-proxy:2.26.3", "startupProbe": {"httpGet": {"port": 9801}}, "volumeMounts": [{"name": "csql", "mountPath": "/cloudsql"}]},
+            ]
+        }
+        serving = copy.deepcopy(template)
+        with self.assertRaisesRegex(RuntimeError, "Cloud SQL proxy digest missing"):
+            candidate.check_sql_topology(template, serving)
+
+    def test_sql_proxy_rejects_mismatched_digests(self):
+        template = {
+            "containers": [
+                {"name": "app-container", "dependsOn": ["cloud-sql-proxy"], "volumeMounts": [{"name": "csql", "mountPath": "/cloudsql"}]},
+                {"name": "cloud-sql-proxy", "image": "gcr.io/cloud-sql-connectors/cloud-sql-proxy@sha256:" + "a" * 64, "startupProbe": {"httpGet": {"port": 9801}}, "volumeMounts": [{"name": "csql", "mountPath": "/cloudsql"}]},
+            ]
+        }
+        serving = copy.deepcopy(template)
+        serving["containers"][1]["image"] = "gcr.io/cloud-sql-connectors/cloud-sql-proxy@sha256:" + "b" * 64
+        with self.assertRaisesRegex(RuntimeError, "Cloud SQL sidecar differs from serving revision"):
+            candidate.check_sql_topology(template, serving)
+
 if __name__ == "__main__":
     unittest.main()

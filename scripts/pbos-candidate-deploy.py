@@ -82,12 +82,18 @@ def check_sql_topology(template, serving):
         require(not app.get("dependsOn"), "Unexpected application dependency")
         return
     require(live_proxy is not None and proxy is not None, "Candidate must preserve the serving Cloud SQL proxy")
+    proxy_status = next((s for s in serving.get("containerStatuses", []) if s.get("name") == "cloud-sql-proxy"), None)
+    serving_digest = (proxy_status or {}).get("imageDigest", "")
     proxy_image = proxy.get("image", "")
     if not re.fullmatch(r"[^@]+@sha256:[a-f0-9]{64}", proxy_image):
-        proxy_status = next((s for s in serving.get("containerStatuses", []) if s.get("name") == "cloud-sql-proxy"), None)
-        resolved_digest = (proxy_status or {}).get("imageDigest", "")
-        require(re.fullmatch(r"[^@]+@sha256:[a-f0-9]{64}", resolved_digest), "Cloud SQL proxy digest missing")
-        proxy_image = resolved_digest
+        proxy_image = serving_digest
+    live_image = live_proxy.get("image", "")
+    if not re.fullmatch(r"[^@]+@sha256:[a-f0-9]{64}", live_image):
+        live_image = serving_digest
+    require(re.fullmatch(r"[^@]+@sha256:[a-f0-9]{64}", proxy_image), "Cloud SQL proxy digest missing")
+    require(re.fullmatch(r"[^@]+@sha256:[a-f0-9]{64}", live_image), "Cloud SQL proxy digest missing")
+    require(proxy_image == live_image, "Cloud SQL sidecar differs from serving revision")
+    proxy["image"] = proxy_image
     require(proxy.get("startupProbe") and proxy.get("volumeMounts"), "Cloud SQL probe or socket mount missing")
     for field in ("command", "args", "env", "startupProbe", "volumeMounts"):
         require(proxy.get(field) == live_proxy.get(field), "Cloud SQL sidecar differs from serving revision")
