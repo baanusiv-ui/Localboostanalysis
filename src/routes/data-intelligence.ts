@@ -29,7 +29,6 @@ import {
   type DateRangePreset,
   type DeterministicDataIntelligencePayload,
   type Ga4ConnectorCredentials,
-  type MetaConnectorCredentials,
 } from '../services/data-intelligence-connectors.ts';
 import {
   ANALYST_PRESET_PROMPTS,
@@ -41,15 +40,10 @@ import {
 import { isSeededUnifiedFeedbackRecord } from '../db/purge-test-data.ts';
 import {
   approveUnifiedFeedbackReply,
-  enrichMetaMetricsSnapshotWithPersistentConnection,
-  getCachedPersistentMetaState,
-  isSyntheticMetaToken,
-  startMetaPersistentHealthMonitor,
   syncAndLoadUnifiedCustomerFeedback,
-  syncPersistentMetaConnectionToFirestore,
 } from '../services/unified-feedback-service.ts';
 
-startMetaPersistentHealthMonitor();
+import { loadTenantMetaAnalyticsCredentials, summarizeTenantMetaAnalytics } from '../services/tenant-meta-analytics.ts';
 
 export const dataIntelligenceRouter = Router();
 
@@ -315,10 +309,7 @@ async function collectDeterministicPayloadForRestaurant(params: {
     ga4Vault,
     googleBusinessVault,
     googleVault,
-    metaVault,
-    facebookVault,
-    instagramVault,
-    whatsappVault,
+    metaCreds,
   ] = await Promise.all([
     safeQueryCollection(parent, 'integrations', uid, token),
     safeQueryCollection(parent, 'googleProfiles', uid, token),
@@ -336,21 +327,15 @@ async function collectDeterministicPayloadForRestaurant(params: {
     safeDecryptVault(restaurantId, 'ga4', token),
     safeDecryptVault(restaurantId, 'google_business', token),
     safeDecryptVault(restaurantId, 'google', token),
-    safeDecryptVault(restaurantId, 'meta', token),
-    safeDecryptVault(restaurantId, 'facebook', token),
-    safeDecryptVault(restaurantId, 'instagram', token),
-    safeDecryptVault(restaurantId, 'whatsapp', token),
+    loadTenantMetaAnalyticsCredentials({ restaurantId, ownerUid: uid, idToken: token }),
   ]);
 
   const ga4Integration = integrations.find((i) => i.provider === 'ga4') || null;
   const googleIntegration =
     integrations.find((i) => i.provider === 'google_business' || i.provider === 'google') || null;
-  const fbIntegration = integrations.find((i) => i.provider === 'facebook') || null;
-  const igIntegration = integrations.find((i) => i.provider === 'instagram') || null;
   const posIntegration = integrations.find((i) => i.provider === 'pos') || null;
 
   const activeGoogleVault = googleBusinessVault || googleVault;
-  const activeMetaVault = metaVault || facebookVault || instagramVault || whatsappVault;
   const localGa4 = safeDecryptLocalGa4(restaurantId);
 
   // Resolve GA4 credentials strictly server-side (Firestore -> Local encrypted fallback -> Env -> Google OAuth)
@@ -365,74 +350,9 @@ async function collectDeterministicPayloadForRestaurant(params: {
 
   const liveReviews = reviews.filter((r) => !isSeededUnifiedFeedbackRecord(r));
 
-  // Resolve persistent Meta connection (System User non-expiring token / 60-day long-lived token exchange)
-  // and unified multi-channel customer feedback (`customer_feedback_unified`)
-  const [persistentMeta, unifiedFeedbackBundle] = await Promise.all([
-    syncPersistentMetaConnectionToFirestore({
-      restaurantId,
-      ownerUid: uid,
-      idToken: token,
-      integrations,
-      metaVault: activeMetaVault,
-      facebookVault,
-      instagramVault,
-    }),
-    syncAndLoadUnifiedCustomerFeedback({
-      restaurantId,
-      ownerUid: uid,
-      idToken: token,
-      existingReviews: liveReviews,
-      runGeminiOnNew: false,
-    }),
-  ]);
-
-  const metaTokenCandidates = [
-    activeMetaVault?.pageAccessToken,
-    activeMetaVault?.accessToken,
-    facebookVault?.pageAccessToken,
-    facebookVault?.accessToken,
-    instagramVault?.accessToken,
-    whatsappVault?.accessToken,
-    persistentMeta.accessToken,
-  ];
-  const metaToken =
-    metaTokenCandidates
-      .map((c) => String(c || '').trim())
-      .find((c) => c.length > 0 && !isSyntheticMetaToken(c)) || null;
-
-  const metaCreds: MetaConnectorCredentials = {
-    accessToken: metaToken,
-    facebookPageId:
-      String(
-        fbIntegration?.metadata?.facebookPageId ||
-          facebookVault?.facebookPageId ||
-          facebookVault?.pageId ||
-          persistentMeta.state.facebookPageId ||
-          ''
-      ).trim() || null,
-    facebookPageName:
-      String(
-        fbIntegration?.metadata?.facebookPageName ||
-          fbIntegration?.accountIdentity ||
-          persistentMeta.state.facebookPageName ||
-          ''
-      ).trim() || null,
-    instagramBusinessId:
-      String(
-        igIntegration?.metadata?.instagramBusinessId ||
-          instagramVault?.instagramBusinessId ||
-          facebookVault?.instagramBusinessId ||
-          persistentMeta.state.instagramBusinessId ||
-          ''
-      ).trim() || null,
-    instagramHandle:
-      String(
-        igIntegration?.metadata?.instagramHandle ||
-          igIntegration?.accountIdentity ||
-          persistentMeta.state.instagramHandle ||
-          ''
-      ).trim() || null,
-  };
+  const unifiedFeedbackBundle = await syncAndLoadUnifiedCustomerFeedback({
+    restaurantId, ownerUid: uid, idToken: token, existingReviews: liveReviews, runGeminiOnNew: false,
+  });
 
   // Fetch external live APIs only if requested
   const [ga4Snap, rawMetaSnap] = await Promise.all([
@@ -453,15 +373,7 @@ async function collectDeterministicPayloadForRestaurant(params: {
         }),
   ]);
 
-  const metaSnap = selectedSources.includes('meta')
-    ? enrichMetaMetricsSnapshotWithPersistentConnection({
-        rawSnapshot: rawMetaSnap,
-        persistentState: persistentMeta.state,
-        restaurantId,
-        ownerUid: uid,
-        dateWindow,
-      })
-    : rawMetaSnap;
+  const metaSnap = rawMetaSnap;
 
   const unifiedReviewsList =
     unifiedFeedbackBundle.mergedReviewsForAnalytics.length > 0
@@ -555,7 +467,7 @@ dataIntelligenceRouter.get(
 
       res.json({
         deterministic,
-        metaPersistentConnection: getCachedPersistentMetaState(),
+        metaPersistentConnection: summarizeTenantMetaAnalytics(deterministic.meta),
         unifiedFeedback: {
           records: unifiedBundle.unifiedRecords,
           channelBreakdown: unifiedBundle.channelBreakdown,
@@ -1294,12 +1206,8 @@ dataIntelligenceRouter.post(
       const restaurant = await verifyRestaurantTenant(restaurantId, req.organisationId!, token);
       if (!restaurant) return res.status(404).json({ error: 'Restaurant not found.' });
 
-      const [persistentMeta, unifiedBundle] = await Promise.all([
-        syncPersistentMetaConnectionToFirestore({
-          restaurantId,
-          ownerUid: uid,
-          idToken: token,
-        }),
+      const [metaCreds, unifiedBundle] = await Promise.all([
+        loadTenantMetaAnalyticsCredentials({ restaurantId, ownerUid: uid, idToken: token }),
         syncAndLoadUnifiedCustomerFeedback({
           restaurantId,
           ownerUid: uid,
@@ -1309,7 +1217,7 @@ dataIntelligenceRouter.post(
       ]);
 
       res.json({
-        metaPersistentConnection: persistentMeta.state,
+        metaPersistentConnection: summarizeTenantMetaAnalytics(await fetchMetaInsights({ credentials: metaCreds, dateWindow: resolveDateWindow({ preset: '7d' }) })),
         unifiedFeedback: {
           records: unifiedBundle.unifiedRecords,
           channelBreakdown: unifiedBundle.channelBreakdown,
