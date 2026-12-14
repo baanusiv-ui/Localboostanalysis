@@ -41,6 +41,7 @@ import {
   webhookRateLimiter,
 } from './src/middleware/rate-limit.ts';
 import { adminAuth, getMasterFirestore } from './src/lib/firebase-admin.ts';
+import { createReadinessHandler } from './src/routes/readiness.ts';
 import { createFirestoreAdminPbosAdapter } from './src/services/pbos-firestore-store.ts';
 import { resolveTrustedMetaRedirect, issuePbosMetaOAuthState, consumePbosMetaOAuthState } from './src/services/pbos-meta-oauth-state.ts';
 import { issuePbosGoogleOAuthState, consumePbosGoogleOAuthState } from './src/services/pbos-google-oauth-state.ts';
@@ -365,13 +366,15 @@ app.get('/api/health/ai', (_req, res) => {
   });
 });
 
-app.get('/api/health/ready', (_req, res) => {
-  res.json({
-    status: 'ready',
-    service: 'paanagam-intelligence-api',
-    timestamp: new Date().toISOString(),
-  });
-});
+// Check the configured named Firestore using a read-only, non-business sentinel.
+// A missing sentinel is valid; a failed read must not be reported as ready.
+app.get('/api/health/ready', createReadinessHandler(
+  async () => { await getMasterFirestore().doc('pbosHealthProbe/readiness').get(); },
+  () => {
+    const ai = getActiveAiProviderSummary();
+    return Boolean(ai.airouterConfigured || ai.geminiConfigured || ai.openaiConfigured || ai.openrouterConfigured);
+  },
+));
 
 // Serve generated media buffers cached on server
 app.get('/api/media/:mediaId', (req, res) => {
