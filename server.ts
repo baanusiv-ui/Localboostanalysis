@@ -10400,7 +10400,7 @@ app.get('/api/v1/restaurants/:restaurantId/whatsapp/diagnostics', requireAuth, a
         `https://graph.facebook.com/${graphApiVersion}/${encodeURIComponent(phoneNumberId)}?fields=id,display_phone_number,verified_name,quality_rating,code_verification_status&access_token=${encodeURIComponent(decryptedToken)}`
       ).catch(() => null);
       const phoneJson: any = phoneRes ? await phoneRes.json().catch(() => ({})) : {};
-      if (phoneRes && phoneRes.ok && phoneJson?.id) {
+      if (phoneRes && phoneRes.ok && String(phoneJson?.id || '') === phoneNumberId) {
         cloudApiConnected = true;
         displayPhoneNumber = String(phoneJson.display_phone_number || displayPhoneNumber);
         verifiedBusinessName = String(phoneJson.verified_name || verifiedBusinessName);
@@ -10454,10 +10454,10 @@ app.get('/api/v1/restaurants/:restaurantId/whatsapp/diagnostics', requireAuth, a
       if (tplRes && tplRes.ok && Array.isArray(tplJson?.data)) {
         for (const t of tplJson.data) {
           templates.push({
-            name: String(t.name || ''),
-            status: String(t.status || 'APPROVED'),
-            language: String(t.language || 'en_US'),
-            category: String(t.category || 'UTILITY'),
+            name: String(t?.name || ''),
+            status: String(t?.status || 'UNKNOWN').trim().toUpperCase() || 'UNKNOWN',
+            language: String(t?.language || ''),
+            category: String(t?.category || ''),
           });
         }
         liveProbes.push({
@@ -10500,12 +10500,12 @@ app.get('/api/v1/restaurants/:restaurantId/whatsapp/diagnostics', requireAuth, a
     });
     liveProbes.push({
       id: 'wa_webhook_probe',
-      label: 'Webhook Challenge & Inbound Routing Probe',
+      label: 'Local Webhook Challenge Check (not external delivery)',
       endpoint: '/api/webhooks/whatsapp',
       status: webhookCheck.ok ? 'pass' : 'fail',
       httpStatus: webhookCheck.status,
       detail: webhookCheck.ok
-        ? `Challenge verified for Phone ID ${phoneNumberId}. PBOS uses its own direct callback.`
+        ? `Local challenge check passed for Phone ID ${phoneNumberId}; external callback delivery remains unverified.`
         : 'Webhook challenge verification failed.',
     });
 
@@ -10517,7 +10517,7 @@ app.get('/api/v1/restaurants/:restaurantId/whatsapp/diagnostics', requireAuth, a
     res.json(
       redactWhatsappSecrets({
         checkedAt: new Date().toISOString(),
-        status: cloudApiConnected ? 'connected' : decryptedToken ? 'error' : waInt?.status || 'pending_token',
+        status: cloudApiConnected ? 'connected' : decryptedToken || vaultIntegrity === 'corrupted' ? 'error' : 'pending_token',
         cloudApiConnected,
         integrationEnabled: isWhatsappIntegrationEnabled(process.env),
         mockModeEnabled: isWhatsappMockModeEnabled(process.env),
