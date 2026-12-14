@@ -1,11 +1,11 @@
 import crypto from 'node:crypto';
 import {
-  getDoc,
   nextNumericId,
   queryCollection,
   setDoc,
 } from '../db/firestore-rest.ts';
 import { recordComplianceAuditEvent } from './compliance-audit-service.ts';
+import { resolvePbosPersistenceAdapter, PbosPersistenceError, type PbosPersistenceAdapter } from './pbos-firestore-store.ts';
 import {
   belongsToFacilitiesScope,
   evaluateComplianceLicence,
@@ -286,6 +286,42 @@ export function buildDefaultAuditSchedule(params: {
   };
 }
 
+/** Atomic schedule creation/update without direct reads of absent documents.
+ * Keep the existing restaurant-wide ID; a different outlet cannot take it over. */
+export async function mutateScopedComplianceSchedule(params: {
+  ownerUid: string; organisationId: number; restaurantId: number; outletId: string;
+  idToken: string; adapter?: PbosPersistenceAdapter; requireExisting?: boolean;
+}, mutate: (current: ComplianceAuditScheduleRecord) => ComplianceAuditScheduleRecord): Promise<{
+  before: ComplianceAuditScheduleRecord; after: ComplianceAuditScheduleRecord;
+}> {
+  if (!params.ownerUid || !params.outletId || !Number.isInteger(params.organisationId) || params.organisationId <= 0 ||
+      !Number.isInteger(params.restaurantId) || params.restaurantId <= 0 || (!params.idToken && !params.adapter)) {
+    throw new PbosPersistenceError('AUDIT_SCOPE_REQUIRED', 'Verified schedule scope required.', 403);
+  }
+  const adapter = params.adapter ?? resolvePbosPersistenceAdapter(params.idToken, {
+    ownerUid: params.ownerUid, organisationId: params.organisationId,
+  });
+  const id = `sched_audit_${params.restaurantId}`;
+  return adapter.runTransaction(async tx => {
+    const rows = await tx.list<ComplianceAuditScheduleRecord>(COL_COMPLIANCE, { field: 'ownerUid', value: params.ownerUid });
+    const existing = rows.find(row => row.id === id)?.data;
+    if (existing && (!belongsToFacilitiesScope(existing, params.ownerUid, params.organisationId, params.restaurantId, params.outletId) ||
+        existing.id !== id || existing.recordKind !== 'audit_schedule')) {
+      throw new PbosPersistenceError('AUDIT_SCOPE_MISMATCH', 'Audit schedule scope mismatch; owner review required.', 409);
+    }
+    if (!existing && params.requireExisting) throw new PbosPersistenceError('AUDIT_SCHEDULE_MISSING', 'Audit schedule no longer exists.', 409);
+    const before = existing ?? buildDefaultAuditSchedule(params);
+    const after = mutate(before);
+    if (!belongsToFacilitiesScope(after, params.ownerUid, params.organisationId, params.restaurantId, params.outletId) ||
+        after.id !== id || after.recordKind !== 'audit_schedule') {
+      throw new PbosPersistenceError('AUDIT_SCOPE_MISMATCH', 'Audit schedule scope mismatch.', 409);
+    }
+    if (!existing) tx.create(COL_COMPLIANCE, id, after);
+    else if (after !== before) tx.set(COL_COMPLIANCE, id, after);
+    return { before, after };
+  });
+}
+
 export async function resolveManagerRecipients(params: {
   organisationId: number;
   ownerUid: string;
@@ -365,12 +401,11 @@ export async function executeAutomatedComplianceAuditCheck(params: {
   recipients: ManagerRecipient[];
 }> {
   const outletId = params.outletId || 'valayapatty-main';
-  const scheduleId = `sched_audit_${params.restaurantId}`;
-  // Preserve legacy schedule IDs; refuse an occupied ID belonging to another scope.
-  const scheduleById = await getDoc<ComplianceAuditScheduleRecord>(`${COL_COMPLIANCE}/${scheduleId}`, params.idToken);
-  if (scheduleById && (!belongsToFacilitiesScope(scheduleById as unknown as Record<string, unknown>,
-      params.ownerUid, params.organisationId, params.restaurantId, outletId) || scheduleById.recordKind !== 'audit_schedule')) {
-    throw new Error('Audit schedule scope mismatch; owner review required.');
+  const scheduleScope = { ownerUid: params.ownerUid, organisationId: params.organisationId,
+    restaurantId: params.restaurantId, outletId, idToken: params.idToken };
+  const { after: schedule } = await mutateScopedComplianceSchedule(scheduleScope, current => current);
+  if (params.trigger !== 'manual' && (!schedule.enabled || !isAuditScheduleDue(schedule))) {
+    throw new PbosPersistenceError('AUDIT_NOT_DUE', 'Audit schedule disabled or not due.', 409);
   }
   const [rawComplianceDocs, rawEquipmentDocs] = await Promise.all([
     queryCollection<Record<string, any>>(
@@ -407,15 +442,6 @@ export async function executeAutomatedComplianceAuditCheck(params: {
   const existingAlerts = scopedCompliance.filter(
     (d) => d.recordKind === 'manager_alert'
   ) as ComplianceManagerNotificationRecord[];
-
-  const existingScheduleDoc = scheduleById;
-
-  const schedule = existingScheduleDoc || buildDefaultAuditSchedule({
-    restaurantId: params.restaurantId,
-    organisationId: params.organisationId,
-    ownerUid: params.ownerUid,
-    outletId,
-  });
 
   const nowIso = new Date().toISOString();
   const todayIso = nowIso.slice(0, 10);
@@ -526,16 +552,16 @@ export async function executeAutomatedComplianceAuditCheck(params: {
     notifiedManagersCount: recipients.length,
   };
 
-  const updatedSchedule: ComplianceAuditScheduleRecord = {
-    ...schedule,
-    id: `sched_audit_${params.restaurantId}`,
-    lastRunAt: nowIso,
-    nextRunAt: computeNextScheduledRunIso(schedule.cadence, nowIso),
-    lastRunSummary: runSummary,
-    updatedAt: nowIso,
-  };
-
-  await setDoc(`${COL_COMPLIANCE}/${updatedSchedule.id}`, updatedSchedule, params.idToken);
+  // Do not overwrite concurrent changes to enabled, cadence or notification preferences.
+  const { after: updatedSchedule } = await mutateScopedComplianceSchedule(
+    { ...scheduleScope, requireExisting: true }, current => ({
+      ...current,
+      lastRunAt: nowIso,
+      nextRunAt: current.enabled ? computeNextScheduledRunIso(current.cadence, nowIso) : null,
+      lastRunSummary: runSummary,
+      updatedAt: nowIso,
+    })
+  );
 
   await recordComplianceAuditEvent({
     organisationId: params.organisationId,
@@ -605,7 +631,7 @@ export function registerComplianceAuditContext(ctx: {
   nextRunAt: string | null;
   enabled: boolean;
 }): void {
-  const key = `${ctx.organisationId}:${ctx.restaurantId}`;
+  const key = JSON.stringify([ctx.ownerUid, ctx.organisationId, ctx.restaurantId, ctx.outletId || 'valayapatty-main']);
   const nextMs = ctx.nextRunAt ? Date.parse(ctx.nextRunAt) : Date.now();
   activeAuditContexts.set(key, {
     organisationId: ctx.organisationId,

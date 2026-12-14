@@ -9,11 +9,14 @@ import {
   evaluateUpcomingComplianceDeadlines,
   formatDeadlineBadge,
   isAuditScheduleDue,
+  mutateScopedComplianceSchedule,
 } from '../src/services/compliance-deadline-monitor';
 import {
   Compliance30DayAlertBanner,
   ComplianceExpiryBadge,
 } from '../src/components/modules/ComplianceWarningBadge';
+import { createInMemoryPbosAdapter } from '../src/services/pbos-firestore-store.ts';
+import { hasExactComplianceAuditScope } from '../src/services/compliance-audit-service.ts';
 import { ComplianceAuditTrailPanel } from '../src/components/modules/ComplianceAuditTrailPanel';
 import type {
   ComplianceLicenceRecord,
@@ -264,4 +267,26 @@ test('ComplianceExpiryBadge, Compliance30DayAlertBanner, and ComplianceAuditTrai
   assert.ok(panelHtml.includes('Recurring Automated Audit Check'));
   assert.ok(panelHtml.includes('Run Audit Check Now'));
   assert.ok(panelHtml.includes('Manager Deadline Notifications'));
+});
+
+test('Audit schedule first-time create and update preserve scope and refuse cross-outlet takeover', async () => {
+  const adapter = createInMemoryPbosAdapter();
+  const scope = { ownerUid: 'fixture-owner', organisationId: 12, restaurantId: 4, outletId: 'outlet-a', idToken: 'fixture', adapter };
+  const created = await mutateScopedComplianceSchedule(scope, current => current);
+  assert.equal(created.after.id, 'sched_audit_4');
+  const disabled = await mutateScopedComplianceSchedule(scope, current => ({ ...current, enabled: false, nextRunAt: null }));
+  assert.equal(disabled.after.enabled, false);
+  await assert.rejects(mutateScopedComplianceSchedule({ ...scope, outletId: 'outlet-b' }, current => current));
+  await assert.rejects(mutateScopedComplianceSchedule({ ...scope, organisationId: 13 }, current => current));
+  await assert.rejects(mutateScopedComplianceSchedule({ ...scope, ownerUid: 'other-owner' }, current => current));
+  assert.deepEqual((await mutateScopedComplianceSchedule(scope, current => current)).after, disabled.after);
+});
+
+test('Audit exports exclude ambiguous or conflicting outlet and restaurant scope', () => {
+  const row = { restaurantId: 4, metadata: { restaurantId: 4, outletId: 'outlet-a' } };
+  assert.equal(hasExactComplianceAuditScope(row, 4, 'outlet-a'), true);
+  assert.equal(hasExactComplianceAuditScope(row, 4, 'outlet-b'), false);
+  assert.equal(hasExactComplianceAuditScope({ ...row, restaurantId: 5 }, 4, 'outlet-a'), false);
+  assert.equal(hasExactComplianceAuditScope({ metadata: { outletId: 'outlet-a' } }, 4, 'outlet-a'), false);
+  assert.equal(hasExactComplianceAuditScope({ restaurantId: 4, metadata: {} }, 4, 'outlet-a'), false);
 });
