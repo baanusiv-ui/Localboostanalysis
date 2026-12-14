@@ -353,7 +353,7 @@ export function canAccessFacilityRoute(role: string | undefined, routeId: string
  * Full backward-compatible redirect map covering all previous 9-section and 5-section
  * bookmarks, module `onNavigate` calls, and deep links into the 14-section PBOS hierarchy.
  */
-const LEGACY_ROUTE_REDIRECTS: Record<string, ResolvedNavTarget> = {
+export const LEGACY_ROUTE_REDIRECTS: Readonly<Record<string, ResolvedNavTarget>> = {
   'automations:make_automation': { section: 'automations', subTab: 'internal_workflows' },
   'executive_dashboard:priority_alerts': { section: 'reports_alerts', subTab: 'priority_alerts' },
   'facilities_utilities:cctv_vision': { section: 'business_intelligence', subTab: 'cctv_vision' },
