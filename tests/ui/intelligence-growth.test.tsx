@@ -75,7 +75,7 @@ describe('Intelligence & Growth 12-Section UI Acceptance', () => {
   });
 });
 
-import { resolveNavigationTarget } from '../../src/config/routeRegistry';
+import { canAccessFacilityRoute, canAccessPbosRoute, resolveNavigationTarget } from '../../src/config/routeRegistry';
 import {
   canAccessPbosSection,
   normalizePbosRole,
@@ -120,6 +120,33 @@ it('grouped sub-tabs reference real routes without duplicate Settings views', ()
       expect([...ids].sort()).toEqual(section!.subTabs.map(tab => tab.id).sort());
     }
   }
+});
+
+// Recovered from legacy PRs #7/#9: aliases and direct navigation obey the current policy.
+it('does not treat inherited object properties as navigation aliases', () => {
+  const home = {section:'executive_dashboard',subTab:'business_summary'};
+  for (const input of ['constructor','toString','__proto__','hasOwnProperty','valueOf']) {
+    expect(resolveNavigationTarget(input)).toEqual(home);
+    expect(resolveNavigationTarget(input,'unknown')).toEqual(home);
+  }
+});
+
+it('route authorization enforces existing AI, facility and section visibility', () => {
+  const ai = resolveNavigationTarget('ai_advisor');
+  expect(canAccessPbosRoute('owner',ai)).toBe(true);
+  expect(canAccessPbosRoute('manager',ai)).toBe(false);
+  const camera = resolveNavigationTarget('facilities_utilities:cctv_vision');
+  expect(canAccessPbosRoute('viewer',camera)).toBe(false);
+  // Camera views sit under Business Intelligence, so the section permission matrix applies
+  // on top of the facility gate: the gate admits managers, the section does not.
+  expect(canAccessPbosRoute('owner',camera)).toBe(true);
+  expect(canAccessPbosRoute('administrator',camera)).toBe(true);
+  expect(canAccessFacilityRoute('manager','business_intelligence:cctv_vision')).toBe(true);
+  expect(canAccessPbosSection('manager',camera.section)).toBe(false);
+  expect(canAccessPbosRoute('manager',camera)).toBe(false);
+  expect(canAccessPbosRoute('customer',resolveNavigationTarget('executive_dashboard'))).toBe(false);
+  expect(canAccessPbosRoute(undefined,resolveNavigationTarget('settings'))).toBe(false);
+  expect(canAccessPbosRoute('owner',{section:'settings',subTab:'not_registered'})).toBe(false);
 });
 
 it('bottom navigation shows only role-permitted tabs and marks at most one active', () => {
