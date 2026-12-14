@@ -42,6 +42,7 @@ import {
 } from './src/middleware/rate-limit.ts';
 import { adminAuth, getMasterFirestore } from './src/lib/firebase-admin.ts';
 import { createReadinessHandler } from './src/routes/readiness.ts';
+import { validateGbpHoursUpdate, selectGbpWriteLocation, normalizeGbpWriteLocation, isUsableGbpWriteGrant } from './src/services/gbp-hours-write-guard.ts';
 import { createFirestoreAdminPbosAdapter } from './src/services/pbos-firestore-store.ts';
 import { resolveTrustedMetaRedirect, issuePbosMetaOAuthState, consumePbosMetaOAuthState } from './src/services/pbos-meta-oauth-state.ts';
 import { issuePbosGoogleOAuthState, consumePbosGoogleOAuthState } from './src/services/pbos-google-oauth-state.ts';
@@ -4526,13 +4527,13 @@ app.post('/api/v1/restaurants/:restaurantId/google/select-location', requireAuth
 });
 
 // Owner-approved update to Business Hours on Google Business Profile (never auto-published)
-app.post('/api/v1/restaurants/:restaurantId/google/profile/update', requireAuth, requireRole(['owner', 'manager']), async (req: AuthRequest, res) => {
+app.post('/api/v1/restaurants/:restaurantId/google/profile/update', requireAuth, requireRole(['owner']), async (req: AuthRequest, res) => {
   try {
     const restaurantId = Number(req.params.restaurantId);
     const token = req.idToken!;
     const uid = req.user!.uid;
     const restaurant = await verifyRestaurantTenant(restaurantId, req.organisationId!, token);
-    if (!restaurant) return res.status(404).json({ error: 'Restaurant not found.' });
+    if (!restaurant || restaurant.ownerUid !== uid) return res.status(403).json({ error: 'Verified restaurant owner required.' });
 
     const { ownerApproved, regularHours, specialHours } = req.body || {};
     if (ownerApproved !== true) {
@@ -4542,8 +4543,11 @@ app.post('/api/v1/restaurants/:restaurantId/google/profile/update', requireAuth,
       });
     }
 
-    if (!Array.isArray(regularHours) && !Array.isArray(specialHours)) {
-      return res.status(400).json({ error: 'Provide regularHours or specialHours to update.' });
+    let validatedHours: ReturnType<typeof validateGbpHoursUpdate>;
+    try {
+      validatedHours = validateGbpHoursUpdate({ regularHours, specialHours });
+    } catch {
+      return res.status(400).json({ error: 'Invalid or incomplete business hours; provide explicit days, dates and times.' });
     }
 
     const [credRow, intRows, gProfileRows] = await Promise.all([
@@ -4565,83 +4569,30 @@ app.post('/api/v1/restaurants/:restaurantId/google/profile/update', requireAuth,
       ).catch(() => []),
     ]);
 
-    if (!credRow?.encryptedPayload || !credRow?.iv || !credRow?.authTag) {
+    if (!credRow?.encryptedPayload || !credRow?.iv || !credRow?.authTag || credRow.ownerUid !== uid ||
+        Number(credRow.restaurantId) !== restaurantId || credRow.provider !== 'google_business') {
       return res.status(401).json({ error: 'Google Business Profile OAuth2 session is required to update live profile details.' });
     }
 
-    const decrypted = decryptCredential<{ accessToken?: string; refreshToken?: string }>(
-      credRow.encryptedPayload,
-      credRow.iv,
-      credRow.authTag
+    const decrypted = decryptCredential<{ accessToken?: string; scope?: string }>(
+      credRow.encryptedPayload, credRow.iv, credRow.authTag
     );
-    let accessToken = decrypted?.accessToken || '';
-    const expMs = credRow.expiresAt ? Date.parse(credRow.expiresAt) : NaN;
-    if ((!accessToken || (!Number.isNaN(expMs) && expMs <= Date.now() + 60_000)) && decrypted?.refreshToken) {
-      const clientOverride = await loadWorkspaceGoogleOAuthClientConfig(restaurantId, token);
-      const refreshed = await refreshGoogleAccessToken(decrypted.refreshToken, { clientOverride });
-      accessToken = refreshed.accessToken;
-    }
-    if (!accessToken) {
-      return res.status(401).json({ error: 'Google Business Profile token is expired. Reconnect first.' });
+    const accessToken = decrypted?.accessToken || '';
+    if (!isUsableGbpWriteGrant({ accessToken, scope: decrypted?.scope || credRow.tokenScope, expiresAt: credRow.expiresAt })) {
+      return res.status(409).json({ error: 'Current Google Business authorization is expired or unverified. Complete scheduled renewal or reconnect before writing.' });
     }
 
-    const integration = intRows[0] || null;
-    const gProfile = gProfileRows[0] || null;
-    const locs: Array<any> = Array.isArray(integration?.metadata?.locations) ? integration.metadata.locations : [];
-    const selIdx = Number(integration?.metadata?.selectedLocationIndex ?? 0);
-    const activeLoc = locs[selIdx] || locs[0];
-    const locationName = String(
-      gProfile?.profileDetails?.locationName || activeLoc?.name || integration?.metadata?.selectedLocationResource || ''
-    ).trim();
-
-    if (!locationName || !locationName.includes('locations/')) {
-      return res.status(409).json({
-        error: 'Verified Google Business location resource ID is missing. Complete location discovery first.',
-      });
+    const verifiedIntegrations = intRows.filter(row => row.ownerUid === uid &&
+      Number(row.restaurantId) === restaurantId && row.provider === 'google_business');
+    const integration = verifiedIntegrations.length === 1 ? verifiedIntegrations[0] : null;
+    const perfLoc = selectGbpWriteLocation(integration?.metadata);
+    if (!perfLoc) {
+      return res.status(409).json({ error: 'Select exactly one discovered Google Business location before writing.' });
     }
-
-    const perfLoc = toPerformanceLocationResource(locationName);
-    const updateMasks: string[] = [];
-    const patchPayload: Record<string, any> = {};
-
-    if (Array.isArray(regularHours)) {
-      updateMasks.push('regularHours');
-      patchPayload.regularHours = {
-        periods: regularHours.map((p: any) => {
-          const [oh, om] = String(p.openTime || '09:00').split(':').map(Number);
-          const [ch, cm] = String(p.closeTime || '21:00').split(':').map(Number);
-          return {
-            openDay: String(p.openDay || 'MONDAY').toUpperCase(),
-            openTime: { hours: Number.isFinite(oh) ? oh : 9, minutes: Number.isFinite(om) ? om : 0 },
-            closeDay: String(p.closeDay || p.openDay || 'MONDAY').toUpperCase(),
-            closeTime: { hours: Number.isFinite(ch) ? ch : 21, minutes: Number.isFinite(cm) ? cm : 0 },
-          };
-        }),
-      };
-    }
-
-    if (Array.isArray(specialHours)) {
-      updateMasks.push('specialHours');
-      patchPayload.specialHours = {
-        specialHourPeriods: specialHours.map((sp: any) => {
-          const [sy, sm, sd] = String(sp.startDate || '').split('-').map(Number);
-          const [ey, em, ed] = String(sp.endDate || sp.startDate || '').split('-').map(Number);
-          const [oh, om] = String(sp.openTime || '09:00').split(':').map(Number);
-          const [ch, cm] = String(sp.closeTime || '21:00').split(':').map(Number);
-          return {
-            startDate: { year: sy, month: sm, day: sd },
-            endDate: { year: ey || sy, month: em || sm, day: ed || sd },
-            closed: Boolean(sp.closed),
-            ...(sp.closed
-              ? {}
-              : {
-                  openTime: { hours: Number.isFinite(oh) ? oh : 9, minutes: Number.isFinite(om) ? om : 0 },
-                  closeTime: { hours: Number.isFinite(ch) ? ch : 21, minutes: Number.isFinite(cm) ? cm : 0 },
-                }),
-          };
-        }),
-      };
-    }
+    // Never use an older cached profile as the destination of an external mutation.
+    const gProfile = gProfileRows.find(row => row.ownerUid === uid && Number(row.restaurantId) === restaurantId &&
+      normalizeGbpWriteLocation(row.profileDetails?.locationName) === perfLoc) || null;
+    const { updateMasks, patchPayload } = validatedHours;
 
     const updateFetch = await gbpSyncManager.rateLimiter.fetchWithBackoff({
       service: 'mybusinessbusinessinformation',
@@ -4654,14 +4605,13 @@ app.post('/api/v1/restaurants/:restaurantId/google/profile/update', requireAuth,
         },
         body: JSON.stringify(patchPayload),
       },
-      dedupeKey: `patch-location:${restaurantId}:${perfLoc}:${updateMasks.join(',')}`,
+      dedupeKey: `patch-location:${restaurantId}:${perfLoc}:${JSON.stringify(patchPayload)}`,
       maxRetries: 1,
     });
 
     if (!updateFetch.ok) {
       return res.status(updateFetch.status === 401 ? 401 : updateFetch.status === 403 ? 403 : 502).json({
         error:
-          updateFetch.json?.error?.message ||
           `Google Business Information API rejected profile update (HTTP ${updateFetch.status}).`,
       });
     }
@@ -4707,8 +4657,8 @@ app.post('/api/v1/restaurants/:restaurantId/google/profile/update', requireAuth,
       updatedAt: nowIso,
     });
   } catch (error: any) {
-    console.error('Google Business profile update error:', error);
-    res.status(500).json({ error: error?.message || 'Failed to update Google Business Profile.' });
+    console.error('Google Business profile update failed; provider details withheld.');
+    res.status(500).json({ error: 'Failed to update Google Business Profile.' });
   }
 });
 
