@@ -1,11 +1,13 @@
 import crypto from 'node:crypto';
 import {
+  getDoc,
   nextNumericId,
   queryCollection,
   setDoc,
 } from '../db/firestore-rest.ts';
 import { recordComplianceAuditEvent } from './compliance-audit-service.ts';
 import {
+  belongsToFacilitiesScope,
   evaluateComplianceLicence,
   type ComplianceLicenceRecord,
   type EquipmentMaintenanceRecord,
@@ -363,6 +365,13 @@ export async function executeAutomatedComplianceAuditCheck(params: {
   recipients: ManagerRecipient[];
 }> {
   const outletId = params.outletId || 'valayapatty-main';
+  const scheduleId = `sched_audit_${params.restaurantId}`;
+  // Preserve legacy schedule IDs; refuse an occupied ID belonging to another scope.
+  const scheduleById = await getDoc<ComplianceAuditScheduleRecord>(`${COL_COMPLIANCE}/${scheduleId}`, params.idToken);
+  if (scheduleById && (!belongsToFacilitiesScope(scheduleById as unknown as Record<string, unknown>,
+      params.ownerUid, params.organisationId, params.restaurantId, outletId) || scheduleById.recordKind !== 'audit_schedule')) {
+    throw new Error('Audit schedule scope mismatch; owner review required.');
+  }
   const [rawComplianceDocs, rawEquipmentDocs] = await Promise.all([
     queryCollection<Record<string, any>>(
       null,
@@ -379,9 +388,7 @@ export async function executeAutomatedComplianceAuditCheck(params: {
   ]);
 
   const belongs = (doc: Record<string, any>) =>
-    doc.ownerUid === params.ownerUid &&
-    Number(doc.organisationId) === params.organisationId &&
-    (doc.restaurantId === undefined || Number(doc.restaurantId) === params.restaurantId);
+    belongsToFacilitiesScope(doc, params.ownerUid, params.organisationId, params.restaurantId, outletId);
 
   const scopedCompliance = rawComplianceDocs.filter(belongs);
   const scopedEquipment = rawEquipmentDocs.filter(belongs);
@@ -401,9 +408,7 @@ export async function executeAutomatedComplianceAuditCheck(params: {
     (d) => d.recordKind === 'manager_alert'
   ) as ComplianceManagerNotificationRecord[];
 
-  const existingScheduleDoc = scopedCompliance.find(
-    (d) => d.recordKind === 'audit_schedule'
-  ) as ComplianceAuditScheduleRecord | undefined;
+  const existingScheduleDoc = scheduleById;
 
   const schedule = existingScheduleDoc || buildDefaultAuditSchedule({
     restaurantId: params.restaurantId,
