@@ -149,6 +149,7 @@ export interface ReadinessCapabilityItem {
   status:
     | 'Implemented and verified'
     | 'Implemented but awaiting external configuration'
+    | 'Configured; live verification pending'
     | 'Partially implemented'
     | 'Blocked'
     | 'Not implemented';
@@ -822,56 +823,57 @@ export function buildProductionReadinessReport(params: {
   metaConfigured: boolean;
   gbpConfigured: boolean;
 }): ReadinessCapabilityItem[] {
+  // Configuration flags are not authenticated provider or production health evidence.
   return [
     {
       capability: '20-Skill Gemini Marketing Engine & Multi-Skill Orchestrator',
       status: params.geminiConfigured
-        ? 'Implemented and verified'
+        ? 'Configured; live verification pending'
         : 'Implemented but awaiting external configuration',
       detail: params.geminiConfigured
-        ? 'All 20 skills, intent auto-routing, prompt versioning, prompt-injection guard, and Brand Guardian are live.'
-        : 'Code, schemas, Brand Guardian, and persistence are verified; GEMINI_API_KEY env var must be set for live generation.',
+        ? 'Gemini configuration detected; live generation and provider access have not been verified by this workspace.'
+        : 'Skills and approval guards are implemented; Gemini configuration is required for live generation.',
       missingConfiguration: params.geminiConfigured ? [] : ['GEMINI_API_KEY'],
     },
     {
-      capability: 'Paanagam Brand Knowledge & Live POS/Offer Sync',
-      status: 'Implemented and verified',
-      detail: 'Valayapatty profile pre-seeded and dynamically merged with authoritative Firebase POS catalog, availability, and offers.',
+      capability: 'Paanagam Brand Knowledge & POS/Offer Sync',
+      status: 'Configured; live verification pending',
+      detail: 'Brand profile and catalog integration are implemented. Confirm authoritative POS catalog, availability and offers using the independent signed POS diagnostics before relying on them.',
       missingConfiguration: [],
     },
     {
       capability: 'Human Approval Gate & Invalidation',
       status: 'Implemented and verified',
-      detail: 'Strict approval gating, edit invalidation and Brand Guardian blocking. External dispatch is retired; publication requires a separate verified native provider workflow.',
+      detail: 'Application approval gating, edit invalidation and Brand Guardian blocking are implemented. External dispatch is retired; publication requires a separate verified native provider workflow.',
       missingConfiguration: [],
     },
     {
-      capability: 'WhatsApp Order Intelligence -> Pending POS Order Bridge',
+      capability: 'WhatsApp Customer Intelligence',
       status: params.whatsappConfigured
-        ? 'Implemented and verified'
+        ? 'Configured; live verification pending'
         : 'Implemented but awaiting external configuration',
-      detail: 'Parses EN/TA/Tanglish messages, checks live POS catalog & stock, blocks stale offers/sold-out items, and queues pending POS orders.',
-      missingConfiguration: params.whatsappConfigured ? [] : ['WHATSAPP_CLOUD_ACCESS_TOKEN', 'WHATSAPP_PHONE_NUMBER_ID'],
+      detail: 'Configuration presence does not prove account ownership, message delivery or live POS order access. Use independent PBOS WhatsApp diagnostics.',
+      missingConfiguration: params.whatsappConfigured ? [] : ['PBOS WhatsApp connection'],
     },
     {
       capability: 'Facebook & Instagram Automated Publishing & Observed Analytics',
       status: params.metaConfigured
-        ? 'Implemented and verified'
+        ? 'Configured; live verification pending'
         : 'Implemented but awaiting external configuration',
       detail: params.metaConfigured
-        ? 'Meta credentials present; observed engagement metrics separated from unconfirmed attribution.'
-        : 'Awaiting real Meta Page / Instagram Business OAuth token (returns null rather than fake metrics).',
-      missingConfiguration: params.metaConfigured ? [] : ['META_PAGE_ACCESS_TOKEN', 'FACEBOOK_PAGE_ID'],
+        ? 'Meta configuration detected; authenticated account, publishing and observed metrics require native provider diagnostics.'
+        : 'No environment configuration detected; inspect the independent Meta connection. Unavailable metrics are not zero.',
+      missingConfiguration: params.metaConfigured ? [] : ['Meta account connection'],
     },
     {
       capability: 'Google Business Profile Local SEO & Post Sync',
       status: params.gbpConfigured
-        ? 'Implemented and verified'
+        ? 'Configured; live verification pending'
         : 'Implemented but awaiting external configuration',
       detail: params.gbpConfigured
-        ? 'Google Business Profile credentials present.'
-        : 'Awaiting Google Business Profile OAuth connection (missing metrics shown honestly as disconnected).',
-      missingConfiguration: params.gbpConfigured ? [] : ['GOOGLE_BUSINESS_OAUTH_TOKEN'],
+        ? 'Google Business Profile configuration detected; live account and location access remain unverified here.'
+        : 'No environment configuration detected; inspect the independent Google connection. Unavailable metrics are not zero.',
+      missingConfiguration: params.gbpConfigured ? [] : ['Google Business Profile connection'],
     },
   ];
 }
@@ -957,10 +959,10 @@ export async function getMarketingOsWorkspace(params: {
         'No verified publishing or analytics evidence is available in this workspace. Use the native provider intelligence views; unavailable metrics are not zero.',
     },
     integrations: {
-      gemini: { connected: geminiConfigured, status: geminiConfigured ? 'connected' : 'config_required' },
-      whatsappCloud: { connected: whatsappConfigured, status: whatsappConfigured ? 'connected' : 'config_required' },
-      metaSocial: { connected: metaConfigured, status: metaConfigured ? 'connected' : 'disconnected' },
-      googleBusinessProfile: { connected: gbpConfigured, status: gbpConfigured ? 'connected' : 'disconnected' },
+      gemini: { connected: false, configured: geminiConfigured, status: geminiConfigured ? 'configured_unverified' : 'configuration_not_observed' },
+      whatsappCloud: { connected: false, configured: whatsappConfigured, status: whatsappConfigured ? 'configured_unverified' : 'configuration_not_observed' },
+      metaSocial: { connected: false, configured: metaConfigured, status: metaConfigured ? 'configured_unverified' : 'configuration_not_observed' },
+      googleBusinessProfile: { connected: false, configured: gbpConfigured, status: gbpConfigured ? 'configured_unverified' : 'configuration_not_observed' },
     },
     readinessReport,
   };
