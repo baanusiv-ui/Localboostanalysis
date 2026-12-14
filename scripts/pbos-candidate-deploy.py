@@ -15,6 +15,8 @@ REGION = "asia-east1"
 SERVICE = "paanagaminteligence"
 BASE = "https://run.googleapis.com/v2/"
 NAME = f"projects/{PROJECT}/locations/{REGION}/services/{SERVICE}"
+RUNTIME = f"pbos-production-runtime@{PROJECT}.iam.gserviceaccount.com"
+IMAGE = f"{REGION}-docker.pkg.dev/{PROJECT}/pbos-images/pbos"
 REVISION_TYPE = "TRAFFIC_TARGET_ALLOCATION_TYPE_REVISION"
 
 def require(condition, message):
@@ -58,15 +60,43 @@ def check_service(service, live, template_revision, tag, revision):
     template = service.get("template", {})
     require(template.get("revision", "").split("/")[-1] == template_revision,
             "Configured template is not the approved ready revision")
-    require(len(template.get("containers", [])) == 1, "Expected exactly one container")
+    app_container(template)
     require(not service.get("scaling", {}).get("minInstanceCount", 0)
             and not template.get("scaling", {}).get("minInstanceCount", 0), "Minimum instances not zero")
     return targets
 
+def app_container(template):
+    containers = template.get("containers", [])
+    if len(containers) == 1:
+        return containers[0]
+    by_name = {item.get("name"): item for item in containers}
+    require(len(containers) == 2 and set(by_name) == {"app-container", "cloud-sql-proxy"},
+            "Unexpected container topology")
+    return by_name["app-container"]
+
+def check_sql_topology(template, serving):
+    app = app_container(template)
+    live_proxy = next((c for c in serving.get("containers", []) if c.get("name") == "cloud-sql-proxy"), None)
+    proxy = next((c for c in template["containers"] if c.get("name") == "cloud-sql-proxy"), None)
+    if live_proxy is None and proxy is None:
+        require(not app.get("dependsOn"), "Unexpected application dependency")
+        return
+    require(live_proxy is not None and proxy is not None, "Candidate must preserve the serving Cloud SQL proxy")
+    require(re.fullmatch(r"[^@]+@sha256:[a-f0-9]{64}", proxy.get("image", "")), "Cloud SQL proxy digest missing")
+    require(proxy.get("startupProbe") and proxy.get("volumeMounts"), "Cloud SQL probe or socket mount missing")
+    for field in ("image", "command", "args", "env", "startupProbe", "volumeMounts"):
+        require(proxy.get(field) == live_proxy.get(field), "Cloud SQL sidecar differs from serving revision")
+    live_app = app_container(serving)
+    for field in ("dependsOn", "volumeMounts"):
+        require(app.get(field) == live_app.get(field), "Cloud SQL application topology differs from serving revision")
+    require("cloud-sql-proxy" in app.get("dependsOn", []), "Cloud SQL startup dependency missing")
+    require(template.get("volumes") == serving.get("volumes"), "Cloud SQL socket volumes differ from serving revision")
+
 def candidate_template(original, image, revision):
     template = copy.deepcopy(original)
     template["revision"] = revision
-    container = template["containers"][0]
+    template["serviceAccount"] = RUNTIME
+    container = app_container(template)
     container["image"] = image
     env = container.get("env", [])
     require(sum(row.get("name") == "PBOS_CANDIDATE_MODE" for row in env) <= 1, "Duplicate candidate-mode setting")
@@ -96,10 +126,12 @@ def main():
     before = api("GET", NAME)
     targets = check_service(before, live, source_revision, tag, revision)
     original = before["template"]
-    old_image = original["containers"][0]["image"]
-    match = re.fullmatch(r"([a-z0-9-]+-docker\.pkg\.dev/" + PROJECT + r"/[a-z0-9._-]+/[a-z0-9._/-]+)(?::[A-Za-z0-9_.-]+|@sha256:[a-f0-9]{64})?", old_image)
-    require(match is not None, "Current image not in the expected project Artifact Registry")
-    repository = match.group(1)
+    serving = api("GET", NAME + "/revisions/" + live)
+    check_sql_topology(original, serving)
+    old_image = app_container(original)["image"]
+    require(re.fullmatch(re.escape(IMAGE) + r"(?::[A-Za-z0-9_.-]+|@sha256:[a-f0-9]{64})?", old_image),
+            "Current image is outside the approved PBOS image repository")
+    repository = IMAGE
     image = repository + ":" + suffix
     host = repository.split("/")[0]
     docker(["login", "-u", "oauth2accesstoken", "--password-stdin", host], os.environ["CLOUD_ACCESS_TOKEN"] + "\n")
@@ -143,7 +175,12 @@ def main():
 
 if __name__ == "__main__":
     try:
-        main()
+        if sys.argv[1:] == ["--auth-only"]:
+            require(api("GET", NAME).get("name") == NAME, "Unexpected Cloud Run service")
+            print("Dedicated deployment identity read check passed.")
+        else:
+            require(not sys.argv[1:], "Unexpected deployment arguments")
+            main()
     except Exception as exc:
         # Do not emit raw API response bodies, environment settings or credentials.
         print(str(exc) if isinstance(exc, RuntimeError) else "Unexpected candidate release error; inspect safely.", file=sys.stderr)
