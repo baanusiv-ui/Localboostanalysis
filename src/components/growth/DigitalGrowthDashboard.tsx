@@ -739,12 +739,12 @@ export function DigitalGrowthDashboard({
 
 
   const [acknowledgingAlert, setAcknowledgingAlert] = useState<string | null>(null);
-  const handleAcknowledgeAlert = async (alertId: string) => {
+  const handleAcknowledgeAlert = async (alertId: string, expectedEvidenceKey: string) => {
     if (!canManage || acknowledgingAlert) return;
     setAcknowledgingAlert(alertId);
     try {
       await apiRequest(`/api/v1/pbos/growth/alerts/${encodeURIComponent(alertId)}`, {
-        method: 'PATCH', body: JSON.stringify({ restaurantId, range: dateRange, startDate: customStart || undefined, endDate: customEnd || undefined }),
+        method: 'PATCH', body: JSON.stringify({ restaurantId, range: dateRange, startDate: customStart || undefined, endDate: customEnd || undefined, expectedEvidenceKey }),
       });
       await loadWorkspace();
       setBannerMsg({ kind: 'success', text: 'Alert acknowledgement saved.' });
@@ -2276,7 +2276,7 @@ export function DigitalGrowthDashboard({
                         <div className="flex flex-wrap items-center gap-2">
                           <button type="button" onClick={() => openGrowthSubTab(al.targetSubTab)} className="text-[#3478C9] hover:underline font-medium min-h-[44px]">Inspect</button>
                           {al.acknowledged ? <span>Acknowledged</span> : canManage && al.evidenceKey ? (
-                            <button type="button" disabled={Boolean(acknowledgingAlert)} onClick={() => void handleAcknowledgeAlert(al.id)} className="rounded-lg border px-2 min-h-[44px] disabled:opacity-50">
+                            <button type="button" disabled={Boolean(acknowledgingAlert)} onClick={() => void handleAcknowledgeAlert(al.id, al.evidenceKey!)} className="rounded-lg border px-2 min-h-[44px] disabled:opacity-50">
                               {acknowledgingAlert === al.id ? 'Saving…' : 'Acknowledge'}
                             </button>
                           ) : null}

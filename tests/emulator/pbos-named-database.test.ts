@@ -68,6 +68,22 @@ test('named database loads candidate rules, isolates tenants and denies browser 
     await assertFails(getDoc(doc(anon, state)));
     assert.equal((await database.doc(location).get()).data()?.restaurantId, 999951);
 
+    // First-time growth persistence must use an owner-scoped list and authorized create,
+    // rather than weakening the intentionally denied missing-document GET.
+    for (const col of ['pbosGrowthConfig', 'pbosGrowthAlerts']) {
+      const path = col + '/growth-scope-fixture';
+      const ownedQuery = query(collection(owner, col), where('ownerUid', '==', uid), where('outletId', '==', 'fixture-outlet'));
+      const data = { id: 'growth-scope-fixture', ownerUid: uid, organisationId: 999951, restaurantId: 999951, outletId: 'fixture-outlet', createdAt: '2026-01-01T00:00:00Z', updatedAt: '2026-01-01T00:00:00Z' };
+      await assertFails(getDoc(doc(owner, path)));
+      assert.equal((await assertSucceeds(getDocs(ownedQuery))).size, 0);
+      await assertFails(setDoc(doc(other, path), data));
+      await assertSucceeds(setDoc(doc(owner, path), data));
+      assert.equal((await assertSucceeds(getDocs(ownedQuery))).size, 1);
+      await assertFails(getDoc(doc(other, path)));
+      await assertFails(getDocs(query(collection(other, col), where('ownerUid', '==', uid), where('outletId', '==', 'fixture-outlet'))));
+      await assertFails(updateDoc(doc(owner, path), { organisationId: 999952 }));
+    }
+
     // Direct shared operations must preserve the original per-collection grants.
     const ownerLocations = query(collection(owner, restaurant + '/locations'), where('ownerUid', '==', uid));
     assert.equal((await assertSucceeds(getDocs(ownerLocations))).size, 1);

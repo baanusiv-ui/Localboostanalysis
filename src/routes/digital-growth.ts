@@ -288,11 +288,14 @@ digitalGrowthRouter.patch(
   async (req: AuthRequest, res: Response) => {
     try {
       const scope = await verifiedGrowthRestaurant(req, req.body?.restaurantId);
+      if (typeof req.body?.expectedEvidenceKey !== 'string' || !/^[a-f0-9]{64}$/.test(req.body.expectedEvidenceKey)) {
+        return res.status(400).json({ error: 'Current alert evidence is required.' });
+      }
       const rawRange = String(req.body?.range || 'weekly');
       const range = (['daily','weekly','monthly','custom'].includes(rawRange) ? rawRange : 'weekly') as GrowthDateRangePreset;
       const alert = await acknowledgeGrowthAlert({
         ...scope, organisationId: req.organisationId!, outletId: req.outletId!,
-        actorUid: req.user!.uid, alertId: String(req.params.alertId), idToken: req.idToken,
+        actorUid: req.user!.uid, alertId: String(req.params.alertId), expectedEvidenceKey: req.body.expectedEvidenceKey, idToken: req.idToken,
         dateFilter: { range, startDate: req.body?.startDate, endDate: req.body?.endDate },
       });
       if (!alert) return res.status(404).json({ error: 'Current growth alert not found or not acknowledgeable.' });

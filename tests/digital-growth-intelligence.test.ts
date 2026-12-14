@@ -459,7 +459,7 @@ test('Growth alert acknowledgement persists for exact scoped evidence and reject
   const first = await buildDigitalGrowthWorkspace(fixture);
   const alert = first.alerts.find(a => a.discipline === 'SEO');
   assert.ok(alert && !alert.acknowledged && alert.evidenceKey);
-  const request = { ...fixture, alertId: alert.id, actorUid: 'fixture-owner' };
+  const request = { ...fixture, alertId: alert.id, actorUid: 'fixture-owner', expectedEvidenceKey: alert.evidenceKey };
   assert.equal(await acknowledgeGrowthAlert({ ...request, outletId: 'other-outlet' }), null);
   const [updated, retry] = await Promise.all([acknowledgeGrowthAlert(request), acknowledgeGrowthAlert(request)]);
   assert.ok(updated?.acknowledged);
@@ -468,5 +468,34 @@ test('Growth alert acknowledgement persists for exact scoped evidence and reject
   assert.equal((await buildDigitalGrowthWorkspace({ ...fixture, organisationId: 13 })).alerts.find(a => a.id === alert.id)?.acknowledged, false);
   assert.equal((await buildDigitalGrowthWorkspace({ ...fixture, restaurantId: 2 })).alerts.find(a => a.id === alert.id)?.acknowledged, false);
   await updateGrowthConfig({ outletId: fixture.outletId, actorUid: fixture.ownerUid, adapter, patch: { searchConsoleSiteUrl: 'sc-domain:changed.example.org' } });
-  assert.equal((await buildDigitalGrowthWorkspace(fixture)).alerts.find(a => a.id === alert.id)?.acknowledged, false);
+  const changed = (await buildDigitalGrowthWorkspace(fixture)).alerts.find(a => a.id === alert.id);
+  assert.ok(changed?.evidenceKey && !changed.acknowledged);
+  assert.equal(await acknowledgeGrowthAlert(request), null);
+  assert.ok((await acknowledgeGrowthAlert({ ...request, expectedEvidenceKey: changed.evidenceKey }))?.acknowledged);
+});
+
+test('Growth first-time persistence uses scoped query and conditional create, never missing document GET', async () => {
+  const baseAdapter = createInMemoryPbosAdapter();
+  const adapter = { ...baseAdapter,
+    async getDoc<T = Record<string, any>>(collection: string, id: string): Promise<T | null> {
+      if (collection === C.growthConfig || collection === C.growthAlerts) throw new Error('fixture missing-document GET forbidden');
+      return baseAdapter.getDoc<T>(collection, id);
+    },
+    async runTransaction<T>(fn: Parameters<typeof baseAdapter.runTransaction<T>>[0]): Promise<T> {
+      return baseAdapter.runTransaction(tx => fn({ ...tx,
+        async get<D = Record<string, any>>(collection: string, id: string): Promise<D | null> {
+          if (collection === C.growthConfig || collection === C.growthAlerts) throw new Error('fixture missing-document transaction GET forbidden');
+          return tx.get<D>(collection, id);
+        },
+      }));
+    },
+  };
+  const fixture = { outletId: 'valayapatty-main', organisationId: 12, restaurantId: 1, ownerUid: 'fixture-owner', adapter };
+  const initial = await getOrCreateGrowthConfig(fixture);
+  assert.equal(initial.googleSearchConsoleConnected, false);
+  await updateGrowthConfig({ ...fixture, actorUid: fixture.ownerUid, patch: { searchConsoleSiteUrl: 'sc-domain:example.org' } });
+  const alert = (await buildDigitalGrowthWorkspace(fixture)).alerts.find(a => a.discipline === 'SEO');
+  assert.ok(alert?.evidenceKey);
+  assert.ok((await acknowledgeGrowthAlert({ ...fixture, actorUid: fixture.ownerUid, alertId: alert.id, expectedEvidenceKey: alert.evidenceKey }))?.acknowledged);
+  assert.equal((await baseAdapter.queryDocs(C.growthAlerts)).length, 1);
 });
