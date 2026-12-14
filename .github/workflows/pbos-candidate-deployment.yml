@@ -7,7 +7,7 @@ on:
         required: true
         type: choice
         default: auth-only
-        options: [auth-only, preflight-only, build-only, deploy]
+        options: [auth-only, preflight-only, validate-only, build-only, deploy]
       confirmation:
         description: Type AUTHORIZE-PBOS-ZERO-TRAFFIC-CANDIDATE
         required: false
@@ -33,7 +33,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   candidate:
-    if: github.repository_id == '1466735985' && github.ref == 'refs/heads/main' && (inputs.mode == 'auth-only' || inputs.mode == 'preflight-only' || inputs.mode == 'build-only' || (inputs.mode == 'deploy' && inputs.confirmation == 'AUTHORIZE-PBOS-ZERO-TRAFFIC-CANDIDATE'))
+    if: github.repository_id == '1466735985' && github.ref == 'refs/heads/main' && (inputs.mode == 'auth-only' || inputs.mode == 'preflight-only' || inputs.mode == 'validate-only' || inputs.mode == 'build-only' || (inputs.mode == 'deploy' && inputs.confirmation == 'AUTHORIZE-PBOS-ZERO-TRAFFIC-CANDIDATE'))
     runs-on: ubuntu-latest
     timeout-minutes: 45
     environment: pbos-candidate
@@ -95,6 +95,13 @@ jobs:
           EXPECTED_LIVE_REVISION: ${{ inputs.expected_live_revision }}
           EXPECTED_TEMPLATE_REVISION: ${{ inputs.expected_template_revision }}
         run: python3 scripts/pbos-candidate-deploy.py --preflight-only
+      - name: Validate Cloud Run request without persisting changes
+        if: inputs.mode == 'validate-only'
+        env:
+          CLOUD_ACCESS_TOKEN: ${{ steps.auth.outputs.access_token }}
+          EXPECTED_LIVE_REVISION: ${{ inputs.expected_live_revision }}
+          EXPECTED_TEMPLATE_REVISION: ${{ inputs.expected_template_revision }}
+        run: python3 scripts/pbos-candidate-deploy.py --validate-only
       - name: Push immutable image and create candidate only
         if: inputs.mode == 'deploy'
         env:
