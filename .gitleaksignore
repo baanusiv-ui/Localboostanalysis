@@ -16,3 +16,5 @@
 # Reviewed historical documentation: three Composio resource IDs, not authentication credentials.
 # Exact historical finding only; see docs/PBOS_HISTORICAL_RESOURCE_ID_REVIEW.md.
 283f2c87b7034b6f412e4442ff356093cbc73e5d:docs/PBOS_WHATSAPP_DIRECT_RELEASE_GATE.md:generic-api-key:80
+# Verified nonsecret Google Cloud resource UUID; see PBOS_KEYLESS_CANDIDATE_DEPLOYMENT.md
+1939b9a9b447c612256f52e4a3bef2f5ca8beebc:scripts/configure-pbos-candidate-browser-key.sh:generic-api-key:6

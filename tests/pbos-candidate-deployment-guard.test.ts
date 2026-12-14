@@ -22,3 +22,14 @@ test('candidate deployment Python logic passes offline synthetic cloud tests', (
  const result=spawnSync('python3',['-B','tests/pbos-candidate-deployment-guard.py'],{encoding:'utf8'});
  assert.equal(result.status,0, 'Offline candidate deployment tests failed');
 });
+
+test('browser-key transfer is fixed to the approved resource and environment', () => {
+ const script=readFileSync('scripts/configure-pbos-candidate-browser-key.sh','utf8');
+ const wf=readFileSync('.github/workflows/pbos-candidate-deployment.yml','utf8');
+ assert.ok(script.includes('324b8943-23a2-44be-97dc-cf7078b0cb11'));
+ assert.ok(script.includes('ENVIRONMENT=pbos-candidate'));
+ assert.ok(script.includes('gh secret set "$SECRET" --repo "$REPO" --env "$ENVIRONMENT"'));
+ assert.ok(script.includes('trap \'unset VALUE\' EXIT'));
+ assert.ok(wf.includes('Missing PBOS_CANDIDATE_BROWSER_KEY_V2'));
+ assert.equal(spawnSync('bash',['-n','scripts/configure-pbos-candidate-browser-key.sh']).status,0);
+});
