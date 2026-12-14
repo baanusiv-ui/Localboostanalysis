@@ -9750,23 +9750,25 @@ app.post(
         token
       );
 
-      let decrypted: Record<string, any> = {};
-      if (credDoc) {
-        try {
-          decrypted = decryptCredential<Record<string, any>>(
-            credDoc.encryptedPayload,
-            credDoc.iv,
-            credDoc.authTag
-          );
-        } catch {
-          decrypted = {};
-        }
+      if (!credDoc || credDoc.ownerUid !== uid || Number(credDoc.restaurantId) !== restaurantId ||
+          credDoc.provider !== 'meta' || !credDoc.encryptedPayload || !credDoc.iv || !credDoc.authTag) {
+        return res.status(409).json({ error: 'Verified Meta OAuth credential required; reconnect first.' });
+      }
+      let decrypted: Record<string, any>;
+      try {
+        decrypted = decryptCredential<Record<string, any>>(credDoc.encryptedPayload, credDoc.iv, credDoc.authTag);
+      } catch {
+        return res.status(409).json({ error: 'Meta credential unavailable; reconnect first.' });
+      }
+      if (decrypted.phoneNumberId || decrypted.wabaId || decrypted.whatsappMetaAppId ||
+          (decrypted.provider && decrypted.provider !== 'meta')) {
+        return res.status(409).json({ error: 'Invalid social credential; reconnect Meta OAuth.' });
       }
 
-      const accessToken = String(decrypted.accessToken || process.env.META_ACCESS_TOKEN || '').trim();
+      const accessToken = String(decrypted.accessToken || '').trim();
       const vaultedPageToken = String(decrypted.pageAccessToken || '').trim() || null;
       if (!accessToken && !vaultedPageToken) {
-        return res.status(400).json({ error: 'Meta user/system access token missing. Please re-authenticate or set META_ACCESS_TOKEN.' });
+        return res.status(400).json({ error: 'Meta user/system access token missing. Please re-authenticate.' });
       }
 
       const pagesResult = await fetchAuthorizedMetaPages({
@@ -9794,12 +9796,22 @@ app.post(
       const nowIso = new Date().toISOString();
       const metaId = String(decrypted.metaId || resolveNamakkalMetaAppId());
 
+      // Only a token returned for the selected Page, or the tenant's original
+      // user/system grant, may be retained. Never carry the old Page token forward.
+      const selectedPageToken = String(selectedPage.accessToken || '').trim() || null;
+      if (!selectedPageToken && !accessToken) {
+        return res.status(409).json({ error: 'No current grant for selected Page; reconnect Meta OAuth.' });
+      }
       const updatedEncrypted = encryptCredential({
         ...decrypted,
-        accessToken: accessToken || vaultedPageToken,
-        pageAccessToken: selectedPage.accessToken ? String(selectedPage.accessToken) : decrypted.pageAccessToken || null,
+        accessToken: accessToken || null,
+        pageAccessToken: selectedPageToken,
         pageId: String(selectedPage.id),
+        facebookPageId: String(selectedPage.id),
+        pageName: String(selectedPage.name || ''),
+        facebookPageName: String(selectedPage.name || ''),
         instagramBusinessId: igAccount?.id ? String(igAccount.id) : null,
+        instagramHandle: igAccount?.username ? `@${igAccount.username}` : null,
       });
 
       await setDoc(

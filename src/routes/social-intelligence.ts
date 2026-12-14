@@ -1,5 +1,6 @@
 import { Router, type Response } from 'express';
 import { fetchMetaOrganicInsights, resolveOrganicInsightsRange } from '../services/meta-organic-insights.ts';
+import { loadTenantMetaAnalyticsCredentials } from '../services/tenant-meta-analytics.ts';
 import { getDoc, nextNumericId, patchDoc, queryCollection, setDoc } from '../db/firestore-rest.ts';
 import { decryptCredential, encryptCredential } from '../lib/crypto.ts';
 import { refreshGoogleAccessToken, type GoogleOAuthClientOverride } from '../lib/google-oauth.ts';
@@ -2558,27 +2559,10 @@ socialIntelligenceRouter.get(
       const token = req.idToken;
       if (!uid || !token || !req.organisationId) return res.status(403).json({ error: 'Owner context required.' });
       if (!await verifyRestaurantTenant(restaurantId, req.organisationId, token)) return res.status(404).json({ error: 'Restaurant not found.' });
-      const parent = 'restaurants/' + restaurantId;
-      const [metaDoc, fbDoc, igDoc, integrations] = await Promise.all([
-        getDoc<Record<string, any>>(parent + '/credentials/meta', token),
-        getDoc<Record<string, any>>(parent + '/credentials/facebook', token),
-        getDoc<Record<string, any>>(parent + '/credentials/instagram', token),
-        queryCollection<Record<string, any>>(parent, 'integrations', [{ field:'ownerUid', op:'EQUAL', value:uid }], token),
-      ]);
-      const owned = (doc: Record<string, any> | null | undefined) =>
-        doc?.ownerUid === uid ? safeDecryptRecord(doc) : {};
-      const meta = owned(metaDoc), fb = owned(fbDoc), ig = owned(igDoc);
-      const fbInt = integrations.find(row => row.provider === 'facebook' && row.ownerUid === uid);
-      const igInt = integrations.find(row => row.provider === 'instagram' && row.ownerUid === uid);
-      const choose = (...values: unknown[]): string | null => {
-        for (const value of values) if (typeof value === 'string' && value.trim()) return value.trim();
-        return null;
-      };
-      const fbId = choose(meta.pageId, fb.pageId, fbInt?.metadata?.facebookPageId);
-      const igId = choose(meta.instagramBusinessId, ig.instagramBusinessId, igInt?.metadata?.instagramBusinessId);
+      const credentials = await loadTenantMetaAnalyticsCredentials({ restaurantId, ownerUid: uid, idToken: token });
       const social = await fetchMetaOrganicInsights({
-        facebook: { id:fbId, token:choose(fb.pageAccessToken, meta.pageAccessToken, fb.accessToken, meta.accessToken) },
-        instagram: { id:igId, token:choose(ig.accessToken, meta.accessToken) },
+        facebook: { id: credentials.facebookPageId, token: credentials.facebookAccessToken ?? null },
+        instagram: { id: credentials.instagramBusinessId, token: credentials.instagramAccessToken ?? null },
         from, to,
         version: process.env.META_GRAPH_API_VERSION,
         appSecret: process.env.META_APP_SECRET,

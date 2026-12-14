@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { selectTenantMetaGrant } from '../src/services/tenant-meta-analytics.ts';
+import { selectTenantMetaGrant, resolveTenantMetaAnalyticsGrants, type TenantMetaGrant } from '../src/services/tenant-meta-analytics.ts';
 import { fetchMetaInsights, resolveDateWindow } from '../src/services/data-intelligence-connectors.ts';
 
 test('Meta analytics rejects foreign, expired and WhatsApp vault rows before decryption', () => {
@@ -36,4 +36,60 @@ test('Explicit missing platform grant does not borrow the other platform token',
   assert.ok(urls.every(url => url.includes('/67890') && url.includes('fixture-ig')));
   assert.equal(result.facebook.connected, false);
   assert.equal(result.connected, false);
+});
+
+const grant = (provider: TenantMetaGrant['provider'], pageId: string | null, instagramId: string | null): TenantMetaGrant => ({
+  provider, token: 'fixture-' + provider, pageId, instagramId, pageName: pageId ? 'Page ' + pageId : null,
+  instagramHandle: instagramId ? 'IG ' + instagramId : null,
+});
+
+test('Meta relink ignores previous platform-specific Page and Instagram grants', () => {
+  const current = grant('meta', '22222', '44444');
+  const result = resolveTenantMetaAnalyticsGrants(current, grant('facebook','11111',null), grant('instagram','11111','33333'));
+  assert.equal(result.facebookPageId, '22222');
+  assert.equal(result.instagramBusinessId, '44444');
+  assert.equal(result.facebookAccessToken, current.token);
+  assert.equal(result.instagramAccessToken, current.token);
+  assert.equal(result.facebookPageName, current.pageName);
+});
+
+test('Meta analytics allows matching platform grant but never an old linked account', () => {
+  const current = grant('meta','22222','44444');
+  const fb = grant('facebook','22222',null);
+  const ig = grant('instagram','22222','44444');
+  assert.equal(resolveTenantMetaAnalyticsGrants(current,fb,ig).facebookAccessToken, fb.token);
+  assert.equal(resolveTenantMetaAnalyticsGrants(current,fb,ig).instagramAccessToken, ig.token);
+  assert.equal(resolveTenantMetaAnalyticsGrants(current,fb,{...ig,pageId:'11111'}).instagramAccessToken,current.token);
+  const removed = resolveTenantMetaAnalyticsGrants({...current,instagramId:null},fb,ig);
+  assert.equal(removed.instagramBusinessId,null);
+  assert.equal(removed.instagramAccessToken,null);
+  const disconnected = resolveTenantMetaAnalyticsGrants(null,fb,ig);
+  assert.equal(disconnected.facebookPageId,null);
+  assert.equal(disconnected.facebookAccessToken,null);
+  assert.equal(disconnected.instagramBusinessId,null);
+  assert.equal(disconnected.instagramAccessToken,null);
+});
+
+test('Canonical pageId and explicit null override older aliases', () => {
+  const row = { provider:'meta',restaurantId:123,ownerUid:'fixture-owner',encryptedPayload:'fixture',iv:'fixture',authTag:'fixture' };
+  const params = {row,provider:'meta' as const,restaurantId:123,ownerUid:'fixture-owner'};
+  const dec = {accessToken:'fixture-meta',facebookPageId:'11111',facebookPageName:'Old page',pageId:'22222',pageName:'New page'};
+  assert.equal(selectTenantMetaGrant({...params,decrypt:()=>dec})?.pageId,'22222');
+  assert.equal(selectTenantMetaGrant({...params,decrypt:()=>dec})?.pageName,'New page');
+  assert.equal(selectTenantMetaGrant({...params,decrypt:()=>({...dec,pageId:null})})?.pageId,null);
+});
+
+test('Meta relink writer discards old Page token and organic insights use same resolver', () => {
+  const server = fs.readFileSync('server.ts','utf8');
+  const start = server.indexOf("'/api/v1/restaurants/:restaurantId/meta/pages/select'");
+  const end = server.indexOf('// Fetch live Meta Graph API reach',start);
+  assert.ok(start >= 0 && end > start);
+  const relink = server.slice(start,end);
+  assert.ok(relink.includes('pageAccessToken: selectedPageToken'));
+  assert.ok(relink.includes('facebookPageId: String(selectedPage.id)'));
+  assert.ok(!relink.includes('process.env.META_ACCESS_TOKEN'));
+  assert.ok(!relink.includes('accessToken: accessToken || vaultedPageToken'));
+  const organic = fs.readFileSync('src/routes/social-intelligence.ts','utf8').split("'/restaurants/:restaurantId/social-intel/account-insights'")[1];
+  assert.ok(organic.includes('loadTenantMetaAnalyticsCredentials'));
+  assert.ok(!organic.includes('choose(fb.pageAccessToken'));
 });
