@@ -102,6 +102,7 @@ interface ReadinessItem {
   status:
     | 'Implemented and verified'
     | 'Implemented but awaiting external configuration'
+    | 'Configured; live verification pending'
     | 'Partially implemented'
     | 'Blocked'
     | 'Not implemented';
@@ -192,9 +193,9 @@ const SUBTABS: Array<{ id: MarketingOsTab; label: string }> = [
 function StatusBadge({ status }: { status: string }) {
   const s = status.toLowerCase();
   const cls =
-    s.includes('verified') || s === 'pass' || s === 'published' || s === 'approved' || s === 'succeeded' || s === 'connected' || s === 'dry_run_passed'
+    s === 'implemented and verified' || s === 'verified' || s === 'pass' || s === 'published' || s === 'approved' || s === 'succeeded' || s === 'connected' || s === 'dry_run_passed'
       ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
-      : s.includes('awaiting') || s === 'warning' || s === 'scheduled' || s === 'queued' || s === 'processing' || s === 'retry_scheduled' || s === 'partially implemented'
+      : s.includes('awaiting') || s.includes('verification pending') || s === 'configured_unverified' || s === 'configuration_not_observed' || s === 'warning' || s === 'scheduled' || s === 'queued' || s === 'processing' || s === 'retry_scheduled' || s === 'partially implemented'
         ? 'bg-amber-50 text-amber-800 border-amber-200'
         : s === 'fail' || s.includes('blocked') || s.includes('failed') || s === 'rejected' || s === 'quota_exceeded' || s === 'unknown_delivery_status'
           ? 'bg-red-50 text-red-800 border-red-200'
