@@ -87,6 +87,40 @@ class CandidateGuardTests(unittest.TestCase):
         self.assertEqual(payload["traffic"][2], {"type": candidate.REVISION_TYPE, "revision": REV, "percent": 0, "tag": TAG})
         self.assertEqual(payload["template"]["containers"][0]["image"], PIN)
 
+    def test_two_container_template_retains_proxy_and_socket(self):
+        serving = service()["template"]
+        app = serving["containers"][0]
+        app.update(name="app-container", dependsOn=["cloud-sql-proxy"],
+                   volumeMounts=[{"name": "socket", "mountPath": "/cloudsql"}])
+        proxy = {"name": "cloud-sql-proxy", "image": "gcr.io/fixture/proxy@sha256:" + "b" * 64,
+                 "args": ["--unix-socket=/cloudsql", "fixture:region:database"],
+                 "startupProbe": {"httpGet": {"path": "/startup", "port": 9090}},
+                 "volumeMounts": copy.deepcopy(app["volumeMounts"])}
+        serving["containers"].insert(0, proxy)
+        serving["volumes"] = [{"name": "socket", "emptyDir": {}}]
+        candidate.check_sql_topology(copy.deepcopy(serving), serving)
+        updated = candidate.candidate_template(serving, PIN, REV)
+        self.assertEqual(updated["containers"][0], proxy)
+        self.assertEqual(updated["containers"][1]["image"], PIN)
+        self.assertEqual(updated["containers"][1]["dependsOn"], app["dependsOn"])
+        self.assertEqual(updated["volumes"], serving["volumes"])
+        self.assertEqual(updated["serviceAccount"], candidate.RUNTIME)
+        for field, broken in (("args", ["changed"]), ("startupProbe", {}),
+                              ("volumeMounts", []), ("image", "gcr.io/fixture/proxy:latest")):
+            with self.subTest(field=field):
+                changed = copy.deepcopy(serving)
+                changed["containers"][0][field] = broken
+                with self.assertRaises(RuntimeError):
+                    candidate.check_sql_topology(changed, serving)
+        changed = copy.deepcopy(serving)
+        changed["containers"][1]["dependsOn"] = []
+        with self.assertRaisesRegex(RuntimeError, "application topology differs"):
+            candidate.check_sql_topology(changed, serving)
+        changed = copy.deepcopy(serving)
+        changed["volumes"] = []
+        with self.assertRaisesRegex(RuntimeError, "socket volumes differ"):
+            candidate.check_sql_topology(changed, serving)
+
     def test_rejects_a_template_that_drops_the_serving_proxy(self):
         serving = service()["template"]
         serving["containers"][0]["name"] = "app-container"
