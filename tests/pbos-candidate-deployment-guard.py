@@ -296,6 +296,35 @@ class CandidateGuardTests(unittest.TestCase):
         serving["volumes"][0]["emptyDir"]["sizeLimit"] = "1Mi"
         candidate.check_sql_topology(template, serving)
 
+    def test_sql_volumes_cloud_run_v2_memory_enum(self):
+        digest = "gcr.io/cloud-sql-connectors/cloud-sql-proxy@sha256:" + "a" * 64
+        template = {
+            "containers": [
+                {"name": "app-container", "dependsOn": ["cloud-sql-proxy"],
+                 "volumeMounts": [{"name": "csql", "mountPath": "/cloudsql"}]},
+                {"name": "cloud-sql-proxy", "image": digest,
+                 "startupProbe": {"httpGet": {"port": 9801}},
+                 "volumeMounts": [{"name": "csql", "mountPath": "/cloudsql"}]},
+            ],
+            "volumes": [{"name": "csql", "emptyDir": {"medium": "MEMORY"}}],
+        }
+        serving = copy.deepcopy(template)
+        serving["volumes"][0]["emptyDir"]["sizeLimit"] = "1664Mi"
+        original = copy.deepcopy(serving)
+        candidate.check_sql_topology(template, serving)
+        self.assertEqual(serving, original)
+        for medium, size in (("MEMORY", "1Mi"), ("MEMORY", "2Gi"),
+                             ("DISK", "1664Mi"), ("MEDIUM_UNSPECIFIED", "1664Mi")):
+            with self.subTest(medium=medium, size=size):
+                template["volumes"][0]["emptyDir"]["medium"] = medium
+                serving["volumes"][0]["emptyDir"].update(medium=medium, sizeLimit=size)
+                with self.assertRaisesRegex(RuntimeError, "Cloud SQL socket volumes differ from serving revision"):
+                    candidate.check_sql_topology(template, serving)
+        template["volumes"][0]["emptyDir"].update(medium="MEMORY", sizeLimit="1Mi")
+        serving["volumes"][0]["emptyDir"].update(medium="MEMORY", sizeLimit="1664Mi")
+        with self.assertRaisesRegex(RuntimeError, "Cloud SQL socket volumes differ from serving revision"):
+            candidate.check_sql_topology(template, serving)
+
     def test_socket_volume_diagnostics_are_allowlisted(self):
         template = [{"name": "private-name", "emptyDir": {"medium": "Memory"},
                      "secret": {"secret": "private-reference"}}]
