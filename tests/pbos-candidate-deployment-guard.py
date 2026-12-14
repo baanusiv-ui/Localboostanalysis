@@ -227,5 +227,19 @@ class CandidateGuardTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "Cloud SQL sidecar differs from serving revision"):
             candidate.check_sql_topology(template, serving)
 
+    def test_sql_proxy_tagged_template_matches_digest_pinned_serving(self):
+        digest = "gcr.io/cloud-sql-connectors/cloud-sql-proxy@sha256:" + "a" * 64
+        template = {
+            "containers": [
+                {"name": "app-container", "dependsOn": ["cloud-sql-proxy"], "volumeMounts": [{"name": "csql", "mountPath": "/cloudsql"}]},
+                {"name": "cloud-sql-proxy", "image": "gcr.io/cloud-sql-connectors/cloud-sql-proxy:2.26.3", "startupProbe": {"httpGet": {"port": 9801}}, "volumeMounts": [{"name": "csql", "mountPath": "/cloudsql"}]},
+            ]
+        }
+        serving = copy.deepcopy(template)
+        serving["containers"][1]["image"] = digest
+        serving["containerStatuses"] = [{"name": "cloud-sql-proxy", "imageDigest": digest}]
+        candidate.check_sql_topology(template, serving)
+        self.assertEqual(template["containers"][1]["image"], digest)
+
 if __name__ == "__main__":
     unittest.main()
