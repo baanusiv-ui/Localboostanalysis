@@ -74,7 +74,7 @@ def app_container(template):
             "Unexpected container topology")
     return by_name["app-container"]
 
-def check_sql_topology(template, serving):
+def check_sql_topology(template, serving, template_rev=None):
     app = app_container(template)
     live_proxy = next((c for c in serving.get("containers", []) if c.get("name") == "cloud-sql-proxy"), None)
     proxy = next((c for c in template["containers"] if c.get("name") == "cloud-sql-proxy"), None)
@@ -84,17 +84,16 @@ def check_sql_topology(template, serving):
     require(live_proxy is not None and proxy is not None, "Candidate must preserve the serving Cloud SQL proxy")
     proxy_status = next((s for s in serving.get("containerStatuses", []) if s.get("name") == "cloud-sql-proxy"), None)
     serving_digest = (proxy_status or {}).get("imageDigest", "")
+    tmpl_status = next((s for s in (template_rev or {}).get("containerStatuses", []) if s.get("name") == "cloud-sql-proxy"), None)
+    tmpl_digest = (tmpl_status or {}).get("imageDigest", "")
     raw_proxy_image = proxy.get("image", "")
     raw_live_image = live_proxy.get("image", "")
     proxy_image = raw_proxy_image
     if not re.fullmatch(r"[^@]+@sha256:[a-f0-9]{64}", proxy_image):
-        require(re.fullmatch(r"[^@]+@sha256:[a-f0-9]{64}", serving_digest), "Cloud SQL proxy digest missing")
-        if re.fullmatch(r"[^@]+@sha256:[a-f0-9]{64}", raw_live_image):
-            require(raw_proxy_image.split(":", 1)[0] == raw_live_image.split("@", 1)[0], "Cloud SQL sidecar differs from serving revision")
-        else:
-            require(raw_proxy_image == raw_live_image, "Cloud SQL sidecar differs from serving revision")
-        require(raw_proxy_image.split(":", 1)[0] == serving_digest.split("@", 1)[0], "Cloud SQL sidecar differs from serving revision")
-        proxy_image = serving_digest
+        resolved = tmpl_digest if tmpl_digest else (serving_digest if (raw_proxy_image == raw_live_image or (re.fullmatch(r"[^@]+@sha256:[a-f0-9]{64}", raw_live_image) and raw_proxy_image.split(":", 1)[0] == raw_live_image.split("@", 1)[0])) else "")
+        require(re.fullmatch(r"[^@]+@sha256:[a-f0-9]{64}", resolved), "Cloud SQL proxy digest missing")
+        require(raw_proxy_image.split(":", 1)[0] == resolved.split("@", 1)[0], "Cloud SQL sidecar differs from serving revision")
+        proxy_image = resolved
     live_image = raw_live_image
     if not re.fullmatch(r"[^@]+@sha256:[a-f0-9]{64}", live_image):
         require(re.fullmatch(r"[^@]+@sha256:[a-f0-9]{64}", serving_digest), "Cloud SQL proxy digest missing")
@@ -149,7 +148,8 @@ def release_preflight():
     targets = check_service(before, live, source_revision, tag, revision)
     original = before["template"]
     serving = api("GET", NAME + "/revisions/" + live)
-    check_sql_topology(original, serving)
+    template_rev = serving if source_revision == live else api("GET", NAME + "/revisions/" + source_revision)
+    check_sql_topology(original, serving, template_rev)
     old_image = app_container(original)["image"]
     require(re.fullmatch(re.escape(IMAGE) + r"(?::[A-Za-z0-9_.-]+|@sha256:[a-f0-9]{64})?", old_image),
             "Current image is outside the approved PBOS image repository")
