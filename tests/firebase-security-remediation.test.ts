@@ -103,7 +103,7 @@ test('Firebase browser keys remain external and the historical deployed key neve
 });
 
 test('Firestore security rules enforce verified email on credentials/integrations list, org ownership on restaurant creation, and zero public allow-all rules', () => {
-  const rules = fs.readFileSync(path.resolve(process.cwd(), 'firestore.rules'), 'utf8');
+  const rules = fs.readFileSync(path.resolve(process.cwd(), 'firestore.rules'), 'utf8').replace(/\r\n/g, '\n');
 
   // Zero public read/write rules
   assert.ok(!/allow\s+(?:read|write|get|list|create|update|delete)\s*:\s*if\s+true\b/.test(rules));
