@@ -267,5 +267,48 @@ class CandidateGuardTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "Cloud SQL proxy digest missing"):
             candidate.check_sql_topology(template, serving, template_rev)
 
+    def test_sql_volumes_allow_cloud_run_default_emptydir_sizelimit(self):
+        digest = "gcr.io/cloud-sql-connectors/cloud-sql-proxy@sha256:" + "a" * 64
+        template = {
+            "containers": [
+                {"name": "app-container", "dependsOn": ["cloud-sql-proxy"], "volumeMounts": [{"name": "csql", "mountPath": "/cloudsql"}]},
+                {"name": "cloud-sql-proxy", "image": digest, "startupProbe": {"httpGet": {"port": 9801}}, "volumeMounts": [{"name": "csql", "mountPath": "/cloudsql"}]},
+            ],
+            "volumes": [{"name": "cloudsql-volume", "emptyDir": {"medium": "Memory"}}],
+        }
+        serving = copy.deepcopy(template)
+        serving["volumes"] = [{"name": "cloudsql-volume", "emptyDir": {"medium": "Memory", "sizeLimit": "1664Mi"}}]
+        candidate.check_sql_topology(template, serving)
+
+        # Omission must not hide a genuine serving cap or missing explicit cap.
+        for actual in ("1Mi", "2Gi"):
+            with self.subTest(actual=actual):
+                serving["volumes"][0]["emptyDir"]["sizeLimit"] = actual
+                with self.assertRaisesRegex(RuntimeError, "Cloud SQL socket volumes differ from serving revision"):
+                    candidate.check_sql_topology(template, serving)
+        template["volumes"][0]["emptyDir"]["sizeLimit"] = "1Mi"
+        serving["volumes"][0]["emptyDir"]["sizeLimit"] = "1664Mi"
+        with self.assertRaisesRegex(RuntimeError, "Cloud SQL socket volumes differ from serving revision"):
+            candidate.check_sql_topology(template, serving)
+        del serving["volumes"][0]["emptyDir"]["sizeLimit"]
+        with self.assertRaisesRegex(RuntimeError, "Cloud SQL socket volumes differ from serving revision"):
+            candidate.check_sql_topology(template, serving)
+        serving["volumes"][0]["emptyDir"]["sizeLimit"] = "1Mi"
+        candidate.check_sql_topology(template, serving)
+
+    def test_sql_volumes_reject_genuine_volume_mismatch(self):
+        digest = "gcr.io/cloud-sql-connectors/cloud-sql-proxy@sha256:" + "a" * 64
+        template = {
+            "containers": [
+                {"name": "app-container", "dependsOn": ["cloud-sql-proxy"], "volumeMounts": [{"name": "csql", "mountPath": "/cloudsql"}]},
+                {"name": "cloud-sql-proxy", "image": digest, "startupProbe": {"httpGet": {"port": 9801}}, "volumeMounts": [{"name": "csql", "mountPath": "/cloudsql"}]},
+            ],
+            "volumes": [{"name": "cloudsql-volume", "emptyDir": {"medium": "Memory"}}],
+        }
+        serving = copy.deepcopy(template)
+        serving["volumes"] = [{"name": "other-volume", "emptyDir": {"medium": "Memory", "sizeLimit": "1664Mi"}}]
+        with self.assertRaisesRegex(RuntimeError, "Cloud SQL socket volumes differ from serving revision"):
+            candidate.check_sql_topology(template, serving)
+
 if __name__ == "__main__":
     unittest.main()
