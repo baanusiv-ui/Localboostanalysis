@@ -156,7 +156,8 @@ def check_sql_topology(template, serving, template_rev=None):
     for tv, sv in zip(t_vols, s_vols):
         t_dir, s_dir = tv.get("emptyDir"), sv.get("emptyDir")
         if (isinstance(t_dir, dict) and isinstance(s_dir, dict)
-                and t_dir.get("medium") == s_dir.get("medium") == "Memory"
+                and t_dir.get("medium") == s_dir.get("medium")
+                and t_dir.get("medium") in ("MEMORY", "Memory")
                 and "sizeLimit" not in t_dir and s_dir.get("sizeLimit") == "1664Mi"):
             s_dir.pop("sizeLimit")
     if t_vols != s_vols:
