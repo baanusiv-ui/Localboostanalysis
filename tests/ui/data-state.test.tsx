@@ -9,7 +9,7 @@ describe('source data state', () => {
   it('says verified only for a verified connection with a fresh sync', () => {
     expect(sourceDataState({ canonicalState: 'CONNECTED_VERIFIED', lastSyncAt: fresh }, now)).toBe('verified');
     expect(sourceDataState({ canonicalState: 'CONNECTED_VERIFIED', lastSyncAt: old }, now)).toBe('stale');
-    expect(sourceDataState({ canonicalState: 'CONNECTED_VERIFIED', lastSyncAt: null }, now)).not.toBe('verified');
+    expect(sourceDataState({ canonicalState: 'CONNECTED_VERIFIED', lastSyncAt: null }, now)).toBe('unavailable');
     expect(sourceDataState({ canonicalState: undefined, lastSyncAt: fresh }, now)).toBe('stale');
   });
 

@@ -14,9 +14,8 @@ export function sourceDataState(
   if (input.loading) return 'loading';
   const synced = input.lastSyncAt ? Date.parse(input.lastSyncAt) : NaN;
   const hasSync = Number.isFinite(synced);
-  if (input.canonicalState === 'CONNECTED_VERIFIED') {
-    return hasSync && now - synced > STALE_AFTER_MS ? 'stale' : 'verified';
-  }
-  // Not verified now, but figures were received before: old data, not current data.
-  return hasSync ? 'stale' : 'unavailable';
+  // A connection that has never synced has delivered no figures, however healthy it is.
+  if (!hasSync) return 'unavailable';
+  // Figures from an unverified or long-silent source are old data, not current data.
+  return input.canonicalState === 'CONNECTED_VERIFIED' && now - synced <= STALE_AFTER_MS ? 'verified' : 'stale';
 }
