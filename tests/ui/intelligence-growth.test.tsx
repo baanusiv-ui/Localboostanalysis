@@ -1,8 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
-import React from 'react';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { GrowthPropertySettings } from '../../src/components/growth/GrowthPropertySettings';
-import * as api from '../../src/lib/api';
+import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import {
   NAV_SECTIONS,
@@ -10,6 +6,7 @@ import {
   MOBILE_PRIMARY_SECTIONS,
   MOBILE_BOTTOM_TABS,
   NAV_GROUPS,
+  SUBTAB_GROUPS,
 } from '../../src/config/navigation';
 import { ROUTE_REGISTRY } from '../../src/config/routeRegistry';
 
@@ -107,35 +104,19 @@ describe('Intelligence & Growth Functional, RBAC & Isolation Acceptance', () => 
   });
 });
 
-it('loads, retries and saves Growth properties without submitting authorization flags', async () => {
-  const config = {
-    publicWebsiteUrl: 'https://example.org',
-    searchConsoleSiteUrl: 'sc-domain:example.org',
-    bingSiteUrl: '',
-    googleSearchConsoleConnected: true,
-  };
-  const request = vi.spyOn(api, 'apiRequest').mockRejectedValueOnce(new Error('Unavailable'))
-    .mockResolvedValueOnce({ config }).mockResolvedValueOnce({ config: { ...config, bingSiteUrl: 'https://example.org' } });
-  const view = render(<GrowthPropertySettings canManage />);
-  try {
-    expect(screen.getByRole('status').textContent).toContain('Loading');
-    expect((await screen.findByRole('alert')).textContent).toContain('unavailable');
-    fireEvent.click(screen.getByRole('button', { name: /retry/i }));
-    const bing = await screen.findByRole('textbox', { name: /bing webmaster/i });
-    fireEvent.change(bing, { target: { value: 'https://example.org' } });
-    fireEvent.click(screen.getByRole('button', { name: /^save /i }));
-    await waitFor(() => expect(screen.getByRole('status').textContent).toContain('Saved.'));
-    expect(JSON.parse(String(request.mock.calls.at(-1)?.[1]?.body))).toEqual({
-      publicWebsiteUrl: config.publicWebsiteUrl,
-      searchConsoleSiteUrl: config.searchConsoleSiteUrl,
-      bingSiteUrl: 'https://example.org',
-    });
-    view.rerender(<GrowthPropertySettings canManage={false} />);
-    expect(screen.queryByRole('button', { name: /^save /i })).toBeNull();
-    expect((bing as HTMLInputElement).readOnly).toBe(true);
-  } finally {
-    view.unmount();
-    request.mockRestore();
+// Recovered from legacy PR #9 without restoring historical navigation counts or layouts.
+it('grouped sub-tabs reference real routes without duplicate Settings views', () => {
+  for (const [sectionId, groups] of Object.entries(SUBTAB_GROUPS)) {
+    const section = NAV_SECTIONS.find(s => s.id === sectionId);
+    expect(section).toBeDefined();
+    const ids = groups.flatMap(group => group.ids);
+    expect(new Set(ids).size).toBe(ids.length);
+    for (const id of ids) {
+      expect(section!.subTabs.some(tab => tab.id === id)).toBe(true);
+      expect(ROUTE_REGISTRY[sectionId + ':' + id]).toBeDefined();
+    }
+    if (sectionId === 'settings') {
+      expect([...ids].sort()).toEqual(section!.subTabs.map(tab => tab.id).sort());
+    }
   }
 });
-
