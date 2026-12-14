@@ -296,6 +296,26 @@ class CandidateGuardTests(unittest.TestCase):
         serving["volumes"][0]["emptyDir"]["sizeLimit"] = "1Mi"
         candidate.check_sql_topology(template, serving)
 
+    def test_socket_volume_diagnostics_are_allowlisted(self):
+        template = [{"name": "private-name", "emptyDir": {"medium": "Memory"},
+                     "secret": {"secret": "private-reference"}}]
+        serving = [{"name": "private-other", "emptyDir": {"medium": "MEMORY",
+                    "sizeLimit": "1664Mi", "unknown": "private-value"}},
+                   {"name": "private-extra", "emptyDir": {"medium": "private-medium",
+                    "sizeLimit": "private-size"}}]
+        detail = candidate.socket_volume_diagnostics(template, serving)
+        self.assertEqual(detail["template"][0], {"emptyDir": True,
+            "otherVolumeFields": 1, "medium": "Memory", "sizeLimit": "absent",
+            "otherEmptyDirFields": 0})
+        self.assertEqual(detail["serving"][0]["sizeLimit"], "1664Mi")
+        self.assertEqual(detail["serving"][0]["otherEmptyDirFields"], 1)
+        self.assertEqual(detail["serving"][1]["medium"], "other")
+        self.assertEqual(detail["serving"][1]["sizeLimit"], "other")
+        self.assertEqual(detail["namesMatchByIndex"], [False])
+        self.assertNotIn("private-", str(detail))
+        self.assertEqual(template[0]["name"], "private-name")
+        self.assertEqual(serving[0]["emptyDir"]["sizeLimit"], "1664Mi")
+
     def test_sql_volumes_reject_genuine_volume_mismatch(self):
         digest = "gcr.io/cloud-sql-connectors/cloud-sql-proxy@sha256:" + "a" * 64
         template = {
