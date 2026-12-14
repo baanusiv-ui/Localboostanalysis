@@ -82,9 +82,27 @@ def check_sql_topology(template, serving):
         require(not app.get("dependsOn"), "Unexpected application dependency")
         return
     require(live_proxy is not None and proxy is not None, "Candidate must preserve the serving Cloud SQL proxy")
-    require(re.fullmatch(r"[^@]+@sha256:[a-f0-9]{64}", proxy.get("image", "")), "Cloud SQL proxy digest missing")
+    proxy_status = next((s for s in serving.get("containerStatuses", []) if s.get("name") == "cloud-sql-proxy"), None)
+    serving_digest = (proxy_status or {}).get("imageDigest", "")
+    raw_proxy_image = proxy.get("image", "")
+    raw_live_image = live_proxy.get("image", "")
+    proxy_image = raw_proxy_image
+    if not re.fullmatch(r"[^@]+@sha256:[a-f0-9]{64}", proxy_image):
+        require(re.fullmatch(r"[^@]+@sha256:[a-f0-9]{64}", serving_digest), "Cloud SQL proxy digest missing")
+        require(raw_proxy_image == raw_live_image, "Cloud SQL sidecar differs from serving revision")
+        require(raw_proxy_image.split(":", 1)[0] == serving_digest.split("@", 1)[0], "Cloud SQL sidecar differs from serving revision")
+        proxy_image = serving_digest
+    live_image = raw_live_image
+    if not re.fullmatch(r"[^@]+@sha256:[a-f0-9]{64}", live_image):
+        require(re.fullmatch(r"[^@]+@sha256:[a-f0-9]{64}", serving_digest), "Cloud SQL proxy digest missing")
+        require(raw_live_image.split(":", 1)[0] == serving_digest.split("@", 1)[0], "Cloud SQL sidecar differs from serving revision")
+        live_image = serving_digest
+    require(re.fullmatch(r"[^@]+@sha256:[a-f0-9]{64}", proxy_image), "Cloud SQL proxy digest missing")
+    require(re.fullmatch(r"[^@]+@sha256:[a-f0-9]{64}", live_image), "Cloud SQL proxy digest missing")
+    require(proxy_image == live_image, "Cloud SQL sidecar differs from serving revision")
+    proxy["image"] = proxy_image
     require(proxy.get("startupProbe") and proxy.get("volumeMounts"), "Cloud SQL probe or socket mount missing")
-    for field in ("image", "command", "args", "env", "startupProbe", "volumeMounts"):
+    for field in ("command", "args", "env", "startupProbe", "volumeMounts"):
         require(proxy.get(field) == live_proxy.get(field), "Cloud SQL sidecar differs from serving revision")
     live_app = app_container(serving)
     for field in ("dependsOn", "volumeMounts"):
