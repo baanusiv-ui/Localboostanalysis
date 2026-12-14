@@ -90,7 +90,12 @@ def check_sql_topology(template, serving, template_rev=None):
     raw_live_image = live_proxy.get("image", "")
     proxy_image = raw_proxy_image
     if not re.fullmatch(r"[^@]+@sha256:[a-f0-9]{64}", proxy_image):
-        resolved = tmpl_digest if tmpl_digest else (serving_digest if (raw_proxy_image == raw_live_image or (re.fullmatch(r"[^@]+@sha256:[a-f0-9]{64}", raw_live_image) and raw_proxy_image.split(":", 1)[0] == raw_live_image.split("@", 1)[0])) else "")
+        if not tmpl_digest:
+            if re.fullmatch(r"[^@]+@sha256:[a-f0-9]{64}", raw_live_image):
+                require(raw_proxy_image.split(":", 1)[0] == raw_live_image.split("@", 1)[0], "Cloud SQL sidecar differs from serving revision")
+            else:
+                require(raw_proxy_image == raw_live_image, "Cloud SQL sidecar differs from serving revision")
+        resolved = tmpl_digest or serving_digest
         require(re.fullmatch(r"[^@]+@sha256:[a-f0-9]{64}", resolved), "Cloud SQL proxy digest missing")
         require(raw_proxy_image.split(":", 1)[0] == resolved.split("@", 1)[0], "Cloud SQL sidecar differs from serving revision")
         proxy_image = resolved
@@ -148,7 +153,9 @@ def release_preflight():
     targets = check_service(before, live, source_revision, tag, revision)
     original = before["template"]
     serving = api("GET", NAME + "/revisions/" + live)
-    template_rev = serving if source_revision == live else api("GET", NAME + "/revisions/" + source_revision)
+    proxy_in_orig = next((c for c in original["containers"] if c.get("name") == "cloud-sql-proxy"), None)
+    needs_tmpl_rev = proxy_in_orig is not None and not re.fullmatch(r"[^@]+@sha256:[a-f0-9]{64}", proxy_in_orig.get("image", "")) and source_revision != live
+    template_rev = api("GET", NAME + "/revisions/" + source_revision) if needs_tmpl_rev else serving
     check_sql_topology(original, serving, template_rev)
     old_image = app_container(original)["image"]
     require(re.fullmatch(re.escape(IMAGE) + r"(?::[A-Za-z0-9_.-]+|@sha256:[a-f0-9]{64})?", old_image),
