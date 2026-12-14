@@ -74,7 +74,7 @@ describe('Intelligence & Growth 12-Section UI Acceptance', () => {
   });
 });
 
-import { canAccessPbosRoute, resolveNavigationTarget } from '../../src/config/routeRegistry';
+import { canAccessFacilityRoute, canAccessPbosRoute, resolveNavigationTarget } from '../../src/config/routeRegistry';
 import {
   canAccessPbosSection,
   normalizePbosRole,
@@ -136,7 +136,13 @@ it('route authorization enforces existing AI, facility and section visibility', 
   expect(canAccessPbosRoute('manager',ai)).toBe(false);
   const camera = resolveNavigationTarget('facilities_utilities:cctv_vision');
   expect(canAccessPbosRoute('viewer',camera)).toBe(false);
-  expect(canAccessPbosRoute('manager',camera)).toBe(true);
+  // Camera views sit under Business Intelligence, so the section permission matrix applies
+  // on top of the facility gate: the gate admits managers, the section does not.
+  expect(canAccessPbosRoute('owner',camera)).toBe(true);
+  expect(canAccessPbosRoute('administrator',camera)).toBe(true);
+  expect(canAccessFacilityRoute('manager','business_intelligence:cctv_vision')).toBe(true);
+  expect(canAccessPbosSection('manager',camera.section)).toBe(false);
+  expect(canAccessPbosRoute('manager',camera)).toBe(false);
   expect(canAccessPbosRoute('customer',resolveNavigationTarget('executive_dashboard'))).toBe(false);
   expect(canAccessPbosRoute(undefined,resolveNavigationTarget('settings'))).toBe(false);
   expect(canAccessPbosRoute('owner',{section:'settings',subTab:'not_registered'})).toBe(false);
