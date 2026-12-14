@@ -3,6 +3,7 @@ import test from 'node:test';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import {
+  belongsToFacilitiesScope,
   computeNextRenewalExpiry,
   DEFAULT_CLOSING_CHECKLIST_ITEMS,
   DEFAULT_OPENING_CHECKLIST_ITEMS,
@@ -134,4 +135,16 @@ test('ComplianceFacilitiesModule renders cleanly across all 6 modes without dupl
 
   const keyWarnings = warnings.filter((w) => w.includes('same key'));
   assert.equal(keyWarnings.length, 0, `Unexpected duplicate React key warnings: ${keyWarnings.join('; ')}`);
+});
+
+test('Facilities records require exact owner, organisation, restaurant and outlet scope', () => {
+  const row = { ownerUid: 'owner-a', organisationId: 1, restaurantId: 2, outletId: 'outlet-a' };
+  const accepts = (value: Record<string, unknown> | null) => belongsToFacilitiesScope(value, 'owner-a', 1, 2, 'outlet-a');
+  assert.equal(accepts(row), true);
+  for (const invalid of [
+    { ...row, ownerUid: 'owner-b' }, { ...row, organisationId: 9 },
+    { ...row, restaurantId: 9 }, { ...row, outletId: 'outlet-b' },
+    { ...row, restaurantId: undefined }, { ...row, outletId: undefined },
+    { ...row, restaurantId: '2' }, null,
+  ]) assert.equal(accepts(invalid), false);
 });
