@@ -39,3 +39,33 @@ jobs:
 
       - name: PBOS candidate exchange HTTP authorization
         run: npx --no-install tsx --test tests/pbos-candidate-exchange-router.test.ts
+
+  shared-schema-replay:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: schema-replay-fixture-only
+          POSTGRES_DB: paanagam_schema_replay_ci
+        ports:
+          - 54330:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d paanagam_schema_replay_ci"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm ci --prefix supabase-runtime --ignore-scripts
+      - name: Replay canonical migration SQL and verify session and role controls
+        env:
+          PAANAGAM_SCHEMA_REPLAY_CI: '1'
+        run: node --test tests/shared-schema-replay.check.mjs

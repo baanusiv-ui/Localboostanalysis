@@ -1,0 +1,69 @@
+// Disposable PostgreSQL 17 replay only. No Supabase project credentials or user data.
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {readdirSync,readFileSync} from 'node:fs';
+import pg from '../supabase-runtime/node_modules/pg/lib/index.js';
+const fixtureUrl=new URL('../supabase/migrations/',import.meta.url);
+const org='paanagam',outlet='branch_valayapatty';
+const owner='00000000-0000-4000-8000-000000000001',staff='00000000-0000-4000-8000-000000000002',session='00000000-0000-4000-8000-000000000003',staffSession='00000000-0000-4000-8000-000000000004';
+test('replay shared migration ledger and verify real PostgreSQL authorization and role isolation',{timeout:30000},async()=>{
+ assert.equal(process.env.GITHUB_ACTIONS,'true');assert.equal(process.env.PAANAGAM_SCHEMA_REPLAY_CI,'1');
+ const pool=new pg.Pool({host:'127.0.0.1',port:54330,database:'paanagam_schema_replay_ci',user:'postgres',password:'schema-replay-fixture-only',ssl:false,max:1,connectionTimeoutMillis:5000});
+ const c=await pool.connect();
+ try{
+  assert.equal((await c.query('select current_database() as name')).rows[0].name,'paanagam_schema_replay_ci');
+  // Minimal synthetic managed-Auth contract only. Never create or alter auth tables on hosted Supabase.
+  await c.query("create role anon nologin; create role authenticated nologin; create role service_role nologin; create schema auth; create table auth.users(id uuid primary key,email_confirmed_at timestamptz,deleted_at timestamptz,is_anonymous boolean not null default false,banned_until timestamptz); create table auth.sessions(id uuid primary key,user_id uuid not null references auth.users(id),not_after timestamptz,aal text); create table auth.mfa_factors(user_id uuid not null references auth.users(id),factor_type text,status text); alter table auth.users enable row level security; alter table auth.sessions enable row level security; alter table auth.mfa_factors enable row level security; revoke all on schema auth from public,anon,authenticated,service_role;");
+  const names=readdirSync(fixtureUrl).filter(x=>/^\d{14}_[a-z0-9_]+\.sql$/.test(x)).sort();
+  assert.ok(names.length>=14);
+  for(const name of names)await c.query(readFileSync(new URL(name,fixtureUrl),'utf8'));
+  const tables=(await c.query("select n.nspname,c.relname,c.relrowsecurity,c.relforcerowsecurity from pg_class c join pg_namespace n on n.oid=c.relnamespace where n.nspname in ('pos','pbos','pos_pbos_exchange') and c.relkind='r'")).rows;
+  assert.ok(tables.length>=12);assert.ok(tables.every(r=>r.relrowsecurity&&r.relforcerowsecurity));
+  const roles=(await c.query("select rolname,rolcanlogin,rolsuper,rolbypassrls,rolcreaterole from pg_roles where rolname in ('paanagam_pos_runtime','paanagam_pbos_runtime')")).rows;
+  assert.equal(roles.length,2);assert.ok(roles.every(r=>!r.rolcanlogin&&!r.rolsuper&&!r.rolbypassrls&&!r.rolcreaterole));
+  for(const app of ['pos','pbos']){
+   const q=await c.query("select has_schema_privilege('paanagam_"+app+"_runtime','auth','USAGE') as auth_access,has_function_privilege('paanagam_"+app+"_runtime','"+app+".resolve_active_membership(uuid,uuid,text,text,text)','EXECUTE') as resolver");
+   assert.deepEqual(q.rows[0],{auth_access:false,resolver:false});
+  }
+  // Privileged fixture connection exercises exact SQL resolver semantics. This
+  // is not a grant to the real app runtime and is not a hosted Auth end-to-end test.
+  await c.query("insert into auth.users(id,email_confirmed_at) values ($1,now()),($2,now())",[owner,staff]);
+  await c.query("insert into auth.sessions(id,user_id,aal) values ($1,$2,'aal2'),($3,$4,'aal1')",[session,owner,staffSession,staff]);
+  await c.query("insert into auth.mfa_factors(user_id,factor_type,status) values ($1,'totp','verified')",[owner]);
+  for(const app of ['pos','pbos'])await c.query("insert into "+app+".auth_memberships(user_id,organization_id,outlet_id,role,status,approval_ref,approved_at) values ($1,$2,$3,'OWNER','active','synthetic-test',now()),($4,$2,$3,$5,'active','synthetic-test',now())",[owner,org,outlet,staff,app==='pos'?'CASHIER':'VIEWER']);
+  const resolve=async(app,user=owner,sid=session,aal='aal2',o=org,branch=outlet)=>(await c.query('select '+app+'.resolve_active_membership($1::uuid,$2::uuid,$3,$4,$5) as role',[user,sid,o,branch,aal])).rows[0].role;
+  for(const app of ['pos','pbos']){
+   assert.equal(await resolve(app),'OWNER');
+   assert.equal(await resolve(app,owner,session,'aal1'),null);
+   assert.equal(await resolve(app,owner,staffSession),null);
+   assert.equal(await resolve(app,owner,session,'aal2',org,'foreign'),null);
+   assert.equal(await resolve(app,staff,staffSession,'aal1'),app==='pos'?'CASHIER':'VIEWER');
+  }
+  await c.query("update auth.mfa_factors set status='unverified' where user_id=$1",[owner]);
+  for(const app of ['pos','pbos'])assert.equal(await resolve(app),null);
+  await c.query("update auth.mfa_factors set status='verified' where user_id=$1",[owner]);
+  await c.query("update auth.sessions set aal='aal1' where id=$1",[session]);
+  for(const app of ['pos','pbos'])assert.equal(await resolve(app),null);
+  await c.query("update auth.sessions set aal='aal2',not_after=now()-interval '1 second' where id=$1",[session]);
+  for(const app of ['pos','pbos'])assert.equal(await resolve(app),null);
+  await c.query("update auth.sessions set not_after=null where id=$1",[session]);
+  for(const change of ["email_confirmed_at=null","is_anonymous=true","banned_until=now()+interval '1 hour'","deleted_at=now()"]){
+   await c.query("update auth.users set "+change+" where id=$1",[owner]);
+   for(const app of ['pos','pbos'])assert.equal(await resolve(app),null);
+   await c.query("update auth.users set email_confirmed_at=now(),is_anonymous=false,banned_until=null,deleted_at=null where id=$1",[owner]);
+  }
+  await c.query("update pos.auth_memberships set status='revoked' where user_id=$1",[staff]);
+  assert.equal(await resolve('pos',staff,staffSession,'aal1'),null);
+  assert.equal(await resolve('pbos',staff,staffSession,'aal1'),'VIEWER');
+  await c.query("delete from auth.sessions where id=$1",[session]);
+  for(const app of ['pos','pbos'])assert.equal(await resolve(app),null);
+  for(const role of ['anon','authenticated','service_role','paanagam_pos_runtime','paanagam_pbos_runtime']){
+   await c.query('set role '+role);
+   try{
+    await assert.rejects(c.query('select * from auth.users'),{code:'42501'});
+    for(const app of ['pos','pbos'])await assert.rejects(c.query('select * from '+app+'.auth_memberships'),{code:'42501'});
+    for(const app of ['pos','pbos'])await assert.rejects(c.query('select '+app+'.resolve_active_membership($1::uuid,$2::uuid,$3,$4,$5)',[owner,session,org,outlet,'aal2']),{code:'42501'});
+   }finally{await c.query('reset role');}
+  }
+ }finally{c.release(true);await pool.end();}
+});
