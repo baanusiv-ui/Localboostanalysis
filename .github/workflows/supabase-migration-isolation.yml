@@ -36,3 +36,6 @@ jobs:
 
       - name: PBOS restricted POS exchange contract
         run: npx --no-install tsx --test tests/pos-pbos-exchange.test.ts
+
+      - name: PBOS candidate exchange HTTP authorization
+        run: npx --no-install tsx --test tests/pbos-candidate-exchange-router.test.ts

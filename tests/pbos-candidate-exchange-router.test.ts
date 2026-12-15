@@ -1,0 +1,25 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import express from 'express';
+import {createPbosCandidateExchangeRouter} from '../src/services/pbos-candidate-exchange-router.mjs';
+const scope={organizationId:'paanagam',outletId:'branch_valayapatty'};
+test('candidate HTTP exchange is read-only, scoped and MFA-gated; no missing-as-zero',async()=>{
+ const oldA=process.env.PAANAGAM_SUPABASE_CANDIDATE,oldB=process.env.POS_PBOS_EXCHANGE_REHEARSAL;
+ process.env.PAANAGAM_SUPABASE_CANDIDATE='1';process.env.POS_PBOS_EXCHANGE_REHEARSAL='1';
+ let role='OWNER',aal='aal2',reads=0,enabled=true,foreign=false;
+ const app=express();
+ app.use('/exchange',createPbosCandidateExchangeRouter({scope,enabled:()=>enabled,authorize:async req=>{assert.equal(req.organizationId,scope.organizationId);assert.equal(req.outletId,scope.outletId);return req.authorization==='Bearer test'?{ok:true,...scope,outletId:foreign?'other':scope.outletId,role,aal}:{ok:false,status:403};},query:async(sql,args)=>{reads++;assert.match(sql,/^select /);assert.deepEqual(args,['paanagam','branch_valayapatty','2026-12-15']);return {rows:[]};}}));
+ const server=await new Promise(resolve=>{const s=app.listen(0,'127.0.0.1',()=>resolve(s));});
+ const base='http://127.0.0.1:'+server.address().port+'/exchange/daily';
+ const get=(q='?day=2026-12-15',token=true,method='GET')=>fetch(base+q,{method,headers:token?{authorization:'Bearer test'}:{}});
+ try{
+  assert.equal((await get(undefined,false)).status,403);
+  role='VIEWER';assert.equal((await get()).status,403);role='OWNER';aal='aal1';assert.equal((await get()).status,403);aal='aal2';
+  foreign=true;assert.equal((await get()).status,403);foreign=false;
+  assert.equal((await get('?day=2026-02-30')).status,400);
+  assert.equal((await get('?day=2026-12-15&outletId=other')).status,400);
+  assert.equal((await get(undefined,true,'POST')).status,405);assert.equal(reads,0);
+  const r=await get();assert.equal(r.status,200);assert.equal(r.headers.get('cache-control'),'no-store');assert.deepEqual(await r.json(),{ok:true,state:'missing',authoritative:false,snapshot:null,day:'2026-12-15'});assert.equal(reads,1);
+  enabled=false;assert.equal((await get()).status,503);assert.equal(reads,1);
+ }finally{await new Promise(resolve=>server.close(resolve));if(oldA===undefined)delete process.env.PAANAGAM_SUPABASE_CANDIDATE;else process.env.PAANAGAM_SUPABASE_CANDIDATE=oldA;if(oldB===undefined)delete process.env.POS_PBOS_EXCHANGE_REHEARSAL;else process.env.POS_PBOS_EXCHANGE_REHEARSAL=oldB;}
+});

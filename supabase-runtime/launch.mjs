@@ -1,6 +1,7 @@
 import express from 'express';
 import {resolve} from 'node:path';
 import {createCandidateRuntime} from './server.mjs';
+import {createPbosCandidateExchangeRouter} from '../src/services/pbos-candidate-exchange-router.mjs';
 
 const runtime=await createCandidateRuntime();
 const app=express();
@@ -18,6 +19,7 @@ app.get('/api/candidate/session',async(req,res)=>{
  }catch{return res.status(503).json({ok:false});}
 });
 
+app.use('/api/candidate/pos-exchange',createPbosCandidateExchangeRouter(runtime));
 app.use('/api',(_req,res)=>res.status(404).json({ok:false}));
 app.use(express.static(resolve('dist-supabase-candidate'),{index:false,fallthrough:true}));
 app.get('/',(_req,res)=>res.redirect('/supabase-candidate.html'));
