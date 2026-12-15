@@ -1,0 +1,19 @@
+name: Owner enrolment HTTPS acceptance
+on:
+  push:
+    branches: [migration/supabase-foundation]
+    paths: ['.github/workflows/owner-enrolment-https.yml','scripts/check-owner-enrolment.mjs']
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: node scripts/check-owner-enrolment.mjs
