@@ -279,12 +279,12 @@ def preflight_only():
 def release_payload(before, targets, original, image, revision, tag):
     return {"name": NAME, "etag": before["etag"],
             "template": candidate_template(original, image, revision),
-            "traffic": targets + [{"type": REVISION_TYPE, "revision": revision,
-                                   "percent": 0, "tag": tag}]}
+            "traffic": copy.deepcopy(targets)}
 
-def validate_release_payload(payload):
+def validate_release_payload(payload, mask="template,traffic"):
     """Ask Cloud Run to validate, without persisting or updating resources."""
-    result = api("PATCH", NAME + "?updateMask=template,traffic&validateOnly=true", payload)
+    require(mask in ("template,traffic", "traffic"), "Unexpected validation mask")
+    result = api("PATCH", NAME + "?updateMask=" + mask + "&validateOnly=true", payload)
     if result.get("error"):
         raise RuntimeError("Cloud Run validate-only operation rejected; safe classification: " +
                            safe_cloud_error(json.dumps({"error": result["error"]})))
@@ -295,8 +295,30 @@ def validate_only():
     before, targets, original, _, _, _, revision, tag = release_preflight()
     payload = release_payload(before, targets, original, app_container(original)["image"], revision, tag)
     validate_release_payload(payload)
-    print("Cloud Run validate-only accepted the candidate template using the existing image.")
-    print("No registry push, persisted service update or traffic change performed.")
+    print("Cloud Run validate-only accepted the candidate template and existing pinned traffic using the existing image.")
+    print("No registry push, persisted service update or traffic change performed. Candidate tag validation requires the ready revision.")
+
+def wait_for_update(op):
+    operation = op.get("name", "")
+    require(re.fullmatch(r"projects/[^/]+/locations/" + REGION + r"/operations/[^/]+", operation), "Unexpected operation name; inspect release")
+    for _ in range(120):
+        result = api("GET", operation)
+        if result.get("done"):
+            if result.get("error"):
+                raise RuntimeError("Candidate operation failed; safe classification: " +
+                                   safe_cloud_error(json.dumps({"error": result["error"]})))
+            return
+        time.sleep(5)
+    raise RuntimeError("Candidate operation not settled; inspect service before retrying")
+
+def check_created_candidate(service, targets, revision, updated_template):
+    require(not service.get("reconciling", False), "Candidate service reconciling; review required")
+    require(service.get("etag"), "Candidate service etag missing")
+    require(service.get("latestReadyRevision", "").split("/")[-1] == revision, "Candidate not latest ready")
+    require(normalize_traffic(traffic_targets(service)) == normalize_traffic(targets),
+            "Traffic mismatch; operator review required")
+    require(service.get("template") == updated_template,
+            "Runtime template differs from approved candidate plan; review required")
 
 def main():
     before, targets, original, live, source_revision, suffix, revision, tag = release_preflight()
@@ -321,23 +343,24 @@ def main():
     after_validation = api("GET", NAME)
     require(after_validation.get("etag") == before["etag"], "Service changed during validation; no deployment")
     check_service(after_validation, live, source_revision, tag, revision)
-    op = api("PATCH", NAME + "?updateMask=template,traffic", payload)
-    operation = op.get("name", "")
-    require(re.fullmatch(r"projects/[^/]+/locations/" + REGION + r"/operations/[^/]+", operation), "Unexpected operation name; inspect release")
-    for _ in range(120):
-        result = api("GET", operation)
-        if result.get("done"):
-            require(not result.get("error"), "Candidate operation failed; inspect service before retrying")
-            break
-        time.sleep(5)
-    else:
-        raise RuntimeError("Candidate operation not settled; inspect service before retrying")
+    # Do not reference the not-yet-created revision in traffic. Create it
+    # with all existing allocations pinned, then attach a tag after readiness.
+    wait_for_update(api("PATCH", NAME + "?updateMask=template,traffic", payload))
+    created = api("GET", NAME)
+    check_created_candidate(created, targets, revision, updated_template)
+    print("Candidate revision ready without traffic tag:", revision)
+    print("Existing traffic allocations preserved; validating tag only.")
+    tagged_targets = copy.deepcopy(targets) + [
+        {"type": REVISION_TYPE, "revision": revision, "percent": 0, "tag": tag}
+    ]
+    tag_payload = {"name": NAME, "etag": created["etag"], "traffic": tagged_targets}
+    validate_release_payload(tag_payload, "traffic")
+    before_tag = api("GET", NAME)
+    require(before_tag.get("etag") == created["etag"], "Service changed before tagging; no tag update")
+    check_created_candidate(before_tag, targets, revision, updated_template)
+    wait_for_update(api("PATCH", NAME + "?updateMask=traffic", tag_payload))
     final = api("GET", NAME)
-    expected = payload["traffic"]
-    require(normalize_traffic(traffic_targets(final)) == normalize_traffic(expected), "Traffic mismatch; operator review required")
-    require(final.get("latestReadyRevision", "").split("/")[-1] == revision, "Candidate not latest ready")
-    actual_template = final["template"]
-    require(actual_template == updated_template, "Runtime template differs from approved candidate plan; review required")
+    check_created_candidate(final, tagged_targets, revision, updated_template)
     print("Candidate ready:", revision)
     print("Production revision remains at 100 percent:", live)
     print("Candidate is at zero traffic; no promotion or database purge performed.")

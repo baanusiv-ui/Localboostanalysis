@@ -68,27 +68,52 @@ class CandidateGuardTests(unittest.TestCase):
 
     def test_mock_release_keeps_live_traffic_and_previous_tags(self):
         before = service()
-        final = copy.deepcopy(before)
-        final["latestReadyRevision"] = REV
-        final["template"] = candidate.candidate_template(before["template"], PIN, REV)
+        created = copy.deepcopy(before)
+        created["etag"] = "created-etag"
+        created["latestReadyRevision"] = REV
+        created["template"] = candidate.candidate_template(before["template"], PIN, REV)
+        final = copy.deepcopy(created)
+        final["etag"] = "tagged-etag"
         final["trafficStatuses"].append({"revision": REV, "percent": 0, "tag": TAG})
         env = {"GITHUB_SHA": "01234567" + "8" * 32, "GITHUB_RUN_ID": "100",
                "GITHUB_RUN_ATTEMPT": "1", "EXPECTED_LIVE_REVISION": LIVE,
                "EXPECTED_TEMPLATE_REVISION": READY, "CLOUD_ACCESS_TOKEN": "fixture"}
-        with patch.dict(os.environ, env), patch.object(candidate, "api", side_effect=[before, before["template"], copy.deepcopy(before), {"done": True}, copy.deepcopy(before), {"name": OP}, {"done": True}, final]) as api, patch.object(candidate, "docker", side_effect=["", "", "", '["' + PIN + '"]', ""]), patch("builtins.print"):
+        with patch.dict(os.environ, env), patch.object(candidate, "api", side_effect=[before, before["template"], copy.deepcopy(before), {"done": True}, copy.deepcopy(before), {"name": OP}, {"done": True}, created, {"done": True}, copy.deepcopy(created), {"name": OP}, {"done": True}, final]) as api, patch.object(candidate, "docker", side_effect=["", "", "", '["' + PIN + '"]', ""]), patch("builtins.print"):
             candidate.main()
         patches = [call for call in api.call_args_list if call.args[0] == "PATCH"]
-        self.assertEqual(len(patches), 2)
-        self.assertIn("validateOnly=true", patches[0].args[1])
-        self.assertNotIn("validateOnly", patches[1].args[1])
-        self.assertEqual(patches[0].args[2], patches[1].args[2])
+        self.assertEqual(len(patches), 4)
+        for index in (0, 2):
+            self.assertIn("validateOnly=true", patches[index].args[1])
+            self.assertNotIn("validateOnly", patches[index + 1].args[1])
+            self.assertEqual(patches[index].args[2], patches[index + 1].args[2])
         payload = patches[1].args[2]
         self.assertEqual(payload["etag"], before["etag"])
-        self.assertEqual(payload["traffic"][0]["revision"], LIVE)
-        self.assertEqual(payload["traffic"][0]["percent"], 100)
-        self.assertEqual(payload["traffic"][1]["tag"], "prior-validation")
-        self.assertEqual(payload["traffic"][2], {"type": candidate.REVISION_TYPE, "revision": REV, "percent": 0, "tag": TAG})
+        self.assertEqual(payload["traffic"], candidate.traffic_targets(before))
+        self.assertNotIn(REV, [r["revision"] for r in payload["traffic"]])
         self.assertEqual(payload["template"]["containers"][0]["image"], PIN)
+        tagged = patches[3].args[2]
+        self.assertEqual(tagged["etag"], created["etag"])
+        self.assertNotIn("template", tagged)
+        self.assertEqual(tagged["traffic"][:-1], payload["traffic"])
+        self.assertEqual(tagged["traffic"][-1], {"type": candidate.REVISION_TYPE, "revision": REV, "percent": 0, "tag": TAG})
+        self.assertEqual(sum(r["percent"] for r in tagged["traffic"]), 100)
+
+    def test_tag_validation_rejection_keeps_candidate_untagged(self):
+        before = service()
+        created = copy.deepcopy(before)
+        created["etag"] = "created-etag"
+        created["latestReadyRevision"] = REV
+        created["template"] = candidate.candidate_template(before["template"], PIN, REV)
+        env = {"GITHUB_SHA": "01234567" + "8" * 32, "GITHUB_RUN_ID": "100",
+               "GITHUB_RUN_ATTEMPT": "1", "EXPECTED_LIVE_REVISION": LIVE,
+               "EXPECTED_TEMPLATE_REVISION": READY, "CLOUD_ACCESS_TOKEN": "fixture"}
+        rejected = {"done": True, "error": {"status": "INVALID_ARGUMENT", "message": "invalid tag"}}
+        with patch.dict(os.environ, env), patch.object(candidate, "api", side_effect=[before, before["template"], copy.deepcopy(before), {"done": True}, copy.deepcopy(before), {"name": OP}, {"done": True}, created, rejected]) as api, patch.object(candidate, "docker", side_effect=["", "", "", '["' + PIN + '"]', ""]), patch("builtins.print"):
+            with self.assertRaisesRegex(RuntimeError, "validate-only"):
+                candidate.main()
+        writes = [c for c in api.call_args_list if c.args[0] == "PATCH" and "validateOnly" not in c.args[1]]
+        self.assertEqual(len(writes), 1)
+        self.assertEqual(writes[0].args[2]["traffic"], candidate.traffic_targets(before))
 
     def test_validate_only_does_not_persist_or_push(self):
         before = service()
@@ -101,7 +126,8 @@ class CandidateGuardTests(unittest.TestCase):
         self.assertIn("validateOnly=true", api.call_args_list[-1].args[1])
         payload = api.call_args_list[-1].args[2]
         self.assertEqual(payload["traffic"][0]["percent"], 100)
-        self.assertEqual(payload["traffic"][-1]["percent"], 0)
+        self.assertEqual(payload["traffic"], candidate.traffic_targets(before))
+        self.assertNotIn(REV, [r["revision"] for r in payload["traffic"]])
         docker.assert_not_called()
 
     def test_validation_rejection_prevents_persisting_patch(self):

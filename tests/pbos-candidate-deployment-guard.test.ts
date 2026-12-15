@@ -15,7 +15,12 @@ test('candidate deployment remains manual, isolated and traffic preserving', () 
  assert.ok(script.includes('"percent": 0, "tag": tag'));
  assert.ok(script.includes('PBOS_CANDIDATE_MODE'));
  assert.ok(script.includes('after_push.get("etag") == before.get("etag")'));
- assert.ok(script.includes('normalize_traffic(traffic_targets(final)) == normalize_traffic(expected)'));
+ assert.ok(script.includes('normalize_traffic(traffic_targets(service)) == normalize_traffic(targets)'));
+ assert.ok(script.includes('check_created_candidate(created, targets, revision, updated_template)'));
+ assert.ok(script.includes('check_created_candidate(before_tag, targets, revision, updated_template)'));
+ assert.ok(script.includes('check_created_candidate(final, tagged_targets, revision, updated_template)'));
+ assert.ok(script.includes('before_tag.get("etag") == created["etag"]'));
+ assert.ok(script.includes('validate_release_payload(tag_payload, "traffic")'));
 });
 
 test('candidate deployment Python logic passes offline synthetic cloud tests', () => {
