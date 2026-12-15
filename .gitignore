@@ -12,3 +12,5 @@ coverage/
 
 # Runtime Meta connection state must never be tracked.
 /data/meta-persistent-connection.json
+
+/dist-supabase-candidate/

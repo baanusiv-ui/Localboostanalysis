@@ -8,9 +8,11 @@ test('candidate HTTP exchange is read-only, scoped and MFA-gated; no missing-as-
  process.env.PAANAGAM_SUPABASE_CANDIDATE='1';process.env.POS_PBOS_EXCHANGE_REHEARSAL='1';
  let role='OWNER',aal='aal2',reads=0,enabled=true,foreign=false;
  const app=express();
- app.use('/exchange',createPbosCandidateExchangeRouter({scope,enabled:()=>enabled,authorize:async req=>{assert.equal(req.organizationId,scope.organizationId);assert.equal(req.outletId,scope.outletId);return req.authorization==='Bearer test'?{ok:true,...scope,outletId:foreign?'other':scope.outletId,role,aal}:{ok:false,status:403};},query:async(sql,args)=>{reads++;assert.match(sql,/^select /);assert.deepEqual(args,['paanagam','branch_valayapatty','2026-12-15']);return {rows:[]};}}));
- const server=await new Promise(resolve=>{const s=app.listen(0,'127.0.0.1',()=>resolve(s));});
- const base='http://127.0.0.1:'+server.address().port+'/exchange/daily';
+ app.use('/exchange',createPbosCandidateExchangeRouter({scope,enabled:()=>enabled,authorize:async (req:typeof scope & {authorization?:string})=>{assert.equal(req.organizationId,scope.organizationId);assert.equal(req.outletId,scope.outletId);return req.authorization==='Bearer test'?{ok:true,...scope,outletId:foreign?'other':scope.outletId,role,aal}:{ok:false,status:403};},query:async(sql:string,args:unknown[])=>{reads++;assert.match(sql,/^select /);assert.deepEqual(args,['paanagam','branch_valayapatty','2026-12-15']);return {rows:[]};}}));
+ const server=await new Promise<import("node:http").Server>(resolve=>{const s=app.listen(0,'127.0.0.1',()=>resolve(s));});
+ const address=server.address();
+ assert.ok(address&&typeof address!=='string');
+ const base='http://127.0.0.1:'+address.port+'/exchange/daily';
  const get=(q='?day=2026-12-15',token=true,method='GET')=>fetch(base+q,{method,headers:token?{authorization:'Bearer test'}:{}});
  try{
   assert.equal((await get(undefined,false)).status,403);
