@@ -25,6 +25,8 @@ jobs:
         run: npm ci
       - name: Install locked Supabase runtime dependencies
         run: npm ci --prefix supabase-runtime --ignore-scripts
+      - name: Typecheck retained candidate
+        run: npm run lint
       - name: Official SDK runtime checks
         run: node --test tests/supabase-runtime.check.mjs
       - name: Build independent Supabase authentication candidate

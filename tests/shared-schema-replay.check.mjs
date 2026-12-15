@@ -1,3 +1,5 @@
+import {readSection} from '../src/services/retained-sections.mjs';
+import {sections} from '../src/services/section-names.mjs';
 // Disposable PostgreSQL 17 replay only. No Supabase project credentials or user data.
 import {randomBytes,createHmac} from 'node:crypto';
 import {test} from 'node:test';
@@ -35,6 +37,20 @@ test('replay shared migration ledger and verify real PostgreSQL authorization an
   await c.query("update auth.users set email='paanagamvpt@gmail.com' where id=$1",[owner]);
   await c.query("update auth.sessions set factor_id=(select id from auth.mfa_factors where user_id=$1) where user_id=$1",[owner]);
   const deadline=Math.floor(Date.now()/1000)+20;
+  await c.query("insert into pbos.intelligence_documents values ($1,$2,'pbosAnalytics','fixture','{}',now()),('other',$2,'pbosAnalytics','foreign','{}',now())",[org,outlet]);
+  await c.query('set role paanagam_pbos_runtime');
+  try{
+   const a={ok:true,userId:owner,role:'OWNER',aal:'aal2',organizationId:org,outletId:outlet};
+   const runtime={scope:{organizationId:org,outletId:outlet},authorize:async()=>a,query:(...args)=>c.query(...args)};
+   for(const name of Object.keys(sections)){
+    const rows=await readSection(runtime,'fixture',name);
+    if(name==='Executive Dashboard')assert.equal(rows[0].records,1);
+   }
+   await assert.rejects(readSection(runtime,'fixture','Billing'));
+   await assert.rejects(readSection({...runtime,authorize:async()=>({...a,role:'MANAGER'})},'fixture','Executive Dashboard'));
+   await assert.rejects(c.query('delete from pbos.intelligence_documents'),{code:'42501'});
+  }finally{await c.query('reset role');}
+  assert.equal((await c.query('select count(*)::int as n from pbos.section_access')).rows[0].n,13);
   const keys={pos:randomBytes(32),pbos:randomBytes(32)};
   const checkBroker=async(app,expected)=>{
    const other=app==='pos'?'pbos':'pos';

@@ -1,3 +1,4 @@
+import {RetainedSections} from './components/RetainedSections';
 import React,{useCallback,useEffect,useState} from 'react';
 import {createRoot} from 'react-dom/client';
 import {createCandidateBrowserClient} from '../supabase-runtime/browser.mjs';
@@ -5,7 +6,7 @@ import {createCandidateBrowserClient} from '../supabase-runtime/browser.mjs';
 import {PosExchangeCandidatePanel} from './components/PosExchangeCandidatePanel';
 import './supabase-candidate.css';
 type Client=ReturnType<typeof createCandidateBrowserClient>;
-type Access={ok:boolean;role?:string;aal?:string};
+type Access={retained?:boolean;ok:boolean;role?:string;aal?:string};
 const verifiedError='Authentication or verification failed. Check your credentials or contact the administrator.';
 function CandidateAuth({client}:{client:Client}){
  const [signed,setSigned]=useState(false),[revision,setRevision]=useState(0),[email,setEmail]=useState(''),[password,setPassword]=useState(''),[message,setMessage]=useState('Checking session…'),[busy,setBusy]=useState(false),[access,setAccess]=useState<Access|null>(null),[factor,setFactor]=useState(''),[code,setCode]=useState('');
@@ -54,8 +55,8 @@ function CandidateAuth({client}:{client:Client}){
  <button disabled={busy} onClick={beginMfa}>Verify existing authenticator</button>
  {factor&&<form onSubmit={verifyMfa}><label>Six-digit authenticator code<input required inputMode="numeric" pattern="[0-9]{6}" maxLength={6} value={code} onChange={e=>setCode(e.target.value)}/></label><button disabled={busy}>Verify MFA</button></form>}
  {access?.ok?<p>Verified PBOS membership: {access.role} · {access.aal}</p>:<p>Verify your authenticator to continue. Only the approved owner can sign in.</p>}
- {access?.ok&&access.aal==='aal2'&&access.role==='OWNER'&&<PosExchangeCandidatePanel key={revision} getAccessToken={token}/>}
- {access?.ok&&<p>Other intelligence modules remain disabled until granular IAM and data repositories are integrated.</p>}
+ {access?.ok&&access.aal==='aal2'&&access.role==='OWNER'&&(access.retained?<RetainedSections token={token}/>:<PosExchangeCandidatePanel key={revision} getAccessToken={token}/>)}
+ {access?.ok&&!access.retained&&<p>Other intelligence modules remain disabled until granular IAM and data repositories are integrated.</p>}
  </>}
  <p role="status">{message}</p>
  </main>;

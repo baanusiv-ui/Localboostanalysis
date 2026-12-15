@@ -1,7 +1,7 @@
 // Isolated SQL pilot for retained PBOS intelligence collections only.
 // Not a production adapter or general Firestore replacement. Caller must have
 // already verified Supabase membership and PBOS action-specific permissions.
-const collections=new Set(['pbosGrowthAudits','pbosCompetitorSnapshots','pbosSentimentInsights','pbosSeoGeoReports']);
+const collections=new Set(['pbosGrowthAudits','pbosCompetitorSnapshots','pbosSentimentInsights','pbosSeoGeoReports','pbosAnalytics','pbosGrowthAlerts','pbosGrowthRecommendations','pbosMarketingMetrics','pbosReviews','pbosIntegrationStatus','pbosContentCalendar']);
 const scopeValid=s=>typeof s==='string'&&s.length>0&&s.length<=128&&s===s.trim();
 const idValid=s=>typeof s==='string'&&/^[A-Za-z0-9_.:-]{1,128}$/.test(s)&&s!=='.'&&s!=='..';
 const invalid=()=>new Error('Unsupported intelligence document or scope');

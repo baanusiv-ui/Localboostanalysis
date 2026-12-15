@@ -66,7 +66,7 @@
     "esbuild": "^0.28.0",
     "eslint": "^10.15.0",
     "fake-indexeddb": "^6.2.8",
-    "firebase-tools": "^15.37.0",
+    "firebase-tools": "15.40.0",
     "jsdom": "^31.0.1",
     "tailwindcss": "^4.3.3",
     "typescript": "^7.0.2",
@@ -81,6 +81,32 @@
     "websocket-driver": "0.8.3",
     "@esbuild-kit/core-utils": {
       "esbuild": "0.25.12"
-    }
+    },
+    "archiver-utils": {
+      "glob": "14.0.6"
+    },
+    "rimraf": {
+      "glob": "14.0.6"
+    },
+    "exegesis": {
+      "glob": "14.0.6"
+    },
+    "workbox-build": {
+      "glob": "14.0.6"
+    },
+    "firebase-tools": {
+      "tar": "8.0.2",
+      "glob": "14.0.6"
+    },
+    "node-gyp": {
+      "tar": "8.0.2"
+    },
+    "gaxios": {
+      "uuid": "11.1.1"
+    },
+    "@google-cloud/pubsub": {
+      "@opentelemetry/core": "2.8.0"
+    },
+    "minimatch@>=7": "11.0.13"
   }
 }
