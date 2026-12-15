@@ -1,5 +1,6 @@
 import React,{useEffect,useState} from 'react';
 import {PosExchangeCandidatePanel} from './PosExchangeCandidatePanel';
+import { ResponsiveTableContainer } from './ResponsiveTableContainer';
 import {sections} from '../services/section-names.mjs';
 type Row={collection:string;records:number;latest:string};
 export function RetainedSections({token}:{token:()=>Promise<string|null>}){
@@ -25,8 +26,11 @@ export function RetainedSections({token}:{token:()=>Promise<string|null>}){
  <button onClick={()=>reload(n=>n+1)}>Refresh</button>
  {error?<p role="alert">Could not verify access or read this section.</p>:!rows?<p>Checking source data…</p>:<>
  {section==='AI Advisor'&&<p>Forecasts and production recommendations are unavailable until authoritative sales history is established.</p>}
- {section!=='Sales Intelligence'&&(rows.length?<table><caption>Available source records</caption><thead><tr><th>Source</th><th>Records</th><th>Last update (IST)</th></tr></thead>
- <tbody>{rows.map(row=><tr key={row.collection}><td>{row.collection.replace(/^pbos/,'').replace(/([a-z])([A-Z])/g,'$1 $2')}</td><td>{row.records}</td><td>{new Date(row.latest).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'})}</td></tr>)}</tbody></table>:<p>No source records available for this section.</p>)}
+ {section!=='Sales Intelligence'&&(rows.length?
+ <ResponsiveTableContainer ariaLabel="Available intelligence source records">
+ <table><caption>Available source records</caption><thead><tr><th>Source</th><th>Records</th><th>Last update (IST)</th></tr></thead>
+ <tbody>{rows.map(row=><tr key={row.collection}><td>{row.collection.replace(/^pbos/,'').replace(/([a-z])([A-Z])/g,'$1 $2')}</td><td>{row.records}</td><td>{new Date(row.latest).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'})}</td></tr>)}</tbody></table>
+ </ResponsiveTableContainer>:<p>No source records available for this section.</p>)}
  {['Executive Dashboard','Sales Intelligence','Business Intelligence'].includes(section)&&<PosExchangeCandidatePanel key={revision} getAccessToken={token}/>}
  </>}
  </section>;
