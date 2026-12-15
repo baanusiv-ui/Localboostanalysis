@@ -37,11 +37,14 @@ test('replay shared migration ledger and verify real PostgreSQL authorization an
   await c.query("update auth.users set email='paanagamvpt@gmail.com' where id=$1",[owner]);
   await c.query("update auth.sessions set factor_id=(select id from auth.mfa_factors where user_id=$1) where user_id=$1",[owner]);
   const deadline=Math.floor(Date.now()/1000)+20;
+  await assert.rejects(c.query("insert into pbos.intelligence_documents values ('other',$1,'pbosAnalytics','unregistered','{}',now())",[outlet]),{code:'23503'});
+  await c.query("insert into pbos.opening_scope(organization_id,outlet_id,display_name,public_outlet_slug,currency,timezone,opening_mode,owner_approval_reference) values ('other',$1,'Synthetic','other-test','INR','Asia/Kolkata','FRESH_START','synthetic-test')",[outlet]);
   await c.query("insert into pbos.intelligence_documents values ($1,$2,'pbosAnalytics','fixture','{}',now()),('other',$2,'pbosAnalytics','foreign','{}',now())",[org,outlet]);
   await c.query('set role paanagam_pbos_runtime');
   try{
    const a={ok:true,userId:owner,role:'OWNER',aal:'aal2',organizationId:org,outletId:outlet};
    const runtime={scope:{organizationId:org,outletId:outlet},authorize:async()=>a,query:(...args)=>c.query(...args)};
+   assert.equal((await c.query('select count(*)::int as n from pbos.intelligence_documents')).rows[0].n,1);
    for(const name of Object.keys(sections)){
     const rows=await readSection(runtime,'fixture',name);
     if(name==='Executive Dashboard')assert.equal(rows[0].records,1);
