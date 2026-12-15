@@ -1,4 +1,5 @@
 import {useEffect,useState} from 'react';
+import { ResponsiveTableContainer } from './ResponsiveTableContainer';
 type HourRow={hour:number;bills:number;refundEvents:number;grossCollectedPaise:number;refundPaise:number;netCollectionsPaise:number};
 type Snapshot={hourlySales:HourRow[]|null;forecastReadiness:{ready:false;reason:string;productionRecommendationAllowed:false};totals:{bills:number;refundEvents:number;netRevenuePaise:number;netCollectionsPaise:number;refundPaise:number};productDemand:{productId:string;grossUnitsSold:number}[];inventory:{ingredientId:string;unit:string;eligibleQuantity:number}[];blockers:string[]};
 type Reply={ok:boolean;day:string;state:'candidate'|'missing'|'disabled'|'unavailable';authoritative:false;revision?:number;publishedAt?:string|null;snapshot:Snapshot|null};
@@ -26,7 +27,10 @@ export function PosExchangeCandidatePanel({getAccessToken}:{getAccessToken:()=>P
  {s&&<><p>Revision {result?.revision} · Candidate snapshot</p>
  <p>{result?.publishedAt?'Published '+new Date(result.publishedAt).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'})+' IST':'Publication time unavailable'}. Publication time does not certify that every source event was received.</p><dl><dt>Posted bills</dt><dd>{s.totals.bills}</dd><dt>Net revenue</dt><dd>{money(s.totals.netRevenuePaise)}</dd><dt>Net collections</dt><dd>{money(s.totals.netCollectionsPaise)}</dd><dt>Refunds</dt><dd>{money(s.totals.refundPaise)} ({s.totals.refundEvents} events)</dd></dl>
  <h3>Hourly sales — recorded events (IST)</h3>
- {s.hourlySales==null?<p>Hourly breakdown unavailable for this revision.</p>:s.hourlySales.length===0?<p>No hourly sale or refund events in this snapshot.</p>:<div style={{overflowX:'auto'}}><table><thead><tr><th>Hour</th><th>Bills</th><th>Gross</th><th>Refunds</th><th>Net</th></tr></thead><tbody>{s.hourlySales.map(h=><tr key={h.hour}><td>{String(h.hour).padStart(2,'0')}:00</td><td>{h.bills}</td><td>{money(h.grossCollectedPaise)}</td><td>{money(h.refundPaise)}</td><td>{money(h.netCollectionsPaise)}</td></tr>)}</tbody></table></div>}
+ {s.hourlySales==null?<p>Hourly breakdown unavailable for this revision.</p>:s.hourlySales.length===0?<p>No hourly sale or refund events in this snapshot.</p>:
+ <ResponsiveTableContainer ariaLabel="Hourly sales recorded events (IST)">
+ <table><thead><tr><th>Hour</th><th>Bills</th><th>Gross</th><th>Refunds</th><th>Net</th></tr></thead><tbody>{s.hourlySales.map(h=><tr key={h.hour}><td>{String(h.hour).padStart(2,'0')}:00</td><td>{h.bills}</td><td>{money(h.grossCollectedPaise)}</td><td>{money(h.refundPaise)}</td><td>{money(h.netCollectionsPaise)}</td></tr>)}</tbody></table>
+ </ResponsiveTableContainer>}
  <p>Unlisted hours are not certified zero sales. Candidate events do not prove trading-hour coverage.</p>
  <h3>Demand forecast and chef planning</h3><p>Not ready — verified closed-day trading history and authoritative inventory, recipes, yields and production capacity are required. No production quantities or orders are inferred from candidate records.</p>
  <h3>Product demand — gross units before refunds</h3>{s.productDemand.length===0?<p>No posted product demand in this snapshot.</p>:<ul>{s.productDemand.slice(0,100).map(p=><li key={p.productId}>{p.productId}: {p.grossUnitsSold} units</li>)}</ul>}
