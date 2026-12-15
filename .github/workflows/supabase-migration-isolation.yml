@@ -33,3 +33,6 @@ jobs:
         run: |
           test -f dist-supabase-candidate/supabase-candidate.html
           if grep -R -E 'POS_SUPABASE_AUTH_SECRET_KEY|POS_SUPABASE_DATABASE_URL|PBOS_SUPABASE_DATABASE_URL|SUPABASE_DATABASE_CA' dist-supabase-candidate; then exit 1; fi
+
+      - name: PBOS restricted POS exchange contract
+        run: npx --no-install tsx --test tests/pos-pbos-exchange.test.ts

@@ -18,3 +18,5 @@ These migrations are already applied; do not replay them against the existing pr
 - 20261215021919: isolated_disabled_pos_pbos_runtime_roles
 - 20261215022205: harden_application_scope_and_invitation_integrity
 - 20261215022436: pos_audited_staff_revocation
+
+- 20261215023247: restricted_pos_pbos_candidate_exchange (13th applied migration; candidate exchange only)
