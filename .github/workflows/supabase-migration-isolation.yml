@@ -1,0 +1,73 @@
+name: Supabase migration isolation checks
+on:
+  push:
+    branches: [migration/supabase-foundation]
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  candidate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Candidate-only auth and staging tests
+        run: node --test tests/supabase-membership-guard.check.mjs tests/reviewed-firestore-snapshot.check.mjs tests/pbos-sql-intelligence-repository.check.mjs
+      - name: Read-only dependency inventory syntax
+        run: node --check scripts/firebase-dependency-inventory.mjs
+      - name: Install locked application dependencies
+        run: npm ci
+      - name: Install locked Supabase runtime dependencies
+        run: npm ci --prefix supabase-runtime --ignore-scripts
+      - name: Typecheck retained candidate
+        run: npm run lint
+      - name: Official SDK runtime checks
+        run: node --test tests/supabase-runtime.check.mjs
+      - name: Build independent Supabase authentication candidate
+        run: npx --no-install vite build --config vite.supabase-candidate.config.ts
+      - name: Verify candidate excludes server-only runtime configuration
+        run: |
+          test -f dist-supabase-candidate/supabase-candidate.html
+          if grep -R -E 'POS_SUPABASE_AUTH_SECRET_KEY|POS_SUPABASE_DATABASE_URL|PBOS_SUPABASE_DATABASE_URL|SUPABASE_DATABASE_CA' dist-supabase-candidate; then exit 1; fi
+
+      - name: PBOS restricted POS exchange contract
+        run: npx --no-install tsx --test tests/pos-pbos-exchange.test.ts
+
+      - name: PBOS candidate exchange HTTP authorization
+        run: npx --no-install tsx --test tests/pbos-candidate-exchange-router.test.ts
+
+  shared-schema-replay:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: schema-replay-fixture-only
+          POSTGRES_DB: paanagam_schema_replay_ci
+        ports:
+          - 54330:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d paanagam_schema_replay_ci"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm ci --prefix supabase-runtime --ignore-scripts
+      - name: Replay canonical migration SQL and verify session and role controls
+        env:
+          PAANAGAM_SCHEMA_REPLAY_CI: '1'
+        run: node --test tests/shared-schema-replay.check.mjs

@@ -18,3 +18,10 @@
 283f2c87b7034b6f412e4442ff356093cbc73e5d:docs/PBOS_WHATSAPP_DIRECT_RELEASE_GATE.md:generic-api-key:80
 # Verified nonsecret Google Cloud resource UUID; see PBOS_KEYLESS_CANDIDATE_DEPLOYMENT.md
 1939b9a9b447c612256f52e4a3bef2f5ca8beebc:scripts/configure-pbos-candidate-browser-key.sh:generic-api-key:6
+
+# Reviewed historical false positives: empty quoted .env.example signing-key values, not credentials.
+# Exact historical matches only; new values and all other rules remain scanned.
+a122665f392d4b4b47538c0b4ec13dff8cb1d968:.env.example:generic-api-key:168
+a122665f392d4b4b47538c0b4ec13dff8cb1d968:.env.example:generic-api-key:174
+# Reviewed historical browser storage namespace (not an authentication secret).
+7051f30ef32aa7bf867c28518d77f20b14fb3059:supabase-runtime/owner-enrolment.mjs:generic-api-key:4
