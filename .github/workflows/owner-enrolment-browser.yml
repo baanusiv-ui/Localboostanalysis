@@ -1,0 +1,20 @@
+name: Owner enrolment browser smoke
+on:
+  push:
+    branches: [migration/supabase-foundation]
+    paths: ['scripts/check-owner-enrolment-browser.mjs','.github/workflows/owner-enrolment-browser.yml']
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: google-chrome --version
+      - run: node scripts/check-owner-enrolment-browser.mjs
