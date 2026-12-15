@@ -1,7 +1,7 @@
 name: Supabase migration isolation checks
 on:
   push:
-    branches: [migration/supabase-foundation]
+    branches: [main, migration/supabase-foundation]
   pull_request:
     branches: [main]
 permissions:
@@ -25,6 +25,8 @@ jobs:
         run: npm ci
       - name: Install locked Supabase runtime dependencies
         run: npm ci --prefix supabase-runtime --ignore-scripts
+      - name: Verify independent Supabase runtime dependency graphs
+        run: node scripts/check-supabase-runtime-isolation.mjs
       - name: Typecheck retained candidate
         run: npm run lint
       - name: Official SDK runtime checks
