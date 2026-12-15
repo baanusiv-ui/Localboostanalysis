@@ -1,0 +1,50 @@
+name: Owner enrolment isolated build
+on:
+  push:
+    branches: [migration/supabase-foundation]
+    paths: ['supabase-runtime/owner-enrolment.mjs','supabase-runtime/owner-enrolment/**','scripts/build-owner-enrolment.mjs','.github/workflows/owner-enrolment-build.yml','supabase-runtime/package-lock.json']
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm ci --ignore-scripts
+      - run: npm ci --prefix supabase-runtime --ignore-scripts
+      - run: node scripts/build-owner-enrolment.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: owner-enrolment-build
+          path: dist-owner-enrolment/
+          retention-days: 1
+  snapshot:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: true
+      - uses: actions/download-artifact@v4
+        with:
+          name: owner-enrolment-build
+          path: dist-owner-enrolment
+      - name: Preserve isolated reviewable build snapshot (no deployment)
+        run: |
+          set -euo pipefail
+          branch="build/owner-enrolment-${GITHUB_SHA}"
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git switch --create "$branch"
+          git add -f dist-owner-enrolment/index.html dist-owner-enrolment/style.css dist-owner-enrolment/app.js dist-owner-enrolment/manifest.json
+          git commit -m 'Record isolated owner enrolment bundle from locked source'
+          git push origin "HEAD:refs/heads/$branch"
