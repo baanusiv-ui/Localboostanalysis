@@ -9,7 +9,7 @@ export function createPbosCandidateExchangeRouter({authorize,query,scope,enabled
   try{
    if(!enabled())return res.status(503).json({ok:false,state:'disabled'});
    const a=await authorize({authorization:req.get('authorization'),organizationId:scope.organizationId,outletId:scope.outletId});
-   if(!a?.ok||a.organizationId!==scope.organizationId||a.outletId!==scope.outletId||!['OWNER','MANAGER'].includes(a.role)||a.aal!=='aal2')return res.status(a?.status===503?503:403).json({ok:false});
+   if(!a?.ok||a.organizationId!==scope.organizationId||a.outletId!==scope.outletId||a.role!=='OWNER'||a.aal!=='aal2')return res.status(a?.status===503?503:403).json({ok:false});
    const day=req.query.day;
    if(Object.keys(req.query).some(k=>k!=='day')||typeof day!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(day)||!Number.isFinite(Date.parse(day))||new Date(day+'T00:00:00Z').toISOString().slice(0,10)!==day)return res.status(400).json({ok:false});
    const r=await readPosCandidateSnapshot(query,a,day);

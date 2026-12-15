@@ -1,10 +1,10 @@
 import {createClient} from '@supabase/supabase-js';
 const endpoint='https://dmazzhiyljwxwthkzsuv.supabase.co';
 const base=location.origin+'/';
-const storageKey='paanagam-owner-enrolment-v1';
+const storageNamespace='paanagam-owner-enrolment-v1';
 // PKCE verifier alone must survive opening an email link in a new tab of the same browser.
 // Access and refresh tokens remain in tab-scoped storage. No third-party scripts or logging.
-const storage={getItem(k){return (k===storageKey+'-code-verifier'?localStorage:sessionStorage).getItem(k);},setItem(k,v){(k===storageKey+'-code-verifier'?localStorage:sessionStorage).setItem(k,v);},removeItem(k){(k===storageKey+'-code-verifier'?localStorage:sessionStorage).removeItem(k);}};
+const storage={getItem(k){return (k===storageNamespace+'-code-verifier'?localStorage:sessionStorage).getItem(k);},setItem(k,v){(k===storageNamespace+'-code-verifier'?localStorage:sessionStorage).setItem(k,v);},removeItem(k){(k===storageNamespace+'-code-verifier'?localStorage:sessionStorage).removeItem(k);}};
 const by=id=>document.getElementById(id);
 const status=t=>by('status').textContent=t;
 const show=(id,yes)=>by(id).hidden=!yes;
@@ -35,7 +35,7 @@ async function init(){
  history.replaceState(null,'',base);
  const r=await fetch('/config.json',{cache:'no-store',credentials:'omit',redirect:'error'});if(!r.ok)throw Error('Configuration unavailable');const c=await r.json();
  if(typeof c.publishableKey!=='string'||!/^sb_publishable_[A-Za-z0-9_-]+$/.test(c.publishableKey))throw Error('Unexpected configuration');
- client=createClient(endpoint,c.publishableKey,{auth:{flowType:'pkce',storage,storageKey,persistSession:true,autoRefreshToken:true,detectSessionInUrl:false}});
+ client=createClient(endpoint,c.publishableKey,{auth:{flowType:'pkce',storage,storageKey:storageNamespace,persistSession:true,autoRefreshToken:true,detectSessionInUrl:false}});
  bind();
  if(hasError){status('Recovery link failed. Request a new link.');show('login',true);return;}
  if(code&&!hash){const e=await client.auth.exchangeCodeForSession(code);if(e.error)throw e.error;recovery=true;}

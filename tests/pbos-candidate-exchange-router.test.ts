@@ -14,6 +14,7 @@ test('candidate HTTP exchange is read-only, scoped and MFA-gated; no missing-as-
  const get=(q='?day=2026-12-15',token=true,method='GET')=>fetch(base+q,{method,headers:token?{authorization:'Bearer test'}:{}});
  try{
   assert.equal((await get(undefined,false)).status,403);
+  role='MANAGER';assert.equal((await get()).status,403);
   role='VIEWER';assert.equal((await get()).status,403);role='OWNER';aal='aal1';assert.equal((await get()).status,403);aal='aal2';
   foreign=true;assert.equal((await get()).status,403);foreign=false;
   assert.equal((await get('?day=2026-02-30')).status,400);
