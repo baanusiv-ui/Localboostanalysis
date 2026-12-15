@@ -4,6 +4,7 @@ import {createHash} from 'node:crypto';
 const out='dist-owner-enrolment';mkdirSync(out,{recursive:true});
 await build({entryPoints:['supabase-runtime/owner-enrolment.mjs'],outfile:out+'/app.js',bundle:true,platform:'browser',format:'iife',target:'es2022',minify:true,legalComments:'inline',sourcemap:false,logLevel:'error'});
 for(const f of ['index.html','style.css'])copyFileSync('supabase-runtime/owner-enrolment/'+f,out+'/'+f);
+if(!readFileSync(out+'/index.html','utf8').includes("connect-src 'self' https://dmazzhiyljwxwthkzsuv.supabase.co"))throw Error('CSP must permit same-origin configuration and exact Auth endpoint');
 const files=['index.html','style.css','app.js'];
 const manifest=files.map(f=>({file:f,bytes:readFileSync(out+'/'+f).length,sha256:createHash('sha256').update(readFileSync(out+'/'+f)).digest('hex')}));
 writeFileSync(out+'/manifest.json',JSON.stringify(manifest,null,2));

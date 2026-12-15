@@ -43,4 +43,4 @@ async function init(){
  else if(code||hash||url.hash){status('Unsupported or expired link. Request a fresh password recovery email.');show('login',true);return;}
  if(!await refresh())status('Enter your verified email and password, or request a password recovery link.');
 }
-void init().catch(()=>{show('login',true);status('Authentication setup is unavailable or the recovery link could not be exchanged. Request a fresh link in the same browser.');});
+void init().catch(()=>{if(!client){show('login',false);status('Authentication configuration failed to load. Reload this page in Chrome; contact the administrator if it persists.');}else{show('login',true);status('The recovery link could not be exchanged. Request a fresh link in the same browser.');}});

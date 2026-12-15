@@ -21,7 +21,7 @@ try{
   const m=JSON.parse(event.data);
   if(m.id){const p=pending.get(m.id);pending.delete(m.id);if(p){if(m.error)p.reject(Error(m.error.message));else p.resolve(m.result);}return;}
   if(m.method==='Runtime.exceptionThrown')problems.push(m.params.exceptionDetails.exception?.description?.split('\n')[0]?.slice(0,200)??'Runtime exception');
-  if(m.method==='Log.entryAdded'&&m.params.entry.source==='security')problems.push('Browser security policy error');
+  if(m.method==='Log.entryAdded'&&m.params.entry.source==='security')problems.push('Browser security policy error: '+String(m.params.entry.text).replace(/https?:\/\/[^\s'\"]+/g,'[URL]').slice(0,240));
   if(m.method==='Fetch.requestPaused'){
    const {requestId,request}=m.params;
    void(async()=>{
