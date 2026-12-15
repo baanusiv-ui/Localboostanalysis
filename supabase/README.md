@@ -20,3 +20,5 @@ These migrations are already applied; do not replay them against the existing pr
 - 20261215022436: pos_audited_staff_revocation
 
 - 20261215023247: restricted_pos_pbos_candidate_exchange (13th applied migration; candidate exchange only)
+
+- 20261215031050: candidate_hourly_sales_reconciliation (14th applied migration; optional hourly candidate aggregates)
