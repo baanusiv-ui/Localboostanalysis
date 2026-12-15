@@ -1,0 +1,17 @@
+[
+  {
+    "file": "index.html",
+    "bytes": 2059,
+    "sha256": "3105caef34b3da074b63c4171751c369182abd1fb186da8be3fa6163470d7e80"
+  },
+  {
+    "file": "style.css",
+    "bytes": 684,
+    "sha256": "c4c143981ff960bebacf25cc3b7578b9b0899d0b64ff40d4ace43fc89e1ae0f1"
+  },
+  {
+    "file": "app.js",
+    "bytes": 232732,
+    "sha256": "4ee9f4f7730f1c435310b85f12467ca670ff0cb6e674b07f269ce7e4e416d42c"
+  }
+]
