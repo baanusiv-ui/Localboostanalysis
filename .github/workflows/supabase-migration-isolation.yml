@@ -21,3 +21,15 @@ jobs:
         run: node --test tests/supabase-membership-guard.check.mjs tests/reviewed-firestore-snapshot.check.mjs tests/pbos-sql-intelligence-repository.check.mjs
       - name: Read-only dependency inventory syntax
         run: node --check scripts/firebase-dependency-inventory.mjs
+      - name: Install locked application dependencies
+        run: npm ci
+      - name: Install locked Supabase runtime dependencies
+        run: npm ci --prefix supabase-runtime --ignore-scripts
+      - name: Official SDK runtime checks
+        run: node --test tests/supabase-runtime.check.mjs
+      - name: Build independent Supabase authentication candidate
+        run: npx --no-install vite build --config vite.supabase-candidate.config.ts
+      - name: Verify candidate excludes server-only runtime configuration
+        run: |
+          test -f dist-supabase-candidate/supabase-candidate.html
+          if grep -R -E 'POS_SUPABASE_AUTH_SECRET_KEY|POS_SUPABASE_DATABASE_URL|PBOS_SUPABASE_DATABASE_URL|SUPABASE_DATABASE_CA' dist-supabase-candidate; then exit 1; fi
