@@ -23,3 +23,14 @@ For IPv4 set PBOS_SESSION_POOLER_HOST to the verified Mumbai session pooler
 and use the project-qualified runtime username on 5432 with matching trusted CA.
 Disable the candidate and revoke broker EXECUTE to roll back. Keep LOGIN disabled
 until hosted acceptance. No staff invitations, OAuth or Auth admin secret required.
+
+## Owner candidate
+
+Use render.candidate.yaml with a separate HTTPS origin and the migration branch.
+PBOS_RETAINED_CANDIDATE=1 enables the retained section selector, source counts
+and last update times. Every source summary read is recorded in pbos.section_access.
+This first-stage read model does not populate the provider feeds. It exposes no
+credential or customer document fields. POS_PBOS_EXCHANGE_REHEARSAL=1 enables
+the separate daily exchange read path. The owner gate also applies to that endpoint.
+Published time refers to creation of a revision. An idempotent retry leaves it unchanged.
+Disabling both flags returns to isolated sign-in. Do not route a production domain here.
