@@ -1,0 +1,12 @@
+alter table pos.auth_memberships add constraint pos_membership_registered_scope_fk foreign key(organization_id,outlet_id) references pos.opening_scope(organization_id,outlet_id) on delete restrict;
+alter table pbos.auth_memberships add constraint pbos_membership_registered_scope_fk foreign key(organization_id,outlet_id) references pbos.opening_scope(organization_id,outlet_id) on delete restrict;
+alter table pos.checkout_candidate_documents add constraint pos_checkout_registered_scope_fk foreign key(organization_id,outlet_id) references pos.opening_scope(organization_id,outlet_id) on delete restrict;
+alter table pbos.intelligence_documents add constraint pbos_intelligence_registered_scope_fk foreign key(organization_id,outlet_id) references pbos.opening_scope(organization_id,outlet_id) on delete restrict;
+alter table pos.staff_invitations add constraint pos_invite_membership_identity_fk foreign key(invited_user_id,organization_id,outlet_id) references pos.auth_memberships(user_id,organization_id,outlet_id) on delete restrict;
+alter table pos.staff_invitations add constraint pos_invite_review_pair_check check((approved_by is null)=(approved_at is null));
+alter table pos.staff_invitations add constraint pos_invite_not_self_check check(invited_user_id is null or invited_user_id <> requested_by);
+create index pos_membership_scope_idx on pos.auth_memberships(organization_id,outlet_id);
+create index pbos_membership_scope_idx on pbos.auth_memberships(organization_id,outlet_id);
+create index pos_invite_membership_idx on pos.staff_invitations(invited_user_id,organization_id,outlet_id);
+revoke all on all functions in schema pos,pbos from public,anon,authenticated,service_role,paanagam_pos_runtime,paanagam_pbos_runtime;
+revoke create on schema pos,pbos from public,anon,authenticated,service_role,paanagam_pos_runtime,paanagam_pbos_runtime;
