@@ -87,6 +87,15 @@ test('replay shared migration ledger and verify real PostgreSQL authorization an
    assert.equal(await resolve(app,owner,session,'aal2',org,'foreign'),null);
    assert.equal(await resolve(app,staff,staffSession,'aal1'),app==='pos'?'CASHIER':'VIEWER');
   }
+  // Exercise the new POS rule with a real AAL1 session. Keep PBOS independent.
+  for(const role of ['INVENTORY_MANAGER','BRANCH_MANAGER','ADMIN','ACCOUNTANT','PURCHASE_MANAGER','AUDITOR','CASHIER']){
+   await c.query('update pos.auth_memberships set role=$1 where user_id=$2',[role,staff]);
+   const expected=['INVENTORY_MANAGER','CASHIER'].includes(role)?role:null;
+   assert.equal(await resolve('pos',staff,staffSession,'aal1'),expected);
+   assert.equal(await resolve('pos',staff,staffSession,'aal1',org,'foreign'),null);
+   assert.equal(await resolve('pos',staff,session,'aal1'),null);
+   assert.equal(await resolve('pbos',staff,staffSession,'aal1'),'VIEWER');
+  }
   await c.query("update auth.mfa_factors set status='unverified' where user_id=$1",[owner]);
   for(const app of ['pos','pbos']){assert.equal(await resolve(app),null);await checkBroker(app,null);}
   await c.query("update auth.mfa_factors set status='verified' where user_id=$1",[owner]);
