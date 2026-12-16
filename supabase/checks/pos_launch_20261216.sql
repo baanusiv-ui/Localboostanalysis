@@ -1,5 +1,5 @@
 -- Read-only comparison for dmazzhiyljwxwthkzsuv. Run as database administrator.
--- Expected through 20261216233400, including the proposed resolver change. Investigate differences before recording any version.
+-- Expected through 20261216234202. Investigate differences before recording any version.
 -- POS source 01e9f2d, supabase-runtime/{staff,staff_role_mfa_upgrade,finance,purchasing}.sql.
 -- Never replay staff.sql over an existing installation. Check the broker and
 -- invitation columns first. The guarded MFA upgrade depends on staff objects.
@@ -26,7 +26,8 @@ with expected(version) as (values
   ('20261215120500'),
   ('20261215120819'),
   ('20261215164912'),
-  ('20261216233400')
+  ('20261216070028'),
+  ('20261216234202')
 )
 select coalesce(e.version,h.version) as version,
  case when e.version is null then 'host only' else 'repository only' end as discrepancy
