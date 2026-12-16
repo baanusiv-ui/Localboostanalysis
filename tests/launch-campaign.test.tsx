@@ -8,9 +8,9 @@ test('only owners can mount the Web V2 campaign, on demand', async () => {
   const dom = new JSDOM('<body></body>');
   Object.assign(globalThis, { window: dom.window, document: dom.window.document });
   const { render, fireEvent } = await import('@testing-library/react');
-  const view = render(<LaunchCampaign role="manager" />);
+  const view = render(<LaunchCampaign access={{ok:true,role:'OWNER',aal:'aal1'}} />);
   assert.equal(view.container.innerHTML, '');
-  view.rerender(<LaunchCampaign role="owner" />);
+  view.rerender(<LaunchCampaign access={{ok:true,role:'OWNER',aal:'aal2'}} />);
   assert.equal(view.container.querySelector('iframe'), null);
   const toggle = view.getByRole('button');
   fireEvent.click(toggle);
@@ -20,7 +20,7 @@ test('only owners can mount the Web V2 campaign, on demand', async () => {
   fireEvent.click(toggle);
   assert.equal(view.container.querySelector('iframe'), null);
   fireEvent.click(toggle);
-  view.rerender(<LaunchCampaign role="administrator" />);
+  view.rerender(<LaunchCampaign access={{ok:true,role:'ADMIN',aal:'aal2'}} />);
   assert.equal(view.container.innerHTML, '');
   view.unmount();
   dom.window.close();

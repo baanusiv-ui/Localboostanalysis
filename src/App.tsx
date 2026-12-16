@@ -1,4 +1,3 @@
-import { LaunchCampaign } from './components/LaunchCampaign';
 import { MetaOrganicInsightsPanel } from './components/modules/MetaOrganicInsightsPanel';
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { onIdTokenChanged, signOut, type User } from 'firebase/auth';
@@ -941,12 +940,7 @@ function AuthenticatedApp() {
 
       // 4. WEBSITE MANAGEMENT (2 sub-tabs)
       case 'website_management:storefront_manager':
-        return (
-          <>
-            <LaunchCampaign key={'campaign:' + activeRouteId + ':' + restaurantId} role={role} />
-            <PbosOperationsHubModule key={activeRouteId + ':' + restaurantId} mode="website_manager" userRole={role} />
-          </>
-        );
+        return <PbosOperationsHubModule key={activeRouteId + ':' + restaurantId} mode="website_manager" userRole={role} />;
       case 'website_management:public_preview':
         return <PublicValayapattyCafePage embedded />;
 
@@ -1030,19 +1024,16 @@ function AuthenticatedApp() {
 
       case 'settings:whatsapp_setup':
         return (
-          <>
-            <LaunchCampaign key={'campaign:' + activeRouteId + ':' + restaurantId} role={role} />
-            <ConnectionsHubView
-              key={restaurantId}
-              workspace={workspace}
-              userRole={legacyRole}
-              onRefresh={refreshWorkspace}
-              onNavigate={handleLegacyOrPaletteNavigate}
-              gmbConnectionStatus={gmbConnectionStatus}
-              onGmbConnectionStatusChange={setGmbConnectionStatus}
-              providerScope="whatsapp"
-            />
-          </>
+          <ConnectionsHubView
+            key={restaurantId}
+            workspace={workspace}
+            userRole={legacyRole}
+            onRefresh={refreshWorkspace}
+            onNavigate={handleLegacyOrPaletteNavigate}
+            gmbConnectionStatus={gmbConnectionStatus}
+            onGmbConnectionStatusChange={setGmbConnectionStatus}
+            providerScope="whatsapp"
+          />
         );
 
       // 12. SEO AND GEO (4 sub-tabs)

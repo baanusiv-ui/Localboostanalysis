@@ -7,7 +7,7 @@ const runtime=await createCandidateRuntime();
 const app=express();
 app.disable('x-powered-by');
 app.use((_req,res,next)=>{
- res.set({'Cache-Control':'no-store','Referrer-Policy':'no-referrer','X-Content-Type-Options':'nosniff','X-Frame-Options':'DENY','Content-Security-Policy':"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' https://dmazzhiyljwxwthkzsuv.supabase.co; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"});
+ res.set({'Cache-Control':'no-store','Referrer-Policy':'no-referrer','X-Content-Type-Options':'nosniff','X-Frame-Options':'DENY','Content-Security-Policy':"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' https://dmazzhiyljwxwthkzsuv.supabase.co; base-uri 'none'; frame-src https://96degree.co.in; frame-ancestors 'none'; form-action 'self'"});
  next();
 });
 app.get('/api/candidate/config',(_req,res)=>res.json({publishableKey:runtime.publishable}));
