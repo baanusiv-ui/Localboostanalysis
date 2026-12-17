@@ -35,7 +35,8 @@ import { DemandForecastChart } from '../DemandForecastChart';
 import { DailyActivityHeatmap } from '../DailyActivityHeatmap';
 import { DateRangeControl } from '../ui/primitives';
 import { sourceDataState } from '../../lib/dataState';
-import { executiveSourceState, posSourceState } from '../../lib/executiveDashboard';
+import { EXECUTIVE_PERIODS, executiveSourceState, posSourceState, type ExecutivePeriod, type NavTarget } from '../../lib/executiveDashboard';
+import { canAccessPbosRoute, resolveNavigationTarget } from '../../config/routeRegistry';
 import { ModuleErrorBoundary } from '../ErrorBoundary';
 import {
   ConnectionStatusBadge,
@@ -143,6 +144,8 @@ interface MasterDashboardModuleProps {
   restaurantId: number;
   workspace?: WorkspaceData;
   subTab: DashboardSubTab;
+  /** Signed-in workspace role; links the role cannot open are hidden. Unknown role = no links. */
+  role?: string;
   onNavigateTarget: (section: string, subTab?: string) => void;
 }
 
@@ -159,12 +162,13 @@ export function MasterDashboardModule({
   restaurantId,
   workspace,
   subTab,
+  role,
   onNavigateTarget,
 }: MasterDashboardModuleProps) {
   const [range, setRange] = useState<string>('30d');
   const [customFrom, setCustomFrom] = useState('');
   const [customTo, setCustomTo] = useState('');
-  const [data, setData] = useState<MasterDashboardPayload | null>(null);
+  const [loadedData, setData] = useState<MasterDashboardPayload | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -176,6 +180,9 @@ export function MasterDashboardModule({
   const briefingRequest = useRef<AbortController | null>(null);
   const [dataScope, setDataScope] = useState<string | null>(null);
   const selectedScope = JSON.stringify([restaurantId, range, customFrom, customTo]);
+  // Outlet isolation: figures loaded for another outlet are never exposed, even for one render.
+  const loadedForThisOutlet = dataScope !== null && (JSON.parse(dataScope) as unknown[])[0] === restaurantId;
+  const data = loadedData && loadedForThisOutlet ? loadedData : null;
   const invalidDateRange = range === 'custom' && Boolean(customFrom && customTo && customFrom > customTo);
   const loadDashboard = useCallback(async () => {
     if (invalidDateRange) return;
@@ -294,7 +301,12 @@ export function MasterDashboardModule({
       }),
     };
   });
-  const posSource = posSourceState(data.posSalesSummaries, data.freshness.posLastSyncAt);
+  // POS state comes from the sales rows only; live telemetry never validates sales records.
+  const posSource = posSourceState(data.posSalesSummaries);
+  const execStatus: 'ready' | 'loading' | 'error' = loading ? 'loading' : error ? 'error' : dataScope !== selectedScope ? 'loading' : 'ready';
+  const execPeriod = EXECUTIVE_PERIODS.some((x) => x.id === range) ? (range as ExecutivePeriod) : '7d';
+  const execPeriodNote = EXECUTIVE_PERIODS.some((x) => x.id === range) ? null : 'POS comparison supports Today, 7, 30 or 90 days; showing the last 7 completed days.';
+  const canNavigate = (target: NavTarget) => canAccessPbosRoute(role, resolveNavigationTarget(target.section, target.subTab));
   const gbpPillar = data.growthScorecard?.pillars?.find((pillar) => pillar.id === 'google_business');
   const allSourcesVerified = !staleDashboard && sources.every((source) => source.state === 'verified');
   const hasChannelActivity = !staleDashboard && (data.channelComparison.some((c) => c.activity > 0) ||
@@ -373,6 +385,10 @@ export function MasterDashboardModule({
             salesSummaries={data.posSalesSummaries}
             pos={{ provider: 'pos', label: 'POS', ...posSource }}
             sources={execSources}
+            period={execPeriod}
+            periodNote={execPeriodNote}
+            status={execStatus}
+            canNavigate={canNavigate}
             growthScore={typeof data.growthScorecard?.overallScore === 'number' ? data.growthScorecard.overallScore : null}
             avgRating={data.kpis.googleRating}
             ratedReviewCount={data.placeCard.googleReviewCount ?? null}

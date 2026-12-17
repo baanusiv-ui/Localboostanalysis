@@ -1,14 +1,15 @@
-import { useId, useMemo, useState, type ReactNode } from 'react';
+import { useId, useMemo, type ReactNode } from 'react';
 import { AlertTriangle, ArrowUpRight, ChevronRight, Sparkles } from 'lucide-react';
 import { Area, AreaChart, Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import type { PosSalesSummary } from '../../lib/api';
 import type { DataState } from '../../lib/dataState';
 import {
-  EXECUTIVE_PERIODS, buildExecutiveAlerts, buildExecutiveSales, buildPeakHours, buildRecommendedActions,
-  computeBusinessHealth, formatInr, formatIstDateTime, reputationScore, salesMomentumScore,
-  type BusinessHealth, type ExecutivePeriod,
+  EXECUTIVE_PERIODS, EXEC_TARGETS, MIN_BUSINESS_PILLARS, MIN_RATED_REVIEWS, buildExecutiveAlerts, buildExecutiveSales, buildHourlyTransactions,
+  buildRecommendedActions, computeBusinessHealth, formatInr, formatIstDateTime, reputationScore, salesMomentumScore,
+  type BusinessHealth, type ExecutivePeriod, type NavTarget,
 } from '../../lib/executiveDashboard';
-import { ChartCard, DataStateChip, DateRangeControl, KpiCard, KpiGrid, cardClass, type KpiCardProps } from '../ui/primitives';
+import { ResponsiveTableContainer } from '../ResponsiveTableContainer';
+import { ChartCard, DataStateChip, KpiCard, KpiGrid, cardClass, type KpiCardProps } from '../ui/primitives';
 
 export interface ExecutiveSource {
   provider: string;
@@ -38,9 +39,15 @@ export interface ExecutiveOverviewProps {
   serviceIssues: Array<{ provider: string; label: string; detail: string }>;
   /** Unverified live telemetry, shown only as a labelled secondary figure. */
   telemetry?: { salesInr: number | null; orders: number | null; receivedAt: string | null } | null;
-  /** True while the selection is being refreshed or the shown data belongs to another selection. */
-  stale?: boolean;
   now?: number;
+  /** The single dashboard period filter (the page toolbar), mapped to a POS period. */
+  period: ExecutivePeriod;
+  /** Shown when the toolbar selection has no POS equivalent and a fallback period is used. */
+  periodNote?: string | null;
+  /** loading: withhold figures; error: last good figures are shown as Stale. */
+  status?: 'ready' | 'loading' | 'error';
+  /** RBAC: links to routes the signed-in role cannot open are not rendered. */
+  canNavigate: (target: NavTarget) => boolean;
   onNavigateTarget: (section: string, subTab?: string) => void;
 }
 
@@ -112,55 +119,77 @@ function HealthRing({ score, band }: { score: number | null; band: BusinessHealt
 }
 
 export function ExecutiveOverview(p: ExecutiveOverviewProps) {
-  const [period, setPeriod] = useState<ExecutivePeriod>('7d');
+  const period = p.period;
+  const periodLabel = EXECUTIVE_PERIODS.find((x) => x.id === period)!.label;
   const now = p.now ?? Date.now();
-  const sales = useMemo(() => buildExecutiveSales(p.salesSummaries, period, now), [p.salesSummaries, period, now]);
-  const peak = useMemo(() => buildPeakHours(p.salesSummaries, period, now), [p.salesSummaries, period, now]);
+  const loading = p.status === 'loading';
+  const errored = p.status === 'error';
+  // Loading withholds every figure; a failed refresh keeps the last good figures but never as "Verified".
+  const summaries = loading ? [] : p.salesSummaries;
+  const shown = (state: DataState): DataState => (loading ? 'loading' : errored && state === 'verified' ? 'stale' : state);
+  const pos = { ...p.pos, state: shown(p.pos.state) };
+  const sources = p.sources.map((s) => ({ ...s, state: shown(s.state) }));
 
-  const posReady = p.pos.state === 'verified' || p.pos.state === 'stale';
-  const salesScore = posReady ? salesMomentumScore(sales.deltaSalesPct) : null;
-  const ratingScore = reputationScore(p.avgRating);
+  const sales = useMemo(() => buildExecutiveSales(summaries, period, now), [summaries, period, now]);
+  const hourly = useMemo(() => buildHourlyTransactions(summaries, period, now), [summaries, period, now]);
+
+  const link = (target: NavTarget, label: string, key?: string): ReactNode => p.canNavigate(target)
+    ? <button key={key} type="button" onClick={() => p.onNavigateTarget(target.section, target.subTab)} className={linkBtn}><span>{label}</span><ArrowUpRight className="w-3.5 h-3.5" aria-hidden="true" /></button>
+    : null;
+  const open = (target: NavTarget) => (p.canNavigate(target) ? () => p.onNavigateTarget(target.section, target.subTab) : undefined);
+
+  const gbpVerified = sources.find((s) => s.provider === 'google_business_profile')?.state === 'verified';
+  const salesScore = pos.state === 'verified' && sales.comparable ? salesMomentumScore(sales.deltaSalesPct) : null;
+  const ratingScore = gbpVerified ? reputationScore(p.avgRating, p.ratedReviewCount) : null;
+  const digitalScore = p.status === 'ready' ? p.growthScore : null;
   // Integration health alone says nothing about the business, so it only counts alongside real business data.
-  const hasBusinessSignal = salesScore !== null || ratingScore !== null || p.growthScore !== null;
+  const hasBusinessSignal = salesScore !== null || ratingScore !== null || digitalScore !== null;
   const connectivityScore = (() => {
-    const all = [p.pos, ...p.sources];
+    const all = [pos, ...sources];
     return hasBusinessSignal && all.length ? Math.round((all.filter((s) => s.state === 'verified').length / all.length) * 100) : null;
   })();
   const health = computeBusinessHealth([
     { id: 'sales', label: 'Sales momentum', score: salesScore, weight: 35 },
     { id: 'reputation', label: 'Reputation', score: ratingScore, weight: 25 },
-    { id: 'digital', label: 'Digital growth', score: p.growthScore, weight: 25 },
+    { id: 'digital', label: 'Digital growth', score: digitalScore, weight: 25 },
     { id: 'connectivity', label: 'Integration health', score: connectivityScore, weight: 15 },
   ]);
-  const alerts = useMemo(() => buildExecutiveAlerts({
-    sales, posState: p.pos.state, pendingReplyDrafts: p.pendingReplyDrafts, unreadWhatsapp: p.unreadWhatsapp, avgRating: p.avgRating,
-    sources: [p.pos, ...p.sources].map(({ provider, label, state }) => ({ provider, label, state })), serviceIssues: p.serviceIssues,
-  }), [sales, p.pos, p.sources, p.pendingReplyDrafts, p.unreadWhatsapp, p.avgRating, p.serviceIssues]);
+  const alerts = useMemo(() => (loading ? [] : buildExecutiveAlerts({
+    sales, posState: pos.state, pendingReplyDrafts: p.pendingReplyDrafts, unreadWhatsapp: p.unreadWhatsapp,
+    avgRating: p.avgRating, ratedReviewCount: p.ratedReviewCount,
+    sources: [pos, ...sources].map(({ provider, label, state }) => ({ provider, label, state })), serviceIssues: p.serviceIssues,
+  })), [loading, sales, pos, sources, p.pendingReplyDrafts, p.unreadWhatsapp, p.avgRating, p.ratedReviewCount, p.serviceIssues]);
   const actions = buildRecommendedActions(alerts);
-  const go = (t: { section: string; subTab?: string }) => () => p.onNavigateTarget(t.section, t.subTab);
 
-  const posNote = p.pos.state === 'not_connected' ? 'POS is not connected.' : p.pos.state === 'unavailable' ? 'POS has not delivered verified data.' : p.pos.state === 'stale' ? 'POS data is stale.' : null;
-  const freshnessText = p.pos.lastSyncAt ? `POS synced ${formatIstDateTime(p.pos.lastSyncAt)}` : undefined;
+  const posNote = pos.state === 'loading' ? 'Refreshing POS data…' : pos.state === 'not_connected' ? 'POS is not connected.' : pos.state === 'unavailable' ? 'POS has not delivered valid data.' : pos.state === 'stale' ? 'POS data is stale.' : null;
+  const freshnessText = pos.lastSyncAt ? `POS synced ${formatIstDateTime(pos.lastSyncAt)}` : undefined;
   const chartData = sales.series.map((d) => ({ date: d.date.slice(5), net: d.netSales }));
   const hasSeries = sales.series.some((d) => d.hasData);
+  const cur = sales.current;
+  const coverageText = `${cur.daysWithData} of ${cur.days} day${cur.days === 1 ? '' : 's'} with POS data`;
+  const provisional = cur.provisional || !cur.complete;
   const chartSummary = hasSeries
-    ? `Net sales per day, ${sales.current.startDate} to ${sales.current.endDate}. ${sales.current.daysWithData} of ${sales.current.days} days have POS data.`
+    ? `Net sales per day, ${cur.startDate} to ${cur.endDate}. ${coverageText}.${provisional ? ' Provisional figures.' : ''}`
     : 'No POS sales data for this period.';
   const sentimentTotal = p.sentiment.reduce((a, s) => a + s.value, 0);
   const axis = { fill: 'currentColor', fontSize: 11 } as const;
+  const peakLabel = hourly?.peak ? hourly.peak.label : null;
 
   return (
     <div className="space-y-4" data-testid="executive-overview">
-      {p.stale && <p role="status" className={`rounded-lg border border-amber-400 dark:border-amber-800 p-2.5 text-xs ${muted}`}>Refreshing — figures below may belong to a previous selection.</p>}
+      {errored && <p role="status" className={`rounded-lg border border-amber-400 dark:border-amber-800 p-2.5 text-xs ${muted}`}>Refresh failed — figures below are the last loaded values and are shown as Stale.</p>}
+      {p.periodNote && <p role="note" className={`text-xs ${muted}`}>{p.periodNote}</p>}
 
       {/* Business health */}
-      <Section title="Business health" hint="Combines sales momentum, reputation, digital growth and integration health. Missing pillars are excluded, never counted as zero.">
+      <Section title="Business health" hint="Combines sales momentum, reputation, digital growth and integration health. Only verified, sufficiently covered inputs count; missing pillars are excluded, never counted as zero.">
         <div className="flex items-center gap-4">
           <HealthRing score={health.score} band={health.band} />
           <div className="min-w-0 space-y-1">
             <p className={`text-base font-semibold ${BAND_TONE[health.band]}`}>{BAND_LABEL[health.band]}</p>
             <p className={`text-xs ${muted}`}>
-              {health.score === null ? 'No pillar has verified data yet.' : health.partial ? `Based on ${health.pillars.filter((x) => x.available).length} of ${health.pillars.length} pillars. Missing: ${health.missing.join(', ')}.` : 'Based on all four pillars.'}
+              {loading ? 'Refreshing…' : health.score === null
+                ? `No score: at least ${MIN_BUSINESS_PILLARS} business pillars need verified, sufficiently covered data.`
+                : health.partial ? `Partial score from ${health.pillars.filter((x) => x.available).length} of ${health.pillars.length} pillars. Missing: ${health.missing.join(', ')}.` : 'Based on all four pillars.'}
             </p>
           </div>
         </div>
@@ -176,37 +205,37 @@ export function ExecutiveOverview(p: ExecutiveOverviewProps) {
               </li>
             ))}
           </ul>
+          <p className={`text-[11px] pt-1 ${muted}`}>Sales momentum needs a verified POS and a full-coverage comparison. Reputation needs a verified Google profile and at least {MIN_RATED_REVIEWS} rated reviews.</p>
         </details>
       </Section>
 
       {/* Today from POS */}
-      <Section title="Today (POS)" hint={`Asia/Kolkata business day ${sales.today.date}. Read-only POS exchange.`} action={<DataStateChip state={p.pos.state} label="POS" detail={freshnessText?.replace('POS ', '')} />}>
+      <Section title="Today so far (POS)" hint={`Asia/Kolkata business day ${sales.today.date}. Provisional until the day closes. Read-only POS exchange.`} action={<DataStateChip state={pos.state} label="POS" detail={freshnessText?.replace('POS ', '')} />}>
         {posNote && <p role="status" className={`text-xs ${muted}`}>{posNote} Missing sales are not zero sales.</p>}
         <KpiGrid>
-          <KpiCard label="Today's revenue" value={formatInr(sales.today.netSales)} />
-          <KpiCard label="Transactions" value={sales.today.orders === null ? null : sales.today.orders.toLocaleString('en-IN')} />
-          <KpiCard label="Avg transaction value" value={formatInr(sales.today.avgTransactionValue, 2)} />
-          <KpiCard label="Peak hour" value={peak?.peak ? peak.peak.label : null} freshness={peak?.peak ? `${peak.peak.orders} orders · ${EXECUTIVE_PERIODS.find((x) => x.id === period)!.label}` : undefined} />
+          <KpiCard label="Today's revenue" value={formatInr(sales.today.netSales)} freshness="Provisional" />
+          <KpiCard label="Transactions" value={sales.today.orders === null ? null : sales.today.orders.toLocaleString('en-IN')} freshness="Provisional" />
+          <KpiCard label="Avg transaction value" value={formatInr(sales.today.avgTransactionValue, 2)} freshness="Provisional" />
+          <KpiCard label="Peak hour (transactions)" value={peakLabel} freshness={hourly?.peak ? `${hourly.peak.transactions} bills · ${periodLabel}${hourly.complete ? '' : ' · partial'}` : undefined} />
         </KpiGrid>
-        {p.telemetry && (p.telemetry.salesInr !== null || p.telemetry.orders !== null) && (
+        {p.telemetry && (p.telemetry.salesInr !== null || p.telemetry.orders !== null) && !loading && (
           <details className="text-xs">
             <summary className={`min-h-[44px] flex items-center cursor-pointer ${muted}`}>Unverified live telemetry</summary>
-            <p className={muted}>Reported {formatInr(p.telemetry.salesInr) ?? 'sales n/a'} · {p.telemetry.orders ?? 'orders n/a'} orders{p.telemetry.receivedAt ? ` · received ${formatIstDateTime(p.telemetry.receivedAt)}` : ''}. Not verified by the authoritative export.</p>
+            <p className={muted}>Reported {formatInr(p.telemetry.salesInr) ?? 'sales n/a'} · {p.telemetry.orders ?? 'orders n/a'} orders{p.telemetry.receivedAt ? ` · received ${formatIstDateTime(p.telemetry.receivedAt)}` : ''}. Not verified by the authoritative export and never used for any figure above.</p>
           </details>
         )}
-        <button type="button" onClick={() => p.onNavigateTarget('sales_intelligence', 'sales_analytics')} className={linkBtn}><span>View Sales Intelligence</span><ArrowUpRight className="w-3.5 h-3.5" aria-hidden="true" /></button>
+        {link(EXEC_TARGETS.salesAnalytics, 'View Sales Intelligence')}
       </Section>
 
       {/* Sales trend */}
       <ChartCard
         title="Sales trend"
-        description={`${sales.current.startDate} → ${sales.current.endDate} vs ${sales.previous.startDate} → ${sales.previous.endDate}`}
+        description={`${period === 'today' ? 'Today so far' : `Last ${cur.days} completed days`}: ${cur.startDate} → ${cur.endDate} · previous ${sales.previous.startDate} → ${sales.previous.endDate}`}
         summary={chartSummary}
         freshness={freshnessText}
-        actions={<DateRangeControl value={period} onChange={setPeriod} options={EXECUTIVE_PERIODS} ariaLabel="Sales period" />}
       >
         {!hasSeries ? (
-          <p className={`h-40 flex items-center justify-center text-center text-xs ${muted}`}>No POS sales data for this period.</p>
+          <p className={`h-40 flex items-center justify-center text-center text-xs ${muted}`}>{loading ? 'Refreshing…' : 'No POS sales data for this period.'}</p>
         ) : (
           <div className={`h-48 w-full ${muted}`}>
             <ResponsiveContainer width="100%" height="100%">
@@ -220,54 +249,67 @@ export function ExecutiveOverview(p: ExecutiveOverviewProps) {
             </ResponsiveContainer>
           </div>
         )}
+        <p className={`mt-2 text-[11px] ${muted}`} data-testid="period-coverage">
+          Coverage: {coverageText} (previous period: {sales.previous.daysWithData} of {sales.previous.days}).{' '}
+          <strong className={strong}>{provisional ? 'Provisional' : 'Complete'}</strong>
+        </p>
+        {sales.comparisonNote && <p role="note" className={`text-[11px] ${muted}`}>{sales.comparisonNote}</p>}
         <KpiGrid>
-          <KpiCard label="Revenue" value={formatInr(sales.current.netSales)} trend={delta(sales.deltaSalesPct)} />
-          <KpiCard label="Transactions" value={sales.current.orders === null ? null : sales.current.orders.toLocaleString('en-IN')} trend={delta(sales.deltaOrdersPct)} />
-          <KpiCard label="Avg transaction value" value={formatInr(sales.current.avgTransactionValue, 2)} trend={delta(sales.deltaAvgValuePct)} />
+          <KpiCard label="Revenue" value={formatInr(cur.netSales)} trend={delta(sales.deltaSalesPct)} freshness={provisional ? 'Provisional' : undefined} />
+          <KpiCard label="Transactions" value={cur.orders === null ? null : cur.orders.toLocaleString('en-IN')} trend={delta(sales.deltaOrdersPct)} freshness={provisional ? 'Provisional' : undefined} />
+          <KpiCard label="Avg transaction value" value={formatInr(cur.avgTransactionValue, 2)} trend={delta(sales.deltaAvgValuePct)} freshness={provisional ? 'Provisional' : undefined} />
         </KpiGrid>
-        {hasSeries && sales.current.daysWithData < sales.current.days && <p className={`mt-2 text-[11px] ${muted}`}>{sales.current.days - sales.current.daysWithData} day(s) have no POS row and are left blank, not counted as zero.</p>}
+        {hasSeries && cur.daysWithData < cur.days && <p className={`mt-2 text-[11px] ${muted}`}>{cur.days - cur.daysWithData} day(s) have no POS row and are left blank, not counted as zero.</p>}
+        {sales.rejectedRows > 0 && <p className={`text-[11px] ${muted}`}>{sales.rejectedRows} POS record(s) with invalid dates, future dates, bad numbers or unusable timestamps were excluded.</p>}
         {hasSeries && (
           <details className="mt-2">
             <summary className={`min-h-[44px] flex items-center text-xs cursor-pointer ${muted}`}>View data table</summary>
-            <table className="w-full text-xs"><caption className="sr-only">Daily net sales</caption>
-              <thead><tr><th scope="col" className="text-left">Date</th><th scope="col" className="text-right">Net sales</th><th scope="col" className="text-right">Orders</th></tr></thead>
+            <ResponsiveTableContainer ariaLabel="Daily net sales table">
+            <table className="w-full text-xs"><caption className="sr-only">Daily net sales and transactions</caption>
+              <thead><tr><th scope="col" className="text-left">Date</th><th scope="col" className="text-right">Net sales</th><th scope="col" className="text-right">Transactions</th></tr></thead>
               <tbody>{sales.series.map((d) => <tr key={d.date}><td>{d.date}</td><td className="text-right tabular-nums">{formatInr(d.netSales) ?? 'No data'}</td><td className="text-right tabular-nums">{d.orders ?? 'No data'}</td></tr>)}</tbody>
             </table>
+            </ResponsiveTableContainer>
           </details>
         )}
       </ChartCard>
 
-      {/* Footfall */}
-      <ChartCard title="Customer footfall & peak hours" description={`Orders by hour of day · ${EXECUTIVE_PERIODS.find((x) => x.id === period)!.label}`} summary={peak?.peak ? `Busiest hour ${peak.peak.label} with ${peak.peak.orders} orders.` : 'No hourly POS data.'}>
-        {peak && peak.buckets.length > 0 ? (
+      {/* Hourly transactions (not footfall) */}
+      <ChartCard title="Hourly transactions" description={`POS bills by hour of day · ${periodLabel} · counts transactions, not visitors`} summary={hourly?.peak ? `Busiest hour ${hourly.peak.label} with ${hourly.peak.transactions} transactions.` : 'No hourly POS data.'}>
+        {hourly && hourly.buckets.length > 0 ? (
           <div className={`h-44 w-full ${muted}`}>
             <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={peak.buckets} margin={{ left: -20, right: 8 }}>
+              <BarChart data={hourly.buckets} margin={{ left: -20, right: 8 }}>
                 <CartesianGrid strokeDasharray="3 3" stroke="currentColor" opacity={0.15} />
                 <XAxis dataKey="label" tick={axis} interval="preserveStartEnd" minTickGap={12} />
                 <YAxis allowDecimals={false} tick={axis} />
                 <Tooltip />
-                <Bar dataKey="orders" name="Orders" fill="#D6A437" radius={[4, 4, 0, 0]} />
+                <Bar dataKey="transactions" name="Transactions" fill="#D6A437" radius={[4, 4, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
           </div>
-        ) : <p className={`h-24 flex items-center justify-center text-center text-xs ${muted}`}>Hourly order data is not available from POS for this period.</p>}
-        <p className={`mt-2 text-xs ${muted}`}>Unique customers: <strong className={strong}>{peak?.uniqueCustomers == null ? 'Not available' : peak.uniqueCustomers.toLocaleString('en-IN')}</strong></p>
+        ) : <p className={`h-24 flex items-center justify-center text-center text-xs ${muted}`}>{loading ? 'Refreshing…' : 'Hourly transaction data is not available from POS for this period.'}</p>}
+        {hourly && !hourly.complete && <p role="note" className={`mt-2 text-[11px] ${muted}`}>Partial: valid hourly figures cover {hourly.daysWithHourly} of {hourly.days} day(s), or do not add up to the day&apos;s bills. The peak hour is provisional.</p>}
+        <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
+          <DataStateChip state="not_connected" label="Actual footfall (door counter / camera)" />
+          <span className={muted}>Visitor counts are not available; unique customers cannot be derived from daily POS totals.</span>
+        </div>
       </ChartCard>
 
       {/* Channels, reputation, marketing */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        <Section title="Google, Instagram & Facebook" action={<button type="button" onClick={() => p.onNavigateTarget('seo_geo', 'gbp')} className={linkBtn}><span>GBP</span><ArrowUpRight className="w-3.5 h-3.5" aria-hidden="true" /></button>}>
+        <Section title="Google, Instagram & Facebook" action={link(EXEC_TARGETS.gbp, 'GBP')}>
           <ul className="space-y-2">
-            {p.sources.filter((s) => ['google_business_profile', 'meta_instagram', 'meta_facebook'].includes(s.provider)).map((s) => (
+            {sources.filter((s) => ['google_business_profile', 'meta_instagram', 'meta_facebook'].includes(s.provider)).map((s) => (
               <li key={s.provider} className="flex flex-wrap items-center justify-between gap-2"><DataStateChip state={s.state} label={s.label} detail={s.lastSyncAt ? `synced ${formatIstDateTime(s.lastSyncAt)}` : undefined} /></li>
             ))}
           </ul>
-          <p className={`text-xs ${muted}`}>Google Business Profile: {p.gbpHeadline ?? 'Performance metrics not available.'}</p>
+          <p className={`text-xs ${muted}`}>Google Business Profile: {loading ? 'Refreshing…' : (p.gbpHeadline ?? 'Performance metrics not available.')}</p>
           <p className={`text-xs ${muted}`}>Instagram and Facebook reach and engagement are not supplied by the current backend payload; only connection state and campaign counts are shown.</p>
+          <div className="flex flex-wrap gap-x-3">{link(EXEC_TARGETS.metaSetup, 'Meta connections')}</div>
         </Section>
 
-        <Section title="Customer sentiment" hint={`${p.reviewsInRange} review(s) in range`} action={<button type="button" onClick={() => p.onNavigateTarget('seo_geo', 'gbp')} className={linkBtn}><span>Reviews</span><ArrowUpRight className="w-3.5 h-3.5" aria-hidden="true" /></button>}>
+        <Section title="Customer sentiment" hint={`${p.reviewsInRange} review(s) in range`} action={link(EXEC_TARGETS.reviews, 'Reviews')}>
           <KpiGrid>
             <KpiCard label="Average rating" value={p.avgRating === null ? null : p.avgRating.toFixed(1)} unit={p.avgRating === null ? undefined : '/ 5'} freshness={p.ratedReviewCount ? `${p.ratedReviewCount} rated reviews` : undefined} />
             <KpiCard label="Reply drafts waiting" value={p.pendingReplyDrafts} />
@@ -276,39 +318,42 @@ export function ExecutiveOverview(p: ExecutiveOverviewProps) {
         </Section>
       </div>
 
-      <Section title="Marketing & conversion" action={<button type="button" onClick={() => p.onNavigateTarget('marketing', 'meta_connections')} className={linkBtn}><span>Marketing</span><ArrowUpRight className="w-3.5 h-3.5" aria-hidden="true" /></button>}>
+      <Section title="Marketing & conversion" action={link(EXEC_TARGETS.social, 'Marketing')}>
         <KpiGrid>
           <KpiCard label="Published campaigns" value={p.publishedCampaigns} />
           <KpiCard label="Scheduled posts" value={p.scheduledPosts} />
           <KpiCard label="WhatsApp conversations" value={p.whatsappConversations} />
-          <KpiCard label="Awaiting reply" value={p.unreadWhatsapp} onClick={() => p.onNavigateTarget('whatsapp_communications', 'whatsapp_inbox')} />
+          <KpiCard label="Awaiting reply" value={p.unreadWhatsapp} onClick={open(EXEC_TARGETS.whatsappSetup)} />
         </KpiGrid>
         <p className={`text-xs ${muted}`}>Conversion rate: Not available — campaign-to-sale attribution is not provided by the current backend.</p>
       </Section>
 
       {/* Insights, alerts, actions */}
-      <Section title="AI insights" hint="AI-generated guidance. Verify against the figures above." action={<button type="button" onClick={() => p.onNavigateTarget('ai_advisor', 'advisor_brief')} className={linkBtn}><span>Daily briefing</span><ArrowUpRight className="w-3.5 h-3.5" aria-hidden="true" /></button>}>
-        {p.aiRecommendations.length === 0 ? <p className={`text-xs ${muted}`}>No AI insights generated yet. Open the Daily Briefing to create one.</p> : (
-          <div className="space-y-2">{p.aiRecommendations.map((r, i) => <ExpandableRow key={i} badge={<Sparkles className="w-3.5 h-3.5 text-[#C66A32] dark:text-[#D6A437]" aria-hidden="true" />} title={r.length > 80 ? `${r.slice(0, 77)}…` : r} detail={r} onOpen={() => p.onNavigateTarget('ai_advisor', 'advisor_brief')} openLabel="Open Daily Briefing" />)}</div>
+      <Section title="AI insights" hint="AI-generated by the Daily Briefing. Verify against the figures above." action={link(EXEC_TARGETS.briefing, 'Daily briefing')}>
+        {p.aiRecommendations.length === 0 ? <p className={`text-xs ${muted}`}>No AI insights generated yet.{p.canNavigate(EXEC_TARGETS.briefing) ? ' Open the Daily Briefing to create one.' : ''}</p> : (
+          <div className="space-y-2">{p.aiRecommendations.map((r, i) => <ExpandableRow key={i} badge={<span className="inline-flex items-center gap-1 rounded-full border border-[#D9CBB0] dark:border-[#4A3328] px-2 py-0.5 text-[11px] font-semibold"><Sparkles className="w-3 h-3 text-[#C66A32] dark:text-[#D6A437]" aria-hidden="true" />AI-generated</span>} title={r.length > 80 ? `${r.slice(0, 77)}…` : r} detail={r} onOpen={open(EXEC_TARGETS.briefing)} openLabel="Open Daily Briefing" />)}</div>
         )}
       </Section>
 
-      <Section title={`Priority alerts (${alerts.length})`} action={<button type="button" onClick={() => p.onNavigateTarget('automations', 'system_diagnostics')} className={linkBtn}><span>Diagnostics</span><ArrowUpRight className="w-3.5 h-3.5" aria-hidden="true" /></button>}>
-        {alerts.length === 0 ? <p className={`text-xs ${muted}`}>No priority alerts from the verified data available.</p> : (
-          <div className="space-y-2">{alerts.map((a) => <ExpandableRow key={a.id} badge={<span className="inline-flex items-center gap-1 rounded-full border border-[#D9CBB0] dark:border-[#4A3328] px-2 py-0.5 text-[11px] font-semibold"><AlertTriangle className="w-3 h-3" aria-hidden="true" />{SEVERITY_LABEL[a.severity]}</span>} title={a.title} detail={a.detail} onOpen={go(a.target)} openLabel="Fix this" />)}</div>
+      <Section title={`Priority alerts (${alerts.length})`} hint="Rule-based checks on the data above, not AI." action={link(EXEC_TARGETS.alerts, 'All alerts')}>
+        {alerts.length === 0 ? <p className={`text-xs ${muted}`}>{loading ? 'Refreshing…' : 'No priority alerts from the verified data available.'}</p> : (
+          <div className="space-y-2">{alerts.map((a) => <ExpandableRow key={a.id} badge={<span className="inline-flex items-center gap-1 rounded-full border border-[#D9CBB0] dark:border-[#4A3328] px-2 py-0.5 text-[11px] font-semibold"><AlertTriangle className="w-3 h-3" aria-hidden="true" />{SEVERITY_LABEL[a.severity]}</span>} title={a.title} detail={a.detail} onOpen={open(a.target)} openLabel="Fix this" />)}</div>
         )}
       </Section>
 
-      <Section title="Recommended actions for the owner" hint="Rule-based from the alerts above.">
+      <Section title="Recommended actions for the owner" hint="Rule-based (not AI): the top alerts above, in priority order.">
         {actions.length === 0 ? <p className={`text-xs ${muted}`}>Nothing needs your attention right now.</p> : (
-          <ol className="space-y-1.5 list-decimal pl-5">{actions.map((a) => <li key={a.id} className="text-xs"><button type="button" onClick={go(a.target)} className={`min-h-[44px] text-left font-medium underline ${strong}`}>{a.title}</button></li>)}</ol>
+          <ol className="space-y-1.5 list-decimal pl-5">{actions.map((a) => <li key={a.id} className="text-xs">{p.canNavigate(a.target)
+            ? <button type="button" onClick={() => p.onNavigateTarget(a.target.section, a.target.subTab)} className={`min-h-[44px] text-left font-medium underline ${strong}`}>{a.title}</button>
+            : <span className={`font-medium ${strong}`}>{a.title}</span>}</li>)}</ol>
         )}
       </Section>
 
       <Section title="Integration connectivity & data freshness">
         <ul aria-label="Data source status" className="flex flex-wrap gap-2">
-          {[p.pos, ...p.sources].map((s) => <li key={s.provider}><DataStateChip state={s.state} label={s.label} detail={s.lastSyncAt ? `synced ${formatIstDateTime(s.lastSyncAt)}` : undefined} /></li>)}
+          {[pos, ...sources].map((s) => <li key={s.provider}><DataStateChip state={s.state} label={s.label} detail={s.lastSyncAt ? `synced ${formatIstDateTime(s.lastSyncAt)}` : undefined} /></li>)}
         </ul>
+        <div className="flex flex-wrap gap-x-3">{link(EXEC_TARGETS.diagnostics, 'System diagnostics')}{link(EXEC_TARGETS.reports, 'Scheduled reports')}</div>
       </Section>
     </div>
   );

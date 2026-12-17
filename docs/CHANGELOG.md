@@ -22,6 +22,15 @@
 - Backend dependencies not available in the current payload (documented, not invented): Instagram/Facebook reach and engagement, Google Business Profile time series, campaign-to-sale conversion attribution, unique customers (not additive across batches), an explicit POS connection record (POS state is derived from exchange rows).
 - Tests: `npm run test:executive`.
 
+## 2026-12-18 — Executive Dashboard corrections (PR #90)
+- CI fix: `ExecutiveOverview` now wraps its daily-sales table in the existing `ResponsiveTableContainer` (`tests/responsive-table-scroll.test.ts` unchanged).
+- Calculations: N-day periods are the N most recent completed IST days; Today is provisional and never compared. Comparisons need a POS row for every day in both periods, otherwise deltas are withheld with a coverage note. Rows with invalid or future dates, bad numbers, or missing/invalid/future `syncedAt` are excluded and disclosed. Unique customers are no longer shown. Hourly data is labelled "Hourly transactions" (footfall is Not connected), validated (no duplicate hours, integer counts, sum <= orders) and flagged complete only when it reconciles with order counts. The health score needs >= 2 business pillars, >= 5 rated reviews and verified, comparable sales.
+- Freshness: `parseSyncTimestamp` rejects invalid or future (> 5 min skew) timestamps; POS state derives from sales rows only, so fresh telemetry can no longer validate stale sales.
+- Outlet isolation: `MasterDashboardModule` withholds data not loaded for the current outlet; loading hides figures; a failed refresh downgrades Verified to Stale with a banner.
+- Navigation/RBAC: drill-downs target direct registry routes (no retired modules) and are hidden when `canAccessPbosRoute` denies. Single period control (page toolbar). AI insights are badged "AI-generated"; alerts and actions are labelled rule-based.
+- `/master/dashboard` remains read-only; it now validates dates, hourly keys and batch timestamps.
+- Outstanding dependencies: Meta reach/engagement, GBP historical metrics, campaign-to-sale attribution, unique customer counts, camera/door-counter footfall, an explicit POS connection record, and zero-order rows for closed days (without them 30/90-day comparisons are always withheld).
+
 ## 2026-12-09 — Production cache recovery & Executive Dashboard 7-day demand forecast
 - Hardened `vite.config.ts` Workbox settings (`skipWaiting`, `clientsClaim`, `cleanupOutdatedCaches`, expanded `navigateFallbackDenylist` for `/assets/`, `/auth/`, `/webhook`) and `server.ts` production static headers (`no-store` on HTML/SW/manifest, `404` on missing `/assets/*` chunks).
 - Added shared `src/lib/bundleRecovery.ts` stale-chunk & Service Worker cache recovery wired into `src/main.tsx` and `src/components/ErrorBoundary.tsx`.
