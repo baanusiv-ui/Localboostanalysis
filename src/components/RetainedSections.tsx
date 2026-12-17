@@ -2,13 +2,16 @@ import React,{useEffect,useState} from 'react';
 import {PosExchangeCandidatePanel} from './PosExchangeCandidatePanel';
 import { ResponsiveTableContainer } from './ResponsiveTableContainer';
 import {sections} from '../services/section-names.mjs';
+import {SupabaseExecutiveDashboard,type CandidateAccess} from './executive/SupabaseExecutiveDashboard';
 type Row={collection:string;records:number;latest:string};
-export function RetainedSections({token}:{token:()=>Promise<string|null>}){
+export function RetainedSections({token,access,scopeKey}:{token:()=>Promise<string|null>;access:CandidateAccess;scopeKey:string}){
  const [section,select]=useState('Executive Dashboard');
  const [rows,setRows]=useState<Row[]|null>(null);
  const [error,setError]=useState(false);
  const [revision,reload]=useState(0);
+ const executive=section==='Executive Dashboard';
  useEffect(()=>{
+  if(executive)return undefined;
   const controller=new AbortController();
   setRows(null);setError(false);
   void(async()=>{
@@ -20,18 +23,18 @@ export function RetainedSections({token}:{token:()=>Promise<string|null>}){
    if(!controller.signal.aborted)setRows(data.rows);
   })().catch(()=>{if(!controller.signal.aborted)setError(true)});
   return ()=>controller.abort();
- },[section,token,revision]);
+ },[section,token,revision,executive]);
  return <section>
  <label>Intelligence section<select value={section} onChange={e=>{setRows(null);select(e.target.value)}}>{Object.keys(sections).map(s=><option key={s}>{s}</option>)}</select></label>
- <button onClick={()=>reload(n=>n+1)}>Refresh</button>
- {error?<p role="alert">Could not verify access or read this section.</p>:!rows?<p>Checking source data…</p>:<>
+ {!executive&&<button onClick={()=>reload(n=>n+1)}>Refresh</button>}
+ {executive?<SupabaseExecutiveDashboard getAccessToken={token} access={access} scopeKey={scopeKey} onOpenSection={name=>{setRows(null);select(name);}}/>:error?<p role="alert">Could not verify access or read this section.</p>:!rows?<p>Checking source data…</p>:<>
  {section==='AI Advisor'&&<p>Forecasts and production recommendations are unavailable until authoritative sales history is established.</p>}
  {section!=='Sales Intelligence'&&(rows.length?
  <ResponsiveTableContainer ariaLabel="Available intelligence source records">
  <table><caption>Available source records</caption><thead><tr><th>Source</th><th>Records</th><th>Last update (IST)</th></tr></thead>
  <tbody>{rows.map(row=><tr key={row.collection}><td>{row.collection.replace(/^pbos/,'').replace(/([a-z])([A-Z])/g,'$1 $2')}</td><td>{row.records}</td><td>{new Date(row.latest).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'})}</td></tr>)}</tbody></table>
  </ResponsiveTableContainer>:<p>No source records available for this section.</p>)}
- {['Executive Dashboard','Sales Intelligence','Business Intelligence'].includes(section)&&<PosExchangeCandidatePanel key={revision} getAccessToken={token}/>}
+ {['Sales Intelligence','Business Intelligence'].includes(section)&&<PosExchangeCandidatePanel key={revision} getAccessToken={token}/>}
  </>}
  </section>;
 }

@@ -1,12 +1,11 @@
 import { useId, useMemo, type ReactNode } from 'react';
 import { AlertTriangle, ArrowUpRight, ChevronRight, Sparkles } from 'lucide-react';
 import { Area, AreaChart, Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
-import type { PosSalesSummary } from '../../lib/api';
 import type { DataState } from '../../lib/dataState';
 import {
   EXECUTIVE_PERIODS, EXEC_TARGETS, MIN_BUSINESS_PILLARS, MIN_RATED_REVIEWS, buildExecutiveAlerts, buildExecutiveSales, buildHourlyTransactions,
   buildRecommendedActions, computeBusinessHealth, formatInr, formatIstDateTime, reputationScore, salesMomentumScore,
-  type BusinessHealth, type ExecutivePeriod, type NavTarget,
+  type BusinessHealth, type ExecutivePeriod, type NavTarget, type PosSalesSummary,
 } from '../../lib/executiveDashboard';
 import { ResponsiveTableContainer } from '../ResponsiveTableContainer';
 import { ChartCard, DataStateChip, KpiCard, KpiGrid, cardClass, type KpiCardProps } from '../ui/primitives';
@@ -27,19 +26,21 @@ export interface ExecutiveOverviewProps {
   growthScore: number | null;
   avgRating: number | null;
   ratedReviewCount: number | null;
-  reviewsInRange: number;
+  reviewsInRange: number | null;
   sentiment: Array<{ name: string; value: number }>;
-  pendingReplyDrafts: number;
-  unreadWhatsapp: number;
-  publishedCampaigns: number;
-  scheduledPosts: number;
-  whatsappConversations: number;
+  pendingReplyDrafts: number | null;
+  unreadWhatsapp: number | null;
+  publishedCampaigns: number | null;
+  scheduledPosts: number | null;
+  whatsappConversations: number | null;
   gbpHeadline: string | null;
   aiRecommendations: string[];
   serviceIssues: Array<{ provider: string; label: string; detail: string }>;
   /** Unverified live telemetry, shown only as a labelled secondary figure. */
   telemetry?: { salesInr: number | null; orders: number | null; receivedAt: string | null } | null;
   now?: number;
+  /** Shown at the top when the figures come from a non-authoritative candidate source. */
+  candidateNotice?: string | null;
   /** The single dashboard period filter (the page toolbar), mapped to a POS period. */
   period: ExecutivePeriod;
   /** Shown when the toolbar selection has no POS equivalent and a fallback period is used. */
@@ -155,7 +156,7 @@ export function ExecutiveOverview(p: ExecutiveOverviewProps) {
     { id: 'connectivity', label: 'Integration health', score: connectivityScore, weight: 15 },
   ]);
   const alerts = useMemo(() => (loading ? [] : buildExecutiveAlerts({
-    sales, posState: pos.state, pendingReplyDrafts: p.pendingReplyDrafts, unreadWhatsapp: p.unreadWhatsapp,
+    sales, posState: pos.state, pendingReplyDrafts: p.pendingReplyDrafts ?? 0, unreadWhatsapp: p.unreadWhatsapp ?? 0,
     avgRating: p.avgRating, ratedReviewCount: p.ratedReviewCount,
     sources: [pos, ...sources].map(({ provider, label, state }) => ({ provider, label, state })), serviceIssues: p.serviceIssues,
   })), [loading, sales, pos, sources, p.pendingReplyDrafts, p.unreadWhatsapp, p.avgRating, p.ratedReviewCount, p.serviceIssues]);
@@ -178,6 +179,7 @@ export function ExecutiveOverview(p: ExecutiveOverviewProps) {
   return (
     <div className="space-y-4" data-testid="executive-overview">
       {errored && <p role="status" className={`rounded-lg border border-amber-400 dark:border-amber-800 p-2.5 text-xs ${muted}`}>Refresh failed — figures below are the last loaded values and are shown as Stale.</p>}
+      {p.candidateNotice && <p role="note" data-testid="candidate-notice" className={`rounded-lg border border-[#D9CBB0] dark:border-[#4A3328] p-2.5 text-xs ${muted}`}>{p.candidateNotice}</p>}
       {p.periodNote && <p role="note" className={`text-xs ${muted}`}>{p.periodNote}</p>}
 
       {/* Business health */}
@@ -309,12 +311,12 @@ export function ExecutiveOverview(p: ExecutiveOverviewProps) {
           <div className="flex flex-wrap gap-x-3">{link(EXEC_TARGETS.metaSetup, 'Meta connections')}</div>
         </Section>
 
-        <Section title="Customer sentiment" hint={`${p.reviewsInRange} review(s) in range`} action={link(EXEC_TARGETS.reviews, 'Reviews')}>
+        <Section title="Customer sentiment" hint={p.reviewsInRange === null ? 'Review data not available' : `${p.reviewsInRange} review(s) in range`} action={link(EXEC_TARGETS.reviews, 'Reviews')}>
           <KpiGrid>
             <KpiCard label="Average rating" value={p.avgRating === null ? null : p.avgRating.toFixed(1)} unit={p.avgRating === null ? undefined : '/ 5'} freshness={p.ratedReviewCount ? `${p.ratedReviewCount} rated reviews` : undefined} />
             <KpiCard label="Reply drafts waiting" value={p.pendingReplyDrafts} />
           </KpiGrid>
-          <p className={`text-xs ${muted}`}>{sentimentTotal === 0 ? 'No rated reviews in the selected window.' : p.sentiment.map((s) => `${s.name}: ${s.value}`).join(' · ')}</p>
+          <p className={`text-xs ${muted}`}>{p.reviewsInRange === null ? 'Review and sentiment data are not available from this data source.' : sentimentTotal === 0 ? 'No rated reviews in the selected window.' : p.sentiment.map((s) => `${s.name}: ${s.value}`).join(' · ')}</p>
         </Section>
       </div>
 

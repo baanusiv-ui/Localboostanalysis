@@ -10,7 +10,32 @@
  *  - Period comparisons are withheld unless both periods are fully covered.
  *  - Malformed, future-dated, future-stamped or internally inconsistent rows never affect a metric.
  */
-import type { PosSalesSummary } from './api';
+
+/**
+ * Daily POS summary row consumed by the Executive Dashboard. Declared here (structurally identical to the
+ * legacy API row) so the dashboard runtime has no import path into the legacy Firebase client.
+ */
+export interface PosSalesSummary {
+  id: number;
+  restaurantId: number;
+  periodDate: string;
+  periodType: 'daily' | 'weekly' | 'monthly';
+  grossSales: number;
+  netSales: number;
+  taxAmount?: number;
+  discountAmount?: number;
+  orderCount: number;
+  avgOrderValue: number;
+  dineInOrders?: number | null;
+  takeawayOrders?: number | null;
+  uniqueCustomers?: number | null;
+  repeatCustomers?: number | null;
+  peakHour?: string | null;
+  hourlyOrders?: Record<string, number>;
+  dedupeKey: string;
+  sourceProvider: string;
+  syncedAt: string;
+}
 import { deduplicatePosSummaries } from './posSummaryDedup.ts';
 import { STALE_AFTER_MS, parseSyncTimestamp, sourceDataState, type DataState } from './dataState.ts';
 
