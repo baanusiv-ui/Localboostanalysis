@@ -7,7 +7,8 @@ const forbidden = /(?:^|[\\/])(?:firebase(?:-admin|-tools)?|@firebase)(?:[\\/]|$
 test('standalone Supabase browser entry reaches the Executive Dashboard and no Firebase / legacy API runtime', async () => {
   const { metafile, outputFiles } = await build({
     entryPoints: ['src/supabase-candidate.tsx'], bundle: true, write: false, metafile: true, logLevel: 'silent', outdir: '.exec-graph-check',
-    format: 'esm', jsx: 'automatic', platform: 'browser', define: { 'process.env.NODE_ENV': '"production"' },
+    format: 'esm', jsx: 'automatic', platform: 'browser', external: ['@supabase/*'], // runtime deps are installed separately in supabase-runtime/
+     define: { 'process.env.NODE_ENV': '"production"' },
   });
   const inputs = Object.keys(metafile.inputs);
   for (const needed of ['src/components/executive/SupabaseExecutiveDashboard.tsx', 'src/components/executive/ExecutiveOverview.tsx', 'src/lib/executivePosExchange.ts', 'src/lib/executiveDashboard.ts'])
