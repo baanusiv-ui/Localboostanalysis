@@ -14,6 +14,14 @@
 - Enforced strict cross-app secret isolation (`resolveWhatsappAppSecret` never reads `META_APP_SECRET`), added Graph API `v27.0` compatibility probe, Ad Account auto-discovery, dual-app `/api/meta/data-deletion` `signed_request` verification, and Website -> Localboost `/api/webhooks/whatsapp` forwarding support preserving `https://96degree.co.in/api/webhooks/whatsapp`.
 - Separated frontend dashboards into distinct Namakkal Market — Meta (`MetaConnectionsModule`) and Paanagam Messaging — WhatsApp (`WhatsAppStatusCard`, `OneClickChannelConnections`) panels.
 
+## 2026-12-17 — Executive Dashboard upgrade (branch `claude/pbos-executive-dashboard`)
+- Added `src/lib/executiveDashboard.ts` (IST business day, INR, period comparison, health score, alerts, POS/source states) and `src/components/executive/ExecutiveOverview.tsx` (mobile-first, light/dark), mounted on the `overview` sub-tab of `MasterDashboardModule`.
+- Added `not_connected` to `DataState` and `DataStateChip`. Missing figures render as "Not available", never zero.
+- `/master/dashboard` now passes `hourlyOrders` through on `posSalesSummaries` (additive; only when every batch reports them). No new service, no writes, no Firebase additions.
+- Removed from the overview as duplicates: the legacy "POS Sales Intelligence" block, the source chip list, and the AI Recommendations / Priority Alerts grid (superseded by the new equivalents; the Alerts sub-tab is unchanged). Growth scorecard moved into a disclosure.
+- Backend dependencies not available in the current payload (documented, not invented): Instagram/Facebook reach and engagement, Google Business Profile time series, campaign-to-sale conversion attribution, unique customers (not additive across batches), an explicit POS connection record (POS state is derived from exchange rows).
+- Tests: `npm run test:executive`.
+
 ## 2026-12-09 — Production cache recovery & Executive Dashboard 7-day demand forecast
 - Hardened `vite.config.ts` Workbox settings (`skipWaiting`, `clientsClaim`, `cleanupOutdatedCaches`, expanded `navigateFallbackDenylist` for `/assets/`, `/auth/`, `/webhook`) and `server.ts` production static headers (`no-store` on HTML/SW/manifest, `404` on missing `/assets/*` chunks).
 - Added shared `src/lib/bundleRecovery.ts` stale-chunk & Service Worker cache recovery wired into `src/main.tsx` and `src/components/ErrorBoundary.tsx`.

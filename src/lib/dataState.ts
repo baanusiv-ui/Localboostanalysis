@@ -2,7 +2,7 @@
  * Presentation-only classification of how trustworthy a figure on screen is.
  * Never upgrades a source to "verified" unless the API reported a verified connection.
  */
-export type DataState = 'loading' | 'verified' | 'stale' | 'unavailable';
+export type DataState = 'loading' | 'verified' | 'stale' | 'unavailable' | 'not_connected';
 
 /** A verified source that has not synced within this window is shown as stale. */
 export const STALE_AFTER_MS = 24 * 60 * 60 * 1000;

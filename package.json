@@ -23,7 +23,8 @@
     "db:migrate:verify": "node scripts/prisma-migrate.mjs --verify",
     "db:migrate:status": "node scripts/prisma-migrate.mjs --status",
     "db:migrate:apply": "node scripts/prisma-migrate.mjs --apply",
-    "test": "firebase emulators:exec --config firebase.emulator.json --project demo-pbos-parity --only auth,firestore \"node scripts/run-full-regression.mjs\""
+    "test": "firebase emulators:exec --config firebase.emulator.json --project demo-pbos-parity --only auth,firestore \"node scripts/run-full-regression.mjs\"",
+    "test:executive": "tsx --test tests/executive-dashboard.test.ts tests/pbos-dashboard-evidence-freshness.test.ts && vitest run --config vitest.ui.config.ts tests/ui/executive-overview.test.tsx"
   },
   "dependencies": {
     "@fastify/cors": "^11.4.3",

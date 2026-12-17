@@ -592,8 +592,11 @@ masterUpgradeRouter.get(
               dedupeKey: string;
               sourceProvider: string;
               syncedAt: string;
+              hourlyOrders?: Record<string, number>;
             }
           >();
+          // Hourly orders are additive across batches, but only trustworthy when every batch reports them.
+          const hourlyByDate = new Map<string, Record<string, number> | null>();
           let syntheticId = 1;
           for (const raw of deduplicatePosSummaries(posSalesSummariesRaw)) {
             // Only daily summaries with explicit provenance may enter POS history.
@@ -607,6 +610,18 @@ masterUpgradeRouter.get(
             const netSales = Math.max(0, raw.netSales != null && Number.isFinite(netRaw) && netRaw >= 0 ? netRaw : grossSales);
             if (![orderCount, grossSales, netSales].every(Number.isFinite)) continue;
             const prev = byDate.get(periodDate);
+            const rawHourly = raw.hourlyOrders && typeof raw.hourlyOrders === 'object' && !Array.isArray(raw.hourlyOrders)
+              ? Object.entries(raw.hourlyOrders as Record<string, unknown>).filter(([, v]) => Number.isFinite(Number(v)) && Number(v) >= 0)
+              : null;
+            if (!hourlyByDate.has(periodDate) || hourlyByDate.get(periodDate) !== null) {
+              if (!rawHourly || rawHourly.length === 0) {
+                hourlyByDate.set(periodDate, null);
+              } else {
+                const acc: Record<string, number> = { ...(hourlyByDate.get(periodDate) || {}) };
+                for (const [k, v] of rawHourly) acc[k] = (acc[k] || 0) + Number(v);
+                hourlyByDate.set(periodDate, acc);
+              }
+            }
             const mergedOrders = (prev?.orderCount || 0) + orderCount;
             const mergedGross = (prev?.grossSales || 0) + grossSales;
             const mergedNet = (prev?.netSales || 0) + netSales;
@@ -628,9 +643,12 @@ masterUpgradeRouter.get(
           }
 
           // Do not backfill POS history from legacy PBOS orders or undated push telemetry.
-          return Array.from(byDate.values()).sort((a, b) =>
-            a.periodDate.localeCompare(b.periodDate)
-          );
+          return Array.from(byDate.values())
+            .map((row) => {
+              const hourly = hourlyByDate.get(row.periodDate);
+              return hourly ? { ...row, hourlyOrders: hourly } : row;
+            })
+            .sort((a, b) => a.periodDate.localeCompare(b.periodDate));
         })(),
         services,
         posPerformance: latestPosMetrics
