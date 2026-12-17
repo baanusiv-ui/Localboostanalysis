@@ -1,3 +1,5 @@
+import { isValidDateKey, istDateKey, parseHourKey } from '../lib/executiveDashboard.ts';
+import { parseSyncTimestamp } from '../lib/dataState.ts';
 import { deduplicatePosSummaries } from '../lib/posSummaryDedup.ts';
 import { Router, type Response } from 'express';
 import {
@@ -592,21 +594,51 @@ masterUpgradeRouter.get(
               dedupeKey: string;
               sourceProvider: string;
               syncedAt: string;
+              hourlyOrders?: Record<string, number>;
             }
           >();
+          // Hourly orders are additive across batches, but only trustworthy when EVERY batch reports valid,
+          // duplicate-free hourly counts. Anything else drops the day's hourly figures rather than under-reporting.
+          const hourlyByDate = new Map<string, Record<string, number> | null>();
+          // A batch with a missing/invalid/future timestamp poisons its date: the row is returned with an empty
+          // syncedAt so the dashboard excludes the whole day instead of silently omitting one batch.
+          const poisonedDates = new Set<string>();
+          const todayIst = istDateKey();
           let syntheticId = 1;
           for (const raw of deduplicatePosSummaries(posSalesSummariesRaw)) {
             // Only daily summaries with explicit provenance may enter POS history.
             const provider = String(raw.sourceProvider || '').trim();
             if (raw.periodType !== 'daily' || !provider || /^pbos_orders$/i.test(provider)) continue;
             const periodDate = String(raw.periodDate || raw.date || '').trim().slice(0, 10);
-            if (!/^\d{4}-\d{2}-\d{2}$/.test(periodDate)) continue;
+            // Real calendar dates only, never in the future (IST).
+            if (!isValidDateKey(periodDate) || periodDate > todayIst) continue;
             const orderCount = Math.max(0, Math.round(Number(raw.orderCount || 0)));
             const grossSales = Math.max(0, Number(raw.grossSales || 0));
             const netRaw = Number(raw.netSales);
             const netSales = Math.max(0, raw.netSales != null && Number.isFinite(netRaw) && netRaw >= 0 ? netRaw : grossSales);
             if (![orderCount, grossSales, netSales].every(Number.isFinite)) continue;
             const prev = byDate.get(periodDate);
+            const stamp = String(raw.syncedAt || raw.updatedAt || '');
+            if (parseSyncTimestamp(stamp) === null) poisonedDates.add(periodDate);
+            const hourlyEntries = raw.hourlyOrders && typeof raw.hourlyOrders === 'object' && !Array.isArray(raw.hourlyOrders)
+              ? Object.entries(raw.hourlyOrders as Record<string, unknown>)
+              : [];
+            const seenHours = new Set<number>();
+            const validHourly = hourlyEntries.length > 0 && hourlyEntries.every(([k, v]) => {
+              const hour = parseHourKey(k);
+              if (hour === null || seenHours.has(hour) || !Number.isSafeInteger(Number(v)) || Number(v) < 0) return false;
+              seenHours.add(hour);
+              return true;
+            });
+            if (!hourlyByDate.has(periodDate) || hourlyByDate.get(periodDate) !== null) {
+              if (!validHourly) {
+                hourlyByDate.set(periodDate, null);
+              } else {
+                const acc: Record<string, number> = { ...(hourlyByDate.get(periodDate) || {}) };
+                for (const [k, v] of hourlyEntries) acc[String(parseHourKey(k))] = (acc[String(parseHourKey(k))] || 0) + Number(v);
+                hourlyByDate.set(periodDate, acc);
+              }
+            }
             const mergedOrders = (prev?.orderCount || 0) + orderCount;
             const mergedGross = (prev?.grossSales || 0) + grossSales;
             const mergedNet = (prev?.netSales || 0) + netSales;
@@ -623,14 +655,18 @@ masterUpgradeRouter.get(
                 mergedOrders > 0 ? Math.round((mergedNet / mergedOrders) * 100) / 100 : 0,
               dedupeKey: `reported-daily:${ctx.restaurantId}:${periodDate}`,
               sourceProvider: prev && prev.sourceProvider !== provider ? 'mixed_reported_pos_sources' : provider,
-              syncedAt: [prev?.syncedAt || '', String(raw.syncedAt || raw.updatedAt || '')].sort().at(-1) || '',
+              syncedAt: [prev?.syncedAt || '', parseSyncTimestamp(stamp) === null ? '' : stamp].sort().at(-1) || '',
             });
           }
 
           // Do not backfill POS history from legacy PBOS orders or undated push telemetry.
-          return Array.from(byDate.values()).sort((a, b) =>
-            a.periodDate.localeCompare(b.periodDate)
-          );
+          return Array.from(byDate.values())
+            .map((row) => {
+              const hourly = hourlyByDate.get(row.periodDate);
+              const base = poisonedDates.has(row.periodDate) ? { ...row, syncedAt: '' } : row;
+              return hourly ? { ...base, hourlyOrders: hourly } : base;
+            })
+            .sort((a, b) => a.periodDate.localeCompare(b.periodDate));
         })(),
         services,
         posPerformance: latestPosMetrics

@@ -871,7 +871,7 @@ function AuthenticatedApp() {
       case 'ai_advisor:advisor_brief':
         return role === 'owner' ? (
           <MasterDashboardModule key={'advisor:' + restaurantId} restaurantId={restaurantId} workspace={workspace}
-            subTab="daily_briefing" onNavigateTarget={navigateTo} />
+            subTab="daily_briefing" role={role} onNavigateTarget={navigateTo} />
         ) : (
           <section role="status" className="rounded-xl border p-4 space-y-2">
             <h2 className="text-sm font-semibold">Owner-only AI briefing</h2>
@@ -886,6 +886,7 @@ function AuthenticatedApp() {
             restaurantId={restaurantId}
             workspace={workspace}
             subTab="overview"
+            role={role}
             onNavigateTarget={(sec, sub) => navigateTo(sec, sub)}
           />
         );

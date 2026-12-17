@@ -1,0 +1,120 @@
+import { useCallback, useEffect, useId, useMemo, useState } from 'react';
+import { ExecutiveOverview, type ExecutiveSource } from './ExecutiveOverview';
+import { posSourceState, type ExecutivePeriod, type NavTarget } from '../../lib/executiveDashboard';
+import { CANDIDATE_PERIODS, exchangeDaysForPeriod, loadExchangeSales, type ExchangeLoad } from '../../lib/executivePosExchange';
+import { candidateSectionFor, type CANDIDATE_SECTIONS } from '../../lib/executiveCandidateNav';
+
+export interface CandidateAccess { ok: boolean; role?: string; aal?: string }
+
+export interface SupabaseExecutiveDashboardProps {
+  getAccessToken: () => Promise<string | null>;
+  /** Verified candidate session (from /api/candidate/session). The dashboard renders nothing for anything but OWNER + aal2. */
+  access: CandidateAccess | null;
+  /** Changes whenever the signed-in session or outlet scope changes; figures never survive a change. */
+  scopeKey: string;
+  onOpenSection: (section: (typeof CANDIDATE_SECTIONS)[number]) => void;
+  fetchImpl?: typeof fetch;
+}
+
+const NOTICE = 'Candidate POS exchange — read-only and not authoritative. Figures come from published candidate snapshots and are not for live financial reporting.';
+
+/** Providers the Supabase candidate has no data adapter for yet. Shown as Not connected, never as zero. */
+const UNADAPTED: ExecutiveSource[] = [
+  { provider: 'google_business_profile', label: 'Google profile', state: 'not_connected', lastSyncAt: null },
+  { provider: 'meta_instagram', label: 'Instagram', state: 'not_connected', lastSyncAt: null },
+  { provider: 'meta_facebook', label: 'Facebook', state: 'not_connected', lastSyncAt: null },
+  { provider: 'whatsapp_cloud_api', label: 'WhatsApp', state: 'not_connected', lastSyncAt: null },
+];
+
+interface Loaded { scopeKey: string; period: ExecutivePeriod; data: ExchangeLoad; now: number }
+
+export function SupabaseExecutiveDashboard({ getAccessToken, access, scopeKey, onOpenSection, fetchImpl }: SupabaseExecutiveDashboardProps) {
+  const groupId = useId();
+  const allowed = access?.ok === true && access.role === 'OWNER' && access.aal === 'aal2';
+  const [period, setPeriod] = useState<ExecutivePeriod>('7d');
+  const [reload, setReload] = useState(0);
+  const [loaded, setLoaded] = useState<Loaded | null>(null);
+  const [inFlight, setInFlight] = useState(false);
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    if (!allowed) { setLoaded(null); return undefined; }
+    const abort = new AbortController();
+    const now = Date.now();
+    setInFlight(true); setFailed(false);
+    void (async () => {
+      try {
+        const data = await loadExchangeSales({ getToken: getAccessToken, days: exchangeDaysForPeriod(period, now), signal: abort.signal, fetchImpl });
+        if (abort.signal.aborted) return;
+        setLoaded({ scopeKey, period, data, now });
+        setFailed(data.failedDays.length > 0);
+      } catch {
+        if (!abort.signal.aborted) setFailed(true);
+      } finally {
+        if (!abort.signal.aborted) setInFlight(false);
+      }
+    })();
+    return () => abort.abort();
+  }, [allowed, period, reload, scopeKey, getAccessToken, fetchImpl]);
+
+  // Outlet / session isolation: figures loaded under another scope are never rendered.
+  const current = loaded && loaded.scopeKey === scopeKey ? loaded : null;
+  const status: 'ready' | 'loading' | 'error' = inFlight || (!current && !failed) ? 'loading' : failed ? 'error' : 'ready';
+  const rows = useMemo(() => (current ? current.data.rows : []), [current]);
+  const now = current?.now ?? Date.now();
+  const pos = useMemo<ExecutiveSource>(() => {
+    if (current?.data.disabled) return { provider: 'pos', label: 'POS exchange', state: 'not_connected', lastSyncAt: null };
+    return { provider: 'pos', label: 'POS exchange (candidate)', ...posSourceState(rows, false, now) };
+  }, [current, rows, now]);
+
+  const canNavigate = useCallback((t: NavTarget) => allowed && candidateSectionFor(t.section, t.subTab) !== null, [allowed]);
+  const navigate = useCallback((section: string, subTab?: string) => {
+    const target = candidateSectionFor(section, subTab);
+    if (allowed && target) onOpenSection(target);
+  }, [allowed, onOpenSection]);
+
+  if (!allowed) return <p role="status">The Executive Dashboard requires a verified owner session with MFA.</p>;
+
+  const notes: string[] = [];
+  if (current?.data.disabled) notes.push('The POS exchange is disabled, so no sales figures are available.');
+  if (current && current.data.failedDays.length > 0) notes.push(`${current.data.failedDays.length} day(s) could not be read and are treated as missing, not zero.`);
+  if (current && current.data.missingDays.length > 0) notes.push(`${current.data.missingDays.length} day(s) have no published snapshot.`);
+
+  return (
+    <section aria-label="Executive Dashboard" className="space-y-3">
+      <div role="radiogroup" aria-label="Dashboard period" className="flex flex-wrap gap-2">
+        {CANDIDATE_PERIODS.map((p) => (
+          <button key={p.id} id={`${groupId}-${p.id}`} type="button" role="radio" aria-checked={period === p.id} onClick={() => setPeriod(p.id)}
+            className={`min-h-[44px] rounded-lg border px-3 text-sm font-medium ${period === p.id ? 'bg-[#6F3F28] text-white border-[#6F3F28]' : 'border-[#D9CBB0] dark:border-[#4A3328]'}`}>{p.label}</button>
+        ))}
+        <button type="button" onClick={() => setReload((n) => n + 1)} className="min-h-[44px] rounded-lg border border-[#D9CBB0] dark:border-[#4A3328] px-3 text-sm">Refresh</button>
+      </div>
+      <ExecutiveOverview
+        period={period}
+        periodNote={notes.length ? notes.join(' ') : 'The candidate exchange is read one day at a time, so 90-day periods are not offered.'}
+        status={status}
+        candidateNotice={NOTICE}
+        salesSummaries={rows}
+        pos={pos}
+        sources={UNADAPTED}
+        growthScore={null}
+        avgRating={null}
+        ratedReviewCount={null}
+        reviewsInRange={null}
+        sentiment={[]}
+        pendingReplyDrafts={null}
+        unreadWhatsapp={null}
+        publishedCampaigns={null}
+        scheduledPosts={null}
+        whatsappConversations={null}
+        gbpHeadline={null}
+        aiRecommendations={[]}
+        serviceIssues={[]}
+        telemetry={null}
+        now={now}
+        canNavigate={canNavigate}
+        onNavigateTarget={navigate}
+      />
+    </section>
+  );
+}

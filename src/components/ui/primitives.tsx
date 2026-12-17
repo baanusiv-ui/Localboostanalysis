@@ -1,5 +1,5 @@
 import { useId, type ReactNode } from 'react';
-import { AlertTriangle, CheckCircle2, ChevronRight, CircleSlash, History, Inbox, Loader2, Minus, RefreshCw, TrendingDown, TrendingUp, type LucideIcon } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, ChevronRight, CircleSlash, History, Inbox, Loader2, Minus, RefreshCw, TrendingDown, TrendingUp, Unplug, type LucideIcon } from 'lucide-react';
 import type { DataState } from '../../lib/dataState';
 import { ResponsiveTableContainer } from '../ResponsiveTableContainer';
 
@@ -76,6 +76,7 @@ const DATA_STATE: Record<DataState, { label: string; Icon: LucideIcon; tone: str
   loading: { label: 'Loading', Icon: Loader2, tone: 'border-sky-300 dark:border-sky-800 text-sky-800 dark:text-sky-300' },
   verified: { label: 'Verified', Icon: CheckCircle2, tone: 'border-emerald-300 dark:border-emerald-800 text-emerald-800 dark:text-emerald-300' },
   stale: { label: 'Stale', Icon: History, tone: 'border-amber-400 dark:border-amber-800 text-amber-900 dark:text-amber-300' },
+  not_connected: { label: 'Not connected', Icon: Unplug, tone: 'border-[#D9CBB0] dark:border-[#4A3328] border-dashed text-[#6B5142] dark:text-[#D4C2AD]' },
   unavailable: { label: 'Unavailable', Icon: CircleSlash, tone: 'border-[#D9CBB0] dark:border-[#4A3328] border-dashed text-[#6B5142] dark:text-[#D4C2AD]' },
 };
 

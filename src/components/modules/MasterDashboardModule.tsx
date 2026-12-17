@@ -1,4 +1,5 @@
-import { ChartCard, KpiCard, KpiGrid, StateBlock } from '../ui/primitives';
+import { ChartCard, Disclosure, StateBlock } from '../ui/primitives';
+import { ExecutiveOverview, type ExecutiveSource } from '../executive/ExecutiveOverview';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
@@ -9,7 +10,6 @@ import {
   RefreshCw,
   ShieldCheck,
   Sparkles,
-  Store,
   TrendingUp,
 } from 'lucide-react';
 import {
@@ -33,8 +33,10 @@ import { PlaceCard, type PlaceCardData } from '../PlaceCard';
 import { ApplicationHealthSummary } from '../ApplicationHealthSummary';
 import { DemandForecastChart } from '../DemandForecastChart';
 import { DailyActivityHeatmap } from '../DailyActivityHeatmap';
-import { DataStateChip, DateRangeControl } from '../ui/primitives';
+import { DateRangeControl } from '../ui/primitives';
 import { sourceDataState } from '../../lib/dataState';
+import { EXECUTIVE_PERIODS, executiveSourceState, posSourceState, type ExecutivePeriod, type NavTarget } from '../../lib/executiveDashboard';
+import { canAccessPbosRoute, resolveNavigationTarget } from '../../config/routeRegistry';
 import { ModuleErrorBoundary } from '../ErrorBoundary';
 import {
   ConnectionStatusBadge,
@@ -142,6 +144,8 @@ interface MasterDashboardModuleProps {
   restaurantId: number;
   workspace?: WorkspaceData;
   subTab: DashboardSubTab;
+  /** Signed-in workspace role; links the role cannot open are hidden. Unknown role = no links. */
+  role?: string;
   onNavigateTarget: (section: string, subTab?: string) => void;
 }
 
@@ -154,21 +158,17 @@ const DATE_RANGES = [
   { id: 'custom', label: 'Custom' },
 ] as const;
 
-function formatInrOrUnavailable(value: number | null | undefined): string {
-  if (typeof value !== 'number' || !Number.isFinite(value)) return 'No data available';
-  return `₹${value.toLocaleString('en-IN', { maximumFractionDigits: 0 })}`;
-}
-
 export function MasterDashboardModule({
   restaurantId,
   workspace,
   subTab,
+  role,
   onNavigateTarget,
 }: MasterDashboardModuleProps) {
   const [range, setRange] = useState<string>('30d');
   const [customFrom, setCustomFrom] = useState('');
   const [customTo, setCustomTo] = useState('');
-  const [data, setData] = useState<MasterDashboardPayload | null>(null);
+  const [loadedData, setData] = useState<MasterDashboardPayload | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -180,6 +180,9 @@ export function MasterDashboardModule({
   const briefingRequest = useRef<AbortController | null>(null);
   const [dataScope, setDataScope] = useState<string | null>(null);
   const selectedScope = JSON.stringify([restaurantId, range, customFrom, customTo]);
+  // Outlet isolation: figures loaded for another outlet are never exposed, even for one render.
+  const loadedForThisOutlet = dataScope !== null && (JSON.parse(dataScope) as unknown[])[0] === restaurantId;
+  const data = loadedData && loadedForThisOutlet ? loadedData : null;
   const invalidDateRange = range === 'custom' && Boolean(customFrom && customTo && customFrom > customTo);
   const loadDashboard = useCallback(async () => {
     if (invalidDateRange) return;
@@ -280,6 +283,31 @@ export function MasterDashboardModule({
       loading,
     }),
   }));
+  const syncFor = (lastSyncAt: string | null) => (dataScope === selectedScope ? lastSyncAt : null);
+  const execSources: ExecutiveSource[] = [
+    { provider: 'google_business_profile', label: 'Google profile', lastSyncAt: data.freshness.gbpLastSyncAt },
+    { provider: 'meta_instagram', label: 'Instagram', lastSyncAt: data.freshness.metaLastSyncAt },
+    { provider: 'meta_facebook', label: 'Facebook', lastSyncAt: data.freshness.metaLastSyncAt },
+    { provider: 'whatsapp_cloud_api', label: 'WhatsApp', lastSyncAt: data.freshness.whatsappLastSyncAt },
+  ].map((source) => {
+    const lastSyncAt = syncFor(source.lastSyncAt);
+    return {
+      ...source,
+      lastSyncAt,
+      state: executiveSourceState({
+        service: staleDashboard ? undefined : data.services.find((svc) => svc.provider === source.provider),
+        lastSyncAt,
+        loading,
+      }),
+    };
+  });
+  // POS state comes from the sales rows only; live telemetry never validates sales records.
+  const posSource = posSourceState(data.posSalesSummaries);
+  const execStatus: 'ready' | 'loading' | 'error' = loading ? 'loading' : error ? 'error' : dataScope !== selectedScope ? 'loading' : 'ready';
+  const execPeriod = EXECUTIVE_PERIODS.some((x) => x.id === range) ? (range as ExecutivePeriod) : '7d';
+  const execPeriodNote = EXECUTIVE_PERIODS.some((x) => x.id === range) ? null : 'POS comparison supports Today, 7, 30 or 90 days; showing the last 7 completed days.';
+  const canNavigate = (target: NavTarget) => canAccessPbosRoute(role, resolveNavigationTarget(target.section, target.subTab));
+  const gbpPillar = data.growthScorecard?.pillars?.find((pillar) => pillar.id === 'google_business');
   const allSourcesVerified = !staleDashboard && sources.every((source) => source.state === 'verified');
   const hasChannelActivity = !staleDashboard && (data.channelComparison.some((c) => c.activity > 0) ||
     (allSourcesVerified && data.channelComparison.length > 0));
@@ -353,70 +381,38 @@ export function MasterDashboardModule({
       {/* SUB-TAB 1: BUSINESS SUMMARY (Executive Scorecard + 6 Ordered Sections) */}
       {subTab === 'overview' && (
         <>
-          <ul aria-label="Data source status" className="flex flex-wrap gap-2">
-            {sources.map((source) => (
-              <li key={source.provider}>
-                <DataStateChip
-                  state={source.state}
-                  label={source.label}
-                  detail={source.lastSyncAt ? `synced ${new Date(source.lastSyncAt).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}` : undefined}
-                />
-              </li>
-            ))}
-          </ul>
-
-          <GrowthScorecardWidget
-            scorecard={data.growthScorecard}
-            rangeLabel={data.range.label}
+          <ExecutiveOverview
+            salesSummaries={data.posSalesSummaries}
+            pos={{ provider: 'pos', label: 'POS', ...posSource }}
+            sources={execSources}
+            period={execPeriod}
+            periodNote={execPeriodNote}
+            status={execStatus}
+            canNavigate={canNavigate}
+            growthScore={typeof data.growthScorecard?.overallScore === 'number' ? data.growthScorecard.overallScore : null}
+            avgRating={data.kpis.googleRating}
+            ratedReviewCount={data.placeCard.googleReviewCount ?? null}
+            reviewsInRange={data.kpis.reviewsInRange}
+            sentiment={data.sentimentBreakdown}
+            pendingReplyDrafts={data.kpis.pendingReplyDrafts}
+            unreadWhatsapp={data.kpis.unreadWhatsapp}
+            publishedCampaigns={data.kpis.publishedCampaigns}
+            scheduledPosts={data.kpis.scheduledPosts}
+            whatsappConversations={data.kpis.whatsappConversations}
+            gbpHeadline={gbpPillar?.available ? gbpPillar.headlineMetric : null}
+            aiRecommendations={data.aiRecommendations ?? []}
+            serviceIssues={nonConnectedAlerts.map((svc) => ({ provider: svc.provider, label: svc.label, detail: svc.healthMessage }))}
+            telemetry={pos?.available ? { salesInr: pos.todaySalesInr, orders: pos.ordersCount, receivedAt: pos.lastUpdatedAt } : null}
             onNavigateTarget={onNavigateTarget}
           />
 
-          {/* 1. Actual POS Business Performance */}
-          <section className="rounded-xl border border-[#E8DEC8] dark:border-[#3E2B21] bg-white dark:bg-[#221712] p-5 space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <h2 className="font-display text-sm font-semibold text-[#3B261C] dark:text-[#FFF8E7] flex items-center gap-2">
-                  <Store className="w-4 h-4 text-[#C66A32] dark:text-[#D6A437]" />
-                  <span>1. POS Sales Intelligence</span>
-                </h2>
-                <p className="text-xs text-[#6B5142] dark:text-[#D4C2AD] mt-0.5">
-                  Read-only POS sales intelligence. Handshake and authoritative sales verification are separate.
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => onNavigateTarget('automations', 'active_workflows')}
-                className="inline-flex items-center gap-1 text-xs font-medium text-[#C66A32] dark:text-[#D6A437] hover:underline cursor-pointer"
-              >
-                <span>POS Connection</span>
-                <ArrowUpRight className="w-3.5 h-3.5" />
-              </button>
-            </div>
-
-            {pos?.available ? (
-              <div className="space-y-3">
-                <p className="text-xs text-[#6B5142] dark:text-[#D4C2AD]">
-                  Previously received POS telemetry — not verified by the authoritative sales export.
-                </p>
-                <KpiGrid>
-                  <KpiCard label="Reported sales" value={formatInrOrUnavailable(pos.todaySalesInr)} />
-                  <KpiCard label="Reported orders" value={pos.ordersCount ?? null} />
-                  <KpiCard label="Reported average bill" value={formatInrOrUnavailable(pos.averageBillInr)} />
-                </KpiGrid>
-                <p className="text-xs text-[#6B5142] dark:text-[#D4C2AD]">Last telemetry received: {pos.lastUpdatedAt ? new Date(pos.lastUpdatedAt).toLocaleString() : 'Unknown'}</p>
-              </div>
-            ) : (
-              <div className="rounded-lg border border-dashed border-[#E8DEC8] dark:border-[#3E2B21] bg-[#FFFBF2] dark:bg-[#1C130E] px-4 py-3.5 text-xs text-[#6B5142] dark:text-[#D4C2AD]">
-                No POS sales telemetry received. Authoritative sales remain unavailable until the authenticated export is verified. Missing sales are not zero sales.
-              </div>
-            )}
-            <div className="pt-3 border-t border-[#E8DEC8] dark:border-[#3E2B21]">
-              <button type="button" onClick={() => onNavigateTarget('sales_intelligence', 'sales_analytics')}
-                className="px-3.5 py-2 min-h-[44px] rounded-lg bg-[#3B261C] dark:bg-[#D6A437] text-[#FFF8E7] dark:text-[#17100C] text-xs font-medium cursor-pointer">
-                View Sales Intelligence
-              </button>
-            </div>
-          </section>
+          <Disclosure summary="Growth scorecard detail (Google, reviews, SEO)">
+            <GrowthScorecardWidget
+              scorecard={data.growthScorecard}
+              rangeLabel={data.range.label}
+              onNavigateTarget={onNavigateTarget}
+            />
+          </Disclosure>
 
           {/* 7-Day Predictive Demand Forecast (Recharts ComposedChart) */}
           <DemandForecastChart
@@ -627,78 +623,6 @@ export function MasterDashboardModule({
               </p>
             </section>
           )}
-
-          {/* 5. AI Growth Recommendations & 6. Priority Business Alerts */}
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-            <section className="rounded-xl border border-[#E8DEC8] dark:border-[#3E2B21] bg-white dark:bg-[#221712] p-5 space-y-3">
-              <div className="flex items-center justify-between gap-2">
-                <h3 className="font-display text-sm font-semibold text-[#3B261C] dark:text-[#FFF8E7] flex items-center gap-2">
-                  <Sparkles className="w-4 h-4 text-[#C66A32] dark:text-[#D6A437]" />
-                  <span>5. AI Growth Recommendations</span>
-                </h3>
-                <button
-                  type="button"
-                  onClick={() => onNavigateTarget('ai_advisor', 'advisor_brief')}
-                  className="text-xs font-medium text-[#C66A32] dark:text-[#D6A437] hover:underline cursor-pointer"
-                >
-                  Open Daily Briefing →
-                </button>
-              </div>
-              <ul className="space-y-2 text-xs text-[#6B5142] dark:text-[#D4C2AD]">
-                {(data.aiRecommendations && data.aiRecommendations.length > 0
-                  ? data.aiRecommendations
-                  : [
-                      'Open Daily Briefing for Tamil & English executive recommendations grounded in live telemetry.',
-                      'Open Digital Growth > Growth Hub to review live SEO, GEO, and local visibility recommendations.',
-                    ]
-                ).map((rec, idx) => (
-                  <li key={idx} className="flex items-start gap-2 rounded-lg bg-[#FFF8E7]/60 dark:bg-[#2C1E17] p-2.5">
-                    <CheckCircle2 className="w-3.5 h-3.5 text-[#C66A32] dark:text-[#D6A437] shrink-0 mt-0.5" />
-                    <span>{rec}</span>
-                  </li>
-                ))}
-              </ul>
-            </section>
-
-            <section className="rounded-xl border border-[#E8DEC8] dark:border-[#3E2B21] bg-white dark:bg-[#221712] p-5 space-y-3">
-              <div className="flex items-center justify-between gap-2">
-                <h3 className="font-display text-sm font-semibold text-[#3B261C] dark:text-[#FFF8E7] flex items-center gap-2">
-                  <AlertTriangle className="w-4 h-4 text-[#C66A32] dark:text-[#D6A437]" />
-                  <span>6. Priority Business Alerts ({nonConnectedAlerts.length})</span>
-                </h3>
-                <button
-                  type="button"
-                  onClick={() => onNavigateTarget('automations', 'system_diagnostics')}
-                  className="text-xs font-medium text-[#C66A32] dark:text-[#D6A437] hover:underline cursor-pointer"
-                >
-                  Diagnostics →
-                </button>
-              </div>
-              {!serviceEvidenceAvailable ? <p className="py-4 text-xs">No connection verification evidence available.</p> : nonConnectedAlerts.length === 0 ? (
-                <div className="py-4 flex items-center gap-2 text-xs text-emerald-700 dark:text-emerald-400">
-                  <ShieldCheck className="w-4 h-4" />
-                  <span>All monitored external services are verified and connected.</span>
-                </div>
-              ) : (
-                <div className="divide-y divide-[#E8DEC8] dark:divide-[#3E2B21] text-xs">
-                  {nonConnectedAlerts.slice(0, 4).map((svc) => (
-                    <div key={svc.provider} className="py-2.5 flex items-start justify-between gap-3">
-                      <div className="min-w-0">
-                        <p className="font-semibold text-[#3B261C] dark:text-[#FFF8E7]">{svc.label}</p>
-                        <p className="text-[#6B5142] dark:text-[#D4C2AD] mt-0.5 line-clamp-2">
-                          {svc.healthMessage}
-                        </p>
-                      </div>
-                      <ConnectionStatusBadge
-                        canonicalState={svc.canonicalState}
-                        legacyState={svc.state}
-                      />
-                    </div>
-                  ))}
-                </div>
-              )}
-            </section>
-          </div>
 
           <ApplicationHealthSummary
             restaurantId={restaurantId}
