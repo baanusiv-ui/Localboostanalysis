@@ -1,0 +1,57 @@
+// Browser-safe advisory calculations. All prices/costs in integer paise;
+// no operational writes, no assumed costs, no implied POS authority.
+export type Scenario = { id: string; name: string; price: string; batchCost: string; yield: string; packaging: string; energy: string; water: string; other: string; units: string };
+export const emptyScenario = (id: string): Scenario => ({id,name:'',price:'',batchCost:'',yield:'',packaging:'',energy:'',water:'',other:'',units:''});
+export function moneyPaise(value:string):number|null {
+ if(!/^\d+(\.\d{1,2})?$/.test(value.trim()))return null;
+ const [whole,fraction='']=value.trim().split('.');
+ const n=Number(whole)*100+Number(fraction.padEnd(2,'0'));
+ return Number.isSafeInteger(n)&&n<=100000000000?n:null;
+}
+export function quantity(value:string):number|null {
+ if(!/^\d+$/.test(value.trim()))return null;
+ const n=Number(value);
+ return Number.isSafeInteger(n)&&n<=10000000?n:null;
+}
+export function unitEconomics(s:Scenario) {
+ const price=moneyPaise(s.price),batch=moneyPaise(s.batchCost),portions=quantity(s.yield);
+ const extras=[s.packaging,s.energy,s.water,s.other].map(moneyPaise);
+ if(price===null||price<=0||batch===null||portions===null||portions<1||extras.some(x=>x===null))return null;
+ const ingredient=batch/portions;
+ const cost=ingredient+extras.reduce<number>((a,b)=>a+(b??0),0);
+ const contribution=price-cost;
+ return {price,ingredient,cost,contribution,marginPct:100*contribution/price,foodCostPct:100*ingredient/price};
+}
+export function scenarioMenu(rows:Scenario[],fixedCost:string) {
+ const names=new Set<string>();const ids=new Set<string>();
+ const valid=rows.map(r=>({id:r.id,name:r.name.trim(),units:quantity(r.units),economics:unitEconomics(r)}));
+ if(valid.length<2||valid.some(r=>{const key=r.name.toLowerCase();if(!key||names.has(key)||ids.has(r.id)||r.units===null||!r.economics)return true;names.add(key);ids.add(r.id);return false;}))return null;
+ const totalUnits=valid.reduce((a,b)=>a+b.units!,0);
+ if(totalUnits<=0)return null;
+ const totalContribution=valid.reduce((a,b)=>a+b.units!*b.economics!.contribution,0);
+ const weightedContribution=totalContribution/totalUnits;
+ // Division by batch yield can introduce fractional paise. Bound accumulated
+ // IEEE-754 rounding error relative to the largest monetary input.
+ const comparisonTolerance=Number.EPSILON*(valid.length+4)*Math.max(1,...valid.map(r=>Math.max(r.economics!.price,r.economics!.cost,Math.abs(r.economics!.contribution))));
+ const popularityThreshold=0.7/valid.length;
+ const fixed=moneyPaise(fixedCost);
+ const results=valid.map(r=>{
+  const popularity=r.units!/totalUnits;
+  const highDemand=popularity>=popularityThreshold;
+  const highMargin=r.economics!.contribution>=weightedContribution-comparisonTolerance;
+  const classification:'Star'|'Plowhorse'|'Puzzle'|'Dog'=highDemand?(highMargin?'Star':'Plowhorse'):(highMargin?'Puzzle':'Dog');
+  return {...r,popularity,classification};
+ });
+ return {rows:results,totalUnits,totalContribution,weightedContribution,popularityThreshold,
+ breakEvenUnits:fixed!==null&&weightedContribution>0?Math.ceil(fixed/weightedContribution):null};
+}
+export type DemandRow={productId:string;grossUnitsSold:number};
+export function validatedDemand(value:unknown):DemandRow[]|null {
+ if(!Array.isArray(value)||value.length>10000)return null;
+ const seen=new Set<string>();const out:DemandRow[]=[];
+ for(const item of value){
+  if(!item||typeof item.productId!=='string'||!item.productId.trim()||item.productId.length>200||seen.has(item.productId)||!Number.isSafeInteger(item.grossUnitsSold)||item.grossUnitsSold<0)return null;
+  seen.add(item.productId);out.push({productId:item.productId,grossUnitsSold:item.grossUnitsSold});
+ }
+ return out;
+}
