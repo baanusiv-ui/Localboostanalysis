@@ -36,3 +36,13 @@ test('candidate adapter includes gross item demand only for validated reported s
  const missing=await loadExchangeSales({getToken:async()=> 'test-token',days:[day],fetchImpl:async()=>new Response(JSON.stringify({...reply,state:'missing',snapshot:null}))});
  assert.deepEqual(missing.missingDays,[day]);assert.deepEqual(missing.productDemandByDay,[]);
 });
+
+test('equal fractional-paise contributions remain Stars despite floating-point accumulation',()=>{
+ const rows=[{...item('first','20','100','11'),yield:'30'},{...item('second','20','100','11'),yield:'30'}];
+ const result=scenarioMenu(rows,'1000');
+ assert.ok(result);
+ assert.deepEqual(result.rows.map(r=>r.classification),['Star','Star']);
+ const different=scenarioMenu([rows[0],{...rows[1],price:'19.99'}],'1000');
+ assert.ok(different);
+ assert.deepEqual(different.rows.map(r=>r.classification),['Star','Plowhorse']);
+});
