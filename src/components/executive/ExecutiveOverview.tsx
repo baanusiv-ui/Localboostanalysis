@@ -174,7 +174,7 @@ export function ExecutiveOverview(p: ExecutiveOverviewProps) {
     : 'No POS sales data for this period.';
   const sentimentTotal = p.sentiment.reduce((a, s) => a + s.value, 0);
   const axis = { fill: 'currentColor', fontSize: 11 } as const;
-  const peakLabel = hourly?.peak ? hourly.peak.label : null;
+  const todayHours = useMemo(() => buildHourlyTransactions(summaries, "today", now), [summaries, now]);
 
   return (
     <div className="space-y-4" data-testid="executive-overview">
@@ -185,7 +185,7 @@ export function ExecutiveOverview(p: ExecutiveOverviewProps) {
       {/* Business health */}
       <Section title="Business health" hint="Combines sales momentum, reputation, digital growth and integration health. Only verified, sufficiently covered inputs count; missing pillars are excluded, never counted as zero.">
         <div className="flex items-center gap-4">
-          <HealthRing score={health.score} band={health.band} />
+          {health.score !== null && <HealthRing score={health.score} band={health.band} />}
           <div className="min-w-0 space-y-1">
             <p className={`text-base font-semibold ${BAND_TONE[health.band]}`}>{BAND_LABEL[health.band]}</p>
             <p className={`text-xs ${muted}`}>
@@ -218,7 +218,7 @@ export function ExecutiveOverview(p: ExecutiveOverviewProps) {
           <KpiCard label="Today's revenue" value={formatInr(sales.today.netSales)} freshness="Provisional" />
           <KpiCard label="Transactions" value={sales.today.orders === null ? null : sales.today.orders.toLocaleString('en-IN')} freshness="Provisional" />
           <KpiCard label="Avg transaction value" value={formatInr(sales.today.avgTransactionValue, 2)} freshness="Provisional" />
-          <KpiCard label="Peak hour (transactions)" value={peakLabel} freshness={hourly?.peak ? `${hourly.peak.transactions} bills · ${periodLabel}${hourly.complete ? '' : ' · partial'}` : undefined} />
+          <KpiCard label="Peak hour (transactions)" value={todayHours?.peak?.label ?? null} freshness={todayHours?.peak ? `${todayHours.peak.transactions} bills · Today IST${todayHours.complete ? "" : " · partial"}` : undefined} />
         </KpiGrid>
         {p.telemetry && (p.telemetry.salesInr !== null || p.telemetry.orders !== null) && !loading && (
           <details className="text-xs">
