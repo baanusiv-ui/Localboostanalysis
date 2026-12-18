@@ -1,0 +1,98 @@
+import {useRef,useState} from 'react';
+import {ResponsiveTableContainer} from '../ResponsiveTableContainer';
+import {emptyScenario,unitEconomics,scenarioMenu,moneyPaise,type Scenario,type DemandRow} from '../../lib/unitEconomics';
+import {periodWindow,type ExecutivePeriod,formatInr} from '../../lib/executiveDashboard';
+import type {ExchangeLoad} from '../../lib/executivePosExchange';
+import {parseSyncTimestamp} from '../../lib/dataState';
+
+const inr=(paise:number|null|undefined)=>paise==null?'Not available':formatInr(paise/100,2)??'Not available';
+const fields: {key:Exclude<keyof Scenario,'id'|'name'>;label:string;integer?:boolean}[]=[
+ {key:'price',label:'Net selling price per serving (₹)'},
+ {key:'batchCost',label:'Ingredient cost per batch (₹)'},
+ {key:'yield',label:'Sellable servings per batch',integer:true},
+ {key:'packaging',label:'Packaging per serving (₹)'},
+ {key:'energy',label:'Energy per serving (₹)'},
+ {key:'water',label:'Water per serving (₹)'},
+ {key:'other',label:'Other variable costs per serving (₹)'},
+ {key:'units',label:'Expected net servings in scenario period',integer:true},
+];
+const advice={Star:'Maintain quality and availability',Plowhorse:'Review portion cost and price',Puzzle:'Test placement and promotion',Dog:'Review formulation and demand before removal'};
+function Demand({exchange,period,now}:{exchange:ExchangeLoad|null|undefined;period:ExecutivePeriod;now:number}){
+ const win=periodWindow(period,now);
+ const days=(exchange?.productDemandByDay??[]).filter(d=>d.day>=win.startDate&&d.day<=win.endDate&&parseSyncTimestamp(d.publishedAt,now)!==null);
+ const byProduct=new Map<string,number>();
+ let overflow=false;
+ for(const d of days)for(const r of d.rows){
+  const total=(byProduct.get(r.productId)??0)+r.grossUnitsSold;
+  if(!Number.isSafeInteger(total))overflow=true;
+  byProduct.set(r.productId,total);
+ }
+ const ranked:DemandRow[]=[...byProduct].map(([productId,grossUnitsSold])=>({productId,grossUnitsSold})).sort((a,b)=>b.grossUnitsSold-a.grossUnitsSold||a.productId.localeCompare(b.productId));
+ return <section><h3>POS product demand</h3>
+ <p>Gross posted units before refunds · {win.startDate} to {win.endDate} (IST). {win.provisional?'Today is provisional. ':''}Candidate data only; not verified net sales or profitability.</p>
+ {!exchange?<p>POS demand not loaded.</p>:exchange.disabled?<p>POS exchange disabled.</p>:<>
+ <p>{days.length}/{win.days} day(s) with valid item demand. Missing days are not zero; even reported days do not certify complete trading coverage.</p>
+ {!days.length||overflow?<p>Product demand unavailable.</p>:!ranked.length?<p>No product demand recorded in reported snapshots.</p>:
+ <ResponsiveTableContainer ariaLabel="Gross product demand"><table><caption>Gross product demand in reported candidate snapshots</caption><thead><tr><th>Product ID</th><th>Gross units</th></tr></thead><tbody>{ranked.slice(0,100).map(r=><tr key={r.productId}><td>{r.productId}</td><td>{r.grossUnitsSold}</td></tr>)}</tbody></table></ResponsiveTableContainer>}
+ {ranked.length>100&&<p>Showing top 100 product rows.</p>}
+ </>}
+ </section>;
+}
+export function SupabaseUnitEconomics({exchange,period,now}:{exchange:ExchangeLoad|null|undefined;period:ExecutivePeriod;now:number}){
+ const nextId=useRef(2);
+ const [rows,setRows]=useState<Scenario[]>(()=>[emptyScenario('1')]);
+ const [fixed,setFixed]=useState('');
+ const [target,setTarget]=useState('');
+ const [selected,setSelected]=useState<'economics'|'engineering'|'lab'>('economics');
+ const [draft,setDraft]=useState<Scenario>(()=>emptyScenario('draft'));
+ const [concept,setConcept]=useState('');
+ const update=(id:string,k:keyof Scenario,v:string)=>setRows(prev=>prev.map(r=>r.id===id?{...r,[k]:v}:r));
+ const menu=scenarioMenu(rows,fixed);
+ const targetPaise=moneyPaise(target);
+ const targetPct=targetPaise===null?null:targetPaise/100;
+ const editor=(row:Scenario,onChange:(k:keyof Scenario,v:string)=>void)=><div className="bi-econ-fields">
+ <label>Menu item<input value={row.name} maxLength={100} onChange={e=>onChange('name',e.target.value)}/></label>
+ {fields.map(f=><label key={f.key}>{f.label}<input type="number" min="0" step={f.integer?'1':'0.01'} value={row[f.key]} onChange={e=>onChange(f.key,e.target.value)}/></label>)}
+ </div>;
+ const result=(row:Scenario)=>{
+  const r=unitEconomics(row);
+  if(!r)return <p>Enter all costs and a positive selling price and sellable yield. Enter 0 explicitly for a cost known to be zero.</p>;
+  return <dl className="bi-econ-result">
+   <div><dt>Recipe cost / serving</dt><dd>{inr(r.ingredient)}</dd></div>
+   <div><dt>Variable cost / serving</dt><dd>{inr(r.cost)}</dd></div>
+   <div><dt>Contribution / serving</dt><dd>{inr(r.contribution)}</dd></div>
+   <div><dt>Contribution margin</dt><dd>{r.marginPct.toFixed(1)}%</dd></div>
+   <div><dt>Food cost</dt><dd>{r.foodCostPct.toFixed(1)}%</dd></div>
+   {targetPct!==null&&targetPct>0&&targetPct<=100&&<div><dt>Minimum price for food-cost target</dt><dd>{inr(Math.ceil(r.ingredient/(targetPct/100)))}</dd></div>}
+  </dl>;
+ };
+ return <section className="bi-economics" aria-label="Unit Economics and Menu Engineering">
+ <h2>Unit Economics &amp; Menu Engineering</h2>
+ <p>Read-only advisory workspace. Recipe/BOM, FIFO purchase cost, item-level net sales, refunds and discounts are not yet exposed by the approved POS exchange. All costing and volume inputs below are owner-entered scenarios, not POS records. Nothing is saved or published.</p>
+ <div className="bi-controls">{([['economics','Unit Economics'],['engineering','Menu Engineering'],['lab','New Menu Lab']] as const).map(([key,label])=><button key={key} type="button" aria-pressed={selected===key} onClick={()=>setSelected(key)}>{label}</button>)}</div>
+ {selected==='economics'&&<>
+ <label>Optional food cost target (%)<input type="number" min="0.01" max="100" step="0.01" value={target} onChange={e=>setTarget(e.target.value)}/></label>
+ {rows.map((row,i)=><section className="bi-econ-card" key={row.id}><h3>Scenario item {i+1}</h3>{editor(row,(k,v)=>update(row.id,k,v))}{result(row)}
+ {rows.length>1&&<button type="button" onClick={()=>setRows(prev=>prev.filter(r=>r.id!==row.id))}>Remove scenario item {i+1}</button>}</section>)}
+ <button type="button" disabled={rows.length>=50} onClick={()=>{const id=String(nextId.current++);setRows(prev=>[...prev,emptyScenario(id)]);}}>Add scenario item</button>
+ <p>Change the net selling price to simulate pricing; combine ingredient batch cost and sellable yield for recipe costing. Do not include fixed expenses in per-unit costs.</p>
+ </>}
+ {selected==='engineering'&&<>
+ <Demand exchange={exchange} period={period} now={now}/>
+ <h3>Scenario menu matrix</h3><p>Classifies only the entered scenario basket, not the actual POS menu. Popularity threshold = 70% of equal item share; high contribution = at least the quantity-weighted average contribution. Use one comparable category and period.</p>
+ <label>Fixed costs for the same scenario period (₹)<input type="number" min="0" step="0.01" value={fixed} onChange={e=>setFixed(e.target.value)}/></label>
+ {!menu?<p>Enter at least two distinct, fully costed items with valid expected servings and positive total demand under Unit Economics.</p>:<>
+ <dl className="bi-econ-result"><div><dt>Expected contribution</dt><dd>{inr(menu.totalContribution)}</dd></div><div><dt>Weighted contribution / serving</dt><dd>{inr(menu.weightedContribution)}</dd></div><div><dt>Break-even servings at assumed mix</dt><dd>{menu.breakEvenUnits??'Not available'}</dd></div><div><dt>Popularity threshold</dt><dd>{(menu.popularityThreshold*100).toFixed(1)}%</dd></div></dl>
+ <ResponsiveTableContainer ariaLabel="Scenario menu engineering"><table><caption>Owner-entered scenario only</caption><thead><tr><th>Item</th><th>Units</th><th>Unit contribution</th><th>Popularity</th><th>Class</th><th>Action</th></tr></thead><tbody>{menu.rows.map(r=><tr key={r.id}><td>{r.name}</td><td>{r.units}</td><td>{inr(r.economics?.contribution)}</td><td>{(r.popularity*100).toFixed(1)}%</td><td>{r.classification}</td><td>{advice[r.classification]}</td></tr>)}</tbody></table></ResponsiveTableContainer>
+ </>}
+ <button type="button" onClick={()=>setSelected('economics')}>Edit scenario costs and volumes</button>
+ </>}
+ {selected==='lab'&&<>
+ <h3>New Menu Lab — unsaved concept</h3><p>Adapted from the earlier concept → BOM/yield → trial → owner review workflow. This is a local costing draft; SOP dispatch, saved trials, AI generation, approval and publication are unavailable in this candidate.</p>
+ <label>Concept and demand rationale<textarea value={concept} maxLength={1000} onChange={e=>setConcept(e.target.value)}/></label>
+ {editor(draft,(k,v)=>setDraft(r=>({...r,[k]:v})))}{result(draft)}
+ <button type="button" disabled={!draft.name.trim()||!unitEconomics(draft)||rows.length>=50} onClick={()=>{const id=String(nextId.current++);setRows(prev=>[...prev,{...draft,id}]);setDraft(emptyScenario('draft'));setConcept('');setSelected('economics');}}>Copy costing draft to scenario</button>
+ <p>Before any POS launch, verify actual recipe yield and FIFO inputs, run a trial, obtain explicit owner approval and create the item in POS.</p>
+ </>}
+ </section>;
+}
