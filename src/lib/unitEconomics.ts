@@ -30,12 +30,15 @@ export function scenarioMenu(rows:Scenario[],fixedCost:string) {
  if(totalUnits<=0)return null;
  const totalContribution=valid.reduce((a,b)=>a+b.units!*b.economics!.contribution,0);
  const weightedContribution=totalContribution/totalUnits;
+ // Division by batch yield can introduce fractional paise. Bound accumulated
+ // IEEE-754 rounding error relative to the largest monetary input.
+ const comparisonTolerance=Number.EPSILON*(valid.length+4)*Math.max(1,...valid.map(r=>Math.max(r.economics!.price,r.economics!.cost,Math.abs(r.economics!.contribution))));
  const popularityThreshold=0.7/valid.length;
  const fixed=moneyPaise(fixedCost);
  const results=valid.map(r=>{
   const popularity=r.units!/totalUnits;
   const highDemand=popularity>=popularityThreshold;
-  const highMargin=r.economics!.contribution>=weightedContribution;
+  const highMargin=r.economics!.contribution>=weightedContribution-comparisonTolerance;
   const classification:'Star'|'Plowhorse'|'Puzzle'|'Dog'=highDemand?(highMargin?'Star':'Plowhorse'):(highMargin?'Puzzle':'Dog');
   return {...r,popularity,classification};
  });
