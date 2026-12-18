@@ -93,7 +93,8 @@ export function SupabaseBusinessIntelligence({ token, access, scopeKey, onSales 
         </>}
       </>}
       <section><h3>Source readiness</h3><p>Record counts indicate available source inventory, not verified provider connectivity or business metrics.</p>
-      {current.sources === null ? <p role="alert">Source inventory unavailable.</p> : current.sources.length === 0 ? <p>No scoped source records reported.</p> : <ResponsiveTableContainer ariaLabel="Business intelligence source inventory">
+      {current.sources === null ? <p role="alert">Source inventory unavailable.</p> : current.sources.length === 0 ? <p>No scoped source records reported.</p> :
+          <ResponsiveTableContainer ariaLabel="Business intelligence source inventory">
         <table><caption>Scoped PostgreSQL records</caption><thead><tr><th scope="col">Source</th><th scope="col">Records</th><th scope="col">Latest update (IST)</th></tr></thead>
         <tbody>{current.sources.map(s => <tr key={s.collection}><td>{sourceNames[s.collection]}</td><td>{s.records}</td><td>{formatIstDateTime(s.latest) ?? 'Not available'}</td></tr>)}</tbody></table>
       </ResponsiveTableContainer>}</section>
