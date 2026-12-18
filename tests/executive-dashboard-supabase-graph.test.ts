@@ -11,7 +11,7 @@ test('standalone Supabase browser entry reaches the Executive Dashboard and no F
      define: { 'process.env.NODE_ENV': '"production"' },
   });
   const inputs = Object.keys(metafile.inputs);
-  for (const needed of ['src/components/executive/SupabaseExecutiveDashboard.tsx', 'src/components/executive/ExecutiveOverview.tsx', 'src/lib/executivePosExchange.ts', 'src/lib/executiveDashboard.ts'])
+  for (const needed of ['src/components/executive/SupabaseExecutiveDashboard.tsx', 'src/components/executive/ExecutiveOverview.tsx', 'src/lib/executivePosExchange.ts', 'src/lib/executiveDashboard.ts', 'src/components/business/SupabaseUnitEconomics.tsx', 'src/lib/unitEconomics.ts'])
     assert.ok(inputs.includes(needed), `${needed} must be wired into the candidate`);
   assert.deepEqual(inputs.filter((p) => forbidden.test(p)), [], 'forbidden module reachable from the candidate entry');
   const text = outputFiles.map((f) => f.text).join('\n');
