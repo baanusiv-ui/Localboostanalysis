@@ -39,6 +39,35 @@ function Demand({exchange,period,now}:{exchange:ExchangeLoad|null|undefined;peri
  </>}
  </section>;
 }
+function RecordedEconomics({exchange,period,now}:{exchange:ExchangeLoad|null|undefined;period:ExecutivePeriod;now:number}){
+ const win=periodWindow(period,now);
+ const days=(exchange?.economicsByDay??[]).filter(d=>d.day>=win.startDate&&d.day<=win.endDate&&parseSyncTimestamp(d.publishedAt,now)!==null);
+ const latest=days.slice().sort((a,b)=>Date.parse(b.publishedAt)-Date.parse(a.publishedAt))[0];
+ const items=new Map<string,{productId:string;units:number;costed:number;gross:number;fifo:number|null}>();
+ let overflow=false;
+ for(const d of days)for(const r of d.economics.items){
+  const item=items.get(r.productId)??{productId:r.productId,units:0,costed:0,gross:0,fifo:0};
+  item.units+=r.grossUnitsSold;item.costed+=r.costedUnits;item.gross+=r.postedLineTotalPaise;
+  item.fifo=item.fifo===null||r.recordedFifoCostPaise===null?null:item.fifo+r.recordedFifoCostPaise;
+  if(![item.units,item.costed,item.gross,...(item.fifo===null?[]:[item.fifo])].every(Number.isSafeInteger))overflow=true;
+  items.set(r.productId,item);
+ }
+ const ranked=[...items.values()].sort((a,b)=>b.gross-a.gross||a.productId.localeCompare(b.productId));
+ return <section><h3>POS recorded item economics</h3><p>Candidate posted line totals include applicable tax and allocated discount; subsequent refunds are not attributed. Recorded FIFO cost is not full variable cost or net contribution. Do not classify actual profitability from this table.</p>
+ {exchange?.disabled||!days.length?<p>Economics extension unavailable for this period. Missing data is not zero.</p>:<>
+ <p>{days.length}/{win.days} days with economics extension. {win.provisional?'Today is provisional. ':''}Reported days do not certify complete trading coverage.</p>
+ {overflow?<p>Aggregate exceeds safe calculation bounds.</p>:!ranked.length?<p>No item sales recorded in these snapshots.</p>:
+ <ResponsiveTableContainer ariaLabel="Recorded item economics">
+ <table><caption>Reported gross posted item data only</caption><thead><tr><th>Product ID</th><th>Gross units</th><th>Posted line total</th><th>Costed units</th><th>Recorded FIFO cost</th></tr></thead><tbody>{ranked.slice(0,100).map(r=><tr key={r.productId}><td>{r.productId}</td><td>{r.units}</td><td>{inr(r.gross)}</td><td>{r.costed}/{r.units}</td><td>{inr(r.fifo)}</td></tr>)}</tbody></table></ResponsiveTableContainer>}
+ {ranked.length>100&&<p>Showing top 100 item rows.</p>}
+ {latest&&<><h3>Approved BOM readiness</h3><p>Latest reported master metadata in selected period, published {new Date(latest.publishedAt).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'})} IST. This is not historical recipe costing or proof of stock availability.</p>
+ {latest.economics.bomReadiness.length===0?<p>No approved recipe readiness rows published.</p>:
+ <ResponsiveTableContainer ariaLabel="Approved BOM readiness">
+ <table><caption>Recipe master readiness at publication</caption><thead><tr><th>Product ID</th><th>Approved recipes</th><th>Unverified ingredient lines</th><th>Yield portions</th></tr></thead><tbody>{latest.economics.bomReadiness.slice(0,100).map(r=><tr key={r.productId}><td>{r.productId}</td><td>{r.approvedRecipeCount}</td><td>{r.unverifiedIngredientCount}</td><td>{r.recipeYieldPortions??'Not available'}</td></tr>)}</tbody></table></ResponsiveTableContainer>}
+ {latest.economics.bomReadiness.length>100&&<p>Showing first 100 readiness rows.</p>}</>}
+ </>}
+ </section>;
+}
 export function SupabaseUnitEconomics({exchange,period,now}:{exchange:ExchangeLoad|null|undefined;period:ExecutivePeriod;now:number}){
  const nextId=useRef(2);
  const [rows,setRows]=useState<Scenario[]>(()=>[emptyScenario('1')]);
@@ -69,7 +98,7 @@ export function SupabaseUnitEconomics({exchange,period,now}:{exchange:ExchangeLo
  };
  return <section className="bi-economics" aria-label="Unit Economics and Menu Engineering">
  <h2>Unit Economics &amp; Menu Engineering</h2>
- <p>Read-only advisory workspace. Recipe/BOM, FIFO purchase cost, item-level net sales, refunds and discounts are not yet exposed by the approved POS exchange. All costing and volume inputs below are owner-entered scenarios, not POS records. Nothing is saved or published.</p>
+ <p>Read-only advisory workspace. Recorded gross item economics and BOM readiness appear when the optional exchange extension is published. Actual FIFO recipe costing, item-level net sales and attributed refunds are not yet available. All costing and volume inputs below are owner-entered scenarios, not POS records. Nothing is saved or published.</p>
  <div className="bi-controls">{([['economics','Unit Economics'],['engineering','Menu Engineering'],['lab','New Menu Lab']] as const).map(([key,label])=><button key={key} type="button" aria-pressed={selected===key} onClick={()=>setSelected(key)}>{label}</button>)}</div>
  {selected==='economics'&&<>
  <label>Optional food cost target (%)<input type="number" min="0.01" max="100" step="0.01" value={target} onChange={e=>setTarget(e.target.value)}/></label>
@@ -80,6 +109,7 @@ export function SupabaseUnitEconomics({exchange,period,now}:{exchange:ExchangeLo
  </>}
  {selected==='engineering'&&<>
  <Demand exchange={exchange} period={period} now={now}/>
+ <RecordedEconomics exchange={exchange} period={period} now={now}/>
  <h3>Scenario menu matrix</h3><p>Classifies only the entered scenario basket, not the actual POS menu. Popularity threshold = 70% of equal item share; high contribution = at least the quantity-weighted average contribution. Use one comparable category and period.</p>
  <label>Fixed costs for the same scenario period (₹)<input type="number" min="0" step="0.01" value={fixed} onChange={e=>setFixed(e.target.value)}/></label>
  {!menu?<p>Enter at least two distinct, fully costed items with valid expected servings and positive total demand under Unit Economics.</p>:<>
