@@ -1,3 +1,16 @@
+@import "tailwindcss" source(none);
+@source "./components/executive";
+@source "./components/ui/primitives.tsx";
+@source "./components/ResponsiveTableContainer.tsx";
+@custom-variant dark (&:where(.dark, .dark *));
+@layer base {
 :root{font-family:system-ui,sans-serif;background:#faf6f0;color:#231917}*{box-sizing:border-box}body{margin:0}main{width:min(100% - 2rem,680px);margin:2rem auto;background:#fff;padding:1.5rem;border:1px solid #e6ddd0;border-radius:16px}form,section{display:grid;gap:12px;margin:16px 0}label{display:grid;gap:4px;font-weight:600}input,select,button{font:inherit;min-height:44px;border:1px solid #a99d97;border-radius:8px;padding:8px 12px}input,select{width:100%;background:#fff;color:#231917}button{background:#6b1d2f;color:white;cursor:pointer;margin:4px 0}button:disabled{opacity:.55;cursor:not-allowed}button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid #d18b31;outline-offset:2px}.notice{font-size:.9rem;color:#61534d}img{max-width:220px;width:100%}p{overflow-wrap:anywhere}
 /* Standalone candidate stylesheet: shared table scrollport works without the legacy Tailwind bundle. */
 section{min-width:0} [data-responsive-table="true"]{position:relative;min-width:0;max-width:100%;width:100%} [data-responsive-table="true"]>div:first-child{min-width:0;max-width:100%;width:100%;overflow-x:auto;overscroll-behavior-x:contain} [data-responsive-table="true"] table{border-collapse:collapse;width:100%} [data-responsive-table="true"] th,[data-responsive-table="true"] td{padding:8px;text-align:start;white-space:nowrap;border-bottom:1px solid #e6ddd0} [data-responsive-table="true"]>div[aria-hidden="true"]{display:none}
+h1,h2,h3{font-weight:700;margin-block:.75rem}
+h1{font-size:1.5rem}
+h2{font-size:1.25rem}
+main:has([aria-label="Executive Dashboard"]){width:min(100% - 1rem,1200px);padding:clamp(12px,3vw,28px);margin:8px auto}
+section{grid-template-columns:minmax(0,1fr)}
+button[role=radio][aria-checked=false]{background:white;color:#6b1d2f}
+}

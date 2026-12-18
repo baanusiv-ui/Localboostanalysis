@@ -232,3 +232,12 @@ describe('ExecutiveOverview — navigation, RBAC, labelling, accessibility', () 
     expect(offenders).toHaveLength(0);
   });
 });
+
+test('today peak uses the current IST day even with no completed week or health score', () => {
+  render(<ExecutiveOverview {...props({ period: '7d', pos: verifiedPos,
+    salesSummaries: [row('2026-12-17', 80, 2, { hourlyOrders: { '5': 2 } })] })} />);
+  const today = screen.getByRole('region', { name: /Today so far/ });
+  expect(within(today).getByText('5 AM')).toBeTruthy();
+  const health = screen.getByRole('region', { name: 'Business health' });
+  expect(health.querySelector('svg circle')).toBeNull();
+});
