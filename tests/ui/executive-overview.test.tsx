@@ -241,3 +241,14 @@ test('today peak uses the current IST day even with no completed week or health 
   const health = screen.getByRole('region', { name: 'Business health' });
   expect(health.querySelector('svg circle')).toBeNull();
 });
+
+ test('Today view shows the four primary KPIs once and keeps the sales chart', () => {
+  render(<ExecutiveOverview {...props({ period: 'today', pos: verifiedPos, salesSummaries: [row('2026-12-17', 80, 2, { hourlyOrders: { '5': 2 } })] })} />);
+  const today = screen.getByRole('region', { name: /Today so far/ });
+  const trend = screen.getByRole('region', { name: /Sales trend/ });
+  expect(within(today).getByText('₹80')).toBeTruthy();
+  expect(within(today).getByText('5 AM')).toBeTruthy();
+  expect(within(trend).queryByText('Revenue')).toBeNull();
+  expect(within(trend).queryByText('Avg transaction value')).toBeNull();
+  expect(screen.getByTestId('period-coverage')).toBeTruthy();
+});
