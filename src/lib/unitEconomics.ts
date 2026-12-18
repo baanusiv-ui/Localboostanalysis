@@ -36,7 +36,7 @@ export function scenarioMenu(rows:Scenario[],fixedCost:string) {
   const popularity=r.units!/totalUnits;
   const highDemand=popularity>=popularityThreshold;
   const highMargin=r.economics!.contribution>=weightedContribution;
-  const classification=highDemand?(highMargin?'Star':'Plowhorse'):(highMargin?'Puzzle':'Dog');
+  const classification:'Star'|'Plowhorse'|'Puzzle'|'Dog'=highDemand?(highMargin?'Star':'Plowhorse'):(highMargin?'Puzzle':'Dog');
   return {...r,popularity,classification};
  });
  return {rows:results,totalUnits,totalContribution,weightedContribution,popularityThreshold,
