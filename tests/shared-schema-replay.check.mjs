@@ -20,6 +20,19 @@ test('replay shared migration ledger and verify real PostgreSQL authorization an
   const names=readdirSync(fixtureUrl).filter(x=>/^\d{14}_[a-z0-9_]+\.sql$/.test(x)).sort();
   assert.ok(names.length>=14);
   for(const name of names)await c.query(readFileSync(new URL(name,fixtureUrl),'utf8'));
+  // Rehearse pending 02B proposal only in this disposable fixture, never on hosted Supabase.
+  await c.query(readFileSync(new URL('../supabase/proposals/module-02b-economics.sql',import.meta.url),'utf8'));
+  const demand=[{productId:'tea',grossUnitsSold:2}];
+  const economics={items:[{productId:'tea',grossUnitsSold:2,postedLineTotalPaise:4000,costedUnits:0,recordedFifoCostPaise:null}],bomReadiness:[{productId:'tea',approvedRecipeCount:1,unverifiedIngredientCount:2,recipeYieldPortions:1}]};
+  const check=async(v,gross=4000)=>(await c.query('select pos_pbos_exchange.valid_economics($1::jsonb,$2::jsonb,$3::bigint) as valid',[v===null?null:JSON.stringify(v),JSON.stringify(demand),gross])).rows[0].valid;
+  assert.equal(await check(economics),true);
+  assert.equal(await check(null),true);
+  assert.equal(await check(economics,3999),false);
+  assert.equal(await check({...economics,items:[{...economics.items[0],recordedFifoCostPaise:0}]}),false);
+  assert.equal(await check({...economics,items:[{...economics.items[0],customerPhone:'fixture'}]}),false);
+  assert.equal(await check({...economics,bomReadiness:[{...economics.bomReadiness[0],approvedRecipeCount:2}]}),false);
+  const grants=(await c.query("select has_column_privilege('paanagam_pos_runtime','pos_pbos_exchange.candidate_snapshots','economics','INSERT') as writer, has_column_privilege('paanagam_pbos_runtime','pos_pbos_exchange.candidate_snapshots','economics','SELECT') as reader, has_column_privilege('paanagam_pbos_runtime','pos_pbos_exchange.candidate_snapshots','economics','INSERT') as reader_write, has_column_privilege('anon','pos_pbos_exchange.candidate_snapshots','economics','SELECT') as public_read")).rows[0];
+  assert.deepEqual(grants,{writer:true,reader:true,reader_write:false,public_read:false});
   const tables=(await c.query("select n.nspname,c.relname,c.relrowsecurity,c.relforcerowsecurity from pg_class c join pg_namespace n on n.oid=c.relnamespace where n.nspname in ('pos','pbos','pos_pbos_exchange') and c.relkind='r'")).rows;
   assert.ok(tables.length>=12);assert.ok(tables.every(r=>r.relrowsecurity&&r.relforcerowsecurity));
   const roles=(await c.query("select rolname,rolcanlogin,rolsuper,rolbypassrls,rolcreaterole from pg_roles where rolname in ('paanagam_pos_runtime','paanagam_pbos_runtime')")).rows;
