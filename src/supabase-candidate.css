@@ -1,4 +1,4 @@
-@import "tailwindcss" source(none);
+@import "tailwindcss/index.css" source(none);
 @source "./components/executive";
 @source "./components/ui/primitives.tsx";
 @source "./components/ResponsiveTableContainer.tsx";
