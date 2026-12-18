@@ -1,5 +1,5 @@
 import {useRef,useState} from 'react';
-import {ResponsiveTableContainer} from '../ResponsiveTableContainer';
+import { ResponsiveTableContainer } from '../ResponsiveTableContainer';
 import {emptyScenario,unitEconomics,scenarioMenu,moneyPaise,type Scenario,type DemandRow} from '../../lib/unitEconomics';
 import {periodWindow,type ExecutivePeriod,formatInr} from '../../lib/executiveDashboard';
 import type {ExchangeLoad} from '../../lib/executivePosExchange';
@@ -33,7 +33,8 @@ function Demand({exchange,period,now}:{exchange:ExchangeLoad|null|undefined;peri
  {!exchange?<p>POS demand not loaded.</p>:exchange.disabled?<p>POS exchange disabled.</p>:<>
  <p>{days.length}/{win.days} day(s) with valid item demand. Missing days are not zero; even reported days do not certify complete trading coverage.</p>
  {!days.length||overflow?<p>Product demand unavailable.</p>:!ranked.length?<p>No product demand recorded in reported snapshots.</p>:
- <ResponsiveTableContainer ariaLabel="Gross product demand"><table><caption>Gross product demand in reported candidate snapshots</caption><thead><tr><th>Product ID</th><th>Gross units</th></tr></thead><tbody>{ranked.slice(0,100).map(r=><tr key={r.productId}><td>{r.productId}</td><td>{r.grossUnitsSold}</td></tr>)}</tbody></table></ResponsiveTableContainer>}
+ <ResponsiveTableContainer ariaLabel="Gross product demand">
+ <table><caption>Gross product demand in reported candidate snapshots</caption><thead><tr><th>Product ID</th><th>Gross units</th></tr></thead><tbody>{ranked.slice(0,100).map(r=><tr key={r.productId}><td>{r.productId}</td><td>{r.grossUnitsSold}</td></tr>)}</tbody></table></ResponsiveTableContainer>}
  {ranked.length>100&&<p>Showing top 100 product rows.</p>}
  </>}
  </section>;
@@ -83,7 +84,8 @@ export function SupabaseUnitEconomics({exchange,period,now}:{exchange:ExchangeLo
  <label>Fixed costs for the same scenario period (₹)<input type="number" min="0" step="0.01" value={fixed} onChange={e=>setFixed(e.target.value)}/></label>
  {!menu?<p>Enter at least two distinct, fully costed items with valid expected servings and positive total demand under Unit Economics.</p>:<>
  <dl className="bi-econ-result"><div><dt>Expected contribution</dt><dd>{inr(menu.totalContribution)}</dd></div><div><dt>Weighted contribution / serving</dt><dd>{inr(menu.weightedContribution)}</dd></div><div><dt>Break-even servings at assumed mix</dt><dd>{menu.breakEvenUnits??'Not available'}</dd></div><div><dt>Popularity threshold</dt><dd>{(menu.popularityThreshold*100).toFixed(1)}%</dd></div></dl>
- <ResponsiveTableContainer ariaLabel="Scenario menu engineering"><table><caption>Owner-entered scenario only</caption><thead><tr><th>Item</th><th>Units</th><th>Unit contribution</th><th>Popularity</th><th>Class</th><th>Action</th></tr></thead><tbody>{menu.rows.map(r=><tr key={r.id}><td>{r.name}</td><td>{r.units}</td><td>{inr(r.economics?.contribution)}</td><td>{(r.popularity*100).toFixed(1)}%</td><td>{r.classification}</td><td>{advice[r.classification]}</td></tr>)}</tbody></table></ResponsiveTableContainer>
+ <ResponsiveTableContainer ariaLabel="Scenario menu engineering">
+ <table><caption>Owner-entered scenario only</caption><thead><tr><th>Item</th><th>Units</th><th>Unit contribution</th><th>Popularity</th><th>Class</th><th>Action</th></tr></thead><tbody>{menu.rows.map(r=><tr key={r.id}><td>{r.name}</td><td>{r.units}</td><td>{inr(r.economics?.contribution)}</td><td>{(r.popularity*100).toFixed(1)}%</td><td>{r.classification}</td><td>{advice[r.classification]}</td></tr>)}</tbody></table></ResponsiveTableContainer>
  </>}
  <button type="button" onClick={()=>setSelected('economics')}>Edit scenario costs and volumes</button>
  </>}
