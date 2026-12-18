@@ -63,7 +63,7 @@ const BAND_TONE: Record<BusinessHealth['band'], string> = {
 const SEVERITY_LABEL = { high: 'High', medium: 'Medium', low: 'Low' } as const;
 const muted = 'text-[#6B5142] dark:text-[#D4C2AD]';
 const strong = 'text-[#3E2723] dark:text-[#FFF8E7]';
-const linkBtn = `inline-flex items-center gap-1 min-h-[44px] px-1 text-xs font-medium text-[#C66A32] dark:text-[#D6A437] hover:underline cursor-pointer`;
+const linkBtn = `inline-flex items-center gap-1 min-h-[44px] px-1 text-xs font-medium text-[#8F421F] dark:text-[#D6A437] hover:underline cursor-pointer`;
 
 function delta(pct: number | null, label = 'vs previous period'): KpiCardProps['trend'] | undefined {
   if (pct === null) return undefined;
@@ -182,6 +182,24 @@ export function ExecutiveOverview(p: ExecutiveOverviewProps) {
       {p.candidateNotice && <p role="note" data-testid="candidate-notice" className={`rounded-lg border border-[#D9CBB0] dark:border-[#4A3328] p-2.5 text-xs ${muted}`}>{p.candidateNotice}</p>}
       {p.periodNote && <p role="note" className={`text-xs ${muted}`}>{p.periodNote}</p>}
 
+      {/* Today from POS */}
+      <Section title="Today so far (POS)" hint={`Asia/Kolkata business day ${sales.today.date}. Provisional until the day closes. Read-only POS exchange.`} action={<DataStateChip state={pos.state} label="POS" detail={freshnessText?.replace('POS ', '')} />}>
+        {posNote && <p role="status" className={`text-xs ${muted}`}>{posNote} Missing sales are not zero sales.</p>}
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3" data-testid="today-kpis">
+          <KpiCard label="Today's revenue" value={formatInr(sales.today.netSales)} freshness="Provisional" />
+          <KpiCard label="Transactions" value={sales.today.orders === null ? null : sales.today.orders.toLocaleString('en-IN')} freshness="Provisional" />
+          <KpiCard label="Avg transaction value" value={formatInr(sales.today.avgTransactionValue, 2)} freshness="Provisional" />
+          <KpiCard label="Peak hour (transactions)" value={todayHours?.peak?.label ?? null} freshness={todayHours?.peak ? `${todayHours.peak.transactions} bills · Today IST${todayHours.complete ? "" : " · partial"}` : undefined} />
+        </div>
+        {p.telemetry && (p.telemetry.salesInr !== null || p.telemetry.orders !== null) && !loading && (
+          <details className="text-xs">
+            <summary className={`min-h-[44px] flex items-center cursor-pointer ${muted}`}>Unverified live telemetry</summary>
+            <p className={muted}>Reported {formatInr(p.telemetry.salesInr) ?? 'sales n/a'} · {p.telemetry.orders ?? 'orders n/a'} orders{p.telemetry.receivedAt ? ` · received ${formatIstDateTime(p.telemetry.receivedAt)}` : ''}. Not verified by the authoritative export and never used for any figure above.</p>
+          </details>
+        )}
+        {link(EXEC_TARGETS.salesAnalytics, 'View Sales Intelligence')}
+      </Section>
+
       {/* Business health */}
       <Section title="Business health" hint="Combines sales momentum, reputation, digital growth and integration health. Only verified, sufficiently covered inputs count; missing pillars are excluded, never counted as zero.">
         <div className="flex items-center gap-4">
@@ -211,24 +229,6 @@ export function ExecutiveOverview(p: ExecutiveOverviewProps) {
         </details>
       </Section>
 
-      {/* Today from POS */}
-      <Section title="Today so far (POS)" hint={`Asia/Kolkata business day ${sales.today.date}. Provisional until the day closes. Read-only POS exchange.`} action={<DataStateChip state={pos.state} label="POS" detail={freshnessText?.replace('POS ', '')} />}>
-        {posNote && <p role="status" className={`text-xs ${muted}`}>{posNote} Missing sales are not zero sales.</p>}
-        <KpiGrid>
-          <KpiCard label="Today's revenue" value={formatInr(sales.today.netSales)} freshness="Provisional" />
-          <KpiCard label="Transactions" value={sales.today.orders === null ? null : sales.today.orders.toLocaleString('en-IN')} freshness="Provisional" />
-          <KpiCard label="Avg transaction value" value={formatInr(sales.today.avgTransactionValue, 2)} freshness="Provisional" />
-          <KpiCard label="Peak hour (transactions)" value={todayHours?.peak?.label ?? null} freshness={todayHours?.peak ? `${todayHours.peak.transactions} bills · Today IST${todayHours.complete ? "" : " · partial"}` : undefined} />
-        </KpiGrid>
-        {p.telemetry && (p.telemetry.salesInr !== null || p.telemetry.orders !== null) && !loading && (
-          <details className="text-xs">
-            <summary className={`min-h-[44px] flex items-center cursor-pointer ${muted}`}>Unverified live telemetry</summary>
-            <p className={muted}>Reported {formatInr(p.telemetry.salesInr) ?? 'sales n/a'} · {p.telemetry.orders ?? 'orders n/a'} orders{p.telemetry.receivedAt ? ` · received ${formatIstDateTime(p.telemetry.receivedAt)}` : ''}. Not verified by the authoritative export and never used for any figure above.</p>
-          </details>
-        )}
-        {link(EXEC_TARGETS.salesAnalytics, 'View Sales Intelligence')}
-      </Section>
-
       {/* Sales trend */}
       <ChartCard
         title="Sales trend"
@@ -256,11 +256,11 @@ export function ExecutiveOverview(p: ExecutiveOverviewProps) {
           <strong className={strong}>{provisional ? 'Provisional' : 'Complete'}</strong>
         </p>
         {sales.comparisonNote && <p role="note" className={`text-[11px] ${muted}`}>{sales.comparisonNote}</p>}
-        <KpiGrid>
+        {period !== 'today' && <KpiGrid>
           <KpiCard label="Revenue" value={formatInr(cur.netSales)} trend={delta(sales.deltaSalesPct)} freshness={provisional ? 'Provisional' : undefined} />
           <KpiCard label="Transactions" value={cur.orders === null ? null : cur.orders.toLocaleString('en-IN')} trend={delta(sales.deltaOrdersPct)} freshness={provisional ? 'Provisional' : undefined} />
           <KpiCard label="Avg transaction value" value={formatInr(cur.avgTransactionValue, 2)} trend={delta(sales.deltaAvgValuePct)} freshness={provisional ? 'Provisional' : undefined} />
-        </KpiGrid>
+        </KpiGrid>}
         {hasSeries && cur.daysWithData < cur.days && <p className={`mt-2 text-[11px] ${muted}`}>{cur.days - cur.daysWithData} day(s) have no POS row and are left blank, not counted as zero.</p>}
         {sales.rejectedRows > 0 && <p className={`text-[11px] ${muted}`}>{sales.rejectedRows} POS record(s) with invalid dates, future dates, bad numbers or unusable timestamps were excluded.</p>}
         {hasSeries && (

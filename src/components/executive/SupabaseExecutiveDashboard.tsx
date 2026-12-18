@@ -57,8 +57,17 @@ export function SupabaseExecutiveDashboard({ getAccessToken, access, scopeKey, o
     return () => abort.abort();
   }, [allowed, period, reload, scopeKey, getAccessToken, fetchImpl]);
 
+  // Poll only while the verified owner is viewing the dashboard; never overlap reads.
+  useEffect(() => {
+    if (!allowed || inFlight) return undefined;
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'visible') setReload((n) => n + 1);
+    }, 5 * 60_000);
+    return () => window.clearInterval(timer);
+  }, [allowed, inFlight, scopeKey, period]);
+
   // Outlet / session isolation: figures loaded under another scope are never rendered.
-  const current = loaded && loaded.scopeKey === scopeKey ? loaded : null;
+  const current = loaded && loaded.scopeKey === scopeKey && loaded.period === period ? loaded : null;
   const status: 'ready' | 'loading' | 'error' = inFlight || (!current && !failed) ? 'loading' : failed ? 'error' : 'ready';
   const rows = useMemo(() => (current ? current.data.rows : []), [current]);
   const now = current?.now ?? Date.now();
@@ -82,13 +91,14 @@ export function SupabaseExecutiveDashboard({ getAccessToken, access, scopeKey, o
 
   return (
     <section aria-label="Executive Dashboard" className="space-y-3">
-      <div role="radiogroup" aria-label="Dashboard period" className="flex flex-wrap gap-2">
+      <div role="radiogroup" aria-label="Dashboard period" className="flex flex-wrap items-center gap-2">
         {CANDIDATE_PERIODS.map((p) => (
           <button key={p.id} id={`${groupId}-${p.id}`} type="button" role="radio" aria-checked={period === p.id} onClick={() => setPeriod(p.id)}
             className={`min-h-[44px] rounded-lg border px-3 text-sm font-medium ${period === p.id ? 'bg-[#6F3F28] text-white border-[#6F3F28]' : 'border-[#D9CBB0] dark:border-[#4A3328]'}`}>{p.label}</button>
         ))}
-        <button type="button" onClick={() => setReload((n) => n + 1)} className="min-h-[44px] rounded-lg border border-[#D9CBB0] dark:border-[#4A3328] px-3 text-sm">Refresh</button>
+        <button type="button" disabled={inFlight} onClick={() => setReload((n) => n + 1)} className="min-h-[44px] rounded-lg border border-[#D9CBB0] dark:border-[#4A3328] px-3 text-sm disabled:opacity-50">{inFlight ? "Refreshing…" : "Refresh"}</button>
       </div>
+      <p className="text-xs text-[#6B5142] dark:text-[#D4C2AD]">Auto-refresh every 5 minutes while this page is visible. Figures are candidate snapshots, not a live till balance.</p>
       <ExecutiveOverview
         period={period}
         periodNote={notes.length ? notes.join(' ') : 'The candidate exchange is read one day at a time, so 90-day periods are not offered.'}
