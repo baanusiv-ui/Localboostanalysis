@@ -27,6 +27,7 @@ import { useDialogA11y } from './hooks/useDialogA11y';
 import { useFieldLabels } from './hooks/useFieldLabels';
 import { canAccessPbosSection } from './lib/pbos-rbac';
 import { AuthGate } from './components/AuthGate';
+import { SmartConnectMetricsWidget } from './components/SmartConnectMetricsWidget';
 import { CommandPaletteModal, type CommandPaletteModuleItem } from './components/CommandPaletteModal';
 import { ModuleErrorBoundary } from './components/ErrorBoundary';
 import { clearCachesAndReload } from './lib/bundleRecovery';
@@ -881,14 +882,17 @@ function AuthenticatedApp() {
         );
       case 'executive_dashboard:business_summary':
         return (
-          <MasterDashboardModule
-            key={'overview:' + restaurantId}
-            restaurantId={restaurantId}
-            workspace={workspace}
-            subTab="overview"
-            role={role}
-            onNavigateTarget={(sec, sub) => navigateTo(sec, sub)}
-          />
+          <div className="space-y-4">
+            <MasterDashboardModule
+              key={'overview:' + restaurantId}
+              restaurantId={restaurantId}
+              workspace={workspace}
+              subTab="overview"
+              role={role}
+              onNavigateTarget={(sec, sub) => navigateTo(sec, sub)}
+            />
+            <SmartConnectMetricsWidget />
+          </div>
         );
       case 'business_intelligence:new_menu_lab':
         return (
@@ -906,15 +910,18 @@ function AuthenticatedApp() {
         return <DataIntelligenceView workspace={workspace} userRole={legacyRole} onRefresh={refreshWorkspace} onNavigate={handleLegacyOrPaletteNavigate} />;
       case 'executive_dashboard:data_intelligence':
         return (
-          <section className="rounded-xl border border-[#E8DEC8] dark:border-[#3E2B21] bg-white dark:bg-[#221712] p-4 space-y-3">
-            <h2 className="text-sm font-semibold">Intelligence &amp; reports</h2>
-            <p className="text-xs">Open the dedicated workspace to review analytics or generate reports.</p>
-            <div className="flex flex-wrap gap-2">
-              <button type="button" className="min-h-[44px] px-3 rounded-lg border" onClick={() => navigateTo('business_intelligence', 'data_intelligence')}>Business Intelligence</button>
-              <button type="button" className="min-h-[44px] px-3 rounded-lg border" onClick={() => navigateTo('sales_intelligence', 'sales_analytics')}>Sales Intelligence</button>
-              <button type="button" className="min-h-[44px] px-3 rounded-lg border" onClick={() => navigateTo('reports_alerts', 'scheduled_reports')}>Reports</button>
-            </div>
-          </section>
+          <div className="space-y-4">
+            <SmartConnectMetricsWidget />
+            <section className="rounded-xl border border-[#E8DEC8] dark:border-[#3E2B21] bg-white dark:bg-[#221712] p-4 space-y-3">
+              <h2 className="text-sm font-semibold">Intelligence &amp; reports</h2>
+              <p className="text-xs">Open the dedicated workspace to review analytics or generate reports.</p>
+              <div className="flex flex-wrap gap-2">
+                <button type="button" className="min-h-[44px] px-3 rounded-lg border" onClick={() => navigateTo('business_intelligence', 'data_intelligence')}>Business Intelligence</button>
+                <button type="button" className="min-h-[44px] px-3 rounded-lg border" onClick={() => navigateTo('sales_intelligence', 'sales_analytics')}>Sales Intelligence</button>
+                <button type="button" className="min-h-[44px] px-3 rounded-lg border" onClick={() => navigateTo('reports_alerts', 'scheduled_reports')}>Reports</button>
+              </div>
+            </section>
+          </div>
         );
       case 'reports_alerts:priority_alerts':
         return (

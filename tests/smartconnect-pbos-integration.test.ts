@@ -1,0 +1,61 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {
+  getLatestSmartConnectSnapshot,
+  ingestSmartConnectSync,
+  SmartConnectOfflineSyncQueue,
+} from '../server/services/smartConnectAdapter.ts';
+
+test('SmartConnect PBOS adapter enforces tenant isolation, deduplication, and stale detection', () => {
+  const initial = getLatestSmartConnectSnapshot(1, 'valayapatty-main');
+  assert.equal(initial.status, 'unavailable');
+
+  // Cross-outlet payload rejected
+  assert.throws(() => {
+    ingestSmartConnectSync(1, 'valayapatty-main', { outletId: 'other-outlet', entriesToday: 5 }, 'k1');
+  }, /Forbidden/);
+
+  // Valid sync accepted
+  const freshIso = new Date().toISOString();
+  const res1 = ingestSmartConnectSync(
+    1,
+    'valayapatty-main',
+    {
+      outletId: 'valayapatty-main',
+      entriesToday: 14,
+      exitsToday: 11,
+      estimatedLiveOccupancy: 3,
+      peakHour: '17:00',
+      wifiRegistrations: 6,
+      generatedAt: freshIso,
+    },
+    'sync-key-1'
+  );
+  assert.equal(res1.accepted, true);
+  assert.equal(res1.duplicate, false);
+
+  // Duplicate idempotencyKey rejected cleanly
+  const res2 = ingestSmartConnectSync(
+    1,
+    'valayapatty-main',
+    { outletId: 'valayapatty-main', entriesToday: 99, generatedAt: freshIso },
+    'sync-key-1'
+  );
+  assert.equal(res2.duplicate, true);
+  assert.equal(res2.snapshot.entriesToday, 14);
+
+  // Stale detection when generatedAt is older than maxStaleMs
+  const staleSnap = getLatestSmartConnectSnapshot(1, 'valayapatty-main', -1);
+  assert.equal(staleSnap.status, 'stale');
+});
+
+test('SmartConnectOfflineSyncQueue deduplicates and preserves tenant isolation', () => {
+  const queue = new SmartConnectOfflineSyncQueue();
+  const sample = getLatestSmartConnectSnapshot(1, 'valayapatty-main');
+  assert.equal(queue.enqueue('evt-1', 'tenant-a', sample), true);
+  assert.equal(queue.enqueue('evt-1', 'tenant-a', sample), false);
+  assert.equal(queue.listPending('tenant-a').length, 1);
+  assert.equal(queue.listPending('tenant-b').length, 0);
+  queue.markSynced('evt-1');
+  assert.equal(queue.listPending('tenant-a').length, 0);
+});
