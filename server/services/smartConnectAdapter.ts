@@ -44,6 +44,77 @@ export class SmartConnectOfflineSyncQueue {
   }
 }
 
+const snapshotStore = new Map<string, SmartConnectAggregatedMetrics>();
+const seenSyncKeys = new Set<string>();
+
+export function ingestSmartConnectSync(
+  orgId: number | string,
+  outletId: string,
+  payload: Partial<SmartConnectAggregatedMetrics> & { idempotencyKey?: string; generatedAt?: string },
+  idempotencyKey?: string
+): { accepted: boolean; duplicate: boolean; snapshot: SmartConnectAggregatedMetrics } {
+  const key = idempotencyKey || payload.idempotencyKey;
+  const scopedId = `${orgId}:${outletId}`;
+
+  if (key && seenSyncKeys.has(`${scopedId}:${key}`)) {
+    const existing = snapshotStore.get(scopedId);
+    if (existing) {
+      return { accepted: true, duplicate: true, snapshot: existing };
+    }
+  }
+
+  if (payload.outletId && payload.outletId !== outletId) {
+    throw new Error('Forbidden: cross-tenant/outlet payload rejected');
+  }
+
+  const lastSyncedAt = typeof payload.generatedAt === 'string' ? payload.generatedAt : payload.lastSyncedAt ?? null;
+  const snapshot: SmartConnectAggregatedMetrics = {
+    status: lastSyncedAt ? 'connected' : 'stale',
+    outletId,
+    entriesToday: typeof payload.entriesToday === 'number' ? payload.entriesToday : null,
+    exitsToday: typeof payload.exitsToday === 'number' ? payload.exitsToday : null,
+    estimatedLiveOccupancy:
+      typeof payload.estimatedLiveOccupancy === 'number' ? payload.estimatedLiveOccupancy : null,
+    peakHour: payload.peakHour ?? null,
+    hourlyFootfall: Array.isArray(payload.hourlyFootfall) ? payload.hourlyFootfall : [],
+    wifiRegistrations: typeof payload.wifiRegistrations === 'number' ? payload.wifiRegistrations : null,
+    cameraHealth: payload.cameraHealth ?? null,
+    lastSyncedAt,
+  };
+
+  snapshotStore.set(scopedId, snapshot);
+  if (key) seenSyncKeys.add(`${scopedId}:${key}`);
+  return { accepted: true, duplicate: false, snapshot };
+}
+
+export function getLatestSmartConnectSnapshot(
+  orgId: number | string,
+  outletId: string,
+  maxStaleMs = 300_000
+): SmartConnectAggregatedMetrics {
+  const snapshot = snapshotStore.get(`${orgId}:${outletId}`);
+  if (!snapshot) {
+    return {
+      status: 'unavailable',
+      outletId,
+      entriesToday: null,
+      exitsToday: null,
+      estimatedLiveOccupancy: null,
+      peakHour: null,
+      hourlyFootfall: [],
+      wifiRegistrations: null,
+      cameraHealth: null,
+      lastSyncedAt: null,
+    };
+  }
+  const isStale =
+    !snapshot.lastSyncedAt || Date.now() - new Date(snapshot.lastSyncedAt).getTime() > maxStaleMs;
+  return {
+    ...snapshot,
+    status: isStale ? 'stale' : 'connected',
+  };
+}
+
 export async function fetchSmartConnectMetrics(
   config: SmartConnectClientConfig
 ): Promise<SmartConnectAggregatedMetrics> {

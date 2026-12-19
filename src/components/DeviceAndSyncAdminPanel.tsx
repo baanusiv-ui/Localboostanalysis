@@ -18,6 +18,7 @@ import {
 } from '../lib/api';
 import { ResponsiveTableContainer } from './ResponsiveTableContainer';
 import { PrinterConfigurationPanel } from './pos/PrinterConfigurationPanel';
+import { SmartConnectMetricsWidget } from './SmartConnectMetricsWidget';
 
 export function DeviceAndSyncAdminPanel({
   restaurantId,
@@ -495,6 +496,7 @@ export function DeviceAndSyncAdminPanel({
           </div>
         )}
       </div>
+      <SmartConnectMetricsWidget />
     </div>
     </div>
   );
