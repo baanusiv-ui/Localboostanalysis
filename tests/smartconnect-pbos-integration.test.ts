@@ -73,3 +73,18 @@ test('SmartConnect sync write requires governance, not dashboard read permission
   assert.equal(hasPbosPermission('owner', 'settings:governance'), true);
   assert.equal(hasPbosPermission('administrator', 'settings:governance'), true);
 });
+
+
+test('SmartConnect rejects cross-outlet duplicates and never marks invalid timestamps fresh', () => {
+  const outletId = 'freshness-test';
+  for (const [key, generatedAt] of [
+    ['invalid', 'not-a-date'],
+    ['future', new Date(Date.now() + 3_600_000).toISOString()],
+    ['old', new Date(Date.now() - 3_600_000).toISOString()],
+  ]) {
+    const result = ingestSmartConnectSync(91, outletId, { outletId, generatedAt, entriesToday: 4 }, key);
+    assert.equal(result.snapshot.status, 'stale');
+    assert.equal(getLatestSmartConnectSnapshot(91, outletId).status, 'stale');
+  }
+  assert.throws(() => ingestSmartConnectSync(91, outletId, { outletId: 'wrong-outlet' }, 'old'), /Forbidden/);
+});

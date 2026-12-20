@@ -44,6 +44,18 @@ export class SmartConnectOfflineSyncQueue {
   }
 }
 
+// A missing, malformed or implausibly future publication time is never fresh.
+const normalizeSyncTime = (value: unknown, now = Date.now()): string | null => {
+  if (typeof value !== 'string' || !value.trim()) return null;
+  const timestamp = Date.parse(value);
+  return Number.isFinite(timestamp) && timestamp <= now + 60_000
+    ? new Date(timestamp).toISOString() : null;
+};
+const isSyncStale = (value: unknown, maxStaleMs = 300_000, now = Date.now()): boolean => {
+  const timestamp = normalizeSyncTime(value, now);
+  return timestamp === null || now - Date.parse(timestamp) > maxStaleMs;
+};
+
 const snapshotStore = new Map<string, SmartConnectAggregatedMetrics>();
 const seenSyncKeys = new Set<string>();
 
@@ -56,6 +68,10 @@ export function ingestSmartConnectSync(
   const key = idempotencyKey || payload.idempotencyKey;
   const scopedId = `${orgId}:${outletId}`;
 
+  if (payload.outletId && payload.outletId !== outletId) {
+    throw new Error('Forbidden: cross-tenant/outlet payload rejected');
+  }
+
   if (key && seenSyncKeys.has(`${scopedId}:${key}`)) {
     const existing = snapshotStore.get(scopedId);
     if (existing) {
@@ -63,13 +79,9 @@ export function ingestSmartConnectSync(
     }
   }
 
-  if (payload.outletId && payload.outletId !== outletId) {
-    throw new Error('Forbidden: cross-tenant/outlet payload rejected');
-  }
-
-  const lastSyncedAt = typeof payload.generatedAt === 'string' ? payload.generatedAt : payload.lastSyncedAt ?? null;
+  const lastSyncedAt = normalizeSyncTime(payload.generatedAt ?? payload.lastSyncedAt);
   const snapshot: SmartConnectAggregatedMetrics = {
-    status: lastSyncedAt ? 'connected' : 'stale',
+    status: isSyncStale(lastSyncedAt) ? 'stale' : 'connected',
     outletId,
     entriesToday: typeof payload.entriesToday === 'number' ? payload.entriesToday : null,
     exitsToday: typeof payload.exitsToday === 'number' ? payload.exitsToday : null,
@@ -107,8 +119,7 @@ export function getLatestSmartConnectSnapshot(
       lastSyncedAt: null,
     };
   }
-  const isStale =
-    !snapshot.lastSyncedAt || Date.now() - new Date(snapshot.lastSyncedAt).getTime() > maxStaleMs;
+  const isStale = isSyncStale(snapshot.lastSyncedAt, maxStaleMs);
   return {
     ...snapshot,
     status: isStale ? 'stale' : 'connected',
@@ -174,9 +185,9 @@ export async function fetchSmartConnectMetrics(
     }
 
     // Never substitute current timestamp for missing synchronization evidence
-    const lastSyncedAt = typeof data.generatedAt === 'string' ? data.generatedAt : null;
+    const lastSyncedAt = normalizeSyncTime(data.generatedAt);
     const maxStaleMs = config.maxStaleMs ?? 300_000;
-    const isStale = !lastSyncedAt || Date.now() - new Date(lastSyncedAt).getTime() > maxStaleMs;
+    const isStale = isSyncStale(lastSyncedAt, maxStaleMs);
 
     return {
       status: isStale ? 'stale' : 'connected',
