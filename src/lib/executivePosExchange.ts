@@ -3,6 +3,8 @@
  * (GET /api/candidate/pos-exchange/daily?day=YYYY-MM-DD) and the Executive Dashboard's daily-summary rows.
  * No Firebase, no writes, no new backend. Missing days stay missing (never zero).
  */
+import {validateCandidateEconomics,type CandidateEconomics} from './candidateEconomics.ts';
+import { validatedDemand, type DemandRow } from './unitEconomics.ts';
 import { EXECUTIVE_PERIODS, addDays, isValidDateKey, istDateKey, periodWindow, type ExecutivePeriod, type PosSalesSummary } from './executiveDashboard.ts';
 
 export const EXCHANGE_PROVIDER = 'pos_candidate_exchange';
@@ -33,6 +35,8 @@ export interface ExchangeReply {
   snapshot?: {
     totals?: { bills?: number; netRevenuePaise?: number; grossCollectedPaise?: number };
     hourlySales?: HourRow[] | null;
+    productDemand?: unknown;
+    economics?: unknown;
   } | null;
 }
 
@@ -81,6 +85,9 @@ export interface ExchangeLoad {
   failedDays: string[];
   /** The exchange reported it is disabled. */
   disabled: boolean;
+  /** Gross posted units before refunds; absent is not zero or net sales. */
+  economicsByDay?: {day:string;revision:number;publishedAt:string;economics:CandidateEconomics}[];
+  productDemandByDay?: {day:string;revision:number;publishedAt:string;rows:DemandRow[]}[];
 }
 
 export async function loadExchangeSales(opts: {
@@ -93,7 +100,7 @@ export async function loadExchangeSales(opts: {
   const doFetch = opts.fetchImpl ?? fetch;
   const token = await opts.getToken();
   if (!token) throw new Error('Authorized PBOS session required');
-  const out: ExchangeLoad = { rows: [], missingDays: [], failedDays: [], disabled: false };
+  const out: ExchangeLoad = { rows: [], missingDays: [], failedDays: [], disabled: false, productDemandByDay: [], economicsByDay: [] };
   const queue = [...opts.days];
   const worker = async () => {
     for (let day = queue.shift(); day !== undefined; day = queue.shift()) {
@@ -107,7 +114,16 @@ export async function loadExchangeSales(opts: {
         if (!r.ok || !v || v.ok !== true || v.day !== day) { out.failedDays.push(day); continue; }
         if (v.state === 'missing') { out.missingDays.push(day); continue; }
         const row = replyToSummary(day, v);
-        if (row) out.rows.push(row); else out.failedDays.push(day);
+        if (row) {
+          const demand=validatedDemand(v.snapshot?.productDemand);
+          const economics=validateCandidateEconomics(v.snapshot?.economics,demand??[],v.snapshot?.totals?.grossCollectedPaise);
+          if(economics&&demand===null)throw Error('Missing product demand');
+          out.rows.push(row);
+          if(economics&&typeof v.publishedAt==='string'&&typeof v.revision==='number')
+            out.economicsByDay!.push({day,revision:v.revision,publishedAt:v.publishedAt,economics});
+          if(demand!==null&&typeof v.publishedAt==='string'&&typeof v.revision==='number')
+            out.productDemandByDay!.push({day,revision:v.revision,publishedAt:v.publishedAt,rows:demand});
+        } else out.failedDays.push(day);
       } catch {
         if (opts.signal?.aborted) return;
         out.failedDays.push(day);
@@ -117,5 +133,7 @@ export async function loadExchangeSales(opts: {
   await Promise.all(Array.from({ length: Math.max(1, Math.min(opts.concurrency ?? 6, 8)) }, worker));
   out.rows.sort((a, b) => a.periodDate.localeCompare(b.periodDate));
   out.failedDays.sort(); out.missingDays.sort();
+  out.economicsByDay!.sort((a,b)=>a.day.localeCompare(b.day));
+  out.productDemandByDay!.sort((a,b)=>a.day.localeCompare(b.day));
   return out;
 }
