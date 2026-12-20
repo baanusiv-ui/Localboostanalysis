@@ -20,8 +20,7 @@ test('replay shared migration ledger and verify real PostgreSQL authorization an
   const names=readdirSync(fixtureUrl).filter(x=>/^\d{14}_[a-z0-9_]+\.sql$/.test(x)).sort();
   assert.ok(names.length>=14);
   for(const name of names)await c.query(readFileSync(new URL(name,fixtureUrl),'utf8'));
-  // Rehearse pending 02B proposal only in this disposable fixture, never on hosted Supabase.
-  await c.query(readFileSync(new URL('../supabase/proposals/module-02b-economics.sql',import.meta.url),'utf8'));
+  // Economics migration is now in the canonical ledger replay above; do not apply it twice.
   const demand=[{productId:'tea',grossUnitsSold:2}];
   const economics={items:[{productId:'tea',grossUnitsSold:2,postedLineTotalPaise:4000,costedUnits:0,recordedFifoCostPaise:null}],bomReadiness:[{productId:'tea',approvedRecipeCount:1,unverifiedIngredientCount:2,recipeYieldPortions:1}]};
   const check=async(v,gross=4000)=>(await c.query('select pos_pbos_exchange.valid_economics($1::jsonb,$2::jsonb,$3::bigint) as valid',[v===null?null:JSON.stringify(v),JSON.stringify(demand),gross])).rows[0].valid;
