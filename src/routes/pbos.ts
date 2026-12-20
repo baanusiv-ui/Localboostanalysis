@@ -1,4 +1,5 @@
 import { publicStorefrontRateLimiter } from '../middleware/rate-limit.ts';
+import { getLatestSmartConnectSnapshot, ingestSmartConnectSync } from '../../server/services/smartConnectAdapter.ts';
 import { isRetainedInternalWorkflow } from '../services/retained-ecosystem-scope.ts';
 import { getReceiptEngagementOptions, recordReceiptEngagement, submitReceiptFeedback, getReceiptRetentionIntelligence } from '../services/pbos-receipt-engagement.ts';
 import {createWebsiteMonitoringAccess} from '../services/website-monitoring-access.ts';
@@ -545,4 +546,28 @@ pbosProtectedRouter.get('/intelligence/customer-retention',requirePbosPermission
     const data=await getReceiptRetentionIntelligence(resolvePbosPersistenceAdapter(req.idToken),{orgId:req.organisationId,outletId:req.outletId},{from:req.query.from===undefined?undefined:String(req.query.from),to:req.query.to===undefined?undefined:String(req.query.to)});
     res.json({ok:true,...data});
   }catch(e){const status=e instanceof PbosPersistenceError?e.statusCode:503;res.status(status).json({error:status===422?'Invalid reporting period.':'Customer retention intelligence unavailable.'});}
+});
+
+// Phase 11: SmartConnect Aggregated Footfall, Wi-Fi & Camera Health Integration
+pbosProtectedRouter.post('/smartconnect/sync', requirePbosPermission('settings:governance'), async (req: AuthRequest, res: Response) => {
+  res.setHeader('Cache-Control', 'no-store');
+  if (!req.organisationId || !req.outletId) {
+    return res.status(403).json({ error: 'Verified organisation and outlet scope required.' });
+  }
+  try {
+    const idempotencyKey = req.header('x-idempotency-key') || undefined;
+    const result = ingestSmartConnectSync(req.organisationId, req.outletId, req.body || {}, idempotencyKey);
+    return res.status(result.duplicate ? 200 : 201).json({ ok: true, ...result });
+  } catch (err: any) {
+    return res.status(403).json({ error: err?.message || 'SmartConnect sync rejected.' });
+  }
+});
+
+pbosProtectedRouter.get('/smartconnect/summary', requirePbosPermission('executive_dashboard:read'), async (req: AuthRequest, res: Response) => {
+  res.setHeader('Cache-Control', 'no-store');
+  if (!req.organisationId || !req.outletId) {
+    return res.status(403).json({ error: 'Verified organisation and outlet scope required.' });
+  }
+  const snapshot = getLatestSmartConnectSnapshot(req.organisationId, req.outletId);
+  return res.json({ ok: true, smartConnect: snapshot });
 });
