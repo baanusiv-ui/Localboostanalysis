@@ -1,6 +1,7 @@
 import { useEffect, useId, useState } from 'react';
 import { ResponsiveTableContainer } from '../ResponsiveTableContainer';
 import type { CandidateAccess } from '../executive/SupabaseExecutiveDashboard';
+import { SupabaseUnitEconomics } from './SupabaseUnitEconomics';
 import { analyzeBusinessPeriod } from '../../lib/businessIntelligence';
 import { CANDIDATE_PERIODS, exchangeDaysForPeriod, loadExchangeSales, type ExchangeLoad } from '../../lib/executivePosExchange';
 import { formatInr, formatIstDateTime, type ExecutivePeriod } from '../../lib/executiveDashboard';
@@ -99,6 +100,7 @@ export function SupabaseBusinessIntelligence({ token, access, scopeKey, onSales 
         <tbody>{current.sources.map(s => <tr key={s.collection}><td>{sourceNames[s.collection]}</td><td>{s.records}</td><td>{formatIstDateTime(s.latest) ?? 'Not available'}</td></tr>)}</tbody></table>
       </ResponsiveTableContainer>}</section>
     </>}
+    <SupabaseUnitEconomics key={scopeKey} exchange={current?.exchange} period={period} now={current?.now??Date.now()}/>
     <details><summary>Unavailable metrics and dependencies</summary><dl>{dependencies.map(([name, requirement]) => <div key={name}><dt>{name}</dt><dd>Not available — {requirement}.</dd></div>)}</dl><p>Custom ranges beyond the existing supported periods require a bounded range API. No predictions or fabricated data are shown.</p></details>
   </section>;
 }
