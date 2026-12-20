@@ -23,5 +23,9 @@ These migrations are already applied; do not replay them against the existing pr
 
 - 20261215031050: candidate_hourly_sales_reconciliation (14th applied migration; optional hourly candidate aggregates)
 
+- 20261218230951: candidate_economics_exchange (applied; optional reconciled economics extension, non-authoritative only)
+
+Note: this repository's replay ledger is a partial record of hosted history; other POS/auth migrations also exist in the hosted migration ledger. Do not treat replay success as full hosted schema parity.
+
 ## Shared schema replay gate
 The disposable PostgreSQL 17 CI replays the entire canonical ledger with synthetic Auth schema prerequisites and exercises both actual private membership resolvers, scope constraints, MFA, banned/deleted/unverified users, expired and removed sessions, and application-local revocation. It asserts that app runtime roles still cannot log in or read Auth tables or invoke the private resolvers. No hosted Auth state, runtime credentials, production grants or real users are used. Passing the replay is not a hosted Auth acceptance or an authorization to enable runtime logins.
