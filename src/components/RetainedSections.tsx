@@ -1,5 +1,5 @@
 import React,{useEffect,useState} from 'react';
-import {PosExchangeCandidatePanel} from './PosExchangeCandidatePanel';
+import {SupabaseSalesIntelligence} from './sales/SupabaseSalesIntelligence';
 import { ResponsiveTableContainer } from './ResponsiveTableContainer';
 import {sections} from '../services/section-names.mjs';
 import {SupabaseExecutiveDashboard,type CandidateAccess} from './executive/SupabaseExecutiveDashboard';
@@ -12,8 +12,9 @@ export function RetainedSections({token,access,scopeKey}:{token:()=>Promise<stri
  const [revision,reload]=useState(0);
  const executive=section==='Executive Dashboard';
  const business=section==='Business Intelligence';
+ const sales=section==='Sales Intelligence';
  useEffect(()=>{
-  if(executive||business)return undefined;
+  if(executive||business||sales)return undefined;
   const controller=new AbortController();
   setRows(null);setError(false);
   void(async()=>{
@@ -25,18 +26,17 @@ export function RetainedSections({token,access,scopeKey}:{token:()=>Promise<stri
    if(!controller.signal.aborted)setRows(data.rows);
   })().catch(()=>{if(!controller.signal.aborted)setError(true)});
   return ()=>controller.abort();
- },[section,token,revision,executive,business]);
+ },[section,token,revision,executive,business,sales]);
  return <section>
  <label>Intelligence section<select value={section} onChange={e=>{setRows(null);select(e.target.value)}}>{Object.keys(sections).map(s=><option key={s}>{s}</option>)}</select></label>
- {!executive&&!business&&<button onClick={()=>reload(n=>n+1)}>Refresh</button>}
- {executive?<SupabaseExecutiveDashboard getAccessToken={token} access={access} scopeKey={scopeKey} onOpenSection={name=>{setRows(null);select(name);}}/>:business?<SupabaseBusinessIntelligence token={token} access={access} scopeKey={scopeKey} onSales={()=>{setRows(null);select('Sales Intelligence');}}/>:error?<p role="alert">Could not verify access or read this section.</p>:!rows?<p>Checking source data…</p>:<>
+ {!executive&&!business&&!sales&&<button onClick={()=>reload(n=>n+1)}>Refresh</button>}
+ {executive?<SupabaseExecutiveDashboard getAccessToken={token} access={access} scopeKey={scopeKey} onOpenSection={name=>{setRows(null);select(name);}}/>:business?<SupabaseBusinessIntelligence token={token} access={access} scopeKey={scopeKey} onSales={()=>{setRows(null);select('Sales Intelligence');}}/>:sales?<SupabaseSalesIntelligence token={token} access={access} scopeKey={scopeKey}/>:error?<p role="alert">Could not verify access or read this section.</p>:!rows?<p>Checking source data…</p>:<>
  {section==='AI Advisor'&&<p>Forecasts and production recommendations are unavailable until authoritative sales history is established.</p>}
- {section!=='Sales Intelligence'&&(rows.length?
+ {(rows.length?
  <ResponsiveTableContainer ariaLabel="Available intelligence source records">
  <table><caption>Available source records</caption><thead><tr><th>Source</th><th>Records</th><th>Last update (IST)</th></tr></thead>
  <tbody>{rows.map(row=><tr key={row.collection}><td>{row.collection.replace(/^pbos/,'').replace(/([a-z])([A-Z])/g,'$1 $2')}</td><td>{row.records}</td><td>{new Date(row.latest).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'})}</td></tr>)}</tbody></table>
  </ResponsiveTableContainer>:<p>No source records available for this section.</p>)}
- {section==='Sales Intelligence'&&<PosExchangeCandidatePanel key={revision} getAccessToken={token}/>}
  </>}
  </section>;
 }
