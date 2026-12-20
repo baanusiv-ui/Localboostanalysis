@@ -53,16 +53,23 @@ export function SupabaseSalesIntelligence({ token, access, scopeKey, fetchImpl }
         {state && <DataStateChip state={state} label="POS candidate" detail={pos?.lastSyncAt ? 'synced ' + formatIstDateTime(pos.lastSyncAt) : undefined}/>}
         <span className={muted}>{provisional ? 'Provisional / incomplete / stale' : 'Complete snapshot coverage; not authoritative'}</span>
       </div>
+      <section aria-label="Sales KPIs">
       <KpiGrid>
         <KpiCard label="Net revenue" value={formatInr(sales.current.netSales)} />
         <KpiCard label="Transactions" value={sales.current.orders} />
         <KpiCard label="Average bill" value={formatInr(sales.current.avgTransactionValue, 2)} />
         <KpiCard label="Peak transaction hour" value={hourly?.peak?.label} freshness={hourly?.peak ? hourly.peak.transactions + ' bills · IST' : undefined}/>
       </KpiGrid>
+      </section>
       <p role="status" className={muted}>{sales.current.daysWithData}/{sales.current.days} current days reported. {exchange.failedDays.length} failed reads; {exchange.missingDays.length} missing snapshots across requested dates. Missing is not zero. {sales.rejectedRows ? sales.rejectedRows + ' invalid records excluded.' : ''}</p>
       <ChartCard title="Daily net revenue" description={sales.current.startDate + ' to ' + sales.current.endDate} summary="Candidate daily net revenue in INR; missing days are blank.">
         {sales.series.some(d => d.hasData) ? <div className="h-48 w-full"><ResponsiveContainer width="100%" height="100%"><AreaChart data={sales.series} margin={{left:-12,right:8,top:4}}><CartesianGrid strokeDasharray="3 3" opacity={0.2}/><XAxis dataKey="date" tick={{fontSize:10}} minTickGap={20}/><YAxis tick={{fontSize:11}}/><Tooltip formatter={v => money(typeof v === 'number' ? v : null)}/><Area dataKey="netSales" name="Net revenue" stroke="#C66A32" fill="#C66A32" fillOpacity={0.15} connectNulls={false} dot={sales.series.length <= 14}/></AreaChart></ResponsiveContainer></div> : <p className={muted}>No reported sales for this period.</p>}
-        <details><summary className="min-h-[44px] cursor-pointer">Daily records</summary><ResponsiveTableContainer ariaLabel="Daily sales records"><table className="w-full text-sm"><thead><tr><th scope="col">Date</th><th scope="col">Net revenue</th><th scope="col">Bills</th></tr></thead><tbody>{sales.series.map(d => <tr key={d.date}><td>{d.date}</td><td>{money(d.netSales)}</td><td>{d.orders ?? 'Not available'}</td></tr>)}</tbody></table></ResponsiveTableContainer></details>
+        <details>
+          <summary className="min-h-[44px] cursor-pointer">Daily records</summary>
+          <ResponsiveTableContainer ariaLabel="Daily sales records">
+            <table className="w-full text-sm"><thead><tr><th scope="col">Date</th><th scope="col">Net revenue</th><th scope="col">Bills</th></tr></thead><tbody>{sales.series.map(d => <tr key={d.date}><td>{d.date}</td><td>{money(d.netSales)}</td><td>{d.orders ?? 'Not available'}</td></tr>)}</tbody></table>
+          </ResponsiveTableContainer>
+        </details>
       </ChartCard>
       <ChartCard title="Hourly transactions" description="Recorded bills by IST hour; not footfall or hourly revenue." summary="Hourly bill counts from reported snapshots.">
         {hourly ? <><div className="h-44 w-full"><ResponsiveContainer width="100%" height="100%"><BarChart data={hourly.buckets} margin={{left:-16,right:8}}><CartesianGrid strokeDasharray="3 3" opacity={0.2}/><XAxis dataKey="label" tick={{fontSize:10}}/><YAxis allowDecimals={false}/><Tooltip/><Bar dataKey="transactions" name="Bills" fill="#D6A437" radius={[4,4,0,0]}/></BarChart></ResponsiveContainer></div><p className={muted}>{hourly.daysWithHourly}/{hourly.days} days have hourly records. {hourly.complete ? 'Recorded totals reconcile.' : 'Partial hourly coverage.'} Unlisted hours are not certified zero.</p></> : <p className={muted}>Hourly data unavailable.</p>}
