@@ -549,7 +549,7 @@ pbosProtectedRouter.get('/intelligence/customer-retention',requirePbosPermission
 });
 
 // Phase 11: SmartConnect Aggregated Footfall, Wi-Fi & Camera Health Integration
-pbosProtectedRouter.post('/smartconnect/sync', requirePbosPermission('executive_dashboard:read'), async (req: AuthRequest, res: Response) => {
+pbosProtectedRouter.post('/smartconnect/sync', requirePbosPermission('settings:governance'), async (req: AuthRequest, res: Response) => {
   res.setHeader('Cache-Control', 'no-store');
   if (!req.organisationId || !req.outletId) {
     return res.status(403).json({ error: 'Verified organisation and outlet scope required.' });
