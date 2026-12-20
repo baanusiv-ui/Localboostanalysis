@@ -1,6 +1,6 @@
 import React from 'react';
 import { afterEach, describe, expect, test } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { SupabaseSalesIntelligence } from '../../src/components/sales/SupabaseSalesIntelligence';
 afterEach(cleanup);
 const owner = {ok:true,role:'OWNER',aal:'aal2'};
@@ -18,9 +18,10 @@ describe('candidate Sales Intelligence',()=>{
   test('today reads one authorized snapshot and renders INR, transaction peak and candidate warning',async()=>{
     const calls:string[]=[];
     render(<SupabaseSalesIntelligence token={token} access={owner} scopeKey="outlet:1" fetchImpl={fixture(calls)}/>);
-    await waitFor(()=>expect(screen.getByText('₹80')).toBeTruthy());
-    expect(screen.getByText('₹40')).toBeTruthy();
-    expect(screen.getByText('5 AM')).toBeTruthy();
+    await waitFor(()=>expect(within(screen.getByRole('region',{name:'Sales KPIs'})).getByText('₹80')).toBeTruthy());
+    const kpis=within(screen.getByRole('region',{name:'Sales KPIs'}));
+    expect(kpis.getByText('₹40')).toBeTruthy();
+    expect(kpis.getByText('5 AM')).toBeTruthy();
     expect(screen.getByText(/Trial and commercial sales are not separately identified/)).toBeTruthy();
     expect(calls).toHaveLength(1);
     expect(calls[0]).toContain('|Bearer token');
