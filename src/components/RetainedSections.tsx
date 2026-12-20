@@ -1,4 +1,5 @@
 import React,{useEffect,useState} from 'react';
+import {SupabaseCompetitorIntelligence} from './competitor/SupabaseCompetitorIntelligence';
 import {SupabaseSalesIntelligence} from './sales/SupabaseSalesIntelligence';
 import { ResponsiveTableContainer } from './ResponsiveTableContainer';
 import {sections} from '../services/section-names.mjs';
@@ -13,8 +14,9 @@ export function RetainedSections({token,access,scopeKey}:{token:()=>Promise<stri
  const executive=section==='Executive Dashboard';
  const business=section==='Business Intelligence';
  const sales=section==='Sales Intelligence';
+ const competitor=section==='Competitor Intelligence';
  useEffect(()=>{
-  if(executive||business||sales)return undefined;
+  if(executive||business||sales||competitor)return undefined;
   const controller=new AbortController();
   setRows(null);setError(false);
   void(async()=>{
@@ -26,11 +28,11 @@ export function RetainedSections({token,access,scopeKey}:{token:()=>Promise<stri
    if(!controller.signal.aborted)setRows(data.rows);
   })().catch(()=>{if(!controller.signal.aborted)setError(true)});
   return ()=>controller.abort();
- },[section,token,revision,executive,business,sales]);
+ },[section,token,revision,executive,business,sales,competitor]);
  return <section>
  <label>Intelligence section<select value={section} onChange={e=>{setRows(null);select(e.target.value)}}>{Object.keys(sections).map(s=><option key={s}>{s}</option>)}</select></label>
- {!executive&&!business&&!sales&&<button onClick={()=>reload(n=>n+1)}>Refresh</button>}
- {executive?<SupabaseExecutiveDashboard getAccessToken={token} access={access} scopeKey={scopeKey} onOpenSection={name=>{setRows(null);select(name);}}/>:business?<SupabaseBusinessIntelligence token={token} access={access} scopeKey={scopeKey} onSales={()=>{setRows(null);select('Sales Intelligence');}}/>:sales?<SupabaseSalesIntelligence token={token} access={access} scopeKey={scopeKey}/>:error?<p role="alert">Could not verify access or read this section.</p>:!rows?<p>Checking source data…</p>:<>
+ {!executive&&!business&&!sales&&!competitor&&<button onClick={()=>reload(n=>n+1)}>Refresh</button>}
+ {executive?<SupabaseExecutiveDashboard getAccessToken={token} access={access} scopeKey={scopeKey} onOpenSection={name=>{setRows(null);select(name);}}/>:business?<SupabaseBusinessIntelligence token={token} access={access} scopeKey={scopeKey} onSales={()=>{setRows(null);select('Sales Intelligence');}}/>:sales?<SupabaseSalesIntelligence token={token} access={access} scopeKey={scopeKey}/>:competitor?<SupabaseCompetitorIntelligence key={scopeKey} token={token} access={access} scopeKey={scopeKey}/>:error?<p role="alert">Could not verify access or read this section.</p>:!rows?<p>Checking source data…</p>:<>
  {section==='AI Advisor'&&<p>Forecasts and production recommendations are unavailable until authoritative sales history is established.</p>}
  {(rows.length?
  <ResponsiveTableContainer ariaLabel="Available intelligence source records">
