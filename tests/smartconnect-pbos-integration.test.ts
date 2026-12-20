@@ -59,3 +59,17 @@ test('SmartConnectOfflineSyncQueue deduplicates and preserves tenant isolation',
   queue.markSynced('evt-1');
   assert.equal(queue.listPending('tenant-a').length, 0);
 });
+
+
+import { readFileSync } from 'node:fs';
+import { hasPbosPermission } from '../src/lib/pbos-rbac.ts';
+
+test('SmartConnect sync write requires governance, not dashboard read permission', () => {
+  const routes = readFileSync(new URL('../src/routes/pbos.ts', import.meta.url), 'utf8');
+  assert.match(routes, /pbosProtectedRouter\.post\('\/smartconnect\/sync',\s*requirePbosPermission\('settings:governance'\)/);
+  assert.match(routes, /pbosProtectedRouter\.get\('\/smartconnect\/summary',\s*requirePbosPermission\('executive_dashboard:read'\)/);
+  assert.equal(hasPbosPermission('viewer', 'executive_dashboard:read'), true);
+  assert.equal(hasPbosPermission('viewer', 'settings:governance'), false);
+  assert.equal(hasPbosPermission('owner', 'settings:governance'), true);
+  assert.equal(hasPbosPermission('administrator', 'settings:governance'), true);
+});
