@@ -20,8 +20,7 @@ test('replay shared migration ledger and verify real PostgreSQL authorization an
   const names=readdirSync(fixtureUrl).filter(x=>/^\d{14}_[a-z0-9_]+\.sql$/.test(x)).sort();
   assert.ok(names.length>=14);
   for(const name of names)await c.query(readFileSync(new URL(name,fixtureUrl),'utf8'));
-  // Replay the proposed facility store in this disposable instance only.
-  await c.query(readFileSync(new URL('../supabase/operations-proposals/facility-events.sql',import.meta.url),'utf8'));
+  // Facility store now replays through the canonical migration ledger above; do not apply twice.
   const facilityInsert="insert into pbos.facility_events(organization_id,outlet_id,event_id,actor,kind,body) values($1,$2,$3,$4,'equipment','{}')";
   await c.query(facilityInsert,['other','foreign','10000000-0000-4000-8000-000000000001',owner]);
   await c.query('set role paanagam_pbos_runtime');
