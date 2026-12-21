@@ -10,6 +10,8 @@ import { requireAuth, verifyRestaurantTenant, type AuthRequest } from '../middle
 import { aiRateLimiter, handleAiRouteError } from '../middleware/ai-error.ts';
 import { PbosPersistenceError, resolvePbosPersistenceAdapter } from '../services/pbos-firestore-store.ts';
 import { requirePbosPermission } from './pbos.ts';
+import { readTenantSearchConsole } from '../services/search-console-connector.ts';
+import { readTenantGrowthGa4 } from '../services/growth-ga4-evidence.ts';
 import {
   acknowledgeGrowthAlert,
   buildDigitalGrowthWorkspace,
@@ -64,6 +66,8 @@ digitalGrowthRouter.get(
       const workspace = await buildDigitalGrowthWorkspace({
         outletId: req.outletId!,
         ...scope,
+        loadSearchConsole: (property, startDate, endDate) => readTenantSearchConsole({ restaurantId: scope.restaurantId, idToken: req.idToken!, property, startDate, endDate }),
+        loadGa4: (startDate, endDate) => readTenantGrowthGa4({ restaurantId: scope.restaurantId, ownerUid: scope.ownerUid, idToken: req.idToken!, startDate, endDate }),
         organisationId: req.organisationId!,
         dateFilter: {
           range,
@@ -98,6 +102,8 @@ digitalGrowthRouter.get(
       const workspace = await buildDigitalGrowthWorkspace({
         outletId: req.outletId!,
         ...scope,
+        loadSearchConsole: (property, startDate, endDate) => readTenantSearchConsole({ restaurantId: scope.restaurantId, idToken: req.idToken!, property, startDate, endDate }),
+        loadGa4: (startDate, endDate) => readTenantGrowthGa4({ restaurantId: scope.restaurantId, ownerUid: scope.ownerUid, idToken: req.idToken!, startDate, endDate }),
         organisationId: req.organisationId!,
         dateFilter: {
           range,
@@ -295,6 +301,8 @@ digitalGrowthRouter.patch(
       const range = (['daily','weekly','monthly','custom'].includes(rawRange) ? rawRange : 'weekly') as GrowthDateRangePreset;
       const alert = await acknowledgeGrowthAlert({
         ...scope, organisationId: req.organisationId!, outletId: req.outletId!,
+        loadSearchConsole: (property, startDate, endDate) => readTenantSearchConsole({ restaurantId: scope.restaurantId, idToken: req.idToken!, property, startDate, endDate }),
+        loadGa4: (startDate, endDate) => readTenantGrowthGa4({ restaurantId: scope.restaurantId, ownerUid: scope.ownerUid, idToken: req.idToken!, startDate, endDate }),
         actorUid: req.user!.uid, alertId: String(req.params.alertId), expectedEvidenceKey: req.body.expectedEvidenceKey, idToken: req.idToken,
         dateFilter: { range, startDate: req.body?.startDate, endDate: req.body?.endDate },
       });

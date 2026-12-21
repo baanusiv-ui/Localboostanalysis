@@ -105,7 +105,7 @@ export function SmartGmbConnectionPanel({
     return () => window.clearInterval(timer);
   }, [status?.state, checkConnectionStatus]);
 
-  const handleBackendOAuthConnect = async () => {
+  const handleBackendOAuthConnect = async (includeVisibilityReadScopes = false) => {
     if (!canManage || connecting) return;
     const popup = window.open('about:blank', 'localboost_google_oauth', 'width=600,height=720,scrollbars=yes,resizable=yes');
     if (!popup) { setActionMessage({ type: 'err', text: 'Allow Google authorization popups and retry.' }); return; }
@@ -116,7 +116,7 @@ export function SmartGmbConnectionPanel({
       const res = await apiRequest<{ url: string; redirectUri: string }>(
         `/api/v1/restaurants/${restaurantId}/google/oauth/authorize-url`, {
           method: 'POST',
-          body: JSON.stringify({ loginHint: status?.accountEmail || undefined, locationIndex: selectedLocationIndex, origin: window.location.origin }),
+          body: JSON.stringify({ loginHint: status?.accountEmail || undefined, locationIndex: selectedLocationIndex, origin: window.location.origin, includeVisibilityReadScopes }),
         });
       const authUrl = new URL(res.url);
       if (authUrl.origin !== 'https://accounts.google.com') throw new Error('Invalid Google authorization origin.');
@@ -131,7 +131,7 @@ export function SmartGmbConnectionPanel({
         setConnecting(false);
         const verified = await checkConnectionStatus(true);
         setActionMessage(verified.state === 'CONNECTED' && verified.connected
-          ? { type: 'ok', text: 'Google Business Profile connection verified by the backend.' }
+          ? { type: 'ok', text: includeVisibilityReadScopes ? 'Business Profile verified. Open Search Intelligence to verify the separate read permissions and actual metrics.' : 'Google Business Profile connection verified by the backend.' }
           : { type: 'err', text: 'Google Business Profile connection was not verified. Check the status below.' });
         await onWorkspaceRefresh?.();
       }, 600);
@@ -177,6 +177,7 @@ export function SmartGmbConnectionPanel({
             <AlertTriangle className="w-5 h-5 text-rose-600 shrink-0 mt-0.5" />
             <div className="min-w-0 flex-1 space-y-1.5">
               <div className="flex flex-wrap items-center gap-2">
+            {canManage && <button type="button" disabled={connecting} onClick={() => void handleBackendOAuthConnect(true)} className="rounded-md border bg-white px-3 py-2 text-xs font-medium text-slate-900 disabled:opacity-60">Authorize Search Console + Analytics (read-only)</button>}
                 <h2 className="text-sm font-semibold text-slate-900">
                   Google Business Profile — Sync Attention Needed
                 </h2>
@@ -265,6 +266,7 @@ export function SmartGmbConnectionPanel({
 
         {canManage && (
           <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {canManage && <button type="button" disabled={connecting} onClick={() => void handleBackendOAuthConnect(true)} className="rounded-md border bg-white px-3 py-2 text-xs font-medium text-slate-900 disabled:opacity-60">Authorize Search Console + Analytics (read-only)</button>}
             <button
               type="button"
               disabled={checking}
@@ -349,6 +351,7 @@ export function SmartGmbConnectionPanel({
 
       {canManage && (
         <div className="flex flex-wrap items-center gap-2.5">
+            {canManage && <button type="button" disabled={connecting} onClick={() => void handleBackendOAuthConnect(true)} className="rounded-md border bg-white px-3 py-2 text-xs font-medium text-slate-900 disabled:opacity-60">Authorize Search Console + Analytics (read-only)</button>}
           <button
             type="button"
             disabled={connecting}
