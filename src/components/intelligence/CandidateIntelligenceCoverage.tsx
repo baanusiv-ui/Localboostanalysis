@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { sections } from '../../services/section-names.mjs';
 import type { CandidateAccess } from '../executive/SupabaseExecutiveDashboard';
+import {OwnerReport} from '../executive/OwnerReport';
 import { KpiCard, KpiGrid, StateBlock, cardClass, buttonSecondaryClass } from '../ui/primitives';
 import { ResponsiveTableContainer } from '../ResponsiveTableContainer';
 
@@ -75,6 +76,7 @@ export function CandidateIntelligenceCoverage({section,token,access,scopeKey,fet
         {section!=='Settings & Connections'&&onNavigate&&<button type="button" className={buttonSecondaryClass} onClick={()=>onNavigate('Settings & Connections')}>Settings &amp; Connections</button>}
       </div>
     </header>
+    {section==='Reports & Alerts'&&<OwnerReport key={key} token={token} fetchImpl={fetchImpl}/>}
     {!current?<StateBlock kind="loading" title="Checking source data…"/>:!rows?<StateBlock kind="error" title="Could not verify access or read this section." onRetry={()=>refresh(n=>n+1)}/>:<>
       <KpiGrid>
         <KpiCard label="Sources reporting records" value={reported+' / '+expected.length}/>

@@ -12,3 +12,5 @@ Test valid and invalid inputs, unauthenticated and forbidden requests, cross-ten
 
 ## Release gate
 Report commands, exit status, test counts, commit SHA and CI link. Mark skipped/unrun checks explicitly; do not equate historical green CI with current HEAD.
+
+Reports & Alerts reads a seven-day IST sales window and prior comparison from the scoped POS exchange. CSV files preserve missing days as blank values. Alerts are shown in-app only.
