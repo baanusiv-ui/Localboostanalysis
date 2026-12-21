@@ -277,7 +277,11 @@ interface DigitalGrowthWorkspaceResponse {
       ctrPct: number | null;
       avgPosition: number | null;
       note: string;
+      startDate?: string;
+      endDate?: string;
+      fetchedAt?: string | null;
     };
+    ga4?: { connected: boolean; propertyId: string | null; startDate: string; endDate: string; fetchedAt: string | null; sessions: number | null; users: number | null; organicSessions: number | null; note: string };
     bingWebmaster: {
       connected: boolean;
       siteUrl: string;
@@ -334,6 +338,7 @@ interface DigitalGrowthWorkspaceResponse {
     gbpStatus: GrowthStatusState;
     placeName: string;
     lastGbpSyncAt: string | null;
+    performancePeriod?: { startDate?: string | null; endDate?: string | null; fetchedAt?: string | null } | null;
     metrics: {
       searchViews: number | null;
       mapsViews: number | null;
@@ -1091,6 +1096,7 @@ export function DigitalGrowthDashboard({
                   <p className="mt-1 text-xs text-[#6B5142] dark:text-[#D4C2AD]">
                     {growthData.searchIntelligence.googleSearchConsole.note}
                   </p>
+                  {growthData.searchIntelligence.googleSearchConsole.startDate && <p className="mt-1 text-xs">Requested period: {growthData.searchIntelligence.googleSearchConsole.startDate} – {growthData.searchIntelligence.googleSearchConsole.endDate}</p>}
                   <div className="mt-3 grid grid-cols-4 gap-2 text-center">
                     <div className="p-2 rounded-lg bg-[#FFF8E7] dark:bg-[#19110D]">
                       <div className="text-[10px] text-[#6B5142] dark:text-[#D4C2AD]">Impressions</div>
@@ -1118,6 +1124,19 @@ export function DigitalGrowthDashboard({
                         {growthData.searchIntelligence.googleSearchConsole.avgPosition ?? '—'}
                       </div>
                     </div>
+                  </div>
+                </div>
+
+                <div className={cardClass}>
+                  <h3 className="font-display text-sm font-bold">Google Analytics 4 — Website traffic</h3>
+                  <p className="mt-1 text-xs">{growthData.searchIntelligence.ga4?.note ?? 'Analytics evidence unavailable.'}</p>
+                  {growthData.searchIntelligence.ga4 && <p className="mt-1 text-xs">Requested period: {growthData.searchIntelligence.ga4.startDate} – {growthData.searchIntelligence.ga4.endDate}</p>}
+                  <div className="mt-3 grid grid-cols-3 gap-2 text-center">
+                    {[
+                      ['Sessions', growthData.searchIntelligence.ga4?.sessions],
+                      ['Users', growthData.searchIntelligence.ga4?.users],
+                      ['Organic sessions', growthData.searchIntelligence.ga4?.organicSessions],
+                    ].map(([label, value]) => <div key={String(label)} className="rounded-lg p-2 bg-[#FFF8E7] dark:bg-[#19110D]"><div className="text-xs">{label}</div><div className="font-bold tabular-nums">{value ?? '—'}</div></div>)}
                   </div>
                 </div>
 
@@ -1369,8 +1388,9 @@ export function DigitalGrowthDashboard({
 
                 <div className={cardClass}>
                   <h3 className="font-display text-sm font-bold mb-2">
-                    GBP Live Performance & Namakkal Seasonal Opportunities
+                    GBP Cached Performance & Namakkal Seasonal Opportunities
                   </h3>
+                  <p className="mb-2 text-xs">{growthData.localIntelligence.performancePeriod ? `Google Performance API period: ${growthData.localIntelligence.performancePeriod.startDate} – ${growthData.localIntelligence.performancePeriod.endDate}. This cached period may differ from the dashboard filter.` : 'No dated, verified GBP performance snapshot available.'}</p>
                   <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 text-center mb-3">
                     {[
                       ['Search Views', growthData.localIntelligence.metrics.searchViews],
