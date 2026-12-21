@@ -7,6 +7,7 @@ const event={eventId:'10000000-0000-4000-8000-000000000001',kind:'equipment',cat
 const actor='10000000-0000-4000-8000-000000000002';
 test('validated manual facility events preserve measured zero and reject invalid or cross-kind data',()=>{
  assert.equal(validateFacilityEvent(event).body.kwh,0);
+ assert.equal(validateFacilityEvent({...event,notes:'First line\nSecond line'}).body.notes,'First line Second line');
  for(const invalid of [{...event,kwh:-1},{...event,kwh:null},{...event,dueDate:'2026-02-30'},{...event,kind:'housekeeping'},{...event,organizationId:'other'},{...event,status:'UNKNOWN'},{...event,title:''}])assert.throws(()=>validateFacilityEvent(invalid));
 });
 test('owner MFA and fixed scope, append-only idempotent submission, restricted reads',async()=>{
