@@ -1,3 +1,4 @@
+import {CandidateSearchEvidence} from './CandidateSearchEvidence';
 import { useEffect, useState } from 'react';
 import { sections } from '../../services/section-names.mjs';
 import type { CandidateAccess } from '../executive/SupabaseExecutiveDashboard';
@@ -66,6 +67,7 @@ export function CandidateIntelligenceCoverage({section,token,access,scopeKey,fet
   const rows=current?.rows;
   const reported=rows?.filter(r=>r.records>0).length;
   return <section aria-label={section} className="min-w-0 space-y-4">
+    {section==='Website Management'&&<CandidateSearchEvidence key={key} website token={token} access={access} scopeKey={scopeKey} fetchImpl={fetchImpl} onSettings={()=>onNavigate?.('Settings & Connections')}/>}
     <header className="space-y-2">
       <h2 className="text-lg font-semibold">{section}</h2>
       <p>{module.purpose}</p>
