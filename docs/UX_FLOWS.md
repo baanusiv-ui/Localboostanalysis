@@ -5,7 +5,7 @@
 ## Critical journeys
 Authorized owner → scoped dashboard → validated analytics → recommendations → approval → marketing action → audited outcome. POS/website projection → verify tenant/source → ingest idempotently → show freshness and unavailable states.
 
+AI Advisor includes a seven-day rule-based POS briefing for verified owners. It reuses the executive alerts and navigation rules. It does not call a model or execute actions.
+
 ## States and acceptance
 Every flow must specify loading, empty, success, validation error, forbidden, timeout and retry behavior where relevant. Keep interrupted work recoverable; avoid duplicate side effects. Exact screens and UI actions must be verified against components before edits.
-
-AI Advisor includes a seven-day rule-based POS briefing for verified owners. It reuses the executive alerts and navigation rules. It does not call a model or execute actions.
