@@ -10,7 +10,7 @@ const breakdown={downtimeMinutes:45,severity:'HIGH',cause:'Heater stopped',corre
 test('structured breakdown validation retains existing observation compatibility',()=>{
  assert.equal(Object.hasOwn(validateFacilityEvent(event).body,'breakdown'),false);
  assert.deepEqual(validateFacilityEvent({...event,breakdown}).body.breakdown,breakdown);
- assert.equal(validateFacilityEvent({...event,breakdown:{...breakdown,downtimeMinutes:0}}).body.breakdown.downtimeMinutes,0);
+ assert.equal(validateFacilityEvent({...event,breakdown:{...breakdown,downtimeMinutes:0}}).body.breakdown?.downtimeMinutes,0);
  for(const b of [null,{}, {...breakdown,downtimeMinutes:-1},{...breakdown,downtimeMinutes:0.1},{...breakdown,downtimeMinutes:10081},{...breakdown,severity:'UNKNOWN'},{...breakdown,cause:''},{...breakdown,correctiveAction:'x'.repeat(241)},{...breakdown,secret:'unexpected'}]){
   assert.throws(()=>validateFacilityEvent({...event,breakdown:b}));
  }

@@ -60,3 +60,14 @@ test('equipment breakdown submits structured observation and preserves unknown h
  await waitFor(()=>expect(sent.length).toBe(1));
  expect(sent[0].breakdown).toEqual({downtimeMinutes:45,severity:'HIGH',cause:'Heater failed',correctiveAction:'Inspection requested'});
 });
+
+test('equipment history distinguishes zero downtime from missing measurements',async()=>{
+ const row={kind:'equipment',category:'Breakdown',title:'Boiler',zone:'Kitchen',status:'OPEN',notes:'',dueDate:null,kwh:null,recordedAt:'2026-12-21T00:00:00Z'};
+ const rows=[{...row,eventId:'a',breakdown:{downtimeMinutes:0,severity:'HIGH',cause:'Intermittent fault',correctiveAction:'Inspected'}},{...row,eventId:'b'}];
+ const fetchImpl=async()=>({ok:true,json:async()=>({ok:true,source:'owner_manual',rows})} as Response);
+ render(<CandidateFacilities kind="equipment" access={access} token={token} scopeKey="fixture" fetchImpl={fetchImpl}/>);
+ expect(await screen.findByText(/1 of 2 breakdown observations/)).toBeTruthy();
+ const history=screen.getAllByRole('row');
+ expect(history[1].children[7].textContent).toBe('0');
+ expect(history[2].children[7].textContent).toBe('Not recorded');
+});
