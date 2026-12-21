@@ -25,6 +25,8 @@ if(process.env.PBOS_RETAINED_CANDIDATE==='1'){
  app.use('/api/candidate/gbp-performance',createCandidateGbpRouter(runtime));
  const {createCandidateSearchRouter}=await import('../src/services/candidate-search-router.mjs');
  app.use('/api/candidate/search-evidence',createCandidateSearchRouter(runtime));
+ const {createCandidateProviderRouter}=await import('../src/services/candidate-provider-router.mjs');
+ app.use('/api/candidate/provider-evidence',createCandidateProviderRouter(runtime));
  app.get('/api/candidate/intelligence',async(req,res)=>{
   try{return res.json({rows:await readSection(runtime,req.get('authorization'),req.query.section)});}
   catch{return res.status(403).json({ok:false});}
