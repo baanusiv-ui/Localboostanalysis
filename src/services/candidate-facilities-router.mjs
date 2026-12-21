@@ -9,11 +9,18 @@ const uuid=v=>typeof v==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f
 const day=v=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(v)&&Number.isFinite(Date.parse(v))&&new Date(v).toISOString().slice(0,10)===v;
 const clean=(v,max,required=false)=>{if(typeof v!=='string'||v.trim().length>max||/[\u0000-\u001f\u007f]/.test(v)||required&&!v.trim())throw Error('Invalid text');return v.trim();};
 export function validateFacilityEvent(input){
- if(!input||typeof input!=='object'||Array.isArray(input)||Object.keys(input).some(k=>!['eventId','kind','category','title','zone','status','dueDate','notes','kwh'].includes(k))||!uuid(input.eventId)||!Object.hasOwn(kinds,input.kind)||!kinds[input.kind].includes(input.category)||!statuses.includes(input.status))throw Error('Invalid observation');
+ if(!input||typeof input!=='object'||Array.isArray(input)||Object.keys(input).some(k=>!['eventId','kind','category','title','zone','status','dueDate','notes','kwh','breakdown'].includes(k))||!uuid(input.eventId)||!Object.hasOwn(kinds,input.kind)||!kinds[input.kind].includes(input.category)||!statuses.includes(input.status))throw Error('Invalid observation');
+ /** @type {{category:string,title:string,zone:string,status:string,notes:string,dueDate:string|null,kwh:number|null,breakdown?:{downtimeMinutes:number,severity:string,cause:string,correctiveAction:string}}} */
  const body={category:input.category,title:clean(input.title,120,true),zone:clean(input.zone,80,true),status:input.status,notes:clean(typeof input.notes==='string'?input.notes.replace(/\r\n|\r|\n/g,' '):input.notes??'',240),dueDate:input.dueDate??null,kwh:input.kwh??null};
  if(body.dueDate!==null&&!day(body.dueDate))throw Error('Invalid due date');
  if(body.kwh!==null&&(input.kind!=='equipment'||body.category!=='Energy reading'||typeof body.kwh!=='number'||!Number.isFinite(body.kwh)||body.kwh<0||body.kwh>1000000))throw Error('Invalid energy reading');
  if(body.category==='Energy reading'&&body.kwh===null)throw Error('Energy reading required');
+ // Optional for backward compatibility with legacy manual observations and exact retries.
+ if(Object.hasOwn(input,'breakdown')){
+  const b=input.breakdown;
+  if(input.kind!=='equipment'||body.category!=='Breakdown'||!b||typeof b!=='object'||Array.isArray(b)||Object.keys(b).length!==4||Object.keys(b).some(k=>!['downtimeMinutes','severity','cause','correctiveAction'].includes(k))||!Number.isSafeInteger(b.downtimeMinutes)||b.downtimeMinutes<0||b.downtimeMinutes>10080||!['LOW','MEDIUM','HIGH','CRITICAL'].includes(b.severity))throw Error('Invalid breakdown');
+  body.breakdown={downtimeMinutes:b.downtimeMinutes,severity:b.severity,cause:clean(b.cause,240,true),correctiveAction:clean(b.correctiveAction,240,true)};
+ }
  return {eventId:input.eventId.toLowerCase(),kind:input.kind,body};
 }
 export function createCandidateFacilitiesRouter({authorize,query,scope}){

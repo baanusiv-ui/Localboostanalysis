@@ -8,7 +8,9 @@ const titles={equipment:'Equipment Intelligence',housekeeping:'Staff & Housekeep
 const guide={equipment:['Coffee brewer, milk boiler and refrigerator inspections','Preventive servicing and breakdown records','Manual electricity readings; SmartConnect telemetry not connected'],housekeeping:['Opening: clean counters, tables and handwash area; check chiller and equipment','Closing: clean brewing vessels and prep surfaces; record sanitation and meter checks','Assign duties by team or role; no payroll or biometric attendance'],compliance:['Licence and renewal review','Safety and hygiene inspections','Corrective actions and due dates']};
 const statuses=['OPEN','COMPLETED','PASS','FAIL'] as const;
 type Status=typeof statuses[number];
-type EventInput={eventId:string;kind:FacilityKind;category:string;title:string;zone:string;status:Status;dueDate:string|null;notes:string;kwh:number|null};
+const severities=['LOW','MEDIUM','HIGH','CRITICAL'] as const;
+type Breakdown={downtimeMinutes:number;severity:typeof severities[number];cause:string;correctiveAction:string};
+type EventInput={eventId:string;kind:FacilityKind;category:string;title:string;zone:string;status:Status;dueDate:string|null;notes:string;kwh:number|null;breakdown?:Breakdown};
 type FacilityEvent=EventInput&{recordedAt:string};
 type Loaded={key:string;rows:FacilityEvent[]|null};
 export function parseFacilityRows(value:unknown,kind:FacilityKind):FacilityEvent[]{
@@ -18,13 +20,16 @@ export function parseFacilityRows(value:unknown,kind:FacilityKind):FacilityEvent
  return v.rows.map(raw=>{
   const r=raw as FacilityEvent;
   if(!r||r.kind!==kind||typeof r.eventId!=='string'||seen.has(r.eventId)||!categories[kind].includes(r.category)||typeof r.title!=='string'||typeof r.zone!=='string'||!statuses.includes(r.status)||typeof r.notes!=='string'||r.dueDate!==null&&(typeof r.dueDate!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(r.dueDate))||r.kwh!==null&&(typeof r.kwh!=='number'||!Number.isFinite(r.kwh)||r.kwh<0)||typeof r.recordedAt!=='string'||!Number.isFinite(Date.parse(r.recordedAt)))throw Error('Invalid observation');
-  seen.add(r.eventId);return {eventId:r.eventId,kind,category:r.category,title:r.title,zone:r.zone,status:r.status,dueDate:r.dueDate,notes:r.notes,kwh:r.kwh,recordedAt:r.recordedAt};
+  const b=r.breakdown;
+  if(b!==undefined&&(kind!=='equipment'||r.category!=='Breakdown'||!b||typeof b!=='object'||Object.keys(b).length!==4||!Number.isSafeInteger(b.downtimeMinutes)||b.downtimeMinutes<0||b.downtimeMinutes>10080||!severities.includes(b.severity)||typeof b.cause!=='string'||!b.cause.trim()||b.cause.length>240||typeof b.correctiveAction!=='string'||!b.correctiveAction.trim()||b.correctiveAction.length>240))throw Error('Invalid breakdown');
+  seen.add(r.eventId);return {eventId:r.eventId,kind,category:r.category,title:r.title,zone:r.zone,status:r.status,dueDate:r.dueDate,notes:r.notes,kwh:r.kwh,...(b!==undefined?{breakdown:{downtimeMinutes:b.downtimeMinutes,severity:b.severity,cause:b.cause,correctiveAction:b.correctiveAction}}:{}),recordedAt:r.recordedAt};
  });
 }
 export function CandidateFacilities({kind,token,access,scopeKey,fetchImpl=fetch}:{kind:FacilityKind;token:()=>Promise<string|null>;access:CandidateAccess|null;scopeKey:string;fetchImpl?:typeof fetch}){
  const allowed=access?.ok===true&&access.role==='OWNER'&&access.aal==='aal2';
  const [rev,refresh]=useState(0),[loaded,setLoaded]=useState<Loaded|null>(null);
  const [category,setCategory]=useState(categories[kind][0]),[title,setTitle]=useState(''),[zone,setZone]=useState(''),[status,setStatus]=useState<Status>('OPEN'),[due,setDue]=useState(''),[notes,setNotes]=useState(''),[kwh,setKwh]=useState('');
+ const [downtime,setDowntime]=useState(''),[severity,setSeverity]=useState<Breakdown['severity']>('MEDIUM'),[cause,setCause]=useState(''),[action,setAction]=useState('');
  const [pending,setPending]=useState<EventInput|null>(null),[busy,setBusy]=useState(false),[message,setMessage]=useState('');
  const key=JSON.stringify([scopeKey,kind,rev]);
  useEffect(()=>{
@@ -34,13 +39,17 @@ export function CandidateFacilities({kind,token,access,scopeKey,fetchImpl=fetch}
  },[allowed,key,kind,token,fetchImpl]);
  if(!allowed)return <p role="status">{titles[kind]} requires verified owner MFA.</p>;
  const current=loaded?.key===key?loaded:null,rows=current?.rows;
+ const isBreakdown=kind==='equipment'&&category==='Breakdown';
+ const breakdownRows=rows?.filter(r=>r.category==='Breakdown')??[];
+ const measured=breakdownRows.filter(r=>r.breakdown!==undefined);
  const save=async()=>{
   if(busy||!allowed)return;
   if(!pending&&(!title.trim()||!zone.trim()||category==='Energy reading'&&(kwh.trim()===''||!Number.isFinite(Number(kwh))||Number(kwh)<0||Number(kwh)>1000000)))return;
+  if(!pending&&isBreakdown&&(downtime.trim()===''||!Number.isSafeInteger(Number(downtime))||Number(downtime)<0||Number(downtime)>10080||!cause.trim()||!action.trim()))return;
   let draft=pending;
   try{
    setBusy(true);setMessage('');
-   draft=draft??{eventId:crypto.randomUUID(),kind,category,title:title.trim(),zone:zone.trim(),status,dueDate:due||null,notes:notes.trim(),kwh:category==='Energy reading'?Number(kwh):null};
+   draft=draft??{eventId:crypto.randomUUID(),kind,category,title:title.trim(),zone:zone.trim(),status,dueDate:due||null,notes:notes.trim(),kwh:category==='Energy reading'?Number(kwh):null,...(isBreakdown?{breakdown:{downtimeMinutes:Number(downtime),severity,cause:cause.trim(),correctiveAction:action.trim()}}:{})};
    setPending(draft);
    const bearer=await token();if(!bearer)throw Error('Session unavailable');
    const response=await fetchImpl('/api/candidate/facilities',{method:'POST',headers:{Authorization:'Bearer '+bearer,'Content-Type':'application/json'},cache:'no-store',credentials:'omit',body:JSON.stringify(draft)});
@@ -49,7 +58,7 @@ export function CandidateFacilities({kind,token,access,scopeKey,fetchImpl=fetch}
    }
    const result=await response.json();
    if(!response.ok||result.ok!==true||result.eventId!==draft.eventId)throw Error('Not confirmed');
-   setPending(null);setTitle('');setZone('');setNotes('');setDue('');setKwh('');setMessage('Observation recorded.');refresh(n=>n+1);
+   setPending(null);setTitle('');setZone('');setNotes('');setDue('');setKwh('');setDowntime('');setSeverity('MEDIUM');setCause('');setAction('');setMessage('Observation recorded.');refresh(n=>n+1);
   }catch{setMessage('Save not confirmed. Retry the same observation to avoid a duplicate.');}
   finally{setBusy(false);}
  };
@@ -58,10 +67,11 @@ export function CandidateFacilities({kind,token,access,scopeKey,fetchImpl=fetch}
   <section className={cardClass+' p-4 space-y-2'}><h3 className="font-semibold">Operational checklist guide</h3><ul className="list-disc pl-5 space-y-1">{guide[kind].map(item=><li key={item}>{item}</li>)}</ul></section>
   {!current?<StateBlock kind="loading" title="Loading facility observations…"/>:!rows?<StateBlock kind="unavailable" title="Facility record store not available" message="The dedicated Supabase schema and access must be reviewed and activated. Missing records are not zero." onRetry={()=>refresh(n=>n+1)}/>:<>
    <KpiGrid><KpiCard label="Recent observations" value={rows.length}/><KpiCard label="Open observations (recent 100)" value={rows.filter(r=>r.status==='OPEN').length}/><KpiCard label="Failed observations (recent 100)" value={rows.filter(r=>r.status==='FAIL').length}/></KpiGrid>
+   {kind==='equipment'&&<section className={cardClass+' p-4 space-y-2'} aria-label="Breakdown observations"><h3 className="font-semibold">Breakdown &amp; downtime</h3><KpiGrid><KpiCard label="Breakdown observations (recent 100)" value={breakdownRows.length}/><KpiCard label="Recorded downtime minutes" value={measured.length?measured.reduce((sum,r)=>sum+r.breakdown!.downtimeMinutes,0):null}/><KpiCard label="Critical breakdown observations" value={measured.length?measured.filter(r=>r.breakdown!.severity==='CRITICAL').length:null}/></KpiGrid><p>{measured.length} of {breakdownRows.length} breakdown observations have structured downtime. Sum of recorded durations only; overlapping incidents and repeat observations can double-count. Not unique downtime or verified equipment availability.</p></section>}
    <button type="button" className={buttonSecondaryClass} onClick={()=>refresh(n=>n+1)}>Refresh records</button>
    {!rows.length?<StateBlock kind="empty" title="No facility observations recorded yet"/>:
    <ResponsiveTableContainer ariaLabel="Recent facility observations">
-    <table className="w-full text-sm"><caption>Recent manual observations (maximum 100)</caption><thead><tr>{['Recorded (IST)','Category','Item','Zone / team','Status','Due date','kWh','Notes'].map(h=><th key={h} scope="col">{h}</th>)}</tr></thead><tbody>{rows.map(r=><tr key={r.eventId}><td>{new Date(r.recordedAt).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'})}</td><td>{r.category}</td><td>{r.title}</td><td>{r.zone}</td><td>{r.status}</td><td>{r.dueDate??'Not recorded'}</td><td>{r.kwh??'Not measured'}</td><td>{r.notes}</td></tr>)}</tbody></table>
+    <table className="w-full text-sm"><caption>Recent manual observations (maximum 100)</caption><thead><tr>{['Recorded (IST)','Category','Item','Zone / team','Status','Due date','kWh',...(kind==='equipment'?['Downtime (min)','Severity','Cause','Corrective action']:[]),'Notes'].map(h=><th key={h} scope="col">{h}</th>)}</tr></thead><tbody>{rows.map(r=><tr key={r.eventId}><td>{new Date(r.recordedAt).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'})}</td><td>{r.category}</td><td>{r.title}</td><td>{r.zone}</td><td>{r.status}</td><td>{r.dueDate??'Not recorded'}</td><td>{r.kwh??'Not measured'}</td>{kind==='equipment'&&<><td>{r.breakdown?.downtimeMinutes??'Not recorded'}</td><td>{r.breakdown?.severity??'Not recorded'}</td><td>{r.breakdown?.cause??'Not recorded'}</td><td>{r.breakdown?.correctiveAction??'Not recorded'}</td></>}<td>{r.notes}</td></tr>)}</tbody></table>
    </ResponsiveTableContainer>}
   </>}
   <form className={cardClass+' p-4 space-y-3'} onSubmit={e=>{e.preventDefault();void save();}}>
@@ -73,6 +83,12 @@ export function CandidateFacilities({kind,token,access,scopeKey,fetchImpl=fetch}
     <label>Observed status<select className={inputClass} value={status} onChange={e=>setStatus(e.target.value as Status)}>{statuses.map(v=><option key={v}>{v}</option>)}</select></label>
     <label>Due date (optional)<input className={inputClass} type="date" value={due} onChange={e=>setDue(e.target.value)}/></label>
     {category==='Energy reading'&&<label>Recorded energy (kWh)<input className={inputClass} type="number" min="0" max="1000000" step="any" required value={kwh} onChange={e=>setKwh(e.target.value)}/></label>}
+    {isBreakdown&&<>
+     <label>Downtime minutes<input className={inputClass} type="number" min="0" max="10080" step="1" required value={downtime} onChange={e=>setDowntime(e.target.value)}/></label>
+     <label>Severity<select className={inputClass} value={severity} onChange={e=>setSeverity(e.target.value as Breakdown['severity'])}>{severities.map(v=><option key={v}>{v}</option>)}</select></label>
+     <label>Observed cause<input className={inputClass} maxLength={240} required value={cause} onChange={e=>setCause(e.target.value)}/></label>
+     <label>Corrective action<input className={inputClass} maxLength={240} required value={action} onChange={e=>setAction(e.target.value)}/></label>
+    </>}
     <label className="sm:col-span-2">Notes<textarea className={inputClass} maxLength={240} value={notes} onChange={e=>setNotes(e.target.value)}/></label>
    </fieldset>
    <button className={buttonPrimaryClass} disabled={busy||!rows} type="submit">{busy?'Saving…':pending?'Retry same observation':'Record observation'}</button>
