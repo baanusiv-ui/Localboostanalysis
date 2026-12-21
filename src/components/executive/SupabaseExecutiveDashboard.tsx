@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useId, useMemo, useState } from 'react';
 import { ExecutiveOverview, type ExecutiveSource } from './ExecutiveOverview';
-import { posSourceState, type ExecutivePeriod, type NavTarget } from '../../lib/executiveDashboard';
+import { buildExecutiveAlerts, buildExecutiveSales, buildRecommendedActions, posSourceState, type ExecutivePeriod, type NavTarget } from '../../lib/executiveDashboard';
 import { CANDIDATE_PERIODS, exchangeDaysForPeriod, loadExchangeSales, type ExchangeLoad } from '../../lib/executivePosExchange';
 import { candidateSectionFor, type CANDIDATE_SECTIONS } from '../../lib/executiveCandidateNav';
 
@@ -14,6 +14,7 @@ export interface SupabaseExecutiveDashboardProps {
   scopeKey: string;
   onOpenSection: (section: (typeof CANDIDATE_SECTIONS)[number]) => void;
   fetchImpl?: typeof fetch;
+  briefing?: boolean;
 }
 
 const NOTICE = 'Candidate POS exchange — read-only and not authoritative. Figures come from published candidate snapshots and are not for live financial reporting.';
@@ -28,7 +29,7 @@ const UNADAPTED: ExecutiveSource[] = [
 
 interface Loaded { scopeKey: string; period: ExecutivePeriod; data: ExchangeLoad; now: number }
 
-export function SupabaseExecutiveDashboard({ getAccessToken, access, scopeKey, onOpenSection, fetchImpl }: SupabaseExecutiveDashboardProps) {
+export function SupabaseExecutiveDashboard({ getAccessToken, access, scopeKey, onOpenSection, fetchImpl, briefing }: SupabaseExecutiveDashboardProps) {
   const groupId = useId();
   const allowed = access?.ok === true && access.role === 'OWNER' && access.aal === 'aal2';
   const [period, setPeriod] = useState<ExecutivePeriod>('7d');
@@ -83,6 +84,31 @@ export function SupabaseExecutiveDashboard({ getAccessToken, access, scopeKey, o
   }, [allowed, onOpenSection]);
 
   if (!allowed) return <p role="status">The Executive Dashboard requires a verified owner session with MFA.</p>;
+
+  if (briefing) {
+    const ready = status === 'ready' && current;
+    const sales = buildExecutiveSales(rows, period, now);
+    const alerts = ready ? buildExecutiveAlerts({
+      sales, posState: pos.state, pendingReplyDrafts: 0, unreadWhatsapp: 0,
+      avgRating: null, sources: [],
+    }) : [];
+    const actions = buildRecommendedActions(alerts);
+    return <section aria-label="Owner briefing" className="space-y-3">
+      <h3>Seven-day POS briefing</h3>
+      <p>Rule-based guidance from candidate snapshots. No AI service or automatic actions are enabled.</p>
+      <button type="button" disabled={inFlight} onClick={()=>setReload(n=>n+1)}>Refresh briefing</button>
+      {!ready ? <p role="status">{failed?'POS check incomplete. Retry before making decisions.':'Checking POS…'}</p> : <>
+        <p>{sales.current.daysWithData} of 7 days reported · {sales.series[0].date} to {sales.series[6].date} IST</p>
+        {sales.comparisonNote && <p>{sales.comparisonNote}</p>}
+        {sales.comparable && sales.deltaSalesPct!==null && <p>Sales change versus previous seven days · {sales.deltaSalesPct}%</p>}
+        {actions.map(action=><article key={action.id} className="rounded border p-3">
+          <h4>{action.title}</h4><p>{alerts.find(a=>a.id===action.id)?.detail}</p>
+          {canNavigate(action.target)&&<button type="button" onClick={()=>navigate(action.target.section,action.target.subTab)}>Review {candidateSectionFor(action.target.section,action.target.subTab)}</button>}
+        </article>)}
+        {!actions.length && sales.comparable && <p>No POS alert triggered for this comparison.</p>}
+      </>}
+    </section>;
+  }
 
   const notes: string[] = [];
   if (current?.data.disabled) notes.push('The POS exchange is disabled, so no sales figures are available.');

@@ -116,3 +116,16 @@ describe('SupabaseExecutiveDashboard', () => {
     expect(open).toHaveBeenCalledWith('Reputation & Sentiment');
   });
 });
+
+test('owner briefing directs missing exchange to settings and withholds comparisons',async()=>{
+ const open=vi.fn();
+ render(dash({briefing:true,fetchImpl:exchange(0,{disabled:true}),onOpenSection:open}));
+ fireEvent.click(await screen.findByRole('button',{name:'Review Settings & Connections'}));
+ expect(open).toHaveBeenCalledWith('Settings & Connections');
+ expect(screen.queryByText(/Sales change versus/)).toBeNull();
+});
+test('briefing suppresses advice on failed reads',async()=>{
+ render(dash({briefing:true,fetchImpl:exchange(0,{fail:()=>true})}));
+ expect(await screen.findByText(/POS check incomplete/)).toBeTruthy();
+ expect(screen.queryByText(/No POS alert/)).toBeNull();
+});
