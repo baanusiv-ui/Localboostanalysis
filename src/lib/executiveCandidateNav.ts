@@ -1,12 +1,7 @@
 import { EXEC_TARGETS, type NavTarget } from './executiveDashboard.ts';
 
-/** Sections available in the Supabase candidate (kept in sync with src/services/section-names.mjs by test). */
-export const CANDIDATE_SECTIONS = [
-  'Executive Dashboard', 'Business Intelligence', 'Food Costing & Menu Engineering', 'Sales Intelligence', 'Competitor Intelligence', 'AI Advisor', 'Reports & Alerts',
-  'Growth Overview', 'Search Intelligence', 'Local Intelligence', 'Social & Content Intelligence', 'Conversion Intelligence',
-  'Reputation & Sentiment', 'Website Management', 'Customers & Loyalty', 'Automation Centre',
-  'Equipment Intelligence', 'Staff & Housekeeping', 'Compliance & Inspections', 'Settings & Connections',
-] as const;
+import { CANDIDATE_SECTIONS } from './candidateNavigation';
+export { CANDIDATE_SECTIONS } from './candidateNavigation';
 
 const BY_TARGET: Record<string, (typeof CANDIDATE_SECTIONS)[number]> = {
   [key(EXEC_TARGETS.salesAnalytics)]: 'Sales Intelligence',
