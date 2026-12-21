@@ -1,3 +1,4 @@
+import {ContentDraft} from './ContentDraft';
 import {useEffect,useState} from 'react';
 import type {CandidateAccess} from '../executive/SupabaseExecutiveDashboard';
 import {KpiCard,KpiGrid,StateBlock,cardClass,buttonSecondaryClass} from '../ui/primitives';
@@ -30,6 +31,7 @@ export function CandidateProviderEvidence({mode,token,access,scopeKey,onNavigate
  if(!allowed)return <p role="status">Provider evidence requires verified owner MFA.</p>;
  const current=loaded?.key===key?loaded:null,data=current?.data,fb=data?.facebook.report;
  return <section aria-label={mode==='social'?'Meta social intelligence':'Google and Meta connections'} className="space-y-4 min-w-0">
+ {mode==='social'&&<ContentDraft key={scopeKey}/>}
  <header className={cardClass+' p-4 space-y-3'}><h3 className="text-lg font-semibold">{mode==='social'?'Meta — Facebook & Instagram':'Google & Meta integration evidence'}</h3><p>Read-only Windsor.ai imports. Stored evidence does not prove current authorization, token health or automatic sync.</p><button className={buttonSecondaryClass} type="button" onClick={()=>refresh(n=>n+1)}>Refresh stored evidence</button></header>
  {!current?<StateBlock kind="loading" title="Loading provider evidence…"/>:!data?<StateBlock kind="error" title="Provider evidence could not be read." onRetry={()=>refresh(n=>n+1)}/>:<>
  {mode==='connections'&&<section className={cardClass+' p-4 space-y-2'} aria-label="Google Business Profile"><h4 className="font-semibold">Google Business Profile</h4><p>{stateLabel(data.google.state)}</p><p className="text-xs">Recorded days: {data.google.records??'Not available'} · Last import: {timeLabel(data.google.retrievedAt)}</p><button type="button" className={buttonSecondaryClass} onClick={()=>onNavigate('Local Intelligence')}>Open Local Intelligence</button></section>}

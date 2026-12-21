@@ -7,3 +7,5 @@ Authorized owner → scoped dashboard → validated analytics → recommendation
 
 ## States and acceptance
 Every flow must specify loading, empty, success, validation error, forbidden, timeout and retry behavior where relevant. Keep interrupted work recoverable; avoid duplicate side effects. Exact screens and UI actions must be verified against components before edits.
+
+Content Studio is available under Social & Content Intelligence. Owner drafts are temporary and can be downloaded as UTF-8 text. Publishing is disabled.
