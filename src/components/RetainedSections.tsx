@@ -8,6 +8,7 @@ import {sections} from '../services/section-names.mjs';
 import {CandidateNavigation} from './CandidateNavigation';
 import {CandidateSearchEvidence} from './intelligence/CandidateSearchEvidence';
 import {CandidateProviderEvidence} from './intelligence/CandidateProviderEvidence';
+import {CandidateFacilities} from './intelligence/CandidateFacilities';
 import {CandidateGbpPerformance} from './intelligence/CandidateGbpPerformance';
 
 export function RetainedSections({token,access,scopeKey}:{token:()=>Promise<string|null>;access:CandidateAccess;scopeKey:string}){
@@ -23,6 +24,7 @@ export function RetainedSections({token,access,scopeKey}:{token:()=>Promise<stri
  :section==='Competitor Intelligence'?<SupabaseCompetitorIntelligence key={scopeKey} token={token} access={access} scopeKey={scopeKey}/>
  :section==='Search Intelligence'?<CandidateSearchEvidence key={scopeKey} token={token} access={access} scopeKey={scopeKey} onSettings={()=>navigate('Settings & Connections')}/> 
  :section==='Social & Content Intelligence'?<CandidateProviderEvidence key={scopeKey} mode="social" token={token} access={access} scopeKey={scopeKey} onNavigate={navigate}/>
+ :section==='Equipment Intelligence'||section==='Staff & Housekeeping'||section==='Compliance & Inspections'?<CandidateFacilities key={JSON.stringify([scopeKey,section])} kind={section==='Equipment Intelligence'?'equipment':section==='Staff & Housekeeping'?'housekeeping':'compliance'} token={token} access={access} scopeKey={scopeKey}/>
  :isCoverageSection(section)?<CandidateIntelligenceCoverage key={JSON.stringify([scopeKey,section])} section={section} token={token} access={access} scopeKey={scopeKey} onNavigate={navigate}/>
  :<p role="status">This section has no verified candidate source.</p>}
  {section==='Settings & Connections'&&<CandidateProviderEvidence key={scopeKey} mode="connections" token={token} access={access} scopeKey={scopeKey} onNavigate={navigate}/>}
