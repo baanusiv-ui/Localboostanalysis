@@ -3611,6 +3611,7 @@ app.post('/api/v1/restaurants/:restaurantId/google/oauth/authorize-url', require
 
     const { url, redirectUri, scopes } = buildGoogleAuthorizationUrl({
       state: stateRecord.state,
+      includeVisibilityReadScopes: req.body?.includeVisibilityReadScopes === true,
       loginHint: existingEmail,
       redirectUriOverride: stateRecord.redirectUri,
       clientOverride,
@@ -3730,12 +3731,16 @@ const handleGoogleOAuthCallback = async (req: express.Request, res: express.Resp
       `restaurants/${pending.restaurantId}/credentials/google_business`, pending.idToken
     );
     if (priorCredential?.encryptedPayload && priorCredential?.iv && priorCredential?.authTag) {
-      const prior = decryptCredential<{ email?: string }>(priorCredential.encryptedPayload, priorCredential.iv, priorCredential.authTag);
+      const prior = decryptCredential<{ email?: string; scope?: string }>(priorCredential.encryptedPayload, priorCredential.iv, priorCredential.authTag);
       if (prior.email && (!tokenInfo.email || String(tokenInfo.email).toLowerCase() !== prior.email.toLowerCase())) {
         return res.status(409).send(renderGoogleOAuthCallbackHtml({
           ok: false, message: 'Google account does not match the existing Business Profile grant. Existing credentials were preserved.',
         }));
       }
+      const previousScopes = new Set(String(prior.scope || '').split(/\s+/));
+      const nextScopes = new Set(grantedScope.split(/\s+/));
+      const lostReadScope = ['https://www.googleapis.com/auth/webmasters.readonly', 'https://www.googleapis.com/auth/analytics.readonly'].some(scope => previousScopes.has(scope) && !nextScopes.has(scope));
+      if (lostReadScope) return res.status(409).send(renderGoogleOAuthCallbackHtml({ ok: false, message: 'Existing visibility read permissions were not granted again. Previous Google credentials were preserved. Reauthorize including Search Console and Analytics.' }));
     }
     // Preserve any existing offline refreshToken for the same OAuth Client ID if Google omits it on re-consent
     let effectiveRefreshToken = exchanged.refreshToken || null;
