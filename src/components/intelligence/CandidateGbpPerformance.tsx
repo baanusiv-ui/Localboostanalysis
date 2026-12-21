@@ -41,7 +41,9 @@ export function CandidateGbpPerformance({token,access,scopeKey}:{token:()=>Promi
   {!current?<StateBlock kind="loading" title="Loading imported Google metrics…"/>:!rows?<StateBlock kind="error" title="Google records could not be read." onRetry={()=>refresh(n=>n+1)}/>:!rows.length?<StateBlock kind="empty" title="No imported Google records available."/>:<>
    <p className="text-sm">{rows.length} recorded days · {rows[0].day} to {rows[rows.length-1].day} · Latest import (IST): {latest}</p>
    <KpiGrid>{([['Search and Maps impressions','impressions'],['Direction requests','directionRequests'],['Call clicks','callClicks'],['Website clicks','websiteClicks']] as const).map(([label,field])=><KpiCard key={field} label={label} value={total(field)}/>)}</KpiGrid>
-   <ResponsiveTableContainer ariaLabel="Imported daily Google performance"><table className="w-full text-sm"><caption>Recorded daily metrics</caption><thead><tr>{['Date','Impressions','Directions','Calls','Website clicks'].map(h=><th scope="col" key={h}>{h}</th>)}</tr></thead><tbody>{rows.map(r=><tr key={r.day}><td>{r.day}</td><td>{r.impressions}</td><td>{r.directionRequests}</td><td>{r.callClicks}</td><td>{r.websiteClicks}</td></tr>)}</tbody></table></ResponsiveTableContainer>
+   <ResponsiveTableContainer ariaLabel="Imported daily Google performance">
+    <table className="w-full text-sm"><caption>Recorded daily metrics</caption><thead><tr>{['Date','Impressions','Directions','Calls','Website clicks'].map(h=><th scope="col" key={h}>{h}</th>)}</tr></thead><tbody>{rows.map(r=><tr key={r.day}><td>{r.day}</td><td>{r.impressions}</td><td>{r.directionRequests}</td><td>{r.callClicks}</td><td>{r.websiteClicks}</td></tr>)}</tbody></table>
+   </ResponsiveTableContainer>
   </>}
  </section>;
 }
