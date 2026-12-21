@@ -44,6 +44,9 @@ export function CandidateFacilities({kind,token,access,scopeKey,fetchImpl=fetch}
    setPending(draft);
    const bearer=await token();if(!bearer)throw Error('Session unavailable');
    const response=await fetchImpl('/api/candidate/facilities',{method:'POST',headers:{Authorization:'Bearer '+bearer,'Content-Type':'application/json'},cache:'no-store',credentials:'omit',body:JSON.stringify(draft)});
+   if(!pending&&(response.status===400||response.status===413)){
+    setPending(null);setMessage('Observation rejected. Correct the fields and submit again.');return;
+   }
    const result=await response.json();
    if(!response.ok||result.ok!==true||result.eventId!==draft.eventId)throw Error('Not confirmed');
    setPending(null);setTitle('');setZone('');setNotes('');setDue('');setKwh('');setMessage('Observation recorded.');refresh(n=>n+1);
