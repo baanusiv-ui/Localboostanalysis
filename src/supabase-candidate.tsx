@@ -49,18 +49,19 @@ function CandidateAuth({client}:{client:Client}){
   setFactor('');setRevision(x=>x+1);
  });};
  const signout=()=>void action(async()=>{setAccess(null);setCode('');setFactor('');const r=await client.auth.signOut({scope:'local'});if(r.error)throw r.error;setSigned(false);setAccess(null);setFactor('');});
- return <main>
- <h1>Paanagam Intelligence</h1><p className="notice">Isolated Supabase candidate. No live billing or business data changes.</p>
- {!signed?<><form onSubmit={login}><label>Email<input required autoComplete="username" type="email" value={email} onChange={e=>setEmail(e.target.value)}/></label><label>Password<input required autoComplete="current-password" type="password" value={password} onChange={e=>setPassword(e.target.value)}/></label><button disabled={busy}>Sign in</button></form><p>Owner-only opening mode. Email/password and authenticator required.</p></>:
- <><button disabled={busy} onClick={signout}>Sign out</button>
- <button disabled={busy} onClick={beginMfa}>Verify existing authenticator</button>
- {factor&&<form onSubmit={verifyMfa}><label>Six-digit authenticator code<input required inputMode="numeric" pattern="[0-9]{6}" maxLength={6} value={code} onChange={e=>setCode(e.target.value)}/></label><button disabled={busy}>Verify MFA</button></form>}
- {access?.ok?<p>Verified PBOS membership: {access.role} · {access.aal}</p>:<p>Verify your authenticator to continue. Only the approved owner can sign in.</p>}
+ const verified=access?.ok===true&&access.aal==='aal2'&&access.role==='OWNER';
+ return <main className={verified?'candidate-shell':'candidate-login'}>
+ <header className="candidate-header"><div className="candidate-brand"><span className="candidate-mark" aria-hidden="true">பா</span><div><p className="candidate-eyebrow">PAANAGAM · VALAYAPATTY</p><h1>Paanagam Intelligence</h1><p className="notice">Isolated candidate · Read-only business data</p></div></div>{signed&&<div className="candidate-account"><span className={verified?'candidate-verified':'candidate-pending'}>{verified?'Owner · MFA verified':'Verification required'}</span><button className="candidate-signout" type="button" disabled={busy} onClick={signout}>Sign out</button></div>}</header>
+ <div className="candidate-body">
+ {!signed?<><form onSubmit={login}><label>Email<input required autoComplete="username" type="email" value={email} onChange={e=>setEmail(e.target.value)}/></label><label>Password<input required autoComplete="current-password" type="password" value={password} onChange={e=>setPassword(e.target.value)}/></label><button className="candidate-primary" disabled={busy}>Sign in</button></form><p>Owner-only opening mode. Email/password and authenticator required.</p></>:
+ <>{!verified&&<button className="candidate-primary" type="button" disabled={busy} onClick={beginMfa}>Verify existing authenticator</button>}
+ {factor&&<form onSubmit={verifyMfa}><label>Six-digit authenticator code<input required inputMode="numeric" pattern="[0-9]{6}" maxLength={6} value={code} onChange={e=>setCode(e.target.value)}/></label><button className="candidate-primary" disabled={busy}>Verify MFA</button></form>}
+ {!verified&&<p className="notice">Verify your authenticator to continue. Only the approved owner can sign in.</p>}
  {access?.ok&&access.aal==='aal2'&&access.role==='OWNER'&&(access.retained?<RetainedSections key={revision} token={token} access={access} scopeKey={'paanagam:branch_valayapatty:'+revision}/>:<><SupabaseExecutiveDashboard key={revision} getAccessToken={token} access={access} scopeKey={'paanagam:branch_valayapatty:'+revision} onOpenSection={()=>{}}/><PosExchangeCandidatePanel key={revision} getAccessToken={token}/></>)}
  {access?.ok&&!access.retained&&<p>Other intelligence modules remain disabled until granular IAM and data repositories are integrated.</p>}
  </>}
- <p role="status">{message}</p>
- </main>;
+ {message&&<p className="candidate-message" role="status">{message}</p>}
+ </div></main>;
 }
 const root=createRoot(document.getElementById('root')!);
 void(async()=>{
