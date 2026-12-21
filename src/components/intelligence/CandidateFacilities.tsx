@@ -56,7 +56,8 @@ export function CandidateFacilities({kind,token,access,scopeKey,fetchImpl=fetch}
   {!current?<StateBlock kind="loading" title="Loading facility observations…"/>:!rows?<StateBlock kind="unavailable" title="Facility record store not available" message="The dedicated Supabase schema and access must be reviewed and activated. Missing records are not zero." onRetry={()=>refresh(n=>n+1)}/>:<>
    <KpiGrid><KpiCard label="Recent observations" value={rows.length}/><KpiCard label="Open observations (recent 100)" value={rows.filter(r=>r.status==='OPEN').length}/><KpiCard label="Failed observations (recent 100)" value={rows.filter(r=>r.status==='FAIL').length}/></KpiGrid>
    <button type="button" className={buttonSecondaryClass} onClick={()=>refresh(n=>n+1)}>Refresh records</button>
-   {!rows.length?<StateBlock kind="empty" title="No facility observations recorded yet"/>:<ResponsiveTableContainer ariaLabel="Recent facility observations">
+   {!rows.length?<StateBlock kind="empty" title="No facility observations recorded yet"/>:
+   <ResponsiveTableContainer ariaLabel="Recent facility observations">
     <table className="w-full text-sm"><caption>Recent manual observations (maximum 100)</caption><thead><tr>{['Recorded (IST)','Category','Item','Zone / team','Status','Due date','kWh','Notes'].map(h=><th key={h} scope="col">{h}</th>)}</tr></thead><tbody>{rows.map(r=><tr key={r.eventId}><td>{new Date(r.recordedAt).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'})}</td><td>{r.category}</td><td>{r.title}</td><td>{r.zone}</td><td>{r.status}</td><td>{r.dueDate??'Not recorded'}</td><td>{r.kwh??'Not measured'}</td><td>{r.notes}</td></tr>)}</tbody></table>
    </ResponsiveTableContainer>}
   </>}
