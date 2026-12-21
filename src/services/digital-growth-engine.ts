@@ -18,6 +18,7 @@
 
 import crypto from 'node:crypto';
 import { unavailableSearchConsole, type SearchConsoleEvidence } from './search-console-connector.ts';
+import { unavailableGrowthGa4, type GrowthGa4Evidence } from './growth-ga4-evidence.ts';
 import net from 'node:net';
 import { DEFAULT_PBOS_OUTLET_ID } from '../lib/pbos-rbac.ts';
 import {
@@ -1719,6 +1720,7 @@ export async function buildDigitalGrowthWorkspace(params: {
   ownerUid?: string;
   dateFilter?: Partial<GrowthDateFilter>;
   loadSearchConsole?: (property: string, startDate: string, endDate: string) => Promise<SearchConsoleEvidence>;
+  loadGa4?: (startDate: string, endDate: string) => Promise<GrowthGa4Evidence>;
   adapter?: PbosPersistenceAdapter;
   idToken?: string;
 }) {
@@ -1752,9 +1754,10 @@ export async function buildDigitalGrowthWorkspace(params: {
 
   const searchStart = window.startIso.slice(0, 10);
   const searchEnd = window.endIso.slice(0, 10);
-  const searchConsole = params.loadSearchConsole
-    ? await params.loadSearchConsole(config.searchConsoleSiteUrl, searchStart, searchEnd).catch(() => unavailableSearchConsole(searchStart, searchEnd))
-    : unavailableSearchConsole(searchStart, searchEnd);
+  const [searchConsole, ga4] = await Promise.all([
+    params.loadSearchConsole ? params.loadSearchConsole(config.searchConsoleSiteUrl, searchStart, searchEnd).catch(() => unavailableSearchConsole(searchStart, searchEnd)) : unavailableSearchConsole(searchStart, searchEnd),
+    params.loadGa4 ? params.loadGa4(searchStart, searchEnd).catch(() => unavailableGrowthGa4(searchStart, searchEnd)) : unavailableGrowthGa4(searchStart, searchEnd),
+  ]);
 
   const audits = auditDocs
     .map((d) => d.data)
@@ -1856,9 +1859,11 @@ export async function buildDigitalGrowthWorkspace(params: {
       : null;
 
   // GBP Live Cache Status
-  const gbpState = gbpSyncManager.store.getByRestaurantId(restaurantId) || null;
+  const cachedGbpState = gbpSyncManager.store.getByRestaurantId(restaurantId) || null;
+  const gbpState = params.ownerUid && cachedGbpState?.owner_uid === params.ownerUid && cachedGbpState.restaurant_id === restaurantId ? cachedGbpState : null;
   const gbpConnected = Boolean(gbpState?.sync_status === 'synced' || gbpState?.last_successful_sync_at);
-  const gbpPerf = gbpState?.cached_performance || null;
+  const rawGbpPerf = gbpState?.cached_performance;
+  const gbpPerf = rawGbpPerf?.dataSource === 'google_performance_api' && !rawGbpPerf.apiError && rawGbpPerf.dateRangeStart && rawGbpPerf.dateRangeEnd && rawGbpPerf.syncedAt ? rawGbpPerf : null;
 
   // Retention Intelligence
   const retention = buildRetentionIntelligence({
@@ -2317,6 +2322,7 @@ export async function buildDigitalGrowthWorkspace(params: {
     },
     searchIntelligence: {
       googleSearchConsole: { ...searchConsole, siteUrl: config.searchConsoleSiteUrl },
+      ga4,
       bingWebmaster: {
         connected: config.bingWebmasterConnected,
         siteUrl: config.bingSiteUrl,
@@ -2396,6 +2402,7 @@ export async function buildDigitalGrowthWorkspace(params: {
       gbpStatus: gbpConnected ? ('healthy' as const) : ('disconnected' as const),
       placeName: gbpState?.cached_place_name || p.displayTitle,
       lastGbpSyncAt: gbpState?.last_successful_sync_at || null,
+      performancePeriod: gbpPerf ? { startDate: gbpPerf.dateRangeStart, endDate: gbpPerf.dateRangeEnd, fetchedAt: gbpPerf.syncedAt } : null,
       metrics: {
         searchViews: gbpPerf?.searchViewsTotal ?? null,
         mapsViews: gbpPerf?.mapsViewsTotal ?? null,
