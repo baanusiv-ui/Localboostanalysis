@@ -134,5 +134,31 @@ test('replay shared migration ledger and verify real PostgreSQL authorization an
     for(const app of ['pos','pbos'])await assert.rejects(c.query('select '+app+'.resolve_active_membership($1::uuid,$2::uuid,$3,$4,$5)',[owner,session,org,outlet,'aal2']),{code:'42501'});
    }finally{await c.query('reset role');}
   }
+
+  // Replay archived hosted history only in the already-verified disposable CI database.
+  // Finance is an application-owned prerequisite, pinned from POS main 9b8edc5.
+  const history=new URL('../supabase/hosted-history/',import.meta.url);
+  await c.query(readFileSync(new URL('fixtures/finance.sql',history),'utf8'));
+  await c.query(readFileSync(new URL('20261217151028_owner_inventory_direct_purchase.sql',history),'utf8'));
+  const financeInsert="insert into pos.finance_entries(kind,entry_type,category,direction,amount_paise,payment_method,occurred_on,payee,invoice_ref,description,idempotency_key,fingerprint,created_by) values ('ENTRY','DAILY','RAW_MATERIALS','OUT',100,'CASH',current_date,$1,$2,'synthetic fixture',gen_random_uuid(),'fixture',$3)";
+  await c.query(financeInsert,['Fixture Supplier','TEST-1',owner]);
+  assert.equal((await c.query("select count(*)::int as n from pos.inventory_invoice_claims where supplier='fixturesupplier' and invoice='TEST-1' and source='finance'")).rows[0].n,1);
+  await c.query("insert into pos.inventory_invoice_claims values ('paanagam','branch_valayapatty','fixturesupplier','TEST-2','inventory')");
+  await assert.rejects(c.query(financeInsert,['Fixture Supplier','TEST-2',owner]),/DUPLICATE_INVOICE/);
+  assert.equal((await c.query("select count(*)::int as n from pos.finance_entries")).rows[0].n,1);
+  // Reproduce only the historical backup role prerequisite; no password, no broad grants.
+  await c.query('create role paanagam_pos_backup login nosuperuser nocreatedb nocreaterole noinherit noreplication nobypassrls');
+  await c.query(readFileSync(new URL('20261220192647_pos_backup_scoped_exchange_read.sql',history),'utf8'));
+  await c.query('alter role paanagam_pos_backup nologin');
+  const backup=(await c.query("select has_schema_privilege('paanagam_pos_backup','pos_pbos_exchange','USAGE') as exchange_usage,has_table_privilege('paanagam_pos_backup','pos_pbos_exchange.candidate_snapshots','SELECT') as exchange_read,has_table_privilege('paanagam_pos_backup','pos_pbos_exchange.candidate_snapshots','INSERT,UPDATE,DELETE,TRUNCATE') as exchange_write,has_schema_privilege('paanagam_pos_backup','pbos','USAGE') as pbos_access,has_schema_privilege('paanagam_pos_backup','auth','USAGE') as auth_access")).rows[0];
+  assert.deepEqual(backup,{exchange_usage:true,exchange_read:true,exchange_write:false,pbos_access:false,auth_access:false});
+  const policy=(await c.query("select qual,cmd,roles::text as roles from pg_policies where schemaname='pos_pbos_exchange' and tablename='candidate_snapshots' and policyname='pos_backup_exchange_read_v1'")).rows[0];
+  assert.equal(policy.cmd,'SELECT');assert.equal(policy.roles,'{paanagam_pos_backup}');assert.match(policy.qual,/organization_id.*paanagam/);assert.match(policy.qual,/outlet_id.*branch_valayapatty/);
+  await c.query('set role paanagam_pos_backup');
+  try{
+   await c.query('select count(*) from pos_pbos_exchange.candidate_snapshots');
+   await assert.rejects(c.query('delete from pos_pbos_exchange.candidate_snapshots'),{code:'42501'});
+   await assert.rejects(c.query('select * from auth.users'),{code:'42501'});
+  }finally{await c.query('reset role');}
  }finally{c.release(true);await pool.end();}
 });
