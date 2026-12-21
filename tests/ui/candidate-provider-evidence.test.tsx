@@ -1,0 +1,10 @@
+import React from 'react';
+import {afterEach,expect,test,vi} from 'vitest';
+import {cleanup,render,screen,waitFor,fireEvent} from '@testing-library/react';
+import {CandidateProviderEvidence,parseProviderEvidence} from '../../src/components/intelligence/CandidateProviderEvidence';
+afterEach(cleanup);
+const owner={ok:true,role:'OWNER',aal:'aal2'};
+const report={ok:true,source:'Windsor.ai',syncMode:'manual_import',google:{state:'no_import',records:0,retrievedAt:null},facebook:{state:'no_import',report:null},instagram:{state:'not_configured'},whatsapp:{state:'separate_integration'}};
+test('rejects false imported states and preserves unknown provider data',()=>{expect(parseProviderEvidence(report).facebook.report).toBeNull();expect(()=>parseProviderEvidence({...report,facebook:{state:'imported',report:null}})).toThrow();});
+test('settings navigates to existing modules without claiming live connection',async()=>{const open=vi.fn();const fetchImpl=vi.fn(async()=>({ok:true,json:async()=>report} as Response));render(<CandidateProviderEvidence mode="connections" access={owner} token={async()=> 'test'} scopeKey="outlet" onNavigate={open} fetchImpl={fetchImpl}/>);await waitFor(()=>expect(screen.getByRole('button',{name:'Open Local Intelligence'})).toBeTruthy());fireEvent.click(screen.getByRole('button',{name:'Open Social Intelligence'}));expect(open).toHaveBeenCalledWith('Social & Content Intelligence');expect(screen.getByText(/No approved account configured/)).toBeTruthy();});
+test('unverified owner makes no request',()=>{const fetchImpl=vi.fn();render(<CandidateProviderEvidence mode="social" access={{...owner,aal:'aal1'}} token={async()=> 'test'} scopeKey="outlet" onNavigate={()=>{}} fetchImpl={fetchImpl}/>);expect(screen.getByRole('status')).toBeTruthy();expect(fetchImpl).not.toHaveBeenCalled();});
