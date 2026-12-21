@@ -18,7 +18,7 @@ const modules = {
   'Reputation & Sentiment': { purpose: 'Review reviews and sentiment source coverage.', metrics: ['Average rating','Verified review count','Positive sentiment rate'], limitation: 'Verified review-level records, platform identity, deduplication and sentiment classifications are required.' },
   'Website Management': { purpose:'Review available website integration and analytics metadata.',metrics:['Published menu freshness','Verified storefront status','Website orders'],limitation:'Availability checks cannot verify menu synchronization, orders or storefront content. Metadata is not proof of availability. No storefront write actions.' },
   'Customers & Loyalty': { purpose:'Review customer-intelligence source coverage without exposing customer records.',metrics:['Verified loyalty members','Reward redemptions','Returning customer rate'],limitation:'CRM, consent, loyalty ledger and redemption data have not been migrated to this workspace. Analytics and review counts are not customer or reward counts. No outreach or personal data imports.' },
-  'Automation Centre': { purpose:'Review recorded integration and alert metadata.',metrics:['Active workflows','Failed executions','Last verified execution'],limitation:'Workflow execution records, schedules, and retry queues are not yet migrated. No workflow activation or automatic retry is performed.' },
+  'Automation Centre': { purpose:'Review recorded integration and alert metadata.',metrics:['Active workflows','Failed executions','Last verified execution'],limitation:'Workflow execution records, schedules, and retry queues are not yet migrated. Only the visible-session website check can be enabled here.' },
   'Settings & Connections': { purpose: 'Review recorded integration-status evidence.', metrics: ['Verified active connections','Token health','Last successful provider sync'], limitation: 'Recorded integration metadata does not establish current provider authorization or connectivity. POS and PBOS credentials must remain separate.' },
 } as const;
 export type CoverageSection = keyof typeof modules;
@@ -68,6 +68,7 @@ export function CandidateIntelligenceCoverage({section,token,access,scopeKey,fet
   const rows=current?.rows;
   const reported=rows?.filter(r=>r.records>0).length;
   return <section aria-label={section} className="min-w-0 space-y-4">
+    {section==='Automation Centre'&&<StorefrontAvailability automation key={'auto-'+scopeKey} token={token} fetchImpl={fetchImpl}/>}
     {section==='Website Management'&&<StorefrontAvailability key={scopeKey} token={token} fetchImpl={fetchImpl}/>}
     {section==='Website Management'&&<CandidateSearchEvidence key={key} website token={token} access={access} scopeKey={scopeKey} fetchImpl={fetchImpl} onSettings={()=>onNavigate?.('Settings & Connections')}/>}
     <header className="space-y-2">

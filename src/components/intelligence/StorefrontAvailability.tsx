@@ -1,10 +1,33 @@
 import React,{useEffect,useState} from 'react';
 
+import {dueWebsiteMonitorJobs} from '../../config/websiteMonitoringSchedule';
+
 type Result={path:string;status:number|null;available:boolean;elapsedMs:number};
 type Check={checkedAt:string;results:Result[]};
-export function StorefrontAvailability({token,fetchImpl=fetch}:{token:()=>Promise<string|null>;fetchImpl?:typeof fetch}){
+export function StorefrontAvailability({token,fetchImpl=fetch,automation=false}:{automation?:boolean;token:()=>Promise<string|null>;fetchImpl?:typeof fetch}){
+  const [enabled,setEnabled]=useState(false);
+  const ran=React.useRef('');
   const [check,setCheck]=useState<Check|null>();
   const [revision,refresh]=React.useReducer(n=>n+1,0);
+  useEffect(()=>{
+    if(!automation||!enabled||(revision>0&&check===undefined))return;
+    const evaluate=()=>{
+      if(document.visibilityState!=='visible')return;
+      const job=dueWebsiteMonitorJobs(new Date()).find(j=>j.job==='availability');
+      if(job && ran.current!==job.key){
+        ran.current=job.key;
+        setCheck(undefined);
+        refresh();
+      }
+    };
+    evaluate();
+    const timer=window.setInterval(evaluate,60000);
+    document.addEventListener('visibilitychange',evaluate);
+    return ()=>{
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange',evaluate);
+    };
+  },[enabled,automation,revision,check]);
   useEffect(()=>{
     if(!revision)return;
     const controller=new AbortController();
@@ -24,6 +47,7 @@ export function StorefrontAvailability({token,fetchImpl=fetch}:{token:()=>Promis
   },[revision,token,fetchImpl]);
   return <section className="space-y-2 p-4" aria-label="Website availability">
     <h3>96degree.co.in availability</h3>
+    {automation&&<label className="block"><input type="checkbox" checked={enabled} onChange={e=>setEnabled(e.target.checked)}/> Check once per day from 05:30 IST while visible. Leaving Automation Centre ends this session.</label>}
     <p>Checks HTTP status and content type. Results may be reused for one minute. Menu accuracy is unverified.</p>
     <button type="button" className="rounded border p-2" disabled={revision>0&&check===undefined} onClick={()=>{setCheck(undefined);refresh();}}>Check storefront</button>
     {check===null?<p role="alert">Check unavailable</p>:check?<>
