@@ -427,6 +427,7 @@ export function consumeGoogleOAuthState(
 
 export function buildGoogleAuthorizationUrl(params: {
   state: string;
+  includeVisibilityReadScopes?: boolean;
   loginHint?: string | null;
   redirectUriOverride?: string;
   appUrlOverride?: string;
@@ -440,7 +441,8 @@ export function buildGoogleAuthorizationUrl(params: {
   }
 
   const redirectUri = params.redirectUriOverride || cfg.redirectUri;
-  const scopes = [...GOOGLE_BUSINESS_SCOPES];
+  const scopes: string[] = [...GOOGLE_BUSINESS_SCOPES];
+  if (params.includeVisibilityReadScopes === true) scopes.push('https://www.googleapis.com/auth/webmasters.readonly', 'https://www.googleapis.com/auth/analytics.readonly');
   const query = new URLSearchParams({
     client_id: cfg.clientId,
     redirect_uri: redirectUri,
