@@ -134,3 +134,40 @@ test('Supabase aggregate survives router restart and rejects conflicting or unsa
    assert.equal(row.cameraHealth.processingError,'Processing error');
  }finally{server.close();}
 });
+
+import {pullSmartConnect} from '../src/services/candidate-smartconnect.mjs';
+test('unattended pull uses device credentials only with fixed tenant, no redirect and durable replay',async()=>{
+ const scope={organizationId:'paanagam',outletId:'branch_valayapatty'};
+ const env={PBOS_SMARTCONNECT_PULL:'1',PBOS_SMARTCONNECT_TENANT:scope.organizationId,PBOS_SMARTCONNECT_OUTLET:scope.outletId,
+  PBOS_SMARTCONNECT_DEVICE_ID:'fixture',PBOS_SMARTCONNECT_DEVICE_SECRET:crypto.randomUUID(),PBOS_SMARTCONNECT_ORIGIN:'https://device.example'};
+ const received:RequestInit[]=[];
+ const payload={...scope,tenantId:scope.organizationId,deviceId:'fixture',generatedAt:'2025-01-01T00:00:00Z',footfall:{entriesToday:1,exitsToday:0}};
+ const request:typeof fetch=async(url,options)=>{
+  assert.equal(url,'https://device.example/api/v1/smart-wifi/pbos/sync-payload');
+  received.push(options!);
+  return Response.json(payload);
+ };
+ let stored:unknown[]|undefined;
+ const runtime={scope,query:async(sql:string,args:unknown[])=>{
+   if(sql.startsWith('insert')){
+    if(stored)return {rows:[]};
+    stored=args;return {rows:[{}]};
+   }
+   return {rows:JSON.stringify(stored)===JSON.stringify(args)?[{}]:[]};
+ }};
+ assert.equal(await pullSmartConnect(runtime,{},request),'disabled');
+ for(const override of [{PBOS_SMARTCONNECT_ORIGIN:'http://device.example'},{PBOS_SMARTCONNECT_TENANT:'other'},{PBOS_SMARTCONNECT_DEVICE_SECRET:''}]){
+  assert.equal(await pullSmartConnect(runtime,{...env,...override},request),'unconfigured');
+ }
+ assert.equal(received.length,0);
+ assert.equal(await pullSmartConnect(runtime,env,request),'saved');
+ assert.equal(received[0].redirect,'error');
+ assert.deepEqual(received[0].headers,{Authorization:'Bearer '+env.PBOS_SMARTCONNECT_DEVICE_SECRET,'x-pbos-device-id':'fixture','x-pbos-tenant-id':'paanagam'});
+ assert.equal(stored?.[3],null);assert.equal(stored?.[5],'fixture');
+ assert.equal(JSON.stringify(stored).includes(env.PBOS_SMARTCONNECT_DEVICE_SECRET),false);
+ assert.equal(await pullSmartConnect(runtime,env,request),'duplicate');
+ payload.footfall.entriesToday=2;
+ assert.equal(await pullSmartConnect(runtime,env,request),'conflict');
+ payload.outletId='foreign';
+ assert.equal(await pullSmartConnect(runtime,env,request),'unavailable');
+});

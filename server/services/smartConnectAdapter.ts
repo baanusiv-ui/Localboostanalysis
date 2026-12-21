@@ -127,7 +127,7 @@ export function getLatestSmartConnectSnapshot(
 }
 
 export async function fetchSmartConnectMetrics(
-  config: SmartConnectClientConfig
+  config: SmartConnectClientConfig, request: typeof fetch = fetch
 ): Promise<SmartConnectAggregatedMetrics> {
   const unavailable = (status: SmartConnectAggregatedMetrics['status']): SmartConnectAggregatedMetrics => ({
     status,
@@ -146,21 +146,33 @@ export async function fetchSmartConnectMetrics(
     return unavailable('unavailable');
   }
 
+  const controller = new AbortController();
+  const t = setTimeout(() => controller.abort(), 3000);
   try {
-    const controller = new AbortController();
-    const t = setTimeout(() => controller.abort(), 3000);
-    const res = await fetch(`${config.baseUrl.replace(/\/$/, '')}/api/v1/smart-wifi/pbos/sync-payload`, {
+    const res = await request(`${config.baseUrl.replace(/\/$/, '')}/api/v1/smart-wifi/pbos/sync-payload`, {
       headers: {
         Authorization: `Bearer ${config.deviceSecret}`,
         'x-pbos-device-id': config.deviceId,
         'x-pbos-tenant-id': config.tenantId,
       },
-      signal: controller.signal,
+      signal: controller.signal, redirect:'error', credentials:'omit',cache:'no-store',
     });
-    clearTimeout(t);
     if (!res.ok) return unavailable('disconnected');
 
-    const data = (await res.json()) as {
+    if(!res.body)return unavailable('disconnected');
+    const reader=res.body.getReader();
+    let bytes=0,raw='';
+    const decoder=new TextDecoder('utf-8',{fatal:true});
+    for(;;){
+      const chunk=await reader.read();
+      if(chunk.done)break;
+      bytes+=chunk.value.length;
+      if(bytes>65536){await reader.cancel();return unavailable('disconnected');}
+      raw+=decoder.decode(chunk.value,{stream:true});
+    }
+    const data = JSON.parse(raw+decoder.decode()) as {
+      tenantId?: string;
+      deviceId?: string;
       outletId?: string;
       footfall?: {
         entriesToday?: number;
@@ -180,7 +192,9 @@ export async function fetchSmartConnectMetrics(
     };
 
     // Enforce tenant/outlet isolation
-    if (data.outletId && data.outletId !== config.outletId) {
+    if (data.outletId !== config.outletId ||
+        (data.tenantId!==undefined && data.tenantId!==config.tenantId) ||
+        (data.deviceId!==undefined && data.deviceId!==config.deviceId)) {
       return unavailable('disconnected');
     }
 
@@ -214,5 +228,7 @@ export async function fetchSmartConnectMetrics(
     };
   } catch {
     return unavailable('disconnected');
+  } finally {
+    clearTimeout(t);
   }
 }
