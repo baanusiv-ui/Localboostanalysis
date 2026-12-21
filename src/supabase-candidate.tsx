@@ -11,6 +11,7 @@ type Access={retained?:boolean;ok:boolean;role?:string;aal?:string};
 const verifiedError='Authentication or verification failed. Check your credentials or contact the administrator.';
 function CandidateAuth({client}:{client:Client}){
  const [signed,setSigned]=useState(false),[revision,setRevision]=useState(0),[email,setEmail]=useState(''),[password,setPassword]=useState(''),[message,setMessage]=useState('Checking session…'),[busy,setBusy]=useState(false),[access,setAccess]=useState<Access|null>(null),[factor,setFactor]=useState(''),[code,setCode]=useState('');
+ const [appearance,setAppearance]=useState<'dark'|'light'>('dark');
  const token=useCallback(async()=>{const r=await client.auth.getSession();return r.error?null:r.data.session?.access_token??null;},[client]);
  useEffect(()=>{
   let active=true;
@@ -50,8 +51,8 @@ function CandidateAuth({client}:{client:Client}){
  });};
  const signout=()=>void action(async()=>{setAccess(null);setCode('');setFactor('');const r=await client.auth.signOut({scope:'local'});if(r.error)throw r.error;setSigned(false);setAccess(null);setFactor('');});
  const verified=access?.ok===true&&access.aal==='aal2'&&access.role==='OWNER';
- return <main className={verified?'candidate-shell':'candidate-login'}>
- <header className="candidate-header"><div className="candidate-brand"><span className="candidate-mark" aria-hidden="true">பா</span><div><p className="candidate-eyebrow">PAANAGAM · VALAYAPATTY</p><h1>Paanagam Intelligence</h1><p className="notice">Isolated candidate · Read-only business data</p></div></div>{signed&&<div className="candidate-account"><span className={verified?'candidate-verified':'candidate-pending'}>{verified?'Owner · MFA verified':'Verification required'}</span><button className="candidate-signout" type="button" disabled={busy} onClick={signout}>Sign out</button></div>}</header>
+ return <main className={verified?('candidate-shell'+(appearance==='dark'?' dark':'')):'candidate-login'}>
+ <header className="candidate-header"><div className="candidate-brand"><span className="candidate-mark" aria-hidden="true">பா</span><div><p className="candidate-eyebrow">PAANAGAM · VALAYAPATTY</p><h1>Paanagam Intelligence</h1><p className="notice">Isolated candidate · Read-only business data</p></div></div>{signed&&<div className="candidate-account"><span className={verified?'candidate-verified':'candidate-pending'}>{verified?'Owner · MFA verified':'Verification required'}</span>{verified&&<button type="button" className="candidate-theme-toggle" aria-pressed={appearance==='dark'} aria-label="Dark appearance" onClick={()=>setAppearance(v=>v==='dark'?'light':'dark')}>{appearance==='dark'?'☀ Light':'☾ Dark'}</button>}<button className="candidate-signout" type="button" disabled={busy} onClick={signout}>Sign out</button></div>}</header>
  <div className="candidate-body">
  {!signed?<><form onSubmit={login}><label>Email<input required autoComplete="username" type="email" value={email} onChange={e=>setEmail(e.target.value)}/></label><label>Password<input required autoComplete="current-password" type="password" value={password} onChange={e=>setPassword(e.target.value)}/></label><button className="candidate-primary" disabled={busy}>Sign in</button></form><p>Owner-only opening mode. Email/password and authenticator required.</p></>:
  <>{!verified&&<button className="candidate-primary" type="button" disabled={busy} onClick={beginMfa}>Verify existing authenticator</button>}

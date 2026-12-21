@@ -73,7 +73,7 @@ function delta(pct: number | null, label = 'vs previous period'): KpiCardProps['
 function Section({ title, hint, action, children }: { title: string; hint?: string; action?: ReactNode; children: ReactNode }) {
   const id = useId();
   return (
-    <section aria-labelledby={id} className={`${cardClass} p-3.5 sm:p-4 min-w-0 space-y-3`}>
+    <section aria-labelledby={id} data-executive-card={title} className={`${cardClass} p-3.5 sm:p-4 min-w-0 space-y-3`}>
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="min-w-0">
           <h3 id={id} className={`text-sm font-semibold ${strong} break-words`}>{title}</h3>
@@ -177,7 +177,7 @@ export function ExecutiveOverview(p: ExecutiveOverviewProps) {
   const todayHours = useMemo(() => buildHourlyTransactions(summaries, "today", now), [summaries, now]);
 
   return (
-    <div className="space-y-4" data-testid="executive-overview">
+    <div className={p.candidateNotice?'candidate-executive-feed space-y-4':'space-y-4'} data-testid="executive-overview">
       {errored && <p role="status" className={`rounded-lg border border-amber-400 dark:border-amber-800 p-2.5 text-xs ${muted}`}>Refresh failed — figures below are the last loaded values and are shown as Stale.</p>}
       {p.candidateNotice && <p role="note" data-testid="candidate-notice" className={`rounded-lg border border-[#D9CBB0] dark:border-[#4A3328] p-2.5 text-xs ${muted}`}>{p.candidateNotice}</p>}
       {p.periodNote && <p role="note" className={`text-xs ${muted}`}>{p.periodNote}</p>}

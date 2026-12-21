@@ -26,3 +26,21 @@ test('mobile shortcuts and More toggle route to retained modules',()=>{
  expect(quick.getByRole('button',{name:'More'}).getAttribute('aria-expanded')).toBe('false');
  vi.restoreAllMocks();
 });
+
+test('module search filters retained destinations and navigates on one exact match',()=>{
+ const onNavigate=vi.fn();vi.spyOn(window,'scrollTo').mockImplementation(()=>{});
+ render(<CandidateNavigation section="Executive Dashboard" onNavigate={onNavigate}/>);
+ const field=screen.getByRole('searchbox',{name:'Search PBOS modules'});
+ const nav=within(screen.getByRole('navigation',{name:'Intelligence modules'}));
+ fireEvent.change(field,{target:{value:'Sales Intelligence'}});
+ expect(nav.getByRole('button',{name:'Sales Intelligence'})).toBeTruthy();
+ expect(nav.queryByRole('button',{name:'Executive Dashboard'})).toBeNull();
+ fireEvent.click(screen.getByRole('button',{name:'Find'}));
+ expect(onNavigate).toHaveBeenCalledWith('Sales Intelligence');
+ expect((field as HTMLInputElement).value).toBe('');
+ fireEvent.change(field,{target:{value:'inventory'}});
+ expect(nav.getByText(/No matching modules/)).toBeTruthy();
+ fireEvent.click(screen.getByRole('button',{name:'Clear'}));
+ expect(nav.getByRole('button',{name:'Executive Dashboard'})).toBeTruthy();
+ vi.restoreAllMocks();
+});
