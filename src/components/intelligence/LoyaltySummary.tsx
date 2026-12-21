@@ -1,0 +1,33 @@
+import React,{useEffect,useState} from 'react';
+import {parseLoyaltySummary} from '../../services/loyalty-summary.mjs';
+import {KpiCard,KpiGrid} from '../ui/primitives';
+
+export function LoyaltySummary({token,fetchImpl=fetch}:{token:()=>Promise<string|null>;fetchImpl?:typeof fetch}){
+ const [summary,setSummary]=useState<ReturnType<typeof parseLoyaltySummary>>();
+ useEffect(()=>{
+  const controller=new AbortController();
+  const {signal}=controller;
+  void (async()=>{
+   const bearer=await token();
+   if(!bearer||signal.aborted)throw Error();
+   const response=await fetchImpl('/api/candidate/pos-exchange/loyalty',{headers:{Authorization:'Bearer '+bearer},credentials:'omit',cache:'no-store',signal});
+   if(!response.ok)throw Error();
+   const body=await response.json();
+   if(body?.ok!==true)throw Error();
+   const value=parseLoyaltySummary(body.summary);
+   if(!signal.aborted)setSummary(value);
+  })().catch(()=>{if(!signal.aborted)setSummary(null);});
+  return ()=>controller.abort();
+ },[token,fetchImpl]);
+ if(!summary)return <p role="status">{summary===undefined?'Checking loyalty evidence…':'Daily POS loyalty summary unavailable.'}</p>;
+ return <section aria-label="Daily loyalty evidence">
+  <h3>Latest reported POS day · {summary.businessDay} IST</h3>
+  <KpiGrid>
+   <KpiCard label="Members at close" value={summary.members}/>
+   <KpiCard label="Redemptions" value={summary.redemptions}/>
+   <KpiCard label="Identified customers" value={summary.customers}/>
+   <KpiCard label="Returning share" value={summary.customers?(summary.returningCustomers*100/summary.customers).toFixed(1)+'%':null}/>
+  </KpiGrid>
+  <p>Returning share counts identified customers with a purchase before this day. Anonymous visits are excluded.</p>
+ </section>;
+}

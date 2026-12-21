@@ -3,6 +3,7 @@ import { sections } from '../../services/section-names.mjs';
 import type { CandidateAccess } from '../executive/SupabaseExecutiveDashboard';
 import { KpiCard, KpiGrid, StateBlock, cardClass, buttonSecondaryClass } from '../ui/primitives';
 import { ResponsiveTableContainer } from '../ResponsiveTableContainer';
+import {LoyaltySummary} from './LoyaltySummary';
 
 // Explicitly describe what is not supported by the read-only collection metadata endpoint.
 const modules = {
@@ -92,10 +93,11 @@ export function CandidateIntelligenceCoverage({section,token,access,scopeKey,fet
         </table>
       </ResponsiveTableContainer>
     </>}
+    {section==='Customers & Loyalty'?<LoyaltySummary key={key} token={token} fetchImpl={fetchImpl}/>:(
     <section className={cardClass+' p-4 space-y-3'} aria-label="Metric availability">
       <h3 className="font-semibold">Metric availability</h3>
       <KpiGrid>{module.metrics.map(label=><KpiCard key={label} label={label} value={null}/>)}</KpiGrid>
       <p>{module.limitation}</p>
-    </section>
+    </section>)}
   </section>;
 }
