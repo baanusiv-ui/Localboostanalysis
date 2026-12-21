@@ -17,6 +17,7 @@
  */
 
 import crypto from 'node:crypto';
+import { unavailableSearchConsole, type SearchConsoleEvidence } from './search-console-connector.ts';
 import net from 'node:net';
 import { DEFAULT_PBOS_OUTLET_ID } from '../lib/pbos-rbac.ts';
 import {
@@ -1717,6 +1718,7 @@ export async function buildDigitalGrowthWorkspace(params: {
   restaurantId?: number;
   ownerUid?: string;
   dateFilter?: Partial<GrowthDateFilter>;
+  loadSearchConsole?: (property: string, startDate: string, endDate: string) => Promise<SearchConsoleEvidence>;
   adapter?: PbosPersistenceAdapter;
   idToken?: string;
 }) {
@@ -1747,6 +1749,12 @@ export async function buildDigitalGrowthWorkspace(params: {
     adapter.queryDocs<GrowthAlertRecord>(C.growthAlerts, { field: 'outletId', value: outletId }),
     Promise.resolve(getActivePublicValayapattySnapshot()),
   ]);
+
+  const searchStart = window.startIso.slice(0, 10);
+  const searchEnd = window.endIso.slice(0, 10);
+  const searchConsole = params.loadSearchConsole
+    ? await params.loadSearchConsole(config.searchConsoleSiteUrl, searchStart, searchEnd).catch(() => unavailableSearchConsole(searchStart, searchEnd))
+    : unavailableSearchConsole(searchStart, searchEnd);
 
   const audits = auditDocs
     .map((d) => d.data)
@@ -1883,18 +1891,16 @@ export async function buildDigitalGrowthWorkspace(params: {
       case 'SEO':
         return {
           ...meta,
-          status: config.googleSearchConsoleConnected ? 'healthy' : 'disconnected',
-          dataSourceKind: config.googleSearchConsoleConnected ? 'observed' : 'disconnected',
-          observedMetricLabel: config.googleSearchConsoleConnected
-            ? 'Search Console connected'
-            : 'GSC & Bing disconnected (0 fabricated clicks/impressions)',
+          status: searchConsole.status,
+          dataSourceKind: searchConsole.status === 'healthy' ? 'observed' : searchConsole.connected ? 'insufficient_data' : 'disconnected',
+          observedMetricLabel: searchConsole.status === 'healthy'
+            ? `${searchConsole.impressions} impressions · ${searchConsole.clicks} clicks`
+            : searchConsole.note,
           estimatedReadinessPct: latestAudit?.estimatedTechnicalReadinessPct ?? 88,
-          summary: config.googleSearchConsoleConnected
-            ? 'Live impressions, clicks, CTR, and position active.'
-            : 'Keyword blueprint (Tamil & English) ready; connect Search Console & Bing Webmaster for live impressions.',
-          primaryAction: config.googleSearchConsoleConnected
-            ? 'Review query CTR opportunities'
-            : 'Connect Google Search Console & Bing Webmaster',
+          summary: searchConsole.note,
+          primaryAction: searchConsole.connected
+            ? 'Review observed organic search performance'
+            : 'Authorize PBOS Search Console read access',
         };
       case 'GEO':
       case 'AEO':
@@ -2075,13 +2081,13 @@ export async function buildDigitalGrowthWorkspace(params: {
   const storedRecsById = new Map(recDocs.map((d) => [d.data.id, d.data]));
   const candidateRecs: Array<Omit<GrowthRecommendationRecord, 'status' | 'createdAt' | 'updatedAt'>> = [];
 
-  if (!config.googleSearchConsoleConnected) {
+  if (!searchConsole.connected) {
     candidateRecs.push({
       id: `rec_${outletId}_connect_gsc`,
       outletId,
       discipline: 'SEO',
       priority: 'P1',
-      title: 'Connect Google Search Console & Bing Webmaster for Verified Query Data',
+      title: 'Authorize Google Search Console for Verified Search Data',
       evidence: 'Search Console is currently disconnected; impressions, clicks, CTR, and position are withheld (null).',
       expectedBenefit: 'Unlocks real Tamil & English query performance for Valayapatty & Trichy Road coffee searches.',
       dataBasis: 'observed',
@@ -2209,13 +2215,13 @@ export async function buildDigitalGrowthWorkspace(params: {
       createdAt: latestAudit.auditedAt,
     });
   }
-  if (!config.googleSearchConsoleConnected) {
+  if (!searchConsole.connected) {
     computedAlerts.push({
       id: `alert_${outletId}_gsc_disconnected`,
       outletId,
       severity: 'warning',
       discipline: 'SEO',
-      title: 'Google Search Console & Bing Webmaster Disconnected',
+      title: 'Google Search Console Access Not Verified',
       detail: 'External search impressions, clicks, CTR, and average position remain null until authorized.',
       targetSubTab: 'settings_connections',
       acknowledged: false,
@@ -2310,18 +2316,7 @@ export async function buildDigitalGrowthWorkspace(params: {
       ],
     },
     searchIntelligence: {
-      googleSearchConsole: {
-        connected: config.googleSearchConsoleConnected,
-        siteUrl: config.searchConsoleSiteUrl,
-        status: config.googleSearchConsoleConnected ? ('healthy' as const) : ('disconnected' as const),
-        impressions: null as number | null,
-        clicks: null as number | null,
-        ctrPct: null as number | null,
-        avgPosition: null as number | null,
-        note: config.googleSearchConsoleConnected
-          ? 'Authorize live Google Search Console OAuth scope to populate query metrics.'
-          : 'Disconnected: Connect Google Search Console to view real impressions, clicks, CTR, and position.',
-      },
+      googleSearchConsole: { ...searchConsole, siteUrl: config.searchConsoleSiteUrl },
       bingWebmaster: {
         connected: config.bingWebmasterConnected,
         siteUrl: config.bingSiteUrl,
@@ -2528,7 +2523,7 @@ export async function buildDigitalGrowthWorkspace(params: {
     },
     recommendations,
     alerts: computedAlerts,
-    config,
+    config: { ...config, googleSearchConsoleConnected: searchConsole.connected },
   };
 }
 
