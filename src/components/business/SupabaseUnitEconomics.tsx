@@ -1,6 +1,6 @@
 import {useRef,useState} from 'react';
 import { ResponsiveTableContainer } from '../ResponsiveTableContainer';
-import {emptyScenario,unitEconomics,scenarioMenu,moneyPaise,type Scenario,type DemandRow} from '../../lib/unitEconomics';
+import {emptyScenario,unitEconomics,scenarioMenu,moneyPaise,recordedCostPerServing,recipeBatchCost,parseCostingDraft,type RecipeCostLine,type Scenario,type DemandRow} from '../../lib/unitEconomics';
 import {periodWindow,type ExecutivePeriod,formatInr} from '../../lib/executiveDashboard';
 import type {ExchangeLoad} from '../../lib/executivePosExchange';
 import {parseSyncTimestamp} from '../../lib/dataState';
@@ -53,12 +53,12 @@ function RecordedEconomics({exchange,period,now}:{exchange:ExchangeLoad|null|und
   items.set(r.productId,item);
  }
  const ranked=[...items.values()].sort((a,b)=>b.gross-a.gross||a.productId.localeCompare(b.productId));
- return <section><h3>POS recorded item economics</h3><p>Candidate posted line totals include applicable tax and allocated discount; subsequent refunds are not attributed. Recorded FIFO cost is not full variable cost or net contribution. Do not classify actual profitability from this table.</p>
+ return <section><h3>POS recorded item economics</h3><p>Candidate posted line totals include applicable tax and allocated discount; subsequent refunds are not attributed. Historical FIFO per serving is calculated only for fully costed reported units; it is not the current recipe cost. Recorded FIFO cost is not full variable cost or net contribution. Do not classify actual profitability from this table.</p>
  {exchange?.disabled||!days.length?<p>Economics extension unavailable for this period. Missing data is not zero.</p>:<>
  <p>{days.length}/{win.days} days with economics extension. {win.provisional?'Today is provisional. ':''}Reported days do not certify complete trading coverage.</p>
  {overflow?<p>Aggregate exceeds safe calculation bounds.</p>:!ranked.length?<p>No item sales recorded in these snapshots.</p>:
  <ResponsiveTableContainer ariaLabel="Recorded item economics">
- <table><caption>Reported gross posted item data only</caption><thead><tr><th>Product ID</th><th>Gross units</th><th>Posted line total</th><th>Costed units</th><th>Recorded FIFO cost</th></tr></thead><tbody>{ranked.slice(0,100).map(r=><tr key={r.productId}><td>{r.productId}</td><td>{r.units}</td><td>{inr(r.gross)}</td><td>{r.costed}/{r.units}</td><td>{inr(r.fifo)}</td></tr>)}</tbody></table></ResponsiveTableContainer>}
+ <table><caption>Reported gross posted item data only</caption><thead><tr><th>Product ID</th><th>Gross units</th><th>Posted line total</th><th>Costed units</th><th>Recorded FIFO cost</th><th>Historical FIFO / serving</th></tr></thead><tbody>{ranked.slice(0,100).map(r=><tr key={r.productId}><td>{r.productId}</td><td>{r.units}</td><td>{inr(r.gross)}</td><td>{r.costed}/{r.units}</td><td>{inr(r.fifo)}</td><td>{inr(recordedCostPerServing(r.units,r.costed,r.fifo))}</td></tr>)}</tbody></table></ResponsiveTableContainer>}
  {ranked.length>100&&<p>Showing top 100 item rows.</p>}
  {latest&&<><h3>Approved BOM readiness</h3><p>Latest reported master metadata in selected period, published {new Date(latest.publishedAt).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'})} IST. This is not historical recipe costing or proof of stock availability.</p>
  {latest.economics.bomReadiness.length===0?<p>No approved recipe readiness rows published.</p>:
@@ -76,6 +76,23 @@ export function SupabaseUnitEconomics({exchange,period,now}:{exchange:ExchangeLo
  const [selected,setSelected]=useState<'economics'|'engineering'|'lab'>('economics');
  const [draft,setDraft]=useState<Scenario>(()=>emptyScenario('draft'));
  const [concept,setConcept]=useState('');
+ const blankLine=():RecipeCostLine=>({name:'',amount:'',unit:'g',purchaseAmount:'',purchaseCost:''});
+ const [ingredients,setIngredients]=useState<RecipeCostLine[]>(()=>[blankLine()]);
+ const [fileMessage,setFileMessage]=useState('');
+ const batch=recipeBatchCost(ingredients);
+ const editLine=(index:number,key:keyof RecipeCostLine,value:string)=>setIngredients(prev=>prev.map((line,i)=>i===index?{...line,[key]:value}:line));
+ const exportDraft=()=>{
+  const payload=parseCostingDraft({version:1,rows,fixed,target});
+  const url=URL.createObjectURL(new Blob([JSON.stringify(payload,null,2)],{type:'application/json'}));
+  const a=document.createElement('a');a.href=url;a.download='paanagam-costing-plan.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+ };
+ const importDraft=async(file:File)=>{
+  try{
+   if(file.size>100000)throw Error('File too large');
+   const value=parseCostingDraft(JSON.parse(await file.text()));
+   setRows(value.rows);setFixed(value.fixed);setTarget(value.target);nextId.current=value.rows.length+1;setSelected('economics');setFileMessage('Costing plan loaded. Review all values before use.');
+  }catch{setFileMessage('Invalid costing plan. Existing scenarios were preserved.');}
+ };
  const update=(id:string,k:keyof Scenario,v:string)=>setRows(prev=>prev.map(r=>r.id===id?{...r,[k]:v}:r));
  const menu=scenarioMenu(rows,fixed);
  const targetPaise=moneyPaise(target);
@@ -98,9 +115,29 @@ export function SupabaseUnitEconomics({exchange,period,now}:{exchange:ExchangeLo
  };
  return <section className="bi-economics" aria-label="Unit Economics and Menu Engineering">
  <h2>Unit Economics &amp; Menu Engineering</h2>
- <p>Read-only advisory workspace. Recorded gross item economics and BOM readiness appear when the optional exchange extension is published. Actual FIFO recipe costing, item-level net sales and attributed refunds are not yet available. All costing and volume inputs below are owner-entered scenarios, not POS records. Nothing is saved or published.</p>
+ <p>Read-only advisory workspace. Recorded gross item economics and BOM readiness appear when the optional exchange extension is published. Actual FIFO recipe costing, item-level net sales and attributed refunds are not yet available. All costing and volume inputs below are owner-entered scenarios, not POS records. Plans can be saved to or loaded from a local JSON file; nothing is uploaded, saved on the server or published to POS.</p>
  <div className="bi-controls">{([['economics','Unit Economics'],['engineering','Menu Engineering'],['lab','New Menu Lab']] as const).map(([key,label])=><button key={key} type="button" aria-pressed={selected===key} onClick={()=>setSelected(key)}>{label}</button>)}</div>
  {selected==='economics'&&<>
+ <div className="bi-controls">
+  <button type="button" onClick={()=>{try{exportDraft();setFileMessage('Local plan exported. Keep business cost data private.');}catch{setFileMessage('Unable to export costing plan.');}}}>Save costing plan file</button>
+  <label>Load costing plan (replaces current scenarios)<input type="file" accept=".json,application/json" onChange={e=>{const file=e.currentTarget.files?.[0];e.currentTarget.value='';if(file)void importDraft(file);}}/></label>
+ </div>
+ {fileMessage&&<p role="status">{fileMessage}</p>}
+ <details className="bi-econ-card"><summary>Ingredient batch-cost worksheet (manual)</summary>
+ <p>Enter usage and purchase quantity in the same base unit: grams, millilitres or each. Use verified POS purchase rates; this worksheet does not fetch ingredient master prices. Enter 1000 g for one kilogram. Cost represents the full purchase quantity.</p>
+ {ingredients.map((line,i)=><div className="bi-econ-fields" key={i}>
+  <label>Ingredient {i+1}<input value={line.name} maxLength={100} onChange={e=>editLine(i,'name',e.target.value)}/></label>
+  <label>Base unit<select value={line.unit} onChange={e=>editLine(i,'unit',e.target.value)}><option value="g">g</option><option value="ml">ml</option><option value="each">each</option></select></label>
+  <label>Recipe batch quantity<input type="number" min="0" step="0.001" value={line.amount} onChange={e=>editLine(i,'amount',e.target.value)}/></label>
+  <label>Purchase quantity<input type="number" min="0" step="0.001" value={line.purchaseAmount} onChange={e=>editLine(i,'purchaseAmount',e.target.value)}/></label>
+  <label>Purchase cost (₹)<input type="number" min="0" step="0.01" value={line.purchaseCost} onChange={e=>editLine(i,'purchaseCost',e.target.value)}/></label>
+  {ingredients.length>1&&<button type="button" onClick={()=>setIngredients(prev=>prev.filter((_,n)=>n!==i))}>Remove ingredient {i+1}</button>}
+ </div>)}
+ <button type="button" disabled={ingredients.length>=100} onClick={()=>setIngredients(prev=>[...prev,blankLine()])}>Add ingredient</button>
+ <p>Calculated ingredient batch cost: {inr(batch)}</p>
+ <button type="button" disabled={batch===null} onClick={()=>{if(batch!==null)update(rows[0].id,'batchCost',(batch/100).toFixed(2));}}>Copy batch total to scenario item 1</button>
+ <p>Saved plan files retain the copied batch total, not individual worksheet lines. Enter sellable yield after wastage in the scenario.</p>
+ </details>
  <label>Optional food cost target (%)<input type="number" min="0.01" max="100" step="0.01" value={target} onChange={e=>setTarget(e.target.value)}/></label>
  {rows.map((row,i)=><section className="bi-econ-card" key={row.id}><h3>Scenario item {i+1}</h3>{editor(row,(k,v)=>update(row.id,k,v))}{result(row)}
  {rows.length>1&&<button type="button" onClick={()=>setRows(prev=>prev.filter(r=>r.id!==row.id))}>Remove scenario item {i+1}</button>}</section>)}

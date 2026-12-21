@@ -1,6 +1,7 @@
 export const sections={
  'Executive Dashboard':['pbosAnalytics','pbosGrowthAlerts'],
  'Business Intelligence':['pbosAnalytics','pbosGrowthAudits'],
+ 'Food Costing & Menu Engineering':[],
  'Sales Intelligence':[],
  'Competitor Intelligence':['pbosCompetitorSnapshots'],
  'AI Advisor':['pbosGrowthRecommendations'],

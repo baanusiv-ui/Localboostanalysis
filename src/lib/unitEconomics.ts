@@ -55,3 +55,34 @@ export function validatedDemand(value:unknown):DemandRow[]|null {
  }
  return out;
 }
+
+// Historical average is valid only for fully costed reported units; it is not the current recipe price.
+export function recordedCostPerServing(units:number,costed:number,fifoPaise:number|null):number|null {
+ return Number.isSafeInteger(units)&&units>0&&units===costed&&fifoPaise!==null&&Number.isSafeInteger(fifoPaise)&&fifoPaise>=0?fifoPaise/units:null;
+}
+export type RecipeCostLine={name:string;amount:string;unit:'g'|'ml'|'each';purchaseAmount:string;purchaseCost:string};
+export function recipeBatchCost(lines:readonly RecipeCostLine[]):number|null {
+ if(!lines.length||lines.length>100)return null;
+ const qty=(v:string)=>/^\d+(\.\d{1,3})?$/.test(v.trim())&&Number(v)>0&&Number(v)<=10000000?Number(v):null;
+ let total=0;
+ for(const line of lines){
+  const amount=qty(line.amount),basis=qty(line.purchaseAmount),cost=moneyPaise(line.purchaseCost);
+  if(!line.name.trim()||line.name.length>100||!['g','ml','each'].includes(line.unit)||amount===null||basis===null||cost===null)return null;
+  total+=amount/basis*cost;
+  if(!Number.isFinite(total)||total>100000000000)return null;
+ }
+ return Math.ceil(total); // round the total batch cost upward once, to paise
+}
+export type CostingDraft={version:1;rows:Scenario[];fixed:string;target:string};
+export function parseCostingDraft(raw:unknown):CostingDraft {
+ const obj=raw as Record<string,unknown>|null;
+ if(!obj||Object.keys(obj).sort().join(',')!=='fixed,rows,target,version'||obj.version!==1||!Array.isArray(obj.rows)||obj.rows.length<1||obj.rows.length>50||typeof obj.fixed!=='string'||typeof obj.target!=='string'||obj.fixed.length>32||obj.target.length>32)throw Error('Invalid costing draft');
+ const keys=['id','name','price','batchCost','yield','packaging','energy','water','other','units'] as const;
+ const ids=new Set<string>();
+ const rows=obj.rows.map((row,i)=>{
+  if(!row||typeof row!=='object'||Object.keys(row).length!==keys.length||keys.some(k=>!Object.hasOwn(row,k)||typeof row[k]!=='string'||row[k].length>(k==='name'?100:32))||!row.id||ids.has(row.id))throw Error('Invalid scenario');
+  ids.add(row.id);
+  return {...Object.fromEntries(keys.map(k=>[k,row[k]])),id:String(i+1)} as Scenario;
+ });
+ return {version:1,rows,fixed:obj.fixed,target:obj.target};
+}

@@ -2,6 +2,7 @@ import React,{useState} from 'react';
 import {SupabaseCompetitorIntelligence} from './competitor/SupabaseCompetitorIntelligence';
 import {SupabaseSalesIntelligence} from './sales/SupabaseSalesIntelligence';
 import {SupabaseExecutiveDashboard,type CandidateAccess} from './executive/SupabaseExecutiveDashboard';
+import {FoodCostingWorkspace} from './business/FoodCostingWorkspace';
 import {SupabaseBusinessIntelligence} from './business/SupabaseBusinessIntelligence';
 import {CandidateIntelligenceCoverage,isCoverageSection} from './intelligence/CandidateIntelligenceCoverage';
 import {sections} from '../services/section-names.mjs';
@@ -20,6 +21,7 @@ export function RetainedSections({token,access,scopeKey}:{token:()=>Promise<stri
  <div className="candidate-page-heading"><p className="candidate-eyebrow">Intelligence workspace</p><h2>{section}</h2><span className="candidate-mode">Candidate · Not live financial reporting</span></div>
  {section==='Executive Dashboard'?<SupabaseExecutiveDashboard key={scopeKey} getAccessToken={token} access={access} scopeKey={scopeKey} onOpenSection={navigate}/>
  :section==='Business Intelligence'?<SupabaseBusinessIntelligence key={scopeKey} token={token} access={access} scopeKey={scopeKey} onSales={()=>navigate('Sales Intelligence')}/>
+ :section==='Food Costing & Menu Engineering'?<FoodCostingWorkspace key={scopeKey} token={token} access={access} scopeKey={scopeKey}/>
  :section==='Sales Intelligence'?<SupabaseSalesIntelligence key={scopeKey} token={token} access={access} scopeKey={scopeKey}/>
  :section==='Competitor Intelligence'?<SupabaseCompetitorIntelligence key={scopeKey} token={token} access={access} scopeKey={scopeKey}/>
  :section==='Search Intelligence'?<CandidateSearchEvidence key={scopeKey} token={token} access={access} scopeKey={scopeKey} onSettings={()=>navigate('Settings & Connections')}/> 

@@ -7,10 +7,10 @@ test('all retained modules and settings are available with active module indicat
  const onNavigate=vi.fn();vi.spyOn(window,'scrollTo').mockImplementation(()=>{});
  render(<CandidateNavigation section="Sales Intelligence" onNavigate={onNavigate}/>);
  const nav=within(screen.getByRole('navigation',{name:'Intelligence modules'}));
- expect(nav.getAllByRole('button').filter(b=>b.textContent?.trim()).length).toBe(19);
+ expect(nav.getAllByRole('button').filter(b=>b.textContent?.trim()).length).toBe(20);
  expect(nav.getByRole('button',{name:'Sales Intelligence'}).getAttribute('aria-current')).toBe('page');
  expect(nav.queryByRole('button',{name:'Inventory'})).toBeNull();
- for(const name of ['Equipment Intelligence','Staff & Housekeeping','Compliance & Inspections','Website Management','Customers & Loyalty','Automation Centre']){fireEvent.click(nav.getByRole('button',{name}));expect(onNavigate).toHaveBeenCalledWith(name);}
+ for(const name of ['Food Costing & Menu Engineering','Equipment Intelligence','Staff & Housekeeping','Compliance & Inspections','Website Management','Customers & Loyalty','Automation Centre']){fireEvent.click(nav.getByRole('button',{name}));expect(onNavigate).toHaveBeenCalledWith(name);}
  fireEvent.click(nav.getByRole('button',{name:'Settings & Connections'}));
  expect(onNavigate).toHaveBeenCalledWith('Settings & Connections');
  vi.restoreAllMocks();
