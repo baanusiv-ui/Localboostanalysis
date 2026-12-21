@@ -1,3 +1,4 @@
+import {ResponsiveTableContainer} from './ResponsiveTableContainer';
 import React, { useEffect, useState } from 'react';
 import { Activity, Camera, Users, Wifi, RefreshCw } from 'lucide-react';
 
@@ -104,11 +105,13 @@ export function SmartConnectPanel({read}:{read:()=>Promise<SmartConnectSummary>}
           </div>
 
           {data.cameraHealth?.processingError && <p role="alert">Camera processing error</p>}
-          {data.hourlyFootfall.length>0 && <table className="w-full text-sm">
+          {data.hourlyFootfall.length>0 &&
+          <ResponsiveTableContainer ariaLabel="Hourly footfall">
+          <table className="w-full text-sm">
             <caption>Hourly footfall</caption>
             <thead><tr><th>Hour</th><th>Entries</th><th>Exits</th></tr></thead>
             <tbody>{data.hourlyFootfall.map(row=><tr key={row.hour}><th>{row.hour}</th><td>{row.entries}</td><td>{row.exits}</td></tr>)}</tbody>
-          </table>}
+          </table></ResponsiveTableContainer>}
           <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-stone-500">
             <span className="flex items-center gap-1">
               <Camera className="w-3.5 h-3.5" />
