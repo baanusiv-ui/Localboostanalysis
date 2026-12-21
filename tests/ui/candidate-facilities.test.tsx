@@ -1,0 +1,11 @@
+import React from 'react';
+import {afterEach,expect,test,vi} from 'vitest';
+import {cleanup,fireEvent,render,screen,waitFor} from '@testing-library/react';
+import {CandidateFacilities,parseFacilityRows} from '../../src/components/intelligence/CandidateFacilities';
+afterEach(cleanup);
+const access={ok:true,role:'OWNER',aal:'aal2'};
+const token=async()=> 'fixture';
+test('rejects cross-kind response',()=>expect(()=>parseFacilityRows({ok:true,source:'owner_manual',rows:[{kind:'equipment'}]},'housekeeping')).toThrow());
+test('does not request data without MFA',()=>{const fetchImpl=vi.fn();render(<CandidateFacilities kind="equipment" access={{...access,aal:'aal1'}} token={token} scopeKey="fixture" fetchImpl={fetchImpl}/>);expect(screen.getByRole('status')).toBeTruthy();expect(fetchImpl).not.toHaveBeenCalled();});
+test('unavailable schema is explicitly unavailable and submission disabled',async()=>{const fetchImpl=vi.fn(async()=>({ok:false} as Response));render(<CandidateFacilities kind="housekeeping" access={access} token={token} scopeKey="fixture" fetchImpl={fetchImpl}/>);await waitFor(()=>expect(screen.getByText('Facility record store not available')).toBeTruthy());expect((screen.getByRole('button',{name:'Record observation'}) as HTMLButtonElement).disabled).toBe(true);});
+test('verified empty list enables manual housekeeping entry',async()=>{const fetchImpl=vi.fn(async()=>({ok:true,json:async()=>({ok:true,source:'owner_manual',rows:[]})} as Response));render(<CandidateFacilities kind="housekeeping" access={access} token={token} scopeKey="fixture" fetchImpl={fetchImpl}/>);await waitFor(()=>expect(screen.getByText('No facility observations recorded yet')).toBeTruthy());expect((screen.getByRole('button',{name:'Record observation'}) as HTMLButtonElement).disabled).toBe(false);fireEvent.change(screen.getByLabelText('Item / task'),{target:{value:'Clean counter'}});expect((screen.getByLabelText('Item / task') as HTMLInputElement).value).toBe('Clean counter');});
