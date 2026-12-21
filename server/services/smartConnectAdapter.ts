@@ -45,13 +45,13 @@ export class SmartConnectOfflineSyncQueue {
 }
 
 // A missing, malformed or implausibly future publication time is never fresh.
-const normalizeSyncTime = (value: unknown, now = Date.now()): string | null => {
+export const normalizeSyncTime = (value: unknown, now = Date.now()): string | null => {
   if (typeof value !== 'string' || !value.trim()) return null;
   const timestamp = Date.parse(value);
   return Number.isFinite(timestamp) && timestamp <= now + 60_000
     ? new Date(timestamp).toISOString() : null;
 };
-const isSyncStale = (value: unknown, maxStaleMs = 300_000, now = Date.now()): boolean => {
+export const isSyncStale = (value: unknown, maxStaleMs = 300_000, now = Date.now()): boolean => {
   const timestamp = normalizeSyncTime(value, now);
   return timestamp === null || now - Date.parse(timestamp) > maxStaleMs;
 };

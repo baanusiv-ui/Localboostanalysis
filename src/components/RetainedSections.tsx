@@ -1,3 +1,4 @@
+import {CandidateSmartConnect} from './SmartConnectPanel';
 import React,{useState} from 'react';
 import {SupabaseCompetitorIntelligence} from './competitor/SupabaseCompetitorIntelligence';
 import {SupabaseSalesIntelligence} from './sales/SupabaseSalesIntelligence';
@@ -26,6 +27,7 @@ export function RetainedSections({token,access,scopeKey}:{token:()=>Promise<stri
  :section==='Competitor Intelligence'?<SupabaseCompetitorIntelligence key={scopeKey} token={token} access={access} scopeKey={scopeKey}/>
  :section==='Search Intelligence'?<CandidateSearchEvidence key={scopeKey} token={token} access={access} scopeKey={scopeKey} onSettings={()=>navigate('Settings & Connections')}/> 
  :section==='Social & Content Intelligence'?<CandidateProviderEvidence key={scopeKey} mode="social" token={token} access={access} scopeKey={scopeKey} onNavigate={navigate}/>
+ :section==='CCTV & SmartConnect'?(access?.ok&&access.role==='OWNER'&&access.aal==='aal2'?<CandidateSmartConnect key={scopeKey} token={token}/>:<p role="status">Owner MFA required</p>)
  :section==='Equipment Intelligence'||section==='Staff & Housekeeping'||section==='Compliance & Inspections'?<CandidateFacilities key={JSON.stringify([scopeKey,section])} kind={section==='Equipment Intelligence'?'equipment':section==='Staff & Housekeeping'?'housekeeping':'compliance'} token={token} access={access} scopeKey={scopeKey}/>
  :isCoverageSection(section)?<CandidateIntelligenceCoverage key={JSON.stringify([scopeKey,section])} section={section} token={token} access={access} scopeKey={scopeKey} onNavigate={navigate}/>
  :<p role="status">This section has no verified candidate source.</p>}

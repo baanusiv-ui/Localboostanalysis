@@ -15,6 +15,7 @@ export const sections={
  'Website Management':['pbosIntegrationStatus','pbosAnalytics'],
  'Customers & Loyalty':['pbosAnalytics','pbosReviews'],
  'Automation Centre':['pbosIntegrationStatus','pbosGrowthAlerts'],
+ 'CCTV & SmartConnect':[],
  'Equipment Intelligence':[],
  'Staff & Housekeeping':[],
  'Compliance & Inspections':[],

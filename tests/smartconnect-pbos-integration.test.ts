@@ -88,3 +88,49 @@ test('SmartConnect rejects cross-outlet duplicates and never marks invalid times
   }
   assert.throws(() => ingestSmartConnectSync(91, outletId, { outletId: 'wrong-outlet' }, 'old'), /Forbidden/);
 });
+
+import express from 'express';
+import {createSmartConnectRouter} from '../src/services/candidate-smartconnect.mjs';
+
+test('Supabase aggregate survives router restart and rejects conflicting or unsafe syncs',async()=>{
+ const scope={organizationId:'paanagam',outletId:'branch_valayapatty'};
+ let aal='aal1', saved:unknown[]|undefined;
+ const runtime={scope,authorize:async()=>({...scope,userId:'owner',role:'OWNER',ok:true,aal}),
+   query:async(sql:string,args:unknown[])=>{
+     assert.deepEqual(args.slice(0,2),Object.values(scope));
+     if(sql.startsWith('insert')){
+       if(saved)return {rows:[]};
+       saved=args;
+       return {rows:[{}]};
+     }
+     if(sql.startsWith('select sync_key'))return {rows:JSON.stringify(args)===JSON.stringify(saved)?[{}]:[]};
+     assert.match(sql,/order by observed_at desc/);
+     return {rows:saved?[{body:JSON.parse(String(saved[4]))}]:[]};
+   }};
+ const app=express();
+ app.use('/a',createSmartConnectRouter(runtime));
+ app.use('/b',createSmartConnectRouter(runtime));
+ const server=app.listen(0,'127.0.0.1');
+ await new Promise(resolve=>server.once('listening',resolve));
+ const addr=server.address();assert.ok(addr && typeof addr!=='string');
+ const base='http://127.0.0.1:'+addr.port;
+ const payload={generatedAt:'2025-01-01T00:00:00Z',entriesToday:0,hourlyFootfall:[{hour:'12:00',entries:0,exits:0}]};
+ const post=(extra={})=>fetch(base+'/a/sync',{method:'POST',headers:{'content-type':'application/json','x-idempotency-key':'sync1'},body:JSON.stringify({...payload,...extra})});
+ const summary=async()=> (await (await fetch(base+'/b/summary')).json()).smartConnect;
+ try{
+   assert.equal((await post()).status,403);
+   aal='aal2';
+   assert.equal((await summary()).status,'unavailable');
+   for(const invalid of [{outletId:'other'},{entriesToday:-1},{cameraHealth:{image:'raw'}},{generatedAt:'invalid'},{hourlyFootfall:[...payload.hourlyFootfall,...payload.hourlyFootfall]}])
+     assert.equal((await post(invalid)).status,400);
+   const data={entriesToday:4,hourlyFootfall:[{hour:'12:00',entries:4,exits:2}],cameraHealth:{decodedFps:10,inferenceFps:5,activeTracks:0,processingError:'private'}};
+   assert.equal((await (await post(data)).json()).duplicate,false);
+   assert.equal((await (await post(data)).json()).duplicate,true);
+   assert.equal((await post()).status,409);
+   const row=await summary();
+   assert.equal(row.peakHour,'12:00');
+   assert.equal(row.status,'stale');
+   assert.equal(row.exitsToday,null);
+   assert.equal(row.cameraHealth.processingError,'Processing error');
+ }finally{server.close();}
+});

@@ -1,11 +1,11 @@
 import React,{useState} from 'react';
-import {LayoutDashboard,ChartNoAxesCombined,ShoppingBag,Target,Sparkles,Bell,TrendingUp,Search,MapPin,MessageSquareText,MousePointerClick,Star,Settings,Menu,X,Wrench,ClipboardCheck,ShieldCheck,Globe,Users,Workflow,Calculator} from 'lucide-react';
+import {LayoutDashboard,ChartNoAxesCombined,ShoppingBag,Target,Sparkles,Bell,TrendingUp,Search,MapPin,MessageSquareText,MousePointerClick,Star,Settings,Menu,X,Wrench,ClipboardCheck,ShieldCheck,Globe,Users,Workflow,Calculator,Camera} from 'lucide-react';
 import {sections} from '../services/section-names.mjs';
 const groups=[
  {label:'Overview',items:[['Executive Dashboard',LayoutDashboard],['Business Intelligence',ChartNoAxesCombined],['Food Costing & Menu Engineering',Calculator],['Sales Intelligence',ShoppingBag],['Competitor Intelligence',Target]]},
  {label:'Growth & action',items:[['AI Advisor',Sparkles],['Reports & Alerts',Bell],['Growth Overview',TrendingUp],['Search Intelligence',Search],['Local Intelligence',MapPin],['Social & Content Intelligence',MessageSquareText],['Conversion Intelligence',MousePointerClick],['Reputation & Sentiment',Star]]},
  {label:'Business growth',items:[['Website Management',Globe],['Customers & Loyalty',Users],['Automation Centre',Workflow]]},
- {label:'Outlet operations',items:[['Equipment Intelligence',Wrench],['Staff & Housekeeping',ClipboardCheck],['Compliance & Inspections',ShieldCheck]]},
+ {label:'Outlet operations',items:[['CCTV & SmartConnect',Camera],['Equipment Intelligence',Wrench],['Staff & Housekeeping',ClipboardCheck],['Compliance & Inspections',ShieldCheck]]},
  {label:'Administration',items:[['Settings & Connections',Settings]]}
 ] as const;
 const quick=[['Executive Dashboard','Home',LayoutDashboard],['Growth Overview','Growth',TrendingUp],['AI Advisor','Advisor',Sparkles],['Reports & Alerts','Alerts',Bell]] as const;
