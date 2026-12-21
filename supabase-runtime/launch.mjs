@@ -25,6 +25,8 @@ if(process.env.PBOS_RETAINED_CANDIDATE==='1'){
  app.use('/api/candidate/gbp-performance',createCandidateGbpRouter(runtime));
  const {createCandidateSearchRouter}=await import('../src/services/candidate-search-router.mjs');
  app.use('/api/candidate/search-evidence',createCandidateSearchRouter(runtime));
+ const {createStorefrontRouter}=await import('../src/services/candidate-storefront.mjs');
+ app.use('/api/candidate/storefront',createStorefrontRouter(runtime));
  const {createCandidateProviderRouter}=await import('../src/services/candidate-provider-router.mjs');
  app.use('/api/candidate/provider-evidence',createCandidateProviderRouter(runtime));
  const {createCandidateFacilitiesRouter}=await import('../src/services/candidate-facilities-router.mjs');
