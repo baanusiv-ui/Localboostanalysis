@@ -10,7 +10,7 @@ const day=v=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(v)&&Number.isFinite
 const clean=(v,max,required=false)=>{if(typeof v!=='string'||v.trim().length>max||/[\u0000-\u001f\u007f]/.test(v)||required&&!v.trim())throw Error('Invalid text');return v.trim();};
 export function validateFacilityEvent(input){
  if(!input||typeof input!=='object'||Array.isArray(input)||Object.keys(input).some(k=>!['eventId','kind','category','title','zone','status','dueDate','notes','kwh'].includes(k))||!uuid(input.eventId)||!Object.hasOwn(kinds,input.kind)||!kinds[input.kind].includes(input.category)||!statuses.includes(input.status))throw Error('Invalid observation');
- const body={category:input.category,title:clean(input.title,120,true),zone:clean(input.zone,80,true),status:input.status,notes:clean(input.notes??'',240),dueDate:input.dueDate??null,kwh:input.kwh??null};
+ const body={category:input.category,title:clean(input.title,120,true),zone:clean(input.zone,80,true),status:input.status,notes:clean(typeof input.notes==='string'?input.notes.replace(/\r\n|\r|\n/g,' '):input.notes??'',240),dueDate:input.dueDate??null,kwh:input.kwh??null};
  if(body.dueDate!==null&&!day(body.dueDate))throw Error('Invalid due date');
  if(body.kwh!==null&&(input.kind!=='equipment'||body.category!=='Energy reading'||typeof body.kwh!=='number'||!Number.isFinite(body.kwh)||body.kwh<0||body.kwh>1000000))throw Error('Invalid energy reading');
  if(body.category==='Energy reading'&&body.kwh===null)throw Error('Energy reading required');
