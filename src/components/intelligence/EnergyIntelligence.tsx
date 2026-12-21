@@ -1,3 +1,4 @@
+import {ResponsiveTableContainer} from '../ResponsiveTableContainer';
 import React from 'react';
 
 type Reading={category:string;title:string;zone:string;kwh:number|null;recordedAt:string};
@@ -22,13 +23,14 @@ export function EnergyIntelligence({rows}:{rows:readonly Reading[]}) {
         <summary>{latest.title} · {latest.zone} · {latest.kwh} kWh · {new Date(latest.recordedAt).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'})} IST</summary>
         {prior && prior.kwh!==null && latest.kwh!==null && latest.kwh<prior.kwh &&
           <p>Reading below previous value. Check the meter and recording method.</p>}
-        <table className="w-full text-sm">
+        <ResponsiveTableContainer ariaLabel="Energy readings">
+          <table className="w-full text-sm">
           <caption>Reading history for {latest.title} in {latest.zone}</caption>
           <thead><tr><th>Recorded (IST)</th><th>kWh</th></tr></thead>
           <tbody>{readings.map((row,index)=><tr key={index}>
             <td>{new Date(row.recordedAt).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'})}</td><td>{row.kwh}</td>
           </tr>)}</tbody>
-        </table>
+        </table></ResponsiveTableContainer>
       </details>;
     })}
   </section>;
