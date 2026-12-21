@@ -31,3 +31,36 @@ test('owner MFA and fixed scope, append-only idempotent submission, restricted r
   assert.equal((await fetch(url,{method:'DELETE',headers:{authorization:'Bearer fixture'}})).status,405);
  }finally{await new Promise(resolve=>server.close(resolve));}
 });
+
+import {sealFacilities,verifyFacilities} from '../src/lib/facilityArchive';
+test('audited export enforces owner MFA, refuses partial backups and verifies locally',async()=>{
+ let aal='aal1',large=false;
+ const app=express();
+ app.use(createCandidateFacilitiesRouter({scope,authorize:async()=>({...scope,ok:true,role:'OWNER',aal,userId:actor}),query:async(sql:string,args:unknown[])=>{
+  assert.deepEqual(args.slice(0,2),Object.values(scope));
+  if(sql.startsWith('select section'))return {rows:[{section:'Search Intelligence',requests:4,latest:new Date(),actor}]};
+  assert.match(sql,/insert into pbos.section_access/);assert.equal(args[2],actor);
+  return {rows:large?Array(1001).fill(null):[{...validateFacilityEvent(event),recordedAt:new Date(),actor}]};
+ }}));
+ const server=app.listen(0,'127.0.0.1');
+ await new Promise(resolve=>server.once('listening',resolve));
+ const addr=server.address();assert.ok(addr&&typeof addr!=='string');
+ const url='http://127.0.0.1:'+addr.port;
+ try{
+  for(const path of ['/backup','/access-history'])assert.equal((await fetch(url+path)).status,403);
+  aal='aal2';
+  assert.equal((await fetch(url+'/backup?outlet=other')).status,400);
+  const history=await (await fetch(url+'/access-history')).json();
+  assert.equal(history.rows[0].actor,undefined);
+  const data=await (await fetch(url+'/backup')).json();
+  assert.equal(data.records[0].actor,undefined);
+  assert.equal(data.records[0].body.kwh,0);
+  const pass=crypto.randomUUID();
+  const archive=await sealFacilities(data,pass);
+  assert.equal(archive.includes('Kitchen'),false);
+  assert.equal((await verifyFacilities(archive,pass)).count,1);
+  await assert.rejects(verifyFacilities(archive,crypto.randomUUID()));
+  await assert.rejects(sealFacilities({...data,outletId:'foreign'},pass));
+  large=true;assert.equal((await fetch(url+'/backup')).status,413);
+ }finally{server.close();}
+});
