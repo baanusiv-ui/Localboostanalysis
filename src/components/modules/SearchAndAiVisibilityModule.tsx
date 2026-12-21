@@ -42,8 +42,6 @@ const OFFICIAL_BUSINESS_PROFILE = {
   locality: 'Valayapatty (637020), Namakkal, Tamil Nadu',
   phone: '+91 7871797171',
   email: 'psivakumar1974@gmail.com',
-  plannedOpeningDate: '2026-12-27',
-  plannedOpeningDisplay: '27.12.2026',
   openingHours: '05:00–20:00',
   languages: ['Tamil', 'English'],
   geoCoordinatesStatus: 'Pending Owner Verification (Omitted from JSON-LD until confirmed)',
@@ -66,6 +64,7 @@ export function SearchAndAiVisibilityView({ restaurantId, subTab = 'overview' }:
   const [aiTopic, setAiTopic] = useState('Traditional Filter Coffee & Karupatti Coffee on Trichy Road');
   const [aiLang, setAiLang] = useState('English');
   const [generatedContent, setGeneratedContent] = useState<string | null>(null);
+  const [generatedSource, setGeneratedSource] = useState<string | null>(null);
   const [generating, setGenerating] = useState(false);
   const [copiedSchema, setCopiedSchema] = useState(false);
   const [replyDraftFilter, setReplyDraftFilter] = useState<'all' | 'pending'>('all');
@@ -102,6 +101,8 @@ export function SearchAndAiVisibilityView({ restaurantId, subTab = 'overview' }:
 
   const handleGenerateContent = async () => {
     setGenerating(true);
+    setGeneratedContent(null);
+    setGeneratedSource(null);
     setNotice(null);
     try {
       const res = await apiRequest<any>(`/api/v1/restaurants/${restaurantId}/geo-seo/generate-content`, {
@@ -109,7 +110,8 @@ export function SearchAndAiVisibilityView({ restaurantId, subTab = 'overview' }:
         body: JSON.stringify({ topic: aiTopic, language: aiLang }),
       });
       setGeneratedContent(res.content);
-      setNotice({ type: 'ok', text: 'AI hyper-local GEO content generated successfully.' });
+      setGeneratedSource(typeof res.source === 'string' ? res.source : null);
+      setNotice({ type: 'ok', text: 'Content draft prepared. Review facts and source before publishing.' });
     } catch (err: any) {
       setNotice({ type: 'error', text: err?.message || 'AI content generation failed.' });
     } finally {
@@ -190,11 +192,11 @@ export function SearchAndAiVisibilityView({ restaurantId, subTab = 'overview' }:
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div>
             <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#D4AF37]/20 text-[#D4AF37] text-xs font-medium mb-3">
-              <Sparkles className="w-3.5 h-3.5" /> Hyper-Local GEO, AEO & Local SEO Automation
+              <Sparkles className="w-3.5 h-3.5" /> SEO · AEO · GEO · AIO
             </div>
             <h1 className="text-2xl md:text-3xl font-bold tracking-tight">Paanagam Café (பானகம் — காபியும் &gt;&lt; கதையும்)</h1>
             <p className="text-sm text-[#FFF8E7]/80 mt-1">
-              3/15 Trichy Road, Valayapatty, Namakkal, Tamil Nadu 637020 • Opening 27.12.2026 • 05:00–20:00 • 96degree.co.in/valayapatty-cafe
+              3/15 Trichy Road, Valayapatty, Namakkal, Tamil Nadu 637020 • Regular hours 05:00–20:00 • 96degree.co.in/valayapatty-cafe
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2.5">
@@ -262,6 +264,24 @@ export function SearchAndAiVisibilityView({ restaurantId, subTab = 'overview' }:
         })}
       </div>
 
+      {/* Four strategies share the existing tabs and data sources; no duplicate integrations. */}
+      {activeTab === 'overview' && (
+        <section aria-label="Search and AI optimization strategies" className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+          {[
+            { title: 'SEO', detail: 'Organic search and local discovery', tab: 'search_console' },
+            { title: 'AEO', detail: 'Verified customer answers and FAQs', tab: 'faq' },
+            { title: 'GEO', detail: 'Observed AI mentions and citations', tab: 'ai_monitoring' },
+            { title: 'AIO', detail: 'Review AI-assisted content; separate Google AI evidence', tab: 'faq' },
+          ].map((strategy) => (
+            <button key={strategy.title} type="button" onClick={() => setActiveTab(strategy.tab)} className="text-left p-4 rounded-xl bg-white dark:bg-[#221712] border border-[#E8DEC8] dark:border-[#3E2B21]">
+              <span className="block font-bold text-[#8B4513] dark:text-[#D4AF37]">{strategy.title}</span>
+              <span className="block text-sm text-slate-600 dark:text-slate-300 mt-1">{strategy.detail}</span>
+            </button>
+          ))}
+          <p className="sm:col-span-2 lg:col-span-4 text-xs text-slate-500">Missing measurements are unavailable, not zero. Organic search totals are not a dedicated AI Overviews report.</p>
+        </section>
+      )}
+
       {/* TAB 1: OVERVIEW */}
       {activeTab === 'overview' && (
         <div className="space-y-6">
@@ -269,7 +289,7 @@ export function SearchAndAiVisibilityView({ restaurantId, subTab = 'overview' }:
             <div className="bg-[#FFF8E7] dark:bg-[#221712] p-5 rounded-2xl border border-[#E8DEC8] dark:border-[#3E2B21] shadow-sm">
               <span className="text-xs font-medium text-[#7C5A42]">Internal GEO Readiness Score</span>
               <div className="text-3xl font-bold text-[#8B4513] dark:text-[#D4AF37] mt-2">
-                {overview?.geoReadinessScore?.score ?? 0} <span className="text-sm font-normal text-emerald-600">/ 100</span>
+                {overview?.geoReadinessScore?.score ?? '—'} <span className="text-sm font-normal text-emerald-600">/ 100</span>
               </div>
               <p className="text-xs text-slate-500 mt-1">Internal schema checklist (not live ranking).</p>
             </div>
@@ -278,27 +298,27 @@ export function SearchAndAiVisibilityView({ restaurantId, subTab = 'overview' }:
               <div className="text-3xl font-bold text-[#221712] dark:text-[#FFF8E7] mt-2">
                 {typeof overview?.metrics?.aiSearchImpressions === 'number'
                   ? overview.metrics.aiSearchImpressions.toLocaleString()
-                  : '0'}
+                  : '—'}
               </div>
-              <p className="text-xs text-slate-500 mt-1">Connect Search Console for live impressions</p>
+              <p className="text-xs text-slate-500 mt-1">Dedicated AI-search evidence required; not total Google impressions</p>
             </div>
             <div className="bg-[#FFF8E7] dark:bg-[#221712] p-5 rounded-2xl border border-[#E8DEC8] dark:border-[#3E2B21] shadow-sm">
               <span className="text-xs font-medium text-[#7C5A42]">Google Maps Corridor Views</span>
               <div className="text-3xl font-bold text-[#221712] dark:text-[#FFF8E7] mt-2">
                 {typeof overview?.metrics?.localMapsViews === 'number'
                   ? overview.metrics.localMapsViews.toLocaleString()
-                  : '0'}
+                  : '—'}
               </div>
-              <p className="text-xs text-slate-500 mt-1">Connect Google Business Profile for live views</p>
+              <p className="text-xs text-slate-500 mt-1">Requires a verified GBP data feed</p>
             </div>
             <div className="bg-[#FFF8E7] dark:bg-[#221712] p-5 rounded-2xl border border-[#E8DEC8] dark:border-[#3E2B21] shadow-sm">
-              <span className="text-xs font-medium text-[#7C5A42]">Published Public Routes</span>
+              <span className="text-xs font-medium text-[#7C5A42]">Google-indexed pages</span>
               <div className="text-3xl font-bold text-[#221712] dark:text-[#FFF8E7] mt-2">
                 {typeof overview?.metrics?.indexedPages === 'number'
                   ? overview.metrics.indexedPages
-                  : 0}
+                  : '—'}
               </div>
-              <p className="text-xs text-slate-500 mt-1">Bilingual Tamil &amp; English schema</p>
+              <p className="text-xs text-slate-500 mt-1">Requires Google indexing evidence</p>
             </div>
           </div>
 
@@ -325,8 +345,8 @@ export function SearchAndAiVisibilityView({ restaurantId, subTab = 'overview' }:
                   <span>+91 7871797171</span>
                 </div>
                 <div className="flex justify-between py-1 border-b border-[#E8DEC8]/50 dark:border-[#3E2B21]">
-                  <span className="font-medium">Grand Opening</span>
-                  <span className="font-semibold text-[#8B4513]">27.12.2026</span>
+                  <span className="font-medium">Opening status</span>
+                  <span className="font-semibold text-[#8B4513]">Confirm with owner</span>
                 </div>
                 <div className="flex justify-between py-1 border-b border-[#E8DEC8]/50 dark:border-[#3E2B21]">
                   <span className="font-medium">Operating Hours</span>
@@ -454,13 +474,13 @@ export function SearchAndAiVisibilityView({ restaurantId, subTab = 'overview' }:
               <div className="p-3.5 rounded-xl bg-white dark:bg-[#17100C] border border-[#E8DEC8] dark:border-[#3E2B21]">
                 <span className="text-[#7C5A42] dark:text-[#D4C2AD] block">Synced Public Items</span>
                 <span className="text-lg font-bold text-[#3B261C] dark:text-[#FFF8E7] tabular-nums">
-                  {overview?.publicLandingSync?.activeMenuItemsCount ?? 9}
+                  {overview?.publicLandingSync?.activeMenuItemsCount ?? '—'}
                 </span>
               </div>
               <div className="p-3.5 rounded-xl bg-white dark:bg-[#17100C] border border-[#E8DEC8] dark:border-[#3E2B21]">
                 <span className="text-[#7C5A42] dark:text-[#D4C2AD] block">Bilingual FAQ Entities</span>
                 <span className="text-lg font-bold text-[#3B261C] dark:text-[#FFF8E7] tabular-nums">
-                  {overview?.publicLandingSync?.faqsCount ?? 8}
+                  {overview?.publicLandingSync?.faqsCount ?? '—'}
                 </span>
               </div>
               <div className="p-3.5 rounded-xl bg-white dark:bg-[#17100C] border border-[#E8DEC8] dark:border-[#3E2B21]">
@@ -545,7 +565,7 @@ export function SearchAndAiVisibilityView({ restaurantId, subTab = 'overview' }:
 
             <div className="p-4 rounded-xl bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-900 text-xs text-emerald-900 dark:text-emerald-200 space-y-1">
               <div className="font-bold flex items-center gap-1.5">
-                <CheckCircle2 className="w-4 h-4 text-emerald-600" /> Schema Consistency Checker Status: {schemaData?.consistencyReport?.status || 'Validated & Synced'}
+                <CheckCircle2 className="w-4 h-4 text-emerald-600" /> Schema Consistency Checker Status: {schemaData?.consistencyReport?.status || 'Not verified'}
               </div>
               <ul className="list-disc list-inside space-y-0.5 text-slate-700 dark:text-slate-300">
                 <li>Name &amp; Address: {schemaData?.consistencyReport?.addressMatch}</li>
@@ -598,7 +618,7 @@ export function SearchAndAiVisibilityView({ restaurantId, subTab = 'overview' }:
         <div className="bg-[#FFF8E7] dark:bg-[#221712] p-6 rounded-2xl border border-[#E8DEC8] dark:border-[#3E2B21] space-y-6">
           <h3 className="text-lg font-bold text-[#221712] dark:text-[#FFF8E7]">Local AI Visibility Benchmark & Citation Tracker</h3>
           <p className="text-sm text-[#4A3525] dark:text-[#D4C5B9]">
-            Real-time tracking of Paanagam Café's appearance across hyper-local Tamil and English discovery prompts in AI engines.
+            Benchmark prompts for AI engines. A mention or citation requires a dated, observed answer; these targets alone are not live monitoring.
           </p>
           <div className="space-y-4">
             {(overview?.aiVisibilityPrompts || []).map((prompt: any) => (
@@ -631,16 +651,16 @@ export function SearchAndAiVisibilityView({ restaurantId, subTab = 'overview' }:
         <div className="bg-[#FFF8E7] dark:bg-[#221712] p-6 rounded-2xl border border-[#E8DEC8] dark:border-[#3E2B21] space-y-6">
           <h3 className="text-lg font-bold text-[#221712] dark:text-[#FFF8E7]">Google Business Profile & Bilingual Reply Optimizer</h3>
           <p className="text-sm text-[#4A3525] dark:text-[#D4C5B9]">
-            Manage business categories, holiday hours for the December 27, 2026 opening, and AI-generated bilingual review reply drafts.
+            Review business categories, regular and special hours, and AI-generated reply drafts against the verified Google listing.
           </p>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             <div className="p-4 rounded-xl bg-white dark:bg-[#17100C] border border-[#E8DEC8] dark:border-[#3E2B21]">
               <h4 className="font-bold text-sm text-[#8B4513] mb-1">Primary Category</h4>
-              <p className="text-xs text-slate-600 dark:text-slate-400">Coffee Shop / South Indian Restaurant (Trichy Road Corridor).</p>
+              <p className="text-xs text-slate-600 dark:text-slate-400">Verify current primary category against the connected Google listing.</p>
             </div>
             <div className="p-4 rounded-xl bg-white dark:bg-[#17100C] border border-[#E8DEC8] dark:border-[#3E2B21]">
-              <h4 className="font-bold text-sm text-[#8B4513] mb-1">Grand Opening Hours</h4>
-              <p className="text-xs text-slate-600 dark:text-slate-400">Scheduled for 27.12.2026. Daily hours: 05:00–20:00.</p>
+              <h4 className="font-bold text-sm text-[#8B4513] mb-1">Regular Hours</h4>
+              <p className="text-xs text-slate-600 dark:text-slate-400">Regular hours: 05:00–20:00. Confirm special hours separately.</p>
             </div>
             <div className="p-4 rounded-xl bg-white dark:bg-[#17100C] border border-[#E8DEC8] dark:border-[#3E2B21]">
               <h4 className="font-bold text-sm text-[#8B4513] mb-1">Bilingual Reply Drafts</h4>
@@ -654,9 +674,9 @@ export function SearchAndAiVisibilityView({ restaurantId, subTab = 'overview' }:
       {activeTab === 'search_console' && (
         <div className="bg-[#FFF8E7] dark:bg-[#221712] p-6 rounded-2xl border border-[#E8DEC8] dark:border-[#3E2B21] space-y-6">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h3 className="text-lg font-bold text-[#221712] dark:text-[#FFF8E7]">Google Search Console &amp; Generative Performance</h3>
+            <h3 className="text-lg font-bold text-[#221712] dark:text-[#FFF8E7]">Google Search Console — Organic Search</h3>
             <span className="text-xs px-2.5 py-1 rounded-full bg-amber-100 text-amber-800 font-semibold">
-              {overview?.metrics?.searchConsoleConnected ? 'Live Connected' : 'Not Connected'}
+              {overview?.metrics?.searchConsoleConnected ? 'PBOS data feed connected' : 'PBOS feed not verified'}
             </span>
           </div>
           <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
@@ -665,7 +685,7 @@ export function SearchAndAiVisibilityView({ restaurantId, subTab = 'overview' }:
               <div className="text-2xl font-bold text-[#8B4513] mt-1">
                 {typeof overview?.metrics?.searchConsoleClicks === 'number'
                   ? overview.metrics.searchConsoleClicks.toLocaleString()
-                  : '0'}
+                  : '—'}
               </div>
             </div>
             <div className="p-4 bg-white dark:bg-[#17100C] rounded-xl border border-[#E8DEC8] dark:border-[#3E2B21]">
@@ -673,7 +693,7 @@ export function SearchAndAiVisibilityView({ restaurantId, subTab = 'overview' }:
               <div className="text-2xl font-bold text-[#221712] dark:text-[#FFF8E7] mt-1">
                 {typeof overview?.metrics?.searchConsoleImpressions === 'number'
                   ? overview.metrics.searchConsoleImpressions.toLocaleString()
-                  : '0'}
+                  : '—'}
               </div>
             </div>
             <div className="p-4 bg-white dark:bg-[#17100C] rounded-xl border border-[#E8DEC8] dark:border-[#3E2B21]">
@@ -744,9 +764,9 @@ export function SearchAndAiVisibilityView({ restaurantId, subTab = 'overview' }:
           <h3 className="text-lg font-bold text-[#221712] dark:text-[#FFF8E7]">Website Technical SEO &amp; Crawler Policy Audit</h3>
           <div className="space-y-3">
             {[
-              { check: 'Semantic HTML & Headings (H1, H2, H3)', status: 'Verified', detail: 'Pre-rendered semantic HTML structure on /valayapatty-cafe.' },
-              { check: 'XML Sitemap & Robots.txt Crawler Policy', status: 'Verified', detail: 'Legitimate AI crawlers allowed; private CRM & billing protected.' },
-              { check: 'CafeOrCoffeeShop JSON-LD Structured Data', status: 'Verified', detail: 'Valid schema with manual verification flag for coordinates and zero fabricated ratings.' },
+              { check: 'Semantic HTML & Headings (H1, H2, H3)', status: 'Requires live check', detail: 'Pre-rendered semantic HTML structure on /valayapatty-cafe.' },
+              { check: 'XML Sitemap & Robots.txt Crawler Policy', status: 'Requires live check', detail: 'Check deployed crawler rules; access control must protect private data separately.' },
+              { check: 'CafeOrCoffeeShop JSON-LD Structured Data', status: 'Requires live check', detail: 'Valid schema with manual verification flag for coordinates and zero fabricated ratings.' },
               { check: 'Mobile Performance & Core Web Vitals', status: 'Pending Live Test', detail: 'Run PageSpeed Insights on 96degree.co.in/valayapatty-cafe after public launch.' },
             ].map((item, idx) => (
               <div key={idx} className="p-4 rounded-xl bg-white dark:bg-[#17100C] border border-[#E8DEC8] dark:border-[#3E2B21] flex items-center justify-between text-sm">
@@ -767,7 +787,7 @@ export function SearchAndAiVisibilityView({ restaurantId, subTab = 'overview' }:
       {activeTab === 'faq' && (
         <div className="space-y-6">
           <div className="bg-[#FFF8E7] dark:bg-[#221712] p-6 rounded-2xl border border-[#E8DEC8] dark:border-[#3E2B21] space-y-6">
-            <h3 className="text-lg font-bold text-[#221712] dark:text-[#FFF8E7]">Gemini AI Hyper-Local Content Generator</h3>
+            <h3 className="text-lg font-bold text-[#221712] dark:text-[#FFF8E7]">AI Content Studio — SEO, AEO, GEO & AIO</h3>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div>
                 <label className="block text-xs font-medium text-[#7C5A42] mb-1">Content Topic / Corridor Focus</label>
@@ -788,6 +808,7 @@ export function SearchAndAiVisibilityView({ restaurantId, subTab = 'overview' }:
                   <option value="English">English</option>
                   <option value="Tamil">Tamil (தமிழ்)</option>
                   <option value="Bilingual">Bilingual (Tamil + English)</option>
+                  <option value="Hindi">Hindi (हिन्दी)</option>
                 </select>
               </div>
             </div>
@@ -796,10 +817,11 @@ export function SearchAndAiVisibilityView({ restaurantId, subTab = 'overview' }:
               disabled={generating}
               className="inline-flex items-center gap-2 px-5 py-2.5 bg-[#8B4513] hover:bg-[#6f370f] text-[#FFF8E7] font-semibold rounded-xl text-sm transition-all shadow"
             >
-              <Sparkles className={`w-4 h-4 ${generating ? 'animate-spin' : ''}`} /> Generate AI GEO Content
+              <Sparkles className={`w-4 h-4 ${generating ? 'animate-spin' : ''}`} /> Generate draft for review
             </button>
             {generatedContent && (
               <div className="p-4 rounded-xl bg-white dark:bg-[#17100C] border border-[#E8DEC8] dark:border-[#3E2B21] text-sm whitespace-pre-line text-[#4A3525] dark:text-[#D4C5B9]">
+                <p className="mb-2 text-xs font-semibold">Draft only · {generatedSource === 'deterministic-fallback' ? 'Template fallback (not AI-generated)' : generatedSource ? `Source: ${generatedSource}` : 'Source unverified'}</p>
                 {generatedContent}
               </div>
             )}
@@ -834,8 +856,8 @@ export function SearchAndAiVisibilityView({ restaurantId, subTab = 'overview' }:
           </p>
           <div className="space-y-3">
             {[
-              { name: 'Paanagam Café (Valayapatty — Opening 27.12.2026)', visibility: 'Schema & AEO Ready', aiRank: 'Verified Entity', mapsRating: 'Pending verified post-opening reviews', status: 'Optimized' },
-              { name: 'Namakkal Highway Coffee Corridor Benchmark', visibility: 'Corridor Baseline', aiRank: 'Tracked', mapsRating: 'Live GBP sync required', status: 'Monitored' },
+              { name: 'Paanagam Café (Valayapatty)', visibility: 'Entity benchmark', aiRank: 'Not measured', mapsRating: 'Pending verified post-opening reviews', status: 'Optimized' },
+              { name: 'Namakkal Highway Coffee Corridor Benchmark', visibility: 'Corridor Baseline', aiRank: 'Not measured', mapsRating: 'Live GBP sync required', status: 'Monitored' },
             ].map((comp, idx) => (
               <div key={idx} className="p-4 rounded-xl bg-white dark:bg-[#17100C] border border-[#E8DEC8] dark:border-[#3E2B21] flex items-center justify-between text-sm">
                 <div>
@@ -855,20 +877,20 @@ export function SearchAndAiVisibilityView({ restaurantId, subTab = 'overview' }:
       {/* TAB 11: AUTOMATION */}
       {activeTab === 'automation' && (
         <div className="bg-[#FFF8E7] dark:bg-[#221712] p-6 rounded-2xl border border-[#E8DEC8] dark:border-[#3E2B21] space-y-6">
-          <h3 className="text-lg font-bold text-[#221712] dark:text-[#FFF8E7]">SEO & GEO Automation Schedule</h3>
+          <h3 className="text-lg font-bold text-[#221712] dark:text-[#FFF8E7]">SEO, AEO, GEO & AIO Automation</h3>
           <p className="text-sm text-[#4A3525] dark:text-[#D4C5B9]">
-            Automated tasks running in the Paanagam Intelligence background engine.
+            Proposed native PBOS schedules. Execution is unverified; the separately configured ChatGPT GMB reporting task is not a native PBOS scheduler.
           </p>
           <div className="space-y-3">
             {[
-              { task: 'Daily Business Information & NAP Consistency Check', freq: 'Daily @ 02:00 AM IST', status: 'Active' },
-              { task: 'Daily Menu Availability & Pricing Synchronization', freq: 'Daily @ 03:00 AM IST', status: 'Active' },
-              { task: 'Daily Customer Review Sentiment Analysis', freq: 'Daily @ 04:00 AM IST', status: 'Active' },
-              { task: 'Weekly Website SEO & Schema Audit', freq: 'Every Monday @ 01:00 AM IST', status: 'Active' },
-              { task: 'Weekly AI Search Visibility Monitoring', freq: 'Every Monday @ 02:00 AM IST', status: 'Active' },
-              { task: 'Weekly FAQ Improvement & Keyword Expansion', freq: 'Every Tuesday @ 02:00 AM IST', status: 'Active' },
-              { task: 'Monthly Search Console & Performance Report', freq: '1st of Every Month', status: 'Active' },
-              { task: 'Weekly Owner WhatsApp Summary Dispatch', freq: 'Sundays @ 09:00 AM IST', status: 'Active' },
+              { task: 'Daily Business Information & NAP Consistency Check', freq: 'Daily @ 02:00 AM IST', status: 'Unverified' },
+              { task: 'Daily approved public menu consistency check', freq: 'Daily @ 03:00 AM IST', status: 'Unverified' },
+              { task: 'Daily Customer Review Sentiment Analysis', freq: 'Daily @ 04:00 AM IST', status: 'Unverified' },
+              { task: 'Weekly Website SEO & Schema Audit', freq: 'Every Monday @ 01:00 AM IST', status: 'Unverified' },
+              { task: 'Weekly AI Search Visibility Monitoring', freq: 'Every Monday @ 02:00 AM IST', status: 'Unverified' },
+              { task: 'Weekly FAQ Improvement & Keyword Expansion', freq: 'Every Tuesday @ 02:00 AM IST', status: 'Unverified' },
+              { task: 'Monthly Search Console & Performance Report', freq: '1st of Every Month', status: 'Unverified' },
+              { task: 'Weekly Owner WhatsApp Summary Dispatch', freq: 'Sundays @ 09:00 AM IST', status: 'Unverified' },
             ].map((job, idx) => (
               <div key={idx} className="p-4 rounded-xl bg-white dark:bg-[#17100C] border border-[#E8DEC8] dark:border-[#3E2B21] flex items-center justify-between text-sm">
                 <div>
@@ -899,9 +921,9 @@ export function SearchAndAiVisibilityView({ restaurantId, subTab = 'overview' }:
             <div className="p-4 rounded-xl bg-white dark:bg-[#17100C] border border-[#E8DEC8] dark:border-[#3E2B21] flex items-center justify-between">
               <div>
                 <h4 className="font-bold text-[#221712] dark:text-[#FFF8E7]">Private Data Protection</h4>
-                <p className="text-xs text-slate-500">Block public crawlers from accessing customer billing, WhatsApp CRM, and internal SOPs.</p>
+                <p className="text-xs text-slate-500">Private data requires server-side authorization. Robots.txt is not access control.</p>
               </div>
-              <span className="px-3 py-1 rounded-full text-xs font-semibold bg-emerald-100 text-emerald-800">Protected (Robots.txt)</span>
+              <span className="px-3 py-1 rounded-full text-xs font-semibold bg-emerald-100 text-emerald-800">Verify authentication</span>
             </div>
             <div className="p-4 rounded-xl bg-white dark:bg-[#17100C] border border-[#E8DEC8] dark:border-[#3E2B21] flex items-center justify-between">
               <div>
