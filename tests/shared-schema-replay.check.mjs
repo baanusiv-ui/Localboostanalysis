@@ -20,6 +20,23 @@ test('replay shared migration ledger and verify real PostgreSQL authorization an
   const names=readdirSync(fixtureUrl).filter(x=>/^\d{14}_[a-z0-9_]+\.sql$/.test(x)).sort();
   assert.ok(names.length>=14);
   for(const name of names)await c.query(readFileSync(new URL(name,fixtureUrl),'utf8'));
+  // Replay the proposed facility store in this disposable instance only.
+  await c.query(readFileSync(new URL('../supabase/operations-proposals/facility-events.sql',import.meta.url),'utf8'));
+  const facilityInsert="insert into pbos.facility_events(organization_id,outlet_id,event_id,actor,kind,body) values($1,$2,$3,$4,'equipment','{}')";
+  await c.query(facilityInsert,['other','foreign','10000000-0000-4000-8000-000000000001',owner]);
+  await c.query('set role paanagam_pbos_runtime');
+  try{
+   await c.query(facilityInsert,[org,outlet,'10000000-0000-4000-8000-000000000002',owner]);
+   assert.equal((await c.query('select count(*)::int as n from pbos.facility_events')).rows[0].n,1);
+   await assert.rejects(c.query(facilityInsert,['other',outlet,'10000000-0000-4000-8000-000000000003',owner]),{code:'42501'});
+   await assert.rejects(c.query('delete from pbos.facility_events'),{code:'42501'});
+   await assert.rejects(c.query("update pbos.facility_events set body='{}'"),{code:'42501'});
+  }finally{await c.query('reset role');}
+  for(const role of ['anon','authenticated','service_role','paanagam_pos_runtime']){
+   await c.query('set role '+role);
+   try{await assert.rejects(c.query('select * from pbos.facility_events'),{code:'42501'});}
+   finally{await c.query('reset role');}
+  }
   // Economics migration is now in the canonical ledger replay above; do not apply it twice.
   const demand=[{productId:'tea',grossUnitsSold:2}];
   const economics={items:[{productId:'tea',grossUnitsSold:2,postedLineTotalPaise:4000,costedUnits:0,recordedFifoCostPaise:null}],bomReadiness:[{productId:'tea',approvedRecipeCount:1,unverifiedIngredientCount:2,recipeYieldPortions:1}]};
@@ -65,7 +82,7 @@ test('replay shared migration ledger and verify real PostgreSQL authorization an
    await assert.rejects(readSection({...runtime,authorize:async()=>({...a,role:'MANAGER'})},'fixture','Executive Dashboard'));
    await assert.rejects(c.query('delete from pbos.intelligence_documents'),{code:'42501'});
   }finally{await c.query('reset role');}
-  assert.equal((await c.query('select count(*)::int as n from pbos.section_access')).rows[0].n,13);
+  assert.equal((await c.query('select count(*)::int as n from pbos.section_access')).rows[0].n,Object.keys(sections).length);
   const keys={pos:randomBytes(32),pbos:randomBytes(32)};
   const checkBroker=async(app,expected)=>{
    const other=app==='pos'?'pbos':'pos';

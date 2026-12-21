@@ -11,5 +11,11 @@ export const sections={
  'Social & Content Intelligence':['pbosContentCalendar','pbosMarketingMetrics'],
  'Conversion Intelligence':['pbosAnalytics','pbosMarketingMetrics'],
  'Reputation & Sentiment':['pbosReviews','pbosSentimentInsights'],
+ 'Website Management':['pbosIntegrationStatus','pbosAnalytics'],
+ 'Customers & Loyalty':['pbosAnalytics','pbosReviews'],
+ 'Automation Centre':['pbosIntegrationStatus','pbosGrowthAlerts'],
+ 'Equipment Intelligence':[],
+ 'Staff & Housekeeping':[],
+ 'Compliance & Inspections':[],
  'Settings & Connections':['pbosIntegrationStatus']
 };
