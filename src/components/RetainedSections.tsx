@@ -6,6 +6,7 @@ import {SupabaseBusinessIntelligence} from './business/SupabaseBusinessIntellige
 import {CandidateIntelligenceCoverage,isCoverageSection} from './intelligence/CandidateIntelligenceCoverage';
 import {sections} from '../services/section-names.mjs';
 import {CandidateNavigation} from './CandidateNavigation';
+import {CandidateGbpPerformance} from './intelligence/CandidateGbpPerformance';
 
 export function RetainedSections({token,access,scopeKey}:{token:()=>Promise<string|null>;access:CandidateAccess;scopeKey:string}){
  const [section,select]=useState('Executive Dashboard');
@@ -20,5 +21,6 @@ export function RetainedSections({token,access,scopeKey}:{token:()=>Promise<stri
  :section==='Competitor Intelligence'?<SupabaseCompetitorIntelligence key={scopeKey} token={token} access={access} scopeKey={scopeKey}/>
  :isCoverageSection(section)?<CandidateIntelligenceCoverage key={JSON.stringify([scopeKey,section])} section={section} token={token} access={access} scopeKey={scopeKey} onNavigate={navigate}/>
  :<p role="status">This section has no verified candidate source.</p>}
+ {section==='Local Intelligence'&&<CandidateGbpPerformance key={scopeKey} token={token} access={access} scopeKey={scopeKey}/>}
  </div></div>;
 }
