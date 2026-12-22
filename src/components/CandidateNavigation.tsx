@@ -26,7 +26,7 @@ export function CandidateNavigation({section,view,onNavigate}:{section:string;vi
    if(!items.length)return null;
    const open=Boolean(term)||openGroups.includes(group.id);
    return <div className="candidate-nav-group" key={group.id}>
-    <button className="candidate-group-toggle" type="button" aria-expanded={open} aria-controls={'candidate-group-'+group.id} onClick={()=>setOpenGroups(old=>old.includes(group.id)?old.filter(g=>g!==group.id):[...old,group.id])}><span>{group.label}</span>{open?<ChevronDown size={16} aria-hidden="true"/>:<ChevronRight size={16} aria-hidden="true"/>}</button>
+    <button className="candidate-group-toggle" type="button" aria-label={group.label+' group'} aria-expanded={open} aria-controls={'candidate-group-'+group.id} onClick={()=>setOpenGroups(old=>old.includes(group.id)?old.filter(g=>g!==group.id):[...old,group.id])}><span>{group.label}</span>{open?<ChevronDown size={16} aria-hidden="true"/>:<ChevronRight size={16} aria-hidden="true"/>}</button>
     <div id={'candidate-group-'+group.id} className="candidate-group-items" hidden={!open}>
      {items.map(item=>{const Icon=icons[item.section]??Settings;return <button className="candidate-module-link" key={item.section+':'+(item.view??'')} type="button" aria-current={section===item.section&&(!item.view||item.view===view)?'page':undefined} onClick={()=>choose(item.section,item.view)}><Icon size={19} aria-hidden="true"/><span>{item.label}{item.view&&<small>Food Costing</small>}</span></button>;})}
     </div>
