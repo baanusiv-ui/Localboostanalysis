@@ -86,3 +86,82 @@ export function parseCostingDraft(raw:unknown):CostingDraft {
  });
  return {version:1,rows,fixed:obj.fixed,target:obj.target};
 }
+
+export type IngredientUnit = 'g' | 'kg' | 'ml' | 'l' | 'each';
+
+export function convertIngredientUnit(amount: number, fromUnit: IngredientUnit, toUnit: IngredientUnit): number | null {
+  if (!Number.isFinite(amount) || amount < 0) return null;
+  if (fromUnit === toUnit) return amount;
+  if (fromUnit === 'g' && toUnit === 'kg') return amount / 1000;
+  if (fromUnit === 'kg' && toUnit === 'g') return amount * 1000;
+  if (fromUnit === 'ml' && toUnit === 'l') return amount / 1000;
+  if (fromUnit === 'l' && toUnit === 'ml') return amount * 1000;
+  return null;
+}
+
+export type CostingAlertKind = 'missing_cost' | 'incomplete_recipe' | 'cost_increase';
+export type CostingAlert = { kind: CostingAlertKind; message: string };
+
+export function evaluateRecipeCostingAlerts(params: {
+  lines: readonly RecipeCostLine[];
+  approvedRecipeCount: number;
+  unverifiedIngredientCount: number;
+  historicalFifoPerServingPaise: number | null;
+  estimatedCurrentPerServingPaise: number | null;
+  costIncreaseThresholdPct?: number;
+}): CostingAlert[] {
+  const alerts: CostingAlert[] = [];
+  const missingCostLines = params.lines.filter((l) => {
+    const cost = moneyPaise(l.purchaseCost);
+    return cost === null || cost <= 0;
+  });
+  if (missingCostLines.length > 0) {
+    alerts.push({
+      kind: 'missing_cost',
+      message: `${missingCostLines.length} ingredient(s) missing verified purchase cost.`,
+    });
+  }
+  if (params.approvedRecipeCount <= 0 || params.unverifiedIngredientCount > 0) {
+    alerts.push({
+      kind: 'incomplete_recipe',
+      message: `Incomplete recipe: approved=${params.approvedRecipeCount}, unverified=${params.unverifiedIngredientCount}.`,
+    });
+  }
+  const threshold = params.costIncreaseThresholdPct ?? 10;
+  if (
+    params.historicalFifoPerServingPaise !== null &&
+    params.historicalFifoPerServingPaise > 0 &&
+    params.estimatedCurrentPerServingPaise !== null
+  ) {
+    const pct = ((params.estimatedCurrentPerServingPaise - params.historicalFifoPerServingPaise) / params.historicalFifoPerServingPaise) * 100;
+    if (pct > threshold) {
+      alerts.push({
+        kind: 'cost_increase',
+        message: `Estimated current cost (+${pct.toFixed(1)}%) exceeds historical FIFO cost.`,
+      });
+    }
+  }
+  return alerts;
+}
+
+export function buildPosReviewExport(params: {
+  productId: string;
+  productName: string;
+  recommendedSellingPricePaise: number;
+  estimatedCostPerServingPaise: number;
+  historicalFifoPerServingPaise: number | null;
+  foodCostPercent: number | null;
+}) {
+  return {
+    exportVersion: 1 as const,
+    readOnlyRecommendation: true as const,
+    autoMutatePos: false as const,
+    productId: params.productId,
+    productName: params.productName,
+    recommendedSellingPricePaise: params.recommendedSellingPricePaise,
+    estimatedCostPerServingPaise: params.estimatedCostPerServingPaise,
+    historicalFifoPerServingPaise: params.historicalFifoPerServingPaise,
+    foodCostPercent: params.foodCostPercent,
+    generatedAt: new Date().toISOString(),
+  };
+}

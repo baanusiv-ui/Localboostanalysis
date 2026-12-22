@@ -10,3 +10,4 @@ Dedicated owner-MFA workspace using the existing POS exchange and unit-economics
 Acceptance: all CI checks; hosted owner MFA, scoped exchange response, cost completeness and worksheet math; real POS data reconciliation. No paid upgrades.
 
 The visible workspace rechecks the existing read-only exchange 15 minutes after a completed load. Overdue hidden tabs refresh on return. The check time differs from the publication time. Failed daily requests are flagged. No automatic recipe prices are inferred.
+Refresh timers stop when the workspace is inactive or owner access is lost; controlled subviews and local drafts are preserved.
