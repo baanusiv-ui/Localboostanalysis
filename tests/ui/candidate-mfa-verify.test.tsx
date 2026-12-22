@@ -10,9 +10,10 @@ describe('Supabase candidate MFA factor discovery and AAL2 transition', () => {
     }));
 
     const r = await listFactors();
-    const totpList = Array.isArray((r.data as { totp?: unknown[] })?.totp)
-      ? (r.data as { totp: Array<{ status: string; id: string }> }).totp
-      : r.data.all.filter((f) => f.factor_type === 'totp');
+    const data = r.data as { totp?: Array<{ status: string; id: string }>; all: Array<{ id: string; factor_type: string; status: string }> };
+    const totpList = Array.isArray(data?.totp)
+      ? data.totp
+      : data.all.filter((f) => f.factor_type === 'totp');
     const verified = totpList.find((f) => f.status === 'verified');
     expect(verified?.id).toBe('totp-1');
 
