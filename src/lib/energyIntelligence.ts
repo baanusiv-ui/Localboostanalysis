@@ -5,6 +5,7 @@ export interface EnergyConsumptionInput {
   operatingHours: number;
   transactionCount: number;
   baselineDailyKwh: number | null;
+  alertThresholdPct?: number;
 }
 
 export interface EnergyConsumptionSummary {
@@ -36,10 +37,15 @@ export function evaluateEnergyConsumption(input: EnergyConsumptionInput): Energy
   const totalCostPaise = Math.round(kwhUsed * input.tariffPaisePerKwh);
   const costPerOperatingHourPaise = input.operatingHours > 0 ? Math.round(totalCostPaise / input.operatingHours) : null;
   const costPerTransactionPaise = input.transactionCount > 0 ? Math.round(totalCostPaise / input.transactionCount) : null;
+  const thresholdPct =
+    typeof input.alertThresholdPct === 'number' && Number.isFinite(input.alertThresholdPct) && input.alertThresholdPct > 0
+      ? input.alertThresholdPct
+      : 25;
   const abnormalConsumptionAlert =
     typeof input.baselineDailyKwh === 'number' &&
+    Number.isFinite(input.baselineDailyKwh) &&
     input.baselineDailyKwh > 0 &&
-    kwhUsed > input.baselineDailyKwh * 1.25;
+    kwhUsed > input.baselineDailyKwh * (1 + thresholdPct / 100);
 
   return {
     sourceKind,
