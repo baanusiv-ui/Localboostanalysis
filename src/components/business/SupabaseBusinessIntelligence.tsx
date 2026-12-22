@@ -1,7 +1,6 @@
 import { useEffect, useId, useState } from 'react';
 import { ResponsiveTableContainer } from '../ResponsiveTableContainer';
 import type { CandidateAccess } from '../executive/SupabaseExecutiveDashboard';
-import { SupabaseUnitEconomics } from './SupabaseUnitEconomics';
 import { analyzeBusinessPeriod } from '../../lib/businessIntelligence';
 import { CANDIDATE_PERIODS, exchangeDaysForPeriod, loadExchangeSales, type ExchangeLoad } from '../../lib/executivePosExchange';
 import { formatInr, formatIstDateTime, type ExecutivePeriod } from '../../lib/executiveDashboard';
@@ -9,7 +8,7 @@ import { parseSyncTimestamp } from '../../lib/dataState';
 import './business-intelligence.css';
 
 type SourceRow = { collection: string; records: number; latest: string };
-type Props = { token: () => Promise<string | null>; access: CandidateAccess; scopeKey: string; onSales: () => void };
+type Props = { token: () => Promise<string | null>; access: CandidateAccess; scopeKey: string; onSales: () => void; onFoodCosting?: () => void };
 type Loaded = { key: string; now: number; exchange: ExchangeLoad | null; sources: SourceRow[] | null };
 const INR = (n: number | null) => formatInr(n, 2) ?? 'Not available';
 const pct = (n: number | null) => n === null ? 'Not comparable' : (n > 0 ? '+' : '') + n + '%';
@@ -21,7 +20,7 @@ const dependencies = [
   ['Targets and forecasting', 'Approved target configuration and authoritative historical series'],
   ['AI/SWOT analysis', 'Verified intelligence document content and AI adapter'],
 ];
-export function SupabaseBusinessIntelligence({ token, access, scopeKey, onSales }: Props) {
+export function SupabaseBusinessIntelligence({ token, access, scopeKey, onSales, onFoodCosting }: Props) {
   const allowed = access.ok === true && access.role === 'OWNER' && access.aal === 'aal2';
   const [period, setPeriod] = useState<ExecutivePeriod>('7d');
   const [revision, reload] = useState(0);
@@ -100,7 +99,7 @@ export function SupabaseBusinessIntelligence({ token, access, scopeKey, onSales 
         <tbody>{current.sources.map(s => <tr key={s.collection}><td>{sourceNames[s.collection]}</td><td>{s.records}</td><td>{formatIstDateTime(s.latest) ?? 'Not available'}</td></tr>)}</tbody></table>
       </ResponsiveTableContainer>}</section>
     </>}
-    <SupabaseUnitEconomics key={scopeKey} exchange={current?.exchange} period={period} now={current?.now??Date.now()}/>
+    {onFoodCosting&&<section><h3>Food Costing &amp; Menu Engineering</h3><p>Use the dedicated workspace for recipe costs, POS evidence and menu plans.</p><button type="button" onClick={onFoodCosting}>Open Food Costing</button></section>}
     <details><summary>Unavailable metrics and dependencies</summary><dl>{dependencies.map(([name, requirement]) => <div key={name}><dt>{name}</dt><dd>Not available — {requirement}.</dd></div>)}</dl><p>Custom ranges beyond the existing supported periods require a bounded range API. No predictions or fabricated data are shown.</p></details>
   </section>;
 }
