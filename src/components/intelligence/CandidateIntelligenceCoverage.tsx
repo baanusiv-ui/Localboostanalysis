@@ -1,5 +1,6 @@
 import {StorefrontAvailability} from './StorefrontAvailability';
 import {CandidateSearchEvidence} from './CandidateSearchEvidence';
+import {LoyaltySummary} from './LoyaltySummary';
 import { useEffect, useState } from 'react';
 import { sections } from '../../services/section-names.mjs';
 import type { CandidateAccess } from '../executive/SupabaseExecutiveDashboard';
@@ -82,6 +83,7 @@ export function CandidateIntelligenceCoverage({section,token,access,scopeKey,fet
       </div>
     </header>
     {section==='Reports & Alerts'&&<OwnerReport key={key} token={token} fetchImpl={fetchImpl}/>}
+    {section==='Customers & Loyalty'&&<LoyaltySummary key={key} token={token} fetchImpl={fetchImpl}/>}
     {!current?<StateBlock kind="loading" title="Checking source data…"/>:!rows?<StateBlock kind="error" title="Could not verify access or read this section." onRetry={()=>refresh(n=>n+1)}/>:<>
       <KpiGrid>
         <KpiCard label="Sources reporting records" value={reported+' / '+expected.length}/>
