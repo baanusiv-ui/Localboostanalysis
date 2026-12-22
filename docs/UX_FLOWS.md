@@ -11,3 +11,7 @@ Authorized owner → scoped dashboard → validated analytics → recommendation
 
 ## States and acceptance
 Every flow must specify loading, empty, success, validation error, forbidden, timeout and retry behavior where relevant. Keep interrupted work recoverable; avoid duplicate side effects. Exact screens and UI actions must be verified against components before edits.
+
+## Energy Intelligence
+
+Equipment Intelligence groups manual kWh readings by item and zone within the latest 100 equipment observations. A decrease prompts verification. Meter identity, interval and tariffs are unverified, so totals, savings and bills are unavailable.
