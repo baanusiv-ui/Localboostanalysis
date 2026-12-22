@@ -4,6 +4,7 @@ import {emptyScenario,unitEconomics,scenarioMenu,moneyPaise,recordedCostPerServi
 import {periodWindow,type ExecutivePeriod,formatInr} from '../../lib/executiveDashboard';
 import type {ExchangeLoad} from '../../lib/executivePosExchange';
 import {parseSyncTimestamp} from '../../lib/dataState';
+import {COSTING_VIEWS,type CostingView} from '../../lib/candidateNavigation';
 
 const inr=(paise:number|null|undefined)=>paise==null?'Not available':formatInr(paise/100,2)??'Not available';
 const fields: {key:Exclude<keyof Scenario,'id'|'name'>;label:string;integer?:boolean}[]=[
@@ -68,12 +69,14 @@ function RecordedEconomics({exchange,period,now}:{exchange:ExchangeLoad|null|und
  </>}
  </section>;
 }
-export function SupabaseUnitEconomics({exchange,period,now}:{exchange:ExchangeLoad|null|undefined;period:ExecutivePeriod;now:number}){
+export function SupabaseUnitEconomics({exchange,period,now,view,onViewChange}:{exchange:ExchangeLoad|null|undefined;period:ExecutivePeriod;now:number;view?:CostingView;onViewChange?:(view:CostingView)=>void}){
  const nextId=useRef(2);
  const [rows,setRows]=useState<Scenario[]>(()=>[emptyScenario('1')]);
  const [fixed,setFixed]=useState('');
  const [target,setTarget]=useState('');
- const [selected,setSelected]=useState<'economics'|'engineering'|'lab'>('economics');
+ const [localSelected,setLocalSelected]=useState<CostingView>('economics');
+ const selected=view??localSelected;
+ const setSelected=(next:CostingView)=>{if(onViewChange)onViewChange(next);else setLocalSelected(next);};
  const [draft,setDraft]=useState<Scenario>(()=>emptyScenario('draft'));
  const [concept,setConcept]=useState('');
  const blankLine=():RecipeCostLine=>({name:'',amount:'',unit:'g',purchaseAmount:'',purchaseCost:''});
@@ -116,7 +119,7 @@ export function SupabaseUnitEconomics({exchange,period,now}:{exchange:ExchangeLo
  return <section className="bi-economics" aria-label="Unit Economics and Menu Engineering">
  <h2>Unit Economics &amp; Menu Engineering</h2>
  <p>Read-only advisory workspace. Recorded gross item economics and BOM readiness appear when the optional exchange extension is published. Actual FIFO recipe costing, item-level net sales and attributed refunds are not yet available. All costing and volume inputs below are owner-entered scenarios, not POS records. Plans can be saved to or loaded from a local JSON file; nothing is uploaded, saved on the server or published to POS.</p>
- <div className="bi-controls">{([['economics','Unit Economics'],['engineering','Menu Engineering'],['lab','New Menu Lab']] as const).map(([key,label])=><button key={key} type="button" aria-pressed={selected===key} onClick={()=>setSelected(key)}>{label}</button>)}</div>
+ <div className="bi-controls">{COSTING_VIEWS.map(([key,label])=><button key={key} type="button" aria-pressed={selected===key} onClick={()=>setSelected(key)}>{label}</button>)}</div>
  {selected==='economics'&&<>
  <div className="bi-controls">
   <button type="button" onClick={()=>{try{exportDraft();setFileMessage('Local plan exported. Keep business cost data private.');}catch{setFileMessage('Unable to export costing plan.');}}}>Save costing plan file</button>
