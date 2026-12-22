@@ -150,3 +150,25 @@ body:has(.candidate-shell.dark){background:#222;color:#f5f3ef}
  .candidate-shell .candidate-nav-group>button:hover,.candidate-shell .candidate-nav-group>button[aria-current=page],.candidate-shell .candidate-bottom-nav button[aria-current=page],.candidate-shell .candidate-bottom-nav button[aria-expanded=true]{background:var(--pbos-active);color:var(--pbos-on-active)}
  .candidate-shell .candidate-nav-group>button[aria-current=page] svg{color:var(--pbos-on-active)}
 }
+
+/* Grouped, collapsible workspace; the existing compact mobile shortcuts remain. */
+.candidate-shell .candidate-nav-group{display:block;padding:0;min-width:0}
+.candidate-shell .candidate-nav-group>.candidate-group-toggle{display:flex;flex-direction:row;align-items:center;justify-content:space-between;width:100%;min-height:44px;padding:8px 9px;font-size:12px;font-weight:700;text-align:left;color:var(--pbos-muted);background:transparent;border:0;border-radius:8px}
+.candidate-shell .candidate-nav-group>.candidate-group-toggle svg{width:16px;height:16px;padding:0;background:none;border:0;color:currentColor}
+.candidate-shell .candidate-group-items{padding:0 0 6px 8px}
+.candidate-shell .candidate-group-items[hidden],.candidate-shell .candidate-content>[hidden]{display:none!important}
+.candidate-shell .candidate-module-link{display:flex;align-items:center;gap:9px;width:100%;min-height:44px;text-align:left;padding:8px;border:0;border-radius:8px;background:transparent;color:var(--pbos-fg);font-size:13px;line-height:1.35}
+.candidate-shell .candidate-module-link svg{flex:none;color:var(--pbos-accent)}
+.candidate-shell .candidate-module-link small{display:block;font-size:10px;color:inherit;opacity:.8}
+.candidate-shell .candidate-module-link:hover,.candidate-shell .candidate-module-link[aria-current=page]{background:var(--pbos-active);color:var(--pbos-on-active)}
+.candidate-shell .candidate-group-toggle:focus-visible,.candidate-shell .candidate-module-link:focus-visible{outline:2px solid var(--pbos-accent);outline-offset:-2px}
+@media(min-width:801px){
+ .candidate-shell .candidate-workspace{grid-template-columns:clamp(208px,22vw,260px) minmax(0,1fr);align-items:start}
+ .candidate-shell .candidate-module-search{grid-column:1/-1}
+ .candidate-shell .candidate-sidebar{position:sticky;top:12px;display:block;overflow:auto;max-height:calc(100dvh - 24px);padding:10px}
+ .candidate-shell .candidate-nav-title{display:flex}
+ .candidate-shell .candidate-content{grid-column:2}
+}
+@media(max-width:800px){
+ .candidate-shell .candidate-group-items{padding-left:8px}
+}

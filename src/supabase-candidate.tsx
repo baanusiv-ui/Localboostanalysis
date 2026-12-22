@@ -1,4 +1,5 @@
 import {RetainedSections} from './components/RetainedSections';
+import {candidateRouteQuery,readCandidateRoute} from './lib/candidateNavigation';
 import React,{useCallback,useEffect,useState} from 'react';
 import {createRoot} from 'react-dom/client';
 import {createCandidateBrowserClient} from '../supabase-runtime/browser.mjs';
@@ -18,7 +19,7 @@ function CandidateAuth({client}:{client:Client}){
   const {data:{subscription}}=client.auth.onAuthStateChange((_event:unknown,session:unknown)=>{if(active){setAccess(null);setCode('');setFactor('');setSigned(Boolean(session));setRevision(x=>x+1);}});
   void(async()=>{
    try{
-    if(location.search||location.hash)history.replaceState({},'',location.pathname);
+    if(location.search||location.hash)history.replaceState({},'',location.pathname+candidateRouteQuery(readCandidateRoute(location.search)));
     const r=await client.auth.getSession();if(r.error)throw r.error;if(active){setSigned(Boolean(r.data.session));setMessage('');}
    }catch{if(active)setMessage(verifiedError);}
   })();
