@@ -50,4 +50,8 @@ test('pending SQL proposals enforce tenant/outlet isolation and RLS controls', (
   const loyaltySql = readFileSync(resolve(dir, 'loyalty-summary.sql'), 'utf8');
   assert.match(loyaltySql, /organization_id='paanagam'/);
   assert.match(loyaltySql, /outlet_id='branch_valayapatty'/);
+  const waSql = readFileSync(resolve(dir, 'whatsapp-inbox.sql'), 'utf8');
+  assert.match(waSql, /jsonb_typeof\(body->'id'\)='string'/);
+  assert.match(waSql, /whatsapp_inbox_received_at_idx/);
+  assert.match(waSql, /\^\[A-Za-z0-9\._:-\]\{1,128\}\$/);
 });
