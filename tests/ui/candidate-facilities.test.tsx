@@ -38,3 +38,36 @@ test('validation rejection unlocks draft; uncertain retry preserves event ID and
   expect(sent[1]).toBe(sent[2]);expect(JSON.parse(sent[1]).title).toBe('Clean front counter');
  }finally{uuid.mockRestore();}
 });
+
+test('equipment breakdown submits structured observation and preserves unknown historical duration',async()=>{
+ const sent:Record<string,unknown>[]=[];
+ const existing={eventId:'10000000-0000-4000-8000-000000000009',kind:'equipment',category:'Breakdown',title:'Old observation',zone:'Kitchen',status:'OPEN',dueDate:null,notes:'Old notes',kwh:null,recordedAt:'2026-12-21T00:00:00Z'};
+ const fetchImpl=vi.fn(async(_url:unknown,init?:RequestInit)=>{
+  if(init?.method==='POST'){const payload=JSON.parse(String(init.body));sent.push(payload);return {ok:true,json:async()=>({ok:true,eventId:payload.eventId})} as Response;}
+  return {ok:true,json:async()=>({ok:true,source:'owner_manual',rows:[existing]})} as Response;
+ });
+ render(<CandidateFacilities kind="equipment" access={access} token={token} scopeKey="fixture" fetchImpl={fetchImpl}/>);
+ await waitFor(()=>expect(screen.getByText('Old observation')).toBeTruthy());
+ expect(screen.getByText(/0 of 1 breakdown observations have structured downtime/)).toBeTruthy();
+ fireEvent.change(screen.getByLabelText('Category'),{target:{value:'Breakdown'}});
+ fireEvent.change(screen.getByLabelText('Item / task'),{target:{value:'Boiler'}});
+ fireEvent.change(screen.getByLabelText('Zone / responsible team'),{target:{value:'Kitchen'}});
+ fireEvent.change(screen.getByLabelText('Downtime minutes'),{target:{value:'45'}});
+ fireEvent.change(screen.getByLabelText('Severity'),{target:{value:'HIGH'}});
+ fireEvent.change(screen.getByLabelText('Observed cause'),{target:{value:'Heater failed'}});
+ fireEvent.change(screen.getByLabelText('Corrective action'),{target:{value:'Inspection requested'}});
+ fireEvent.click(screen.getByRole('button',{name:'Record observation'}));
+ await waitFor(()=>expect(sent.length).toBe(1));
+ expect(sent[0].breakdown).toEqual({downtimeMinutes:45,severity:'HIGH',cause:'Heater failed',correctiveAction:'Inspection requested'});
+});
+
+test('equipment history distinguishes zero downtime from missing measurements',async()=>{
+ const row={kind:'equipment',category:'Breakdown',title:'Boiler',zone:'Kitchen',status:'OPEN',notes:'',dueDate:null,kwh:null,recordedAt:'2026-12-21T00:00:00Z'};
+ const rows=[{...row,eventId:'a',breakdown:{downtimeMinutes:0,severity:'HIGH',cause:'Intermittent fault',correctiveAction:'Inspected'}},{...row,eventId:'b'}];
+ const fetchImpl=async()=>({ok:true,json:async()=>({ok:true,source:'owner_manual',rows})} as Response);
+ render(<CandidateFacilities kind="equipment" access={access} token={token} scopeKey="fixture" fetchImpl={fetchImpl}/>);
+ expect(await screen.findByText(/1 of 2 breakdown observations/)).toBeTruthy();
+ const history=screen.getAllByRole('row');
+ expect(history[1].children[7].textContent).toBe('0');
+ expect(history[2].children[7].textContent).toBe('Not recorded');
+});

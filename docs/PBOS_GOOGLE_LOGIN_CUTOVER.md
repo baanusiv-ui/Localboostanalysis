@@ -1,0 +1,15 @@
+# PBOS Google-only owner sign-in: staged cutover
+
+Stage 1 (this PR): Google OAuth PKCE preview is opt-in via PBOS_GOOGLE_LOGIN_PREVIEW=1 on the PBOS Render service. It adds no API privileges, does not change the owner broker, and retains password plus MFA recovery. Default disabled. This is not the final Google-only rollout.
+
+Operator setup (existing Supabase project, no paid tier):
+- Google Cloud OAuth web client: add the Supabase project's callback https://dmazzhiyljwxwthkzsuv.supabase.co/auth/v1/callback as an authorized redirect URI.
+- Supabase Authentication -> Sign In / Providers -> Google: configure the Google client ID and secret there, not in Git or browser source. Do not disable shared project email auth or change POS MFA.
+- Authentication -> URL Configuration: add the exact deployed PBOS redirect https://paanagam-pbos-supabase-candidate.onrender.com/supabase-candidate.html (and any separately verified PBOS domain). Do not add wildcard redirects.
+- Enable preview only after CI and provider setup. Use the existing approved owner Google account with verified matching email. Supabase verified-email identity linking is documented at https://supabase.com/docs/guides/auth/auth-identity-linking. Verify the same owner UUID, Google identity and successful PKCE exchange. No new owner membership or arbitrary account invitation.
+
+Stage 2 (separate reviewed source and database change): Current live pbos.verify_opening_owner requires AAL2, a verified TOTP factor, active membership, session and owner email; resolve_active_membership also requires AAL2 for privileged roles. Do not just remove frontend MFA. Do not relabel AAL1 as AAL2. Add PBOS-specific owner authorization with verified Google identity, active unexpired session, signed JWT, fixed membership and scope. Prove Google authentication of the *current session*: linked identity or app_metadata.provider alone is insufficient. Inspect actual trusted session method and provider evidence from the real Google callback; generic OAuth AMR alone cannot distinguish Google from another provider. If provider-specific proof is not available, use a verified Google OIDC proof bound to the PBOS session, or stop and review an alternative. Retain existing POS and shared auth settings. No global factor removal, no direct auth table updates, no automatic grants.
+
+Update all PBOS API and UI gates, including pending #112–#122, to use the verified PBOS owner policy rather than raw AAL. Replay in disposable PostgreSQL, test password and other providers rejected, unauthorized Google account denied, invalid/revoked sessions rejected, and POS MFA unaffected. Separately approve exact SQL and production deployment. Only remove recovery UI after successful owner sign-in and rollback path are demonstrated.
+
+Live preflight found one active owner and zero linked Google identities; production DDL and provider configuration remain pending.
