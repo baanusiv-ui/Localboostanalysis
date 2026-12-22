@@ -1404,16 +1404,7 @@ export function generateReplyClientSide(params: {
     : `Vanakkam ${review.author}, thank you for sharing your feedback with ${businessName}. We sincerely apologize for the inconvenience and have briefed our kitchen & service team to ensure a 5-star experience on your next visit. 🙏`;
 }
 
-export function generateCaptionClientSide(params: {
-  businessName: string;
-  topic: string;
-}): string {
-  const brand = params.businessName || 'Paanagam — The Karupatti Coffee';
-  const topic =
-    params.topic.trim() ||
-    'Freshly brewed authentic Karupatti Filter Coffee & traditional palm jaggery snacks';
-  return `☕✨ ${topic} at ${brand} (பானகம்)!\n\nBrewed fresh with organic palm jaggery (கருப்பட்டி) and served with warm traditional hospitality. Tag your coffee buddy and drop by this evening!\n\n#Paanagam #KarupattiCoffee #FilterCoffee #TamilNaduFoodies #TraditionalTaste #CoffeeLovers`;
-}
+export {generateCaptionClientSide} from './captionDraft';
 
 // 2A. Facebook Page Feed Post (Supports immediate publish or native scheduled_publish_time)
 export async function publishToFacebookFeed(
