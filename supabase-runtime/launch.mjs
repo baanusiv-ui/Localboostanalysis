@@ -20,13 +20,15 @@ app.get('/api/candidate/readiness',async(_req,res)=>{
  try{await runtime.pool.query('SELECT 1');dbOk=true;}catch{dbOk=false;}
  const retained=process.env.PBOS_RETAINED_CANDIDATE==='1';
  const whatsapp=process.env.PBOS_WHATSAPP_INBOX_ENABLED==='1';
+ const whatsappReady=retained&&whatsapp&&dbOk&&Boolean(process.env.PBOS_WHATSAPP_APP_SECRET&&process.env.PBOS_WHATSAPP_VERIFY_TOKEN);
+ const whatsappStatus=!whatsapp?'disabled':whatsappReady?'ready':'unavailable';
  const googleLogin=process.env.PBOS_GOOGLE_LOGIN_PREVIEW==='1';
- const status=!dbOk?'unavailable':retained?'ok':'degraded';
+ const status=!dbOk?'unavailable':(retained&&whatsappStatus!=='unavailable')?'ok':'degraded';
  return res.status(dbOk?200:503).json({
   ok:dbOk,
   status,
   process:'up',
-  dependencies:{database:dbOk?'ready':'unavailable',retainedSections:retained?'ready':'disabled',whatsappInbox:whatsapp?'ready':'disabled',googleLogin:googleLogin?'ready':'disabled'}
+  dependencies:{database:dbOk?'ready':'unavailable',retainedSections:retained?'ready':'disabled',whatsappInbox:whatsappStatus,googleLogin:googleLogin?'ready':'disabled'}
  });
 });
 app.get('/api/candidate/session',async(req,res)=>{
