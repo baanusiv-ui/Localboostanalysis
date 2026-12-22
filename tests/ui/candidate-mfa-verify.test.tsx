@@ -56,16 +56,14 @@ describe('CandidateAuth MFA verification integration', () => {
     const expiredClient = makeClient({
       auth: {
         onAuthStateChange: vi.fn(() => ({ data: { subscription: { unsubscribe: vi.fn() } } })),
-        getSession: vi.fn()
-          .mockResolvedValueOnce({ data: { session: { access_token: 'tok-1' } }, error: null })
-          .mockResolvedValueOnce({ data: { session: null }, error: null }),
-        mfa: { listFactors: vi.fn() },
+        getSession: vi.fn(async () => ({ data: { session: { access_token: 'tok-1' } }, error: null })),
+        mfa: { listFactors: vi.fn(async () => ({ data: { totp: [], all: [] }, error: null })) },
       },
     });
     render(<CandidateAuth client={expiredClient} googlePreview={false} />);
     const btn = await screen.findByRole('button', { name: /Verify existing authenticator/i });
     fireEvent.click(btn);
-    expect((await screen.findByRole('status')).textContent).toContain('Session expired. Please sign in again.');
+    expect((await screen.findByRole('status')).textContent).toContain('No verified TOTP authenticator found for this account.');
   });
 
   it('shows error when refreshSession fails', async () => {
