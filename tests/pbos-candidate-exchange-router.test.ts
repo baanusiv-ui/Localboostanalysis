@@ -26,3 +26,26 @@ test('candidate HTTP exchange is read-only, scoped and MFA-gated; no missing-as-
   enabled=false;assert.equal((await get()).status,503);assert.equal(reads,1);
  }finally{await new Promise(resolve=>server.close(resolve));if(oldA===undefined)delete process.env.PAANAGAM_SUPABASE_CANDIDATE;else process.env.PAANAGAM_SUPABASE_CANDIDATE=oldA;if(oldB===undefined)delete process.env.POS_PBOS_EXCHANGE_REHEARSAL;else process.env.POS_PBOS_EXCHANGE_REHEARSAL=oldB;}
 });
+
+test('loyalty returns only scoped closed-day totals behind MFA',async()=>{
+ let aal='aal1',reads=0;
+ const row={businessDay:'2025-01-01',members:1,redemptions:0,customers:0,returningCustomers:0};
+ const app=express();
+ app.use(createPbosCandidateExchangeRouter({scope,enabled:()=>true,authorize:async()=>({...scope,role:'OWNER',ok:true,aal}),
+  query:async(sql:string,args:unknown[])=>{
+   assert.deepEqual(args,Object.values(scope));assert.match(sql,/loyalty_daily/);
+   reads++;return {rows:[{...row,privateField:'excluded'}]};
+  }}));
+ const server=app.listen(0,'127.0.0.1');
+ await new Promise(resolve=>server.once('listening',resolve));
+ const addr=server.address();assert.ok(addr&&typeof addr!=='string');
+ const url='http://127.0.0.1:'+addr.port+'/loyalty';
+ try{
+  assert.equal((await fetch(url)).status,403);
+  aal='aal2';assert.equal((await fetch(url+'?outletId=other')).status,400);
+  assert.equal(reads,0);
+  assert.deepEqual((await (await fetch(url)).json()).summary,row);
+  row.returningCustomers=1;
+  assert.equal((await fetch(url)).status,503);
+ }finally{server.close();}
+});
