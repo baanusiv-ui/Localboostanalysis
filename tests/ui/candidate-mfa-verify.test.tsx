@@ -1,6 +1,6 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import React from 'react';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, cleanup } from '@testing-library/react';
 vi.mock('../../supabase-runtime/browser.mjs', () => ({ createCandidateBrowserClient: vi.fn() }));
 import { CandidateAuth } from '../../src/supabase-candidate';
 
@@ -26,6 +26,10 @@ function makeClient(overrides: Record<string, unknown> = {}) {
 }
 
 describe('CandidateAuth MFA verification integration', () => {
+  afterEach(() => {
+    cleanup();
+  });
+
   beforeEach(() => {
     vi.restoreAllMocks();
     globalThis.fetch = vi.fn(async () => new Response(JSON.stringify({ ok: false }), { status: 200 })) as typeof fetch;
