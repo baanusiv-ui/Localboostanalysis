@@ -12,6 +12,7 @@ import {CandidateSearchEvidence} from './intelligence/CandidateSearchEvidence';
 import {CandidateProviderEvidence} from './intelligence/CandidateProviderEvidence';
 import {CandidateFacilities} from './intelligence/CandidateFacilities';
 import {CandidateGbpPerformance} from './intelligence/CandidateGbpPerformance';
+import {ConnectionCentre} from './settings/ConnectionCentre';
 
 export function RetainedSections({token,access,scopeKey}:{token:()=>Promise<string|null>;access:CandidateAccess;scopeKey:string}){
  const [route,select]=useState<CandidateRoute>(()=>readCandidateRoute(window.location.search));
@@ -43,7 +44,10 @@ export function RetainedSections({token,access,scopeKey}:{token:()=>Promise<stri
  :isCoverageSection(section)?<CandidateIntelligenceCoverage key={JSON.stringify([scopeKey,section])} section={section} token={token} access={access} scopeKey={scopeKey} onNavigate={navigate}/>
  :<p role="status">This section has no verified candidate source.</p>}
  {costingVisited&&<div key={'costing:'+scopeKey} hidden={section!==FOOD_COSTING}><FoodCostingWorkspace token={token} access={access} scopeKey={scopeKey} active={section===FOOD_COSTING} view={lastCostingView} onViewChange={view=>navigate(FOOD_COSTING,view)}/></div>}
- {section==='Settings & Connections'&&<CandidateProviderEvidence key={scopeKey} mode="connections" token={token} access={access} scopeKey={scopeKey} onNavigate={navigate}/>}
+ {section==='Settings & Connections'&&<>
+  <ConnectionCentre key={'cc:'+scopeKey} token={token} access={access} scopeKey={scopeKey} onNavigate={navigate}/>
+  <CandidateProviderEvidence key={scopeKey} mode="connections" token={token} access={access} scopeKey={scopeKey} onNavigate={navigate}/>
+ </>}
  {section==='Local Intelligence'&&<CandidateGbpPerformance key={scopeKey} token={token} access={access} scopeKey={scopeKey}/>}
  </div></div>;
 }
