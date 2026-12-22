@@ -47,3 +47,5 @@ test('disabled preview, duplicate codes and failed callback never exchange code'
  await completeGoogleCallback(client,{search:'?pbos=sales',hash:'#access_token=untrusted',pathname:'/supabase-candidate.html'},history,'?pbos=sales',true);
  assert.equal(exchanges,0);
 });
+
+import './google-session-policy.check.mjs';
