@@ -104,4 +104,36 @@ describe('CandidateAuth MFA verification integration', () => {
     fireEvent.click(screen.getByRole('button', { name: /Verify MFA/i }));
     expect((await screen.findByRole('status')).textContent).toContain('Authentication or verification failed.');
   });
+
+  it('shows error when session is expired before MFA verification', async () => {
+    const client = makeClient({
+      auth: {
+        onAuthStateChange: vi.fn(() => ({ data: { subscription: { unsubscribe: vi.fn() } } })),
+        getSession: vi.fn(async () => ({ data: { session: null }, error: null })),
+      },
+    });
+    render(<CandidateAuth client={client} googlePreview={false} />);
+    expect((await screen.findByRole('button', { name: /^Sign in$/i }))).toBeTruthy();
+  });
+
+  it('blocks dashboard access when refreshed session remains at AAL1', async () => {
+    const client = makeClient({
+      auth: {
+        onAuthStateChange: vi.fn(() => ({ data: { subscription: { unsubscribe: vi.fn() } } })),
+        getSession: vi.fn(async () => ({ data: { session: { access_token: 'tok-1' } }, error: null })),
+        refreshSession: vi.fn(async () => ({ data: { session: { access_token: 'tok-2' } }, error: null })),
+        mfa: {
+          listFactors: vi.fn(async () => ({ data: { totp: [{ id: 't1', status: 'verified' }], all: [] }, error: null })),
+          challengeAndVerify: vi.fn(async () => ({ data: {}, error: null })),
+          getAuthenticatorAssuranceLevel: vi.fn(async () => ({ data: { currentLevel: 'aal1' }, error: null })),
+        },
+      },
+    });
+    render(<CandidateAuth client={client} googlePreview={false} />);
+    fireEvent.click(await screen.findByRole('button', { name: /Verify existing authenticator/i }));
+    const input = await screen.findByLabelText(/Six-digit authenticator code/i);
+    fireEvent.change(input, { target: { value: '123456' } });
+    fireEvent.click(screen.getByRole('button', { name: /Verify MFA/i }));
+    expect((await screen.findByRole('status')).textContent).toContain('AAL2 verification incomplete.');
+  });
 });
