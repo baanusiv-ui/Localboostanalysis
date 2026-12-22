@@ -1,24 +1,86 @@
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import React from 'react';
+import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+vi.mock('../../supabase-runtime/browser.mjs', () => ({ createCandidateBrowserClient: vi.fn() }));
+import { CandidateAuth } from '../../src/supabase-candidate';
 
-describe('Supabase candidate MFA factor discovery and AAL2 transition', () => {
-  it('discovers verified TOTP factor from data.all when data.totp is absent and refreshes session', async () => {
-    const refreshSession = vi.fn(async () => ({ data: { session: { access_token: 'aal2-tok' } }, error: null }));
-    const challengeAndVerify = vi.fn(async () => ({ data: { access_token: 'aal2-tok' }, error: null }));
-    const listFactors = vi.fn(async () => ({
-      data: { all: [{ id: 'totp-1', factor_type: 'totp', status: 'verified' }] },
-      error: null,
-    }));
+function makeClient(overrides: Record<string, unknown> = {}) {
+  return {
+    auth: {
+      onAuthStateChange: vi.fn(() => ({ data: { subscription: { unsubscribe: vi.fn() } } })),
+      getSession: vi.fn(async () => ({ data: { session: { access_token: 'tok-1' } }, error: null })),
+      refreshSession: vi.fn(async () => ({ data: { session: { access_token: 'tok-aal2' } }, error: null })),
+      signInWithPassword: vi.fn(),
+      signOut: vi.fn(async () => ({ error: null })),
+      mfa: {
+        listFactors: vi.fn(async () => ({
+          data: { totp: [], all: [{ id: 'totp-all-1', factor_type: 'totp', status: 'verified' }] },
+          error: null,
+        })),
+        challengeAndVerify: vi.fn(async () => ({ data: { access_token: 'tok-aal2' }, error: null })),
+        getAuthenticatorAssuranceLevel: vi.fn(async () => ({ data: { currentLevel: 'aal2' }, error: null })),
+      },
+      ...(overrides.auth as Record<string, unknown> || {}),
+    },
+  } as unknown as Parameters<typeof CandidateAuth>[0]['client'];
+}
 
-    const r = await listFactors();
-    const data = r.data as { totp?: Array<{ status: string; id: string }>; all: Array<{ id: string; factor_type: string; status: string }> };
-    const totpList = Array.isArray(data?.totp)
-      ? data.totp
-      : data.all.filter((f) => f.factor_type === 'totp');
-    const verified = totpList.find((f) => f.status === 'verified');
-    expect(verified?.id).toBe('totp-1');
+describe('CandidateAuth MFA verification integration', () => {
+  beforeEach(() => {
+    vi.restoreAllMocks();
+    globalThis.fetch = vi.fn(async () => new Response(JSON.stringify({ ok: false }), { status: 200 })) as typeof fetch;
+  });
 
-    await challengeAndVerify();
-    await refreshSession();
-    expect(refreshSession).toHaveBeenCalledTimes(1);
+  it('discovers verified TOTP factor from data.all when data.totp is empty and completes AAL2', async () => {
+    const client = makeClient();
+    render(<CandidateAuth client={client} googlePreview={false} />);
+
+    const btn = await screen.findByRole('button', { name: /Verify existing authenticator/i });
+    fireEvent.click(btn);
+
+    const input = await screen.findByLabelText(/Six-digit authenticator code/i);
+    fireEvent.change(input, { target: { value: '123456' } });
+    fireEvent.click(screen.getByRole('button', { name: /Verify MFA/i }));
+
+    await waitFor(() => {
+      expect(client.auth.mfa.challengeAndVerify).toHaveBeenCalledWith({ factorId: 'totp-all-1', code: '123456' });
+      expect(client.auth.refreshSession).toHaveBeenCalled();
+    });
+  });
+
+  it('shows sanitized error when session is expired or verified factor is missing', async () => {
+    const expiredClient = makeClient({
+      auth: {
+        onAuthStateChange: vi.fn(() => ({ data: { subscription: { unsubscribe: vi.fn() } } })),
+        getSession: vi.fn()
+          .mockResolvedValueOnce({ data: { session: { access_token: 'tok-1' } }, error: null })
+          .mockResolvedValueOnce({ data: { session: null }, error: null }),
+        mfa: { listFactors: vi.fn() },
+      },
+    });
+    render(<CandidateAuth client={expiredClient} googlePreview={false} />);
+    const btn = await screen.findByRole('button', { name: /Verify existing authenticator/i });
+    fireEvent.click(btn);
+    expect((await screen.findByRole('status')).textContent).toContain('Session expired. Please sign in again.');
+  });
+
+  it('shows error when refreshSession fails', async () => {
+    const client = makeClient({
+      auth: {
+        onAuthStateChange: vi.fn(() => ({ data: { subscription: { unsubscribe: vi.fn() } } })),
+        getSession: vi.fn(async () => ({ data: { session: { access_token: 'tok-1' } }, error: null })),
+        refreshSession: vi.fn(async () => ({ data: { session: null }, error: new Error('refresh failed') })),
+        mfa: {
+          listFactors: vi.fn(async () => ({ data: { totp: [{ id: 't1', status: 'verified' }], all: [] }, error: null })),
+          challengeAndVerify: vi.fn(async () => ({ data: {}, error: null })),
+        },
+      },
+    });
+    render(<CandidateAuth client={client} googlePreview={false} />);
+    fireEvent.click(await screen.findByRole('button', { name: /Verify existing authenticator/i }));
+    const input = await screen.findByLabelText(/Six-digit authenticator code/i);
+    fireEvent.change(input, { target: { value: '654321' } });
+    fireEvent.click(screen.getByRole('button', { name: /Verify MFA/i }));
+    expect((await screen.findByRole('status')).textContent).toContain('Session refresh failed.');
   });
 });
