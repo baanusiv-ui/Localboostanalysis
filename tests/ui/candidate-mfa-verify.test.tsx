@@ -85,4 +85,23 @@ describe('CandidateAuth MFA verification integration', () => {
     fireEvent.click(screen.getByRole('button', { name: /Verify MFA/i }));
     expect((await screen.findByRole('status')).textContent).toContain('Session refresh failed.');
   });
+
+  it('shows error when OTP code is invalid', async () => {
+    const client = makeClient({
+      auth: {
+        onAuthStateChange: vi.fn(() => ({ data: { subscription: { unsubscribe: vi.fn() } } })),
+        getSession: vi.fn(async () => ({ data: { session: { access_token: 'tok-1' } }, error: null })),
+        mfa: {
+          listFactors: vi.fn(async () => ({ data: { totp: [{ id: 't1', status: 'verified' }], all: [] }, error: null })),
+          challengeAndVerify: vi.fn(async () => ({ data: null, error: new Error('Invalid TOTP code') })),
+        },
+      },
+    });
+    render(<CandidateAuth client={client} googlePreview={false} />);
+    fireEvent.click(await screen.findByRole('button', { name: /Verify existing authenticator/i }));
+    const input = await screen.findByLabelText(/Six-digit authenticator code/i);
+    fireEvent.change(input, { target: { value: '000000' } });
+    fireEvent.click(screen.getByRole('button', { name: /Verify MFA/i }));
+    expect((await screen.findByRole('status')).textContent).toContain('Authentication or verification failed.');
+  });
 });
