@@ -7,7 +7,16 @@ create table pbos.whatsapp_binding(
 create table pbos.whatsapp_inbox(
  organization_id text not null,outlet_id text not null,
  event_id text not null check(event_id ~ '^[A-Za-z0-9._:-]{1,128}$'),
- body jsonb not null check(jsonb_typeof(body)='object' and jsonb_typeof(body->'id')='string' and body->>'id'=event_id),
+ body jsonb not null check(
+  coalesce(
+   jsonb_typeof(body)='object'
+   and (body ? 'id')
+   and jsonb_typeof(body->'id')='string'
+   and (body->>'id') is not null
+   and (body->>'id')=event_id,
+   false
+  )
+ ),
  received_at timestamptz not null default clock_timestamp(),
  primary key(organization_id,outlet_id,event_id)
 );
