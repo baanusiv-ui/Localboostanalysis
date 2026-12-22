@@ -38,18 +38,22 @@ function CandidateAuth({client,googlePreview}:{client:Client;googlePreview:boole
   })();
   return()=>{alive=false;};
  },[signed,revision,token]);
- const action=async(fn:()=>Promise<void>)=>{if(busy)return;setBusy(true);setMessage('');try{await fn();}catch{setMessage(verifiedError);}finally{setBusy(false);}};
+ const action=async(fn:()=>Promise<void>)=>{if(busy)return;setBusy(true);setMessage('');try{await fn();}catch(err){const msg=err instanceof Error&&err.message?err.message:'';setMessage(msg==='Session expired. Please sign in again.'||msg==='No verified TOTP authenticator found for this account.'||msg==='Invalid code'?msg:verifiedError);}finally{setBusy(false);}};
  const login=(e:React.FormEvent)=>{e.preventDefault();void action(async()=>{const r=await client.auth.signInWithPassword({email:email.trim(),password});setPassword('');if(r.error)throw r.error;});};
  const googleLogin=()=>void action(async()=>{if(!googlePreview)throw Error('Google preview disabled');await beginGoogleSignIn(client,window.location.origin);});
  const beginMfa=()=>void action(async()=>{
+  const sess=await client.auth.getSession();
+  if(sess.error||!sess.data?.session)throw Error('Session expired. Please sign in again.');
   const r=await client.auth.mfa.listFactors();if(r.error)throw r.error;
-  const verified=r.data.totp.find((f:{status:string;id:string})=>f.status==='verified');
-  if(!verified)throw Error('Existing authenticator required');
+  const totpList=Array.isArray(r.data?.totp)?r.data.totp:(Array.isArray(r.data?.all)?r.data.all.filter((f:{factor_type?:string})=>f.factor_type==='totp'):[]);
+  const verified=totpList.find((f:{status:string;id:string})=>f.status==='verified');
+  if(!verified)throw Error('No verified TOTP authenticator found for this account.');
   setFactor(verified.id);
  });
  const verifyMfa=(e:React.FormEvent)=>{e.preventDefault();void action(async()=>{
   if(!factor||!/^\d{6}$/.test(code))throw Error('Invalid code');
   const r=await client.auth.mfa.challengeAndVerify({factorId:factor,code});setCode('');if(r.error)throw r.error;
+  await client.auth.refreshSession();
   setFactor('');setRevision(x=>x+1);
  });};
  const signout=()=>void action(async()=>{setAccess(null);setCode('');setFactor('');const r=await client.auth.signOut({scope:'local'});if(r.error)throw r.error;setSigned(false);setAccess(null);setFactor('');});
