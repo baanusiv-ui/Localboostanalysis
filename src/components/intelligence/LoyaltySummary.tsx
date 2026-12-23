@@ -40,9 +40,15 @@ export function LoyaltySummary({
       </p>
     );
   }
+  const todayIst = new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10);
+  const ageDays = Math.floor((Date.parse(todayIst + 'T00:00:00Z') - Date.parse(summary.businessDay + 'T00:00:00Z')) / 86_400_000);
+  const isStale = ageDays > 2;
   return (
     <section aria-label="Daily loyalty evidence">
-      <h3>Latest reported POS day · {summary.businessDay} IST</h3>
+      <h3>
+        Latest reported POS day · {summary.businessDay} IST
+        {isStale && <span className="ml-2 text-xs text-amber-800">(Stale · {ageDays}d old)</span>}
+      </h3>
       <KpiGrid>
         <KpiCard label="Members at close" value={summary.members} />
         <KpiCard label="Redemptions" value={summary.redemptions} />
