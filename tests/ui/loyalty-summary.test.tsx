@@ -1,8 +1,11 @@
 import { render, screen, waitFor } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { LoyaltySummary } from '../../src/components/intelligence/LoyaltySummary';
 
 describe('LoyaltySummary', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
   it('renders validated daily loyalty KPIs and returning share', async () => {
     const fetchImpl = vi.fn(async () =>
       new Response(
@@ -51,13 +54,15 @@ describe('LoyaltySummary', () => {
     });
   });
 
-  it('displays stale indicator when businessDay is older than 2 days', async () => {
+  it('displays stale indicator deterministically when businessDay is older than 2 days', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-22T12:00:00.000Z'));
     const fetchImpl = vi.fn(async () =>
       new Response(
         JSON.stringify({
           ok: true,
           summary: {
-            businessDay: '2026-12-01',
+            businessDay: '2026-12-18',
             members: 100,
             redemptions: 4,
             customers: 20,
@@ -70,7 +75,7 @@ describe('LoyaltySummary', () => {
 
     render(<LoyaltySummary token={async () => 'tok-1'} fetchImpl={fetchImpl} />);
     await waitFor(() => {
-      expect(screen.getByText(/Stale ·/i)).toBeTruthy();
+      expect(screen.getByText('(Stale · 4d old)')).toBeTruthy();
     });
   });
 });
