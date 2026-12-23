@@ -8,3 +8,6 @@ Dedicated owner-MFA workspace using the existing POS exchange and unit-economics
 - Existing New Menu Lab is a local draft only. Actual FIFO recipe estimates from current lots, per-ingredient automatic rates, recipe-line projection, approved yield, saved cloud plans, refund-attributed net profitability and AI execution remain outstanding. Require a separately tested, narrow POS-owned projection and actual outlet records; never widen PBOS to the POS database or infer costs from BOM readiness.
 
 Acceptance: all CI checks; hosted owner MFA, scoped exchange response, cost completeness and worksheet math; real POS data reconciliation. No paid upgrades.
+
+The visible workspace rechecks the existing read-only exchange 15 minutes after a completed load. Overdue hidden tabs refresh on return. The check time differs from the publication time. Failed daily requests are flagged. No automatic recipe prices are inferred.
+Refresh timers stop when the workspace is inactive or owner access is lost; controlled subviews and local drafts are preserved.
