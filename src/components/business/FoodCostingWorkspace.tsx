@@ -10,18 +10,18 @@ export function FoodCostingWorkspace({token,access,scopeKey,fetchImpl,active=tru
  const allowed=access.ok===true&&access.role==='OWNER'&&access.aal==='aal2';
  const [period,setPeriod]=useState<ExecutivePeriod>('7d');
  const [revision,refresh]=useState(0);
- const [loaded,setLoaded]=useState<{key:string;exchange:ExchangeLoad|null;now:number}|null>(null);
+ const [loaded,setLoaded]=useState<{key:string;exchange:ExchangeLoad|null;now:number;token:()=>Promise<string|null>}|null>(null);
  const key=JSON.stringify([scopeKey,period,revision]);
  useEffect(()=>{
   if(!allowed||!active){setLoaded(null);return;}
   const abort=new AbortController(),now=Date.now();
   void loadExchangeSales({getToken:token,days:exchangeDaysForPeriod(period,now),signal:abort.signal,fetchImpl})
-   .then(exchange=>{if(!abort.signal.aborted)setLoaded({key,exchange,now});})
-   .catch(()=>{if(!abort.signal.aborted)setLoaded({key,exchange:null,now});});
+   .then(exchange=>{if(!abort.signal.aborted)setLoaded({key,exchange,now,token});})
+   .catch(()=>{if(!abort.signal.aborted)setLoaded({key,exchange:null,now,token});});
   return()=>abort.abort();
  },[allowed,active,key,period,token,fetchImpl]);
  if(!allowed)return <p role="status">Food Costing requires verified owner MFA.</p>;
- const current=loaded?.key===key?loaded:null;
+ const current=active&&loaded?.key===key&&loaded.token===token?loaded:null;
  const exchange=current?.exchange;
  return <section className="bi-module" aria-label="Food Costing and Menu Engineering">
   <header><h2>Food Costing &amp; Menu Engineering</h2><p>POS is the authoritative source of stock, recipes and recorded FIFO costs. PBOS provides read-only analysis and owner-entered costing plans. IST · INR.</p></header>

@@ -1,11 +1,13 @@
 import {useRef,useState} from 'react';
 import { ResponsiveTableContainer } from '../ResponsiveTableContainer';
-import {emptyScenario,unitEconomics,scenarioMenu,moneyPaise,recordedCostPerServing,recipeBatchCost,parseCostingDraft,type RecipeCostLine,type Scenario,type DemandRow} from '../../lib/unitEconomics';
+import {emptyScenario,unitEconomics,scenarioMenu,moneyPaise,recordedCostPerServing,recipeBatchCost,scenarioSuggestedPricePaise,manualBatchYield,parseCostingDraft,type RecipeCostLine,type IngredientUnit,type Scenario,type DemandRow} from '../../lib/unitEconomics';
 import {periodWindow,type ExecutivePeriod,formatInr} from '../../lib/executiveDashboard';
 import type {ExchangeLoad} from '../../lib/executivePosExchange';
 import {parseSyncTimestamp} from '../../lib/dataState';
 import {COSTING_VIEWS,type CostingView} from '../../lib/candidateNavigation';
 
+const ingredientUnits=['g','kg','ml','l','each'] as const;
+const unitOptions=ingredientUnits.map(unit=><option key={unit} value={unit}>{unit}</option>);
 const inr=(paise:number|null|undefined)=>paise==null?'Not available':formatInr(paise/100,2)??'Not available';
 const fields: {key:Exclude<keyof Scenario,'id'|'name'>;label:string;integer?:boolean}[]=[
  {key:'price',label:'Net selling price per serving (₹)'},
@@ -83,6 +85,11 @@ export function SupabaseUnitEconomics({exchange,period,now,view,onViewChange}:{e
  const [ingredients,setIngredients]=useState<RecipeCostLine[]>(()=>[blankLine()]);
  const [fileMessage,setFileMessage]=useState('');
  const batch=recipeBatchCost(ingredients);
+ const [usableOutput,setUsableOutput]=useState('');
+ const [portionUsage,setPortionUsage]=useState('');
+ const [outputUnit,setOutputUnit]=useState<IngredientUnit>('ml');
+ const [usageUnit,setUsageUnit]=useState<IngredientUnit>('ml');
+ const allocation=manualBatchYield(batch,usableOutput,portionUsage,outputUnit,usageUnit);
  const editLine=(index:number,key:keyof RecipeCostLine,value:string)=>setIngredients(prev=>prev.map((line,i)=>i===index?{...line,[key]:value}:line));
  const exportDraft=()=>{
   const payload=parseCostingDraft({version:1,rows,fixed,target});
@@ -106,19 +113,22 @@ export function SupabaseUnitEconomics({exchange,period,now,view,onViewChange}:{e
  </div>;
  const result=(row:Scenario)=>{
   const r=unitEconomics(row);
-  if(!r)return <p>Enter all costs and a positive selling price and sellable yield. Enter 0 explicitly for a cost known to be zero.</p>;
-  return <dl className="bi-econ-result">
+  const suggested=scenarioSuggestedPricePaise(row.batchCost,row.yield);
+  return <>
+  <p>Scenario food cost ×3 (not an approved POS price): <strong>{inr(suggested)}</strong></p>
+  {!r?<p>Enter all costs and a positive selling price and sellable yield. Enter 0 explicitly for a cost known to be zero.</p>:<dl className="bi-econ-result">
    <div><dt>Recipe cost / serving</dt><dd>{inr(r.ingredient)}</dd></div>
    <div><dt>Variable cost / serving</dt><dd>{inr(r.cost)}</dd></div>
    <div><dt>Contribution / serving</dt><dd>{inr(r.contribution)}</dd></div>
    <div><dt>Contribution margin</dt><dd>{r.marginPct.toFixed(1)}%</dd></div>
    <div><dt>Food cost</dt><dd>{r.foodCostPct.toFixed(1)}%</dd></div>
    {targetPct!==null&&targetPct>0&&targetPct<=100&&<div><dt>Minimum price for food-cost target</dt><dd>{inr(Math.ceil(r.ingredient/(targetPct/100)))}</dd></div>}
-  </dl>;
+  </dl>}
+  </>;
  };
  return <section className="bi-economics" aria-label="Unit Economics and Menu Engineering">
  <h2>Unit Economics &amp; Menu Engineering</h2>
- <p>Read-only advisory workspace. Recorded gross item economics and BOM readiness appear when the optional exchange extension is published. Actual FIFO recipe costing, item-level net sales and attributed refunds are not yet available. All costing and volume inputs below are owner-entered scenarios, not POS records. Plans can be saved to or loaded from a local JSON file; nothing is uploaded, saved on the server or published to POS.</p>
+ <p>Read-only advisory workspace. Recorded gross item economics and BOM readiness appear when the optional exchange extension is published. Actual FIFO recipe costing, item-level net sales and attributed refunds are not yet available. All costing and volume inputs below are owner-entered scenarios, not POS records. Verified POS BOM cost ×3 and approved POS selling prices are unavailable in this candidate projection. Scenario calculations do not approve or replace Ginger Tea or Filter Coffee prices. Plans can be saved to or loaded from a local JSON file; nothing is uploaded, saved on the server or published to POS.</p>
  <div className="bi-controls">{COSTING_VIEWS.map(([key,label])=><button key={key} type="button" aria-pressed={selected===key} onClick={()=>setSelected(key)}>{label}</button>)}</div>
  {selected==='economics'&&<>
  <div className="bi-controls">
@@ -127,10 +137,11 @@ export function SupabaseUnitEconomics({exchange,period,now,view,onViewChange}:{e
  </div>
  {fileMessage&&<p role="status">{fileMessage}</p>}
  <details className="bi-econ-card"><summary>Ingredient batch-cost worksheet (manual)</summary>
- <p>Enter usage and purchase quantity in the same base unit: grams, millilitres or each. Use verified POS purchase rates; this worksheet does not fetch ingredient master prices. Enter 1000 g for one kilogram. Cost represents the full purchase quantity.</p>
+ <p>Enter usage and purchase quantity with compatible units (g/kg, ml/l, or each). Use verified POS purchase rates; this worksheet does not fetch ingredient master prices. Cost represents the full purchase quantity. Combine duplicate ingredient names into a single quantity. No calculation if any input is missing or incompatible.</p>
  {ingredients.map((line,i)=><div className="bi-econ-fields" key={i}>
   <label>Ingredient {i+1}<input value={line.name} maxLength={100} onChange={e=>editLine(i,'name',e.target.value)}/></label>
-  <label>Base unit<select value={line.unit} onChange={e=>editLine(i,'unit',e.target.value)}><option value="g">g</option><option value="ml">ml</option><option value="each">each</option></select></label>
+  <label>Usage unit<select value={line.unit} onChange={e=>editLine(i,'unit',e.target.value)}>{unitOptions}</select></label>
+  <label>Purchase unit<select value={line.purchaseUnit??''} onChange={e=>editLine(i,'purchaseUnit',e.target.value)}><option value="">Same as usage</option>{unitOptions}</select></label>
   <label>Recipe batch quantity<input type="number" min="0" step="0.001" value={line.amount} onChange={e=>editLine(i,'amount',e.target.value)}/></label>
   <label>Purchase quantity<input type="number" min="0" step="0.001" value={line.purchaseAmount} onChange={e=>editLine(i,'purchaseAmount',e.target.value)}/></label>
   <label>Purchase cost (₹)<input type="number" min="0" step="0.01" value={line.purchaseCost} onChange={e=>editLine(i,'purchaseCost',e.target.value)}/></label>
@@ -139,7 +150,18 @@ export function SupabaseUnitEconomics({exchange,period,now,view,onViewChange}:{e
  <button type="button" disabled={ingredients.length>=100} onClick={()=>setIngredients(prev=>[...prev,blankLine()])}>Add ingredient</button>
  <p>Calculated ingredient batch cost: {inr(batch)}</p>
  <button type="button" disabled={batch===null} onClick={()=>{if(batch!==null)update(rows[0].id,'batchCost',(batch/100).toFixed(2));}}>Copy batch total to scenario item 1</button>
- <p>Saved plan files retain the copied batch total, not individual worksheet lines. Enter sellable yield after wastage in the scenario.</p>
+ <p>Batch total rounds upward once in paise; scenario price rounds upward after multiplying per-serving food cost by three. Saved plan files retain the copied batch total, not individual worksheet lines. Enter sellable yield after wastage in the scenario.</p>
+ <fieldset className="bi-econ-card"><legend>Prepared ingredient yield (manual, optional)</legend>
+ <p>Use the raw inputs above for a prepared ingredient only. Enter actual usable output after losses and the quantity consumed per serving. Allocate the prepared ingredient once in the final recipe; do not count its raw ingredients again. This is not a POS BOM.</p>
+ <div className="bi-econ-fields">
+ <label>Usable batch output<input type="number" min="0" step="0.001" value={usableOutput} onChange={e=>setUsableOutput(e.target.value)}/></label>
+ <label>Output unit<select value={outputUnit} onChange={e=>setOutputUnit(e.target.value as IngredientUnit)}>{unitOptions}</select></label>
+ <label>Prepared ingredient per serving<input type="number" min="0" step="0.001" value={portionUsage} onChange={e=>setPortionUsage(e.target.value)}/></label>
+ <label>Serving usage unit<select value={usageUnit} onChange={e=>setUsageUnit(e.target.value as IngredientUnit)}>{unitOptions}</select></label>
+ </div>
+ {allocation?<dl><dt>Whole portions possible</dt><dd>{allocation.wholePortions}</dd><dt>Remaining usable output (not automatically waste)</dt><dd>{allocation.remainingOutput} {outputUnit}</dd><dt>Prepared ingredient cost / serving (rounded up)</dt><dd>{inr(allocation.allocatedPaise)}</dd></dl>:<p>Prepared ingredient allocation unavailable until cost and positive compatible yield inputs are complete.</p>}
+ <p>Allocation excludes other serving ingredients. Add those in the final recipe scenario separately; do not copy this partial cost as the full serving cost.</p>
+ </fieldset>
  </details>
  <label>Optional food cost target (%)<input type="number" min="0.01" max="100" step="0.01" value={target} onChange={e=>setTarget(e.target.value)}/></label>
  {rows.map((row,i)=><section className="bi-econ-card" key={row.id}><h3>Scenario item {i+1}</h3>{editor(row,(k,v)=>update(row.id,k,v))}{result(row)}
