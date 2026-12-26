@@ -87,7 +87,7 @@ test('public search readiness checks only fixed paths after MFA and distinguishe
   assert.deepEqual(data.robots.evidence.find((r:any)=>r.agent==='GPTBot'),{agent:'GPTBot',namedGroup:true,allowRoot:true,disallowRoot:true});
   assert.deepEqual(data.robots.evidence.find((r:any)=>r.agent==='Googlebot'),{agent:'Googlebot',namedGroup:true,allowRoot:false,disallowRoot:false});
   assert.deepEqual(data.sitemap.evidence,{reportedUrls:1,landing:[{path:'/en/menu',listed:true},{path:'/valayapatty-cafe',listed:false}]});
-  assert.deepEqual(data.pages.map((r:any)=>r.evidence),[{xRobotsTagPresent:true},null]);
+  assert.deepEqual(data.pages.map((r:any)=>r.evidence),[{xRobotsTagPresent:true,html:null},null]);
   await get();assert.equal(requests.length,4);
   for(const [url,options] of requests){assert.ok(url.startsWith('https://96degree.co.in/'));assert.equal(options.redirect,'manual');assert.equal(options.credentials,'omit');assert.equal(options.headers,undefined);}
  }finally{server.close();}
