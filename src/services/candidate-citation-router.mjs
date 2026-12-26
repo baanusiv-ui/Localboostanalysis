@@ -1,0 +1,26 @@
+import express from 'express';
+import {citationProviders,summarizeCitations} from './citation-evidence.mjs';
+export async function readCitations(query,scope,now=Date.now()){
+ const result=await query(`select document_id as "documentId",
+  case when octet_length(body::text)<=8192 then body else null end as body
+  from pbos.intelligence_documents where organization_id=$1 and outlet_id=$2 and collection='pbosSeoGeoReports'
+  and document_id=any($3::text[]) order by document_id limit 5`,[scope.organizationId,scope.outletId,citationProviders.map(p=>p.documentId)]);
+ if(!Array.isArray(result.rows)||result.rows.length>4)throw Error('Invalid citation rows');
+ const rows=result.rows.map(r=>({...r.body,documentId:r.documentId}));
+ // Return only validated public fields, not raw provider documents.
+ return summarizeCitations(rows,now);
+}
+export function createCandidateCitationRouter({authorize,query,scope}){
+ if(typeof authorize!=='function'||typeof query!=='function'||scope?.organizationId!=='paanagam'||scope?.outletId!=='branch_valayapatty')throw Error('Approved scope required');
+ const router=express.Router();router.use((_req,res,next)=>{res.set('Cache-Control','no-store');next();});
+ router.get('/',async(req,res)=>{
+  try{
+   const a=await authorize({authorization:req.get('authorization'),...scope});
+   if(!a?.ok||a.role!=='OWNER'||a.aal!=='aal2'||a.organizationId!==scope.organizationId||a.outletId!==scope.outletId)return res.status(a?.status===503?503:403).json({ok:false});
+   if(Object.keys(req.query).length)return res.status(400).json({ok:false});
+   return res.json({ok:true,syncMode:'manual_import',rows:await readCitations(query,scope)});
+  }catch{return res.status(503).json({ok:false});}
+ });
+ router.use((_req,res)=>res.status(405).json({ok:false}));
+ return router;
+}

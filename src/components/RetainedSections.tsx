@@ -13,6 +13,7 @@ import {CandidateNavigation,CandidateWorkspaceTabs} from './CandidateNavigation'
 import {CandidateSearchEvidence} from './intelligence/CandidateSearchEvidence';
 import {CandidateProviderEvidence} from './intelligence/CandidateProviderEvidence';
 import {CandidateFacilities} from './intelligence/CandidateFacilities';
+import {CandidateCitationEvidence} from './intelligence/CandidateCitationEvidence';
 import {CandidateGbpPerformance} from './intelligence/CandidateGbpPerformance';
 import {CandidateGrowthIndex} from './intelligence/CandidateGrowthIndex';
 import {useCandidateSalesRange} from './business/useCandidateSalesRange';
@@ -54,7 +55,7 @@ export function RetainedSections({token,access,scopeKey}:{token:()=>Promise<stri
  :section==='Search Intelligence'?<CandidateSearchEvidence key={scopeKey} token={token} access={access} scopeKey={scopeKey} onSettings={()=>navigate('Settings & Connections')}/> 
  :section==='Social & Content Intelligence'?<CandidateProviderEvidence key={scopeKey} mode="social" token={token} access={access} scopeKey={scopeKey} onNavigate={navigate}/>
  :section==='Equipment Intelligence'||section==='Staff & Housekeeping'||section==='Compliance & Inspections'?<CandidateFacilities key={JSON.stringify([scopeKey,section])} kind={section==='Equipment Intelligence'?'equipment':section==='Staff & Housekeeping'?'housekeeping':'compliance'} token={token} access={access} scopeKey={scopeKey}/>
- :section==='Local Intelligence'?<CandidateGbpPerformance key={scopeKey} token={token} access={access} scopeKey={scopeKey}/>
+ :section==='Local Intelligence'?<><CandidateGbpPerformance key={scopeKey} token={token} access={access} scopeKey={scopeKey}/><CandidateCitationEvidence key={'citations:'+scopeKey} token={token} access={access} scopeKey={scopeKey}/></>
  :section==='Settings & Connections'?<ConnectionCentre key={'cc:'+scopeKey} token={token} access={access} scopeKey={scopeKey} onNavigate={navigate}/>
  :section==='Reports & Alerts'?<OwnerReport key={scopeKey} token={token}/>
  :section==='Customers & Loyalty'?<LoyaltySummary key={scopeKey} token={token}/>
