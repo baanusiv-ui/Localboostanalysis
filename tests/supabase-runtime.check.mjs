@@ -55,3 +55,5 @@ import './google-proof-exchange.check.mjs';
 import './google-owner-store.check.mjs';
 
 import './google-owner-authorization.check.mjs';
+
+import './google-proof-http.check.mjs';
