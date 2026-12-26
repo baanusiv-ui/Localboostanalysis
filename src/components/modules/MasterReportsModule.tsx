@@ -121,12 +121,14 @@ export function MasterReportsModule({
             <>
               <input
                 type="date"
+                aria-label="Report start date"
                 value={fromDate}
                 onChange={(e) => setFromDate(e.target.value)}
                 className="px-2.5 py-1.5 rounded-lg border border-[#E8DEC8] dark:border-[#3E2B21] bg-white dark:bg-[#221712] text-xs"
               />
               <input
                 type="date"
+                aria-label="Report end date"
                 value={toDate}
                 onChange={(e) => setToDate(e.target.value)}
                 className="px-2.5 py-1.5 rounded-lg border border-[#E8DEC8] dark:border-[#3E2B21] bg-white dark:bg-[#221712] text-xs"

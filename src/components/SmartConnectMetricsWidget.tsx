@@ -23,23 +23,28 @@ interface SmartConnectSummary {
 export function SmartConnectMetricsWidget() {
   const [data, setData] = useState<SmartConnectSummary | null>(null);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(false);
 
-  const load = async () => {
+  const load = async (signal?: AbortSignal) => {
     setLoading(true);
+    setError(false);
     try {
       const res = await apiRequest<{ ok: boolean; smartConnect: SmartConnectSummary }>(
-        '/api/v1/pbos/smartconnect/summary'
+        '/api/v1/pbos/smartconnect/summary',
+        signal ? { signal } : undefined
       );
-      setData(res.smartConnect);
+      if (!signal?.aborted) setData(res.smartConnect);
     } catch {
-      setData(null);
+      if (!signal?.aborted) { setData(null); setError(true); }
     } finally {
-      setLoading(false);
+      if (!signal?.aborted) setLoading(false);
     }
   };
 
   useEffect(() => {
-    load();
+    const controller = new AbortController();
+    void load(controller.signal);
+    return () => controller.abort();
   }, []);
 
   return (
@@ -63,7 +68,9 @@ export function SmartConnectMetricsWidget() {
           </span>
           <button
             type="button"
-            onClick={load}
+            onClick={() => void load()}
+            disabled={loading}
+            aria-label="Refresh SmartConnect metrics"
             className="p-1 rounded-lg border border-[#E8DEC8] hover:bg-[#FAF6EE]"
             title="Refresh SmartConnect"
           >
@@ -72,7 +79,11 @@ export function SmartConnectMetricsWidget() {
         </div>
       </div>
 
-      {!data || data.status === 'unavailable' ? (
+      {loading ? (
+        <p role="status" className="text-xs text-stone-500">Loading SmartConnect metrics…</p>
+      ) : error ? (
+        <p role="alert" className="text-xs text-red-700 dark:text-red-300">Unable to reach SmartConnect summary endpoint. Please retry.</p>
+      ) : !data || data.status === 'unavailable' ? (
         <p className="text-xs text-stone-500">
           SmartConnect has not synced aggregated metrics for this outlet yet. Connect the local Windows agent under Settings &amp; Connections.
         </p>
