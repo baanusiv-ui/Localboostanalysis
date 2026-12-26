@@ -1,4 +1,5 @@
 import {useEffect,useState} from 'react';
+import {SearchReadinessEvidence} from './SearchReadinessEvidence';
 import type {CandidateAccess} from '../executive/SupabaseExecutiveDashboard';
 import {KpiCard,KpiGrid,StateBlock,cardClass,buttonSecondaryClass} from '../ui/primitives';
 type Period={startDate:string;endDate:string;retrievedAt:string};
@@ -81,5 +82,6 @@ export function CandidateSearchEvidence({token,access,scopeKey,onSettings,fetchI
     <h4 className="font-semibold">Google Analytics 4</h4><p className="text-xs">{g?dateLabel(g):'No imported GA4 report.'}</p><KpiGrid><KpiCard label="Website sessions" value={g?.sessions}/><KpiCard label="Page views" value={g?.pageViews}/></KpiGrid><p className="text-xs">Provider period totals are not summed across days. Missing data is not zero; search clicks do not equal sessions.</p>
    </>):<><KpiGrid>{config.metrics.map(label=><KpiCard key={label} label={label} value={null}/>)}</KpiGrid><StateBlock kind="unavailable" title="Direct observation required" message="No confirmed AI-specific measurement is available. No scores or citations are inferred."/></>}
   </section>
+  {tab==='SEO'&&<SearchReadinessEvidence key={scopeKey} token={token} fetchImpl={fetchImpl}/>}
  </section>;
 }

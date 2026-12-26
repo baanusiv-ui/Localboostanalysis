@@ -1,24 +1,9 @@
 import express from 'express';
+import {boundedText,probeSearchReadiness} from './candidate-search-readiness.mjs';
 
 const paths=['/ta','/en','/hi','/api/menu'];
 const outlet='valayapatty-namakkal';
 const menuUnknown=(state)=>({state,reportedItems:null,reportedSyncAt:null});
-/** Public API is HTTP 200 even when POS is unreachable. Read only bounded body, never return products. */
-async function boundedJson(response,maxBytes=256*1024){
- if(!response.body)throw Error('Missing body');
- const reader=response.body.getReader(),decoder=new TextDecoder('utf-8',{fatal:true});
- let size=0,text='';
- try{
-  while(true){
-   const {done,value}=await reader.read();
-   if(done)break;
-   size+=value.byteLength;
-   if(size>maxBytes)throw Error('Menu payload exceeds bound');
-   text+=decoder.decode(value,{stream:true});
-  }
-  return JSON.parse(text+decoder.decode());
- }finally{try{await reader.cancel();}catch{}reader.releaseLock();}
-}
 /** Exact website public menu contract; never treats unavailable as an empty catalogue. */
 export function classifyPublicMenu(value,now=Date.now()){
  if(!value||typeof value!=='object'||Array.isArray(value)||value.outletId!==outlet||!Array.isArray(value.items)||!Array.isArray(value.categories)||value.items.length>5000||value.categories.length>5000)return menuUnknown('invalid');
@@ -45,7 +30,7 @@ async function probe(path,request){
     const available=response.status===200&&type===expected;
     let menu;
     if(isMenu&&available){
-      try{menu=classifyPublicMenu(await boundedJson(response));}catch{menu=menuUnknown('invalid');}
+      try{menu=classifyPublicMenu(JSON.parse(await boundedText(response)));}catch{menu=menuUnknown('invalid');}
     }else{
       await response.body?.cancel();
       if(isMenu)menu=menuUnknown('not_checked');
@@ -57,7 +42,7 @@ async function probe(path,request){
 export function createStorefrontRouter({scope,authorize},request=fetch){
   if(scope.organizationId!=='paanagam'||scope.outletId!=='branch_valayapatty')throw Error('Unexpected outlet');
   const router=express.Router();
-  let last;
+  let last,lastSearch;
   router.get('/',async(req,res)=>{
     res.set('Cache-Control','no-store');
     if(Object.keys(req.query).length)return res.sendStatus(400);
@@ -70,6 +55,18 @@ export function createStorefrontRouter({scope,authorize},request=fetch){
       }
       const check=last;
       res.json({checkedAt:new Date(check.started).toISOString(),results:await check.results});
+    }catch{res.sendStatus(503);}
+  });
+  router.get('/search-readiness',async(req,res)=>{
+    res.set('Cache-Control','no-store');
+    if(Object.keys(req.query).length)return res.sendStatus(400);
+    try{
+      const a=await authorize({authorization:req.get('authorization'),...scope});
+      if(!a?.ok||a.aal!=='aal2'||a.role!=='OWNER'||a.organizationId!==scope.organizationId||a.outletId!==scope.outletId)return res.sendStatus(403);
+      const now=Date.now();
+      if(!lastSearch||now-lastSearch.started>=60000)lastSearch={started:now,report:probeSearchReadiness(request)};
+      const check=lastSearch;
+      res.json({checkedAt:new Date(check.started).toISOString(),...await check.report});
     }catch{res.sendStatus(503);}
   });
   return router;
