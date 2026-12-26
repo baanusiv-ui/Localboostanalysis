@@ -29,7 +29,7 @@ export function parseSearchReport(v:unknown):Report{
  return {searchconsole:s?{...period(s),clicks:s.clicks,impressions:s.impressions,position:s.position}:null,googleanalytics4:g?{...period(g),sessions:g.sessions,pageViews:g.pageViews}:null};
 }
 const dateLabel=(p:Period)=>p.startDate+' – '+p.endDate+' · Imported '+new Date(p.retrievedAt).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'})+' IST';
-export function CandidateSearchEvidence({token,access,scopeKey,onSettings,fetchImpl}:{token:()=>Promise<string|null>;access:CandidateAccess|null;scopeKey:string;onSettings:()=>void;fetchImpl?:typeof fetch}){
+export function CandidateSearchEvidence({token,access,scopeKey,onSettings,fetchImpl,website=false,conversion=false}:{website?:boolean;conversion?:boolean;token:()=>Promise<string|null>;access:CandidateAccess|null;scopeKey:string;onSettings:()=>void;fetchImpl?:typeof fetch}){
  const allowed=access?.ok===true&&access.role==='OWNER'&&access.aal==='aal2';
  const [tab,setTab]=useState<Tab>('SEO'),[rev,refresh]=useState(0),[loaded,setLoaded]=useState<{key:string;report:Report|null}|null>(null);
  const key=JSON.stringify([scopeKey,rev]);
@@ -47,7 +47,30 @@ export function CandidateSearchEvidence({token,access,scopeKey,onSettings,fetchI
  },[allowed,key,token,fetchImpl]);
  if(!allowed)return <p role="status">Search Intelligence requires verified owner MFA.</p>;
  const current=loaded?.key===key?loaded:null,s=current?.report?.searchconsole,g=current?.report?.googleanalytics4,config=strategies[tab];
- return <section aria-label="Search Intelligence" className="space-y-4 min-w-0">
+ if(conversion)return <section className={cardClass+' p-4 space-y-3'} aria-label="Conversion Intelligence">
+  <h3 className="font-semibold">GA4 conversion evidence</h3><p>Traffic denominators are not purchases. Conversion rate and cost per acquisition require verified events and attribution.</p>
+  <button type="button" className={buttonSecondaryClass} onClick={()=>refresh(n=>n+1)}>Refresh GA4 evidence</button>
+  {!current?<StateBlock kind="loading" title="Checking GA4 report…"/>:!current.report?<StateBlock kind="error" title="GA4 report unavailable" onRetry={()=>refresh(n=>n+1)}/>:g?<><p>{dateLabel(g)}</p><KpiGrid><KpiCard label="Sessions" value={g.sessions}/><KpiCard label="Page views" value={g.pageViews}/></KpiGrid></>:<StateBlock kind="empty" title="No imported GA4 report"/>}
+  <StateBlock kind="unavailable" title="Conversion events not imported" message="A verified funnel and attribution data contract is required; conversion rate is not inferred."/>
+ </section>;
+ if(website)return <section className={cardClass+' p-4 space-y-3'} aria-label="Storefront analytics">
+  <h3 className="font-semibold">Storefront analytics</h3>
+  <p>Stored reports from separate providers. Sessions and clicks can cover different dates.</p>
+  {!current?<StateBlock kind="loading" title="Checking website reports…"/>:!current.report?
+   <StateBlock kind="error" title="Website reports unavailable" onRetry={()=>refresh(n=>n+1)}/>:<>
+   <h4>Search Console · 96degree.co.in</h4>
+   {s?<><p>{dateLabel(s)}</p><KpiGrid>
+     <KpiCard label="Organic clicks" value={s.clicks}/>
+     <KpiCard label="Search click-through rate" value={s.impressions?(100*s.clicks/s.impressions).toFixed(2)+'%':null}/>
+   </KpiGrid></>:<p>No imported Search Console report.</p>}
+   <h4>GA4 · Property 558347354</h4>
+   {g?<><p>{dateLabel(g)}</p><KpiGrid>
+     <KpiCard label="Sessions" value={g.sessions}/><KpiCard label="Page views" value={g.pageViews}/>
+     <KpiCard label="Views per session" value={g.sessions?(g.pageViews/g.sessions).toFixed(2):null}/>
+   </KpiGrid></>:<p>No imported GA4 report.</p>}
+  </>}
+ </section>;
+ return <section aria-label="Search Intelligence"  className="space-y-4 min-w-0">
   <header className={cardClass+' p-4 space-y-3'}><h3 className="text-lg font-semibold">Search &amp; AI visibility</h3><p className="text-sm">SEO · AEO · GEO · AIO. Stored, read-only evidence. Refresh does not contact Google or run a scheduled job.</p>
    <div role="group" aria-label="Visibility strategy" className="grid grid-cols-4 gap-1">{tabs.map(t=><button type="button" key={t} aria-pressed={tab===t} className={buttonSecondaryClass+(tab===t?' bg-[#6b1d2f] !text-white':'')} onClick={()=>setTab(t)}>{t}</button>)}</div>
    <div className="flex flex-wrap gap-2"><button type="button" className={buttonSecondaryClass} onClick={()=>refresh(n=>n+1)}>Refresh stored evidence</button><button type="button" className={buttonSecondaryClass} onClick={onSettings}>Settings &amp; Connections</button></div>

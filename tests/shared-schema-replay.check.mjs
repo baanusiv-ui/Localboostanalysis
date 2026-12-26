@@ -11,7 +11,7 @@ const org='paanagam',outlet='branch_valayapatty';
 const owner='00000000-0000-4000-8000-000000000001',staff='00000000-0000-4000-8000-000000000002',session='00000000-0000-4000-8000-000000000003',staffSession='00000000-0000-4000-8000-000000000004';
 test('replay shared migration ledger and verify real PostgreSQL authorization and role isolation',{timeout:30000},async()=>{
  assert.equal(process.env.GITHUB_ACTIONS,'true');assert.equal(process.env.PAANAGAM_SCHEMA_REPLAY_CI,'1');
- const pool=new pg.Pool({host:'127.0.0.1',port:54330,database:'paanagam_schema_replay_ci',user:'postgres',password:'schema-replay-fixture-only',ssl:false,max:1,connectionTimeoutMillis:5000});
+ const pool=new pg.Pool({host:'127.0.0.1',port:Number(process.env.PG_FIXTURE_PORT??54330),database:'paanagam_schema_replay_ci',user:'postgres',password:'schema-replay-fixture-only',ssl:false,max:1,connectionTimeoutMillis:5000});
  const c=await pool.connect();
  try{
   assert.equal((await c.query('select current_database() as name')).rows[0].name,'paanagam_schema_replay_ci');
@@ -176,5 +176,118 @@ test('replay shared migration ledger and verify real PostgreSQL authorization an
    await assert.rejects(c.query('delete from pos_pbos_exchange.candidate_snapshots'),{code:'42501'});
    await assert.rejects(c.query('select * from auth.users'),{code:'42501'});
   }finally{await c.query('reset role');}
+
+  // Executable PG17 fixture tests for pending operations proposals (review-only, never applied to hosted DB).
+  const proposals=new URL('../supabase/operations-proposals/',import.meta.url);
+  await c.query(readFileSync(new URL('whatsapp-inbox.sql',proposals),'utf8'));
+  await c.query(readFileSync(new URL('loyalty-summary.sql',proposals),'utf8'));
+  await c.query(readFileSync(new URL('access-history.sql',proposals),'utf8'));
+
+  // 1. WhatsApp inbox: invalid payloads, duplicates, disabled binding, tenant isolation, unauthorized roles.
+  const validWaBody=JSON.stringify({id:'evt-ok-1',binding:{organisationId:'10',restaurantId:'20',phoneNumberId:'phone-1',wabaId:'waba-1'}});
+  await c.query("insert into pbos.whatsapp_binding(organization_id,outlet_id,legacy_org,restaurant_id,phone,waba,enabled) values($1,$2,10,20,'phone-1','waba-1',false)",[org,outlet]);
+  await c.query('set role paanagam_pbos_runtime');
+  try{
+   // Disabled binding must be rejected by RLS policy.
+   await assert.rejects(c.query('insert into pbos.whatsapp_inbox(organization_id,outlet_id,event_id,body) values($1,$2,$3,$4::jsonb)',[org,outlet,'evt-ok-1',validWaBody]),{code:'42501'});
+  }finally{await c.query('reset role');}
+  await c.query("update pbos.whatsapp_binding set enabled=true where organization_id=$1 and outlet_id=$2",[org,outlet]);
+  await c.query('set role paanagam_pbos_runtime');
+  try{
+   await c.query('insert into pbos.whatsapp_inbox(organization_id,outlet_id,event_id,body) values($1,$2,$3,$4::jsonb)',[org,outlet,'evt-ok-1',validWaBody]);
+   // Duplicate event_id must fail unique constraint (23505).
+   await assert.rejects(c.query('insert into pbos.whatsapp_inbox(organization_id,outlet_id,event_id,body) values($1,$2,$3,$4::jsonb)',[org,outlet,'evt-ok-1',validWaBody]),{code:'23505'});
+   // Missing, null, numeric, mismatched body.id and invalid event_id must fail CHECK (23514).
+   const badCases=[
+    ['evt-miss',JSON.stringify({binding:{organisationId:'10',restaurantId:'20',phoneNumberId:'phone-1',wabaId:'waba-1'}})],
+    ['evt-null',JSON.stringify({id:null,binding:{organisationId:'10',restaurantId:'20',phoneNumberId:'phone-1',wabaId:'waba-1'}})],
+    ['12345',JSON.stringify({id:12345,binding:{organisationId:'10',restaurantId:'20',phoneNumberId:'phone-1',wabaId:'waba-1'}})],
+    ['evt-mismatch',JSON.stringify({id:'other-id',binding:{organisationId:'10',restaurantId:'20',phoneNumberId:'phone-1',wabaId:'waba-1'}})],
+    ['bad id!',JSON.stringify({id:'bad id!',binding:{organisationId:'10',restaurantId:'20',phoneNumberId:'phone-1',wabaId:'waba-1'}})],
+   ];
+   for(const [eid,payload] of badCases){
+    await assert.rejects(c.query('insert into pbos.whatsapp_inbox(organization_id,outlet_id,event_id,body) values($1,$2,$3,$4::jsonb)',[org,outlet,eid,payload]),{code:'23514'});
+   }
+   // Cross-tenant insert must be rejected by RLS (42501).
+   await assert.rejects(c.query('insert into pbos.whatsapp_inbox(organization_id,outlet_id,event_id,body) values($1,$2,$3,$4::jsonb)',['other',outlet,'evt-ok-1',validWaBody]),{code:'42501'});
+   // Incorrect WABA, phone, restaurant, and outlet bindings must each be rejected by RLS (42501).
+   const badBindings=[
+    ['evt-bad-waba',{organisationId:'10',restaurantId:'20',phoneNumberId:'phone-1',wabaId:'wrong-waba'}],
+    ['evt-bad-phone',{organisationId:'10',restaurantId:'20',phoneNumberId:'wrong-phone',wabaId:'waba-1'}],
+    ['evt-bad-rest',{organisationId:'10',restaurantId:'999',phoneNumberId:'phone-1',wabaId:'waba-1'}],
+    ['evt-bad-org',{organisationId:'999',restaurantId:'20',phoneNumberId:'phone-1',wabaId:'waba-1'}],
+   ];
+   for(const [eid,binding] of badBindings){
+    await assert.rejects(c.query('insert into pbos.whatsapp_inbox(organization_id,outlet_id,event_id,body) values($1,$2,$3,$4::jsonb)',[org,outlet,eid,JSON.stringify({id:eid,binding})]),{code:'42501'});
+   }
+   // Read access to whatsapp_inbox is not granted to runtime.
+   await assert.rejects(c.query('select * from pbos.whatsapp_inbox'),{code:'42501'});
+  }finally{await c.query('reset role');}
+  // Concurrent duplicate WhatsApp insertion using two separate database connections.
+  const cPool=new pg.Pool({host:'127.0.0.1',port:Number(process.env.PG_FIXTURE_PORT??54330),database:'paanagam_schema_replay_ci',user:'postgres',password:'schema-replay-fixture-only',ssl:false,max:2,connectionTimeoutMillis:5000});
+  const [c1,c2]=await Promise.all([cPool.connect(),cPool.connect()]);
+  try{
+   const raceBody=JSON.stringify({id:'evt-race-1',binding:{organisationId:'10',restaurantId:'20',phoneNumberId:'phone-1',wabaId:'waba-1'}});
+   await Promise.all([c1.query('set role paanagam_pbos_runtime'),c2.query('set role paanagam_pbos_runtime')]);
+   const results=await Promise.allSettled([
+    c1.query('insert into pbos.whatsapp_inbox(organization_id,outlet_id,event_id,body) values($1,$2,$3,$4::jsonb)',[org,outlet,'evt-race-1',raceBody]),
+    c2.query('insert into pbos.whatsapp_inbox(organization_id,outlet_id,event_id,body) values($1,$2,$3,$4::jsonb)',[org,outlet,'evt-race-1',raceBody]),
+   ]);
+   const okCount=results.filter(r=>r.status==='fulfilled').length;
+   const dupCount=results.filter(r=>r.status==='rejected'&&r.reason?.code==='23505').length;
+   assert.equal(okCount,1);assert.equal(dupCount,1);
+  }finally{
+   await c1.query('reset role').catch(()=>{});await c2.query('reset role').catch(()=>{});
+   c1.release(true);c2.release(true);await cPool.end();
+  }
+  for(const role of ['anon','authenticated','service_role','paanagam_pos_runtime']){
+   await c.query('set role '+role);
+   try{await assert.rejects(c.query('select * from pbos.whatsapp_inbox'),{code:'42501'});}
+   finally{await c.query('reset role');}
+  }
+
+  // 2. Loyalty summary: POS writes valid past-day; future/cross-outlet/duplicate rejected; latest revision selected.
+  await c.query("insert into pos_pbos_exchange.loyalty_daily(organization_id,outlet_id,business_day,revision,members,redemptions,customers,returning_customers) values('other','foreign',(now() at time zone 'Asia/Kolkata')::date - 1,1,9,9,9,9)");
+  await c.query('set role paanagam_pos_runtime');
+  try{
+   await c.query("insert into pos_pbos_exchange.loyalty_daily(organization_id,outlet_id,business_day,revision,members,redemptions,customers,returning_customers) values($1,$2,(now() at time zone 'Asia/Kolkata')::date - 1,1,100,5,25,8)",[org,outlet]);
+   // Duplicate revision rejected (23505).
+   await assert.rejects(c.query("insert into pos_pbos_exchange.loyalty_daily(organization_id,outlet_id,business_day,revision,members,redemptions,customers,returning_customers) values($1,$2,(now() at time zone 'Asia/Kolkata')::date - 1,1,100,5,25,8)",[org,outlet]),{code:'23505'});
+   // Higher revision for same day accepted.
+   await c.query("insert into pos_pbos_exchange.loyalty_daily(organization_id,outlet_id,business_day,revision,members,redemptions,customers,returning_customers) values($1,$2,(now() at time zone 'Asia/Kolkata')::date - 1,2,105,6,26,9)",[org,outlet]);
+   // Today and future IST dates rejected (42501).
+   await assert.rejects(c.query("insert into pos_pbos_exchange.loyalty_daily(organization_id,outlet_id,business_day,revision,members,redemptions,customers,returning_customers) values($1,$2,(now() at time zone 'Asia/Kolkata')::date,1,100,5,25,8)",[org,outlet]),{code:'42501'});
+   await assert.rejects(c.query("insert into pos_pbos_exchange.loyalty_daily(organization_id,outlet_id,business_day,revision,members,redemptions,customers,returning_customers) values($1,$2,(now() at time zone 'Asia/Kolkata')::date + 1,1,100,5,25,8)",[org,outlet]),{code:'42501'});
+   // Cross-outlet insert rejected (42501).
+   await assert.rejects(c.query("insert into pos_pbos_exchange.loyalty_daily(organization_id,outlet_id,business_day,revision,members,redemptions,customers,returning_customers) values('other',$1,(now() at time zone 'Asia/Kolkata')::date - 1,1,1,0,1,0)",[outlet]),{code:'42501'});
+   await assert.rejects(c.query("insert into pos_pbos_exchange.loyalty_daily(organization_id,outlet_id,business_day,revision,members,redemptions,customers,returning_customers) values($1,$2,(now() at time zone 'Asia/Kolkata')::date - 1,3,100,5,5,9)",[org,outlet]),{code:'23514'});
+  }finally{await c.query('reset role');}
+  await c.query('set role paanagam_pbos_runtime');
+  try{
+   assert.equal((await c.query('select count(*)::int as n from pos_pbos_exchange.loyalty_daily')).rows[0].n,2);
+   const latest=(await c.query("select members,redemptions,customers,returning_customers from pos_pbos_exchange.loyalty_daily where organization_id=$1 and outlet_id=$2 and business_day<(now() at time zone 'Asia/Kolkata')::date order by business_day desc,revision desc limit 1",[org,outlet])).rows[0];
+   assert.deepEqual(latest,{members:105,redemptions:6,customers:26,returning_customers:9});
+   await assert.rejects(c.query("insert into pos_pbos_exchange.loyalty_daily(organization_id,outlet_id,business_day,revision,members,redemptions,customers,returning_customers) values($1,$2,(now() at time zone 'Asia/Kolkata')::date - 2,1,1,0,1,0)",[org,outlet]),{code:'42501'});
+  }finally{await c.query('reset role');}
+  for(const role of ['anon','authenticated','service_role']){
+   await c.query('set role '+role);
+   try{await assert.rejects(c.query('select * from pos_pbos_exchange.loyalty_daily'),{code:'42501'});}
+   finally{await c.query('reset role');}
+  }
+
+  // 3. access-history.sql: column-scoped read on pbos.section_access for own outlet only; actor column denied.
+  await c.query("insert into pbos.section_access(organization_id,outlet_id,actor,section) values($1,$2,$3,'Executive Dashboard'),($4,'foreign',$5,'Executive Dashboard')",[org,outlet,owner,'other',owner]);
+  await c.query('set role paanagam_pbos_runtime');
+  try{
+   const seen=(await c.query('select organization_id,outlet_id,section,accessed_at from pbos.section_access')).rows;
+   assert.ok(seen.length>=1);
+   assert.ok(seen.every(r=>r.organization_id===org&&r.outlet_id===outlet));
+   await assert.rejects(c.query('select actor from pbos.section_access'),{code:'42501'});
+  }finally{await c.query('reset role');}
+  for(const role of ['anon','authenticated','service_role','paanagam_pos_runtime']){
+   await c.query('set role '+role);
+   try{await assert.rejects(c.query('select organization_id from pbos.section_access'),{code:'42501'});}
+   finally{await c.query('reset role');}
+  }
  }finally{c.release(true);await pool.end();}
 });

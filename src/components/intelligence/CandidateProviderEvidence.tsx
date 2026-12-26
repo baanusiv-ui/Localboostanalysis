@@ -1,4 +1,6 @@
+import {ContentDraft} from './ContentDraft';
 import {useEffect,useState} from 'react';
+import {FacilitiesBackup} from './FacilitiesBackup';
 import type {CandidateAccess} from '../executive/SupabaseExecutiveDashboard';
 import {KpiCard,KpiGrid,StateBlock,cardClass,buttonSecondaryClass} from '../ui/primitives';
 type SourceState='imported'|'no_import'|'unavailable';
@@ -30,6 +32,7 @@ export function CandidateProviderEvidence({mode,token,access,scopeKey,onNavigate
  if(!allowed)return <p role="status">Provider evidence requires verified owner MFA.</p>;
  const current=loaded?.key===key?loaded:null,data=current?.data,fb=data?.facebook.report;
  return <section aria-label={mode==='social'?'Meta social intelligence':'Google and Meta connections'} className="space-y-4 min-w-0">
+ {mode==='social'&&<ContentDraft key={scopeKey}/>}
  <header className={cardClass+' p-4 space-y-3'}><h3 className="text-lg font-semibold">{mode==='social'?'Meta — Facebook & Instagram':'Google & Meta integration evidence'}</h3><p>Read-only Windsor.ai imports. Stored evidence does not prove current authorization, token health or automatic sync.</p><button className={buttonSecondaryClass} type="button" onClick={()=>refresh(n=>n+1)}>Refresh stored evidence</button></header>
  {!current?<StateBlock kind="loading" title="Loading provider evidence…"/>:!data?<StateBlock kind="error" title="Provider evidence could not be read." onRetry={()=>refresh(n=>n+1)}/>:<>
  {mode==='connections'&&<section className={cardClass+' p-4 space-y-2'} aria-label="Google Business Profile"><h4 className="font-semibold">Google Business Profile</h4><p>{stateLabel(data.google.state)}</p><p className="text-xs">Recorded days: {data.google.records??'Not available'} · Last import: {timeLabel(data.google.retrievedAt)}</p><button type="button" className={buttonSecondaryClass} onClick={()=>onNavigate('Local Intelligence')}>Open Local Intelligence</button></section>}
@@ -37,6 +40,7 @@ export function CandidateProviderEvidence({mode,token,access,scopeKey,onNavigate
  <section className={cardClass+' p-4 space-y-2'} aria-label="Instagram"><h4 className="font-semibold">Instagram</h4><p>No approved account configured in this candidate. Reach, followers and views are unavailable.</p></section>
  {mode==='connections'&&<section className={cardClass+' p-4 space-y-2'} aria-label="WhatsApp isolation"><h4 className="font-semibold">PBOS WhatsApp</h4><p>Separate integration. No POS or website WhatsApp credentials are used.</p></section>}
  </>}
+ {mode==='connections'&&<FacilitiesBackup key={scopeKey} token={token} fetchImpl={fetchImpl}/>}
  <section className={cardClass+' p-4 space-y-2'}><h4 className="font-semibold">Publishing and moderation</h4><p>Posting, scheduling, review replies, comment moderation and direct messages are not enabled in this candidate. No ad spending or publishing occurs.</p>{mode==='social'&&<button type="button" className={buttonSecondaryClass} onClick={()=>onNavigate('Settings & Connections')}>Settings &amp; Connections</button>}</section>
  </section>;
 }

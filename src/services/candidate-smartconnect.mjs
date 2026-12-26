@@ -18,7 +18,7 @@ export function aggregate(body, outletId) {
   const time=body.generatedAt??body.lastSyncedAt;
   const lastSyncedAt=normalizeSyncTime(time);
   check(lastSyncedAt && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?(?:Z|[+-]\d\d:\d\d)$/.test(time));
-  const hourlyFootfall=body.hourlyFootfall??[];
+  const hourlyFootfall=Array.isArray(body.hourlyFootfall)?body.hourlyFootfall.map(row=>({...row})):body.hourlyFootfall??[];
   check(Array.isArray(hourlyFootfall) && hourlyFootfall.length<=24);
   const hours=new Set();
   for(const row of hourlyFootfall){
@@ -31,7 +31,7 @@ export function aggregate(body, outletId) {
   hourlyFootfall.sort((a,b)=>a.hour.localeCompare(b.hour));
   const peak=hourlyFootfall.reduce((best,row)=>row.entries>(best?.entries??0)?row:best,null);
   check(body.peakHour==null || typeof body.peakHour==='string' && hourPattern.test(body.peakHour));
-  const cameraHealth=body.cameraHealth??null;
+  const cameraHealth=body.cameraHealth==null?null:{...body.cameraHealth};
   if(cameraHealth!==null){
     fields(cameraHealth,['decodedFps','inferenceFps','activeTracks','processingError']);
     for(const fps of [cameraHealth.decodedFps,cameraHealth.inferenceFps]) check(Number.isFinite(fps)&&fps>=0);

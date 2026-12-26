@@ -1,6 +1,10 @@
+# SmartConnect source recovery — inactive
+
+This proposal is recovered from historical PR #112 for protected-main review. The candidate launcher does not mount the router or start polling, and CCTV stays hidden in the nine-workspace navigation. Do not enable or expose a camera host. Storage, device connectivity and owner acceptance remain separate release gates. No SQL or environment changes are included in this recovery.
+
 # CCTV & SmartConnect
 
-The retained Supabase launcher supports POST /api/candidate/smartconnect/sync and GET /api/candidate/smartconnect/summary. The existing /api/v1/pbos/smartconnect prefix is also accepted. Both require the scoped owner's Supabase AAL2 bearer session. Never distribute owner tokens to unattended agents. Unattended operation uses the pull contract below.
+When explicitly mounted after review, the retained Supabase launcher may support POST /api/candidate/smartconnect/sync and GET /api/candidate/smartconnect/summary. The existing /api/v1/pbos/smartconnect prefix is also accepted. Both require the scoped owner's Supabase AAL2 bearer session. Never distribute owner tokens to unattended agents. Unattended operation uses the pull contract below.
 
 Send the existing flat adapter snapshot with an ISO timestamp including timezone in generatedAt or lastSyncedAt and a stable x-idempotency-key. Use HH:00 outlet hours. Retries must preserve content. Conflicting reuse returns 409. Only aggregates are retained. Camera error text is reduced to a flag. Peak defaults to the earliest reported hour with the greatest positive entry count. Totals remain unknown if missing. Connected snapshots older than five minutes display as stale. The panel refreshes every 30 seconds.
 

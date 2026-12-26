@@ -23,3 +23,43 @@ test('opening runtime admits only scoped MFA owner and preserves fail-closed err
  assert.deepEqual(await decide({ok:false,status:503}),{ok:false,status:503});
  assert.deepEqual(await decide({ok:false,status:403}),{ok:false,status:403});
 });
+
+import {googleRedirect,beginGoogleSignIn,completeGoogleCallback} from '../supabase-runtime/google-login.mjs';
+test('Google preview uses fixed same-origin callback and PKCE exchange',async()=>{
+ const calls=[];
+ const client={auth:{signInWithOAuth:async options=>{calls.push(options);return {error:null};},exchangeCodeForSession:async code=>{calls.push(code);return {data:{session:{}}};}}};
+ const origin='https://pbos.example.com';
+ await beginGoogleSignIn(client,origin);
+ assert.deepEqual(calls[0],{provider:'google',options:{redirectTo:origin+'/supabase-candidate.html',queryParams:{prompt:'select_account'}}});
+ const loc={search:'?code=fixture&access_token=untrusted',hash:'#ignored',pathname:'/supabase-candidate.html'};
+ const history={replaceState:(_state,_title,target)=>calls.push(target)};
+ await completeGoogleCallback(client,loc,history,'?pbos=sales',true);
+ assert.deepEqual(calls.slice(1),['/supabase-candidate.html?pbos=sales','fixture']);
+ assert.throws(()=>googleRedirect('https://pbos.example.com/path'));
+ assert.throws(()=>googleRedirect('http://pbos.example.com'));
+});
+test('disabled preview, duplicate codes and failed callback never exchange code',async()=>{
+ let exchanges=0;const client={auth:{exchangeCodeForSession:async()=>{exchanges++;return {data:{session:{}}};}}};
+ const history={replaceState:()=>{}};
+ for(const [search,enabled] of [['?code=fixture',false],['?code=a&code=b',true],['?error=access_denied&code=a',true],['?code=',true]]){
+  await assert.rejects(completeGoogleCallback(client,{search,hash:'',pathname:'/supabase-candidate.html'},history,'',enabled));
+ }
+ await completeGoogleCallback(client,{search:'?pbos=sales',hash:'#access_token=untrusted',pathname:'/supabase-candidate.html'},history,'?pbos=sales',true);
+ assert.equal(exchanges,0);
+});
+
+import './google-session-policy.check.mjs';
+
+import './google-proof-exchange.check.mjs';
+
+import './google-owner-store.check.mjs';
+
+import './google-owner-authorization.check.mjs';
+
+import './google-proof-http.check.mjs';
+
+import './google-signature-verifier.check.mjs';
+
+import './google-proof-runtime.check.mjs';
+
+import './google-proof-browser.check.mjs';
