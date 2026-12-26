@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import express from 'express';
-import {createStorefrontRouter} from '../src/services/candidate-storefront.mjs';
+import {createStorefrontRouter,classifyPublicMenu} from '../src/services/candidate-storefront.mjs';
 
 test('only matching MFA owner may check fixed paths, never follows redirects or forwards credentials',async()=>{
  const scope={organizationId:'paanagam',outletId:'branch_valayapatty'};
@@ -35,5 +35,29 @@ test('only matching MFA owner may check fixed paths, never follows redirects or 
    assert.equal(options.credentials,'omit');
   }
   aal='aal1';assert.equal((await read()).status,403);
+ }finally{server.close();}
+});
+
+
+const now=Date.parse('2026-12-26T12:00:00Z');
+const good={status:'ok',source:'paanagam_ai_pos',outletId:'valayapatty-namakkal',syncedAt:'2026-12-26T11:59:00Z',items:[{id:'actual-fixture',name:'not returned'}],categories:[]};
+const unavailable={status:'unavailable',source:'unavailable',outletId:'valayapatty-namakkal',syncedAt:null,items:[],categories:[]};
+test('HTTP 200 unavailable menu differs from a reported zero; foreign/malformed/duplicate responses fail closed',()=>{
+ assert.deepEqual(classifyPublicMenu(unavailable,now),{state:'unavailable',reportedItems:null,reportedSyncAt:null});
+ assert.deepEqual(classifyPublicMenu(good,now),{state:'reported',reportedItems:1,reportedSyncAt:'2026-12-26T11:59:00.000Z'});
+ assert.deepEqual(classifyPublicMenu({...good,items:[]},now),{state:'reported',reportedItems:0,reportedSyncAt:'2026-12-26T11:59:00.000Z'});
+ for(const value of [{...good,outletId:'foreign'},{...good,source:'fallback'},{...good,syncedAt:null},{...good,syncedAt:'2026-12-27T00:00:00Z'},{...good,items:[{id:'x'},{id:'x'}]},null,{...unavailable,items:[{}]}]){
+  assert.deepEqual(classifyPublicMenu(value,now),{state:'invalid',reportedItems:null,reportedSyncAt:null});
+ }
+});
+test('authorized menu probe reports semantic failure despite reachable HTTP 200, and never returns menu contents',async()=>{
+ const scope={organizationId:'paanagam',outletId:'branch_valayapatty'};
+ let json:unknown=unavailable;
+ const request=async(url:RequestInfo|URL)=>String(url).endsWith('/api/menu')?new Response(JSON.stringify(json),{status:200,headers:{'content-type':'application/json'}}):new Response('<html></html>',{status:200,headers:{'content-type':'text/html'}});
+ const app=express();app.use(createStorefrontRouter({scope,authorize:async()=>({ok:true,...scope,aal:'aal2',role:'OWNER'})},request));
+ const server=app.listen(0,'127.0.0.1');await new Promise(resolve=>server.once('listening',resolve));
+ const addr=server.address();assert.ok(addr&&typeof addr!=='string');
+ try{const response=await fetch('http://127.0.0.1:'+addr.port+'/');const result=await response.json();const menu=result.results[3];
+ assert.equal(menu.available,true);assert.equal(menu.status,200);assert.deepEqual(menu.menu,{state:'unavailable',reportedItems:null,reportedSyncAt:null});assert.equal(menu.items,undefined);assert.equal(menu.source,undefined);
  }finally{server.close();}
 });

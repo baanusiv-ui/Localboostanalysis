@@ -1,18 +1,57 @@
 import express from 'express';
 
 const paths=['/ta','/en','/hi','/api/menu'];
+const outlet='valayapatty-namakkal';
+const menuUnknown=(state)=>({state,reportedItems:null,reportedSyncAt:null});
+/** Public API is HTTP 200 even when POS is unreachable. Read only bounded body, never return products. */
+async function boundedJson(response,maxBytes=256*1024){
+ if(!response.body)throw Error('Missing body');
+ const reader=response.body.getReader(),decoder=new TextDecoder('utf-8',{fatal:true});
+ let size=0,text='';
+ try{
+  while(true){
+   const {done,value}=await reader.read();
+   if(done)break;
+   size+=value.byteLength;
+   if(size>maxBytes)throw Error('Menu payload exceeds bound');
+   text+=decoder.decode(value,{stream:true});
+  }
+  return JSON.parse(text+decoder.decode());
+ }finally{try{await reader.cancel();}catch{}reader.releaseLock();}
+}
+/** Exact website public menu contract; never treats unavailable as an empty catalogue. */
+export function classifyPublicMenu(value,now=Date.now()){
+ if(!value||typeof value!=='object'||Array.isArray(value)||value.outletId!==outlet||!Array.isArray(value.items)||!Array.isArray(value.categories)||value.items.length>5000||value.categories.length>5000)return menuUnknown('invalid');
+ if(value.status==='unavailable'&&value.source==='unavailable'&&value.items.length===0&&value.categories.length===0&&value.syncedAt===null)return menuUnknown('unavailable');
+ if(value.status!=='ok'||value.source!=='paanagam_ai_pos'||typeof value.syncedAt!=='string')return menuUnknown('invalid');
+ const time=Date.parse(value.syncedAt);
+ if(!Number.isFinite(time)||time>now+60000)return menuUnknown('invalid');
+ const ids=new Set();
+ for(const item of value.items){
+  if(!item||typeof item.id!=='string'||!item.id.trim()||item.id.length>200||ids.has(item.id))return menuUnknown('invalid');
+  ids.add(item.id);
+ }
+ return {state:'reported',reportedItems:ids.size,reportedSyncAt:new Date(time).toISOString()};
+}
 async function probe(path,request){
-  const started=Date.now();
+  const started=Date.now(),isMenu=path==='/api/menu';
   try {
     const response=await request('https://96degree.co.in'+path,{
       method:'GET',redirect:'manual',credentials:'omit',cache:'no-store',
       signal:AbortSignal.timeout(8000)
     });
     const type=response.headers.get('content-type')?.split(';')[0].trim().toLowerCase();
-    await response.body?.cancel();
-    const expected=path==='/api/menu'?'application/json':'text/html';
-    return {path,status:response.status,available:response.status===200 && type===expected,elapsedMs:Date.now()-started};
-  }catch{return {path,status:null,available:false,elapsedMs:Date.now()-started};}
+    const expected=isMenu?'application/json':'text/html';
+    const available=response.status===200&&type===expected;
+    let menu;
+    if(isMenu&&available){
+      try{menu=classifyPublicMenu(await boundedJson(response));}catch{menu=menuUnknown('invalid');}
+    }else{
+      await response.body?.cancel();
+      if(isMenu)menu=menuUnknown('not_checked');
+    }
+    return {path,status:response.status,available,elapsedMs:Date.now()-started,...(isMenu?{menu}:{})};
+  }catch{return {path,status:null,available:false,elapsedMs:Date.now()-started,...(isMenu?{menu:menuUnknown('not_checked')}:{})};}
 }
 
 export function createStorefrontRouter({scope,authorize},request=fetch){
