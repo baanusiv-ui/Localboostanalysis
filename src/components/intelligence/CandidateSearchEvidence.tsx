@@ -1,5 +1,6 @@
 import {useEffect,useState} from 'react';
 import {SearchReadinessEvidence} from './SearchReadinessEvidence';
+import {SearchDimensionEvidence} from './SearchDimensionEvidence';
 import type {CandidateAccess} from '../executive/SupabaseExecutiveDashboard';
 import {KpiCard,KpiGrid,StateBlock,cardClass,buttonSecondaryClass} from '../ui/primitives';
 type Period={startDate:string;endDate:string;retrievedAt:string};
@@ -12,7 +13,7 @@ const strategies={
  SEO:{title:'Search engine optimization',description:'Google organic search and website analytics. Source totals may use different reporting periods.',metrics:[]},
  AEO:{title:'Answer engine optimization',description:'Track verified answer appearances and FAQ answer visibility. No answer-engine observations have been imported.',metrics:['Verified answer appearances','FAQ visibility']},
  GEO:{title:'Generative engine optimization',description:'Track citations from generative answer engines. Search Console impressions cannot establish AI citations.',metrics:['Verified AI citations','Mentioned answer engines']},
- AIO:{title:'AI search visibility',description:'Track directly observed AI Overview and AI search appearances. No dedicated observations are available.',metrics:['Verified AI Overview appearances','AI search visibility']}
+ AIO:{title:'AI search visibility',description:'Track directly observed AI Overview and AI search appearances. Google generative AI page metrics, when imported, are separate from directly observed appearances.',metrics:['Verified AI Overview appearances','AI search visibility']}
 } as const;
 const count=(v:unknown)=>typeof v==='number'&&Number.isSafeInteger(v)&&v>=0;
 function dateOk(v:unknown):v is string{return typeof v==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(v)&&Number.isFinite(Date.parse(v))&&new Date(v).toISOString().slice(0,10)===v;}
@@ -80,8 +81,10 @@ export function CandidateSearchEvidence({token,access,scopeKey,onSettings,fetchI
    {tab==='SEO'?(!current?<StateBlock kind="loading" title="Loading search evidence…"/>:!current.report?<StateBlock kind="error" title="Search evidence could not be read." onRetry={()=>refresh(n=>n+1)}/>:<>
     <h4 className="font-semibold">Google Search Console</h4><p className="text-xs">{s?dateLabel(s):'No imported Search Console report.'}</p><KpiGrid><KpiCard label="Search impressions" value={s?.impressions}/><KpiCard label="Search clicks" value={s?.clicks}/><KpiCard label="Click-through rate" value={s&&s.impressions>0?(100*s.clicks/s.impressions).toFixed(2)+'%':null}/><KpiCard label="Average search position" value={s?.position?.toFixed(2)}/></KpiGrid>
     <h4 className="font-semibold">Google Analytics 4</h4><p className="text-xs">{g?dateLabel(g):'No imported GA4 report.'}</p><KpiGrid><KpiCard label="Website sessions" value={g?.sessions}/><KpiCard label="Page views" value={g?.pageViews}/></KpiGrid><p className="text-xs">Provider period totals are not summed across days. Missing data is not zero; search clicks do not equal sessions.</p>
-   </>):<><KpiGrid>{config.metrics.map(label=><KpiCard key={label} label={label} value={null}/>)}</KpiGrid><StateBlock kind="unavailable" title="Direct observation required" message="No confirmed AI-specific measurement is available. No scores or citations are inferred."/></>}
+   </>):<><KpiGrid>{config.metrics.map(label=><KpiCard key={label} label={label} value={null}/>)}</KpiGrid><StateBlock kind="unavailable" title="Direct observation required" message="No direct brand appearance observations are available. Provider aggregates below do not establish scores or citations."/></>}
   </section>
+  {tab==='SEO'&&<SearchDimensionEvidence key={'query:'+scopeKey} kind="queryPage" token={token} fetchImpl={fetchImpl}/>}
+  {tab==='AIO'&&<SearchDimensionEvidence key={'ai:'+scopeKey} kind="googleAiPage" token={token} fetchImpl={fetchImpl}/>}
   {tab==='SEO'&&<SearchReadinessEvidence key={scopeKey} token={token} fetchImpl={fetchImpl}/>}
  </section>;
 }
