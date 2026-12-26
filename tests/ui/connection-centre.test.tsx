@@ -1,4 +1,4 @@
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { ConnectionCentre } from '../../src/components/settings/ConnectionCentre';
 
@@ -67,12 +67,20 @@ describe('ConnectionCentre', () => {
     });
     expect(screen.queryByText(/^Connected$/i)).toBeNull();
     expect(screen.getByText('No Windsor.ai import records found in candidate.')).toBeTruthy();
-    expect(screen.getAllByText('Unverified').length).toBeGreaterThanOrEqual(2);
-    expect(screen.getByText('Degraded')).toBeTruthy();
+    expect(within(screen.getByRole('row',{name:/Paanagam POS Exchange/})).getByText('Unverified')).toBeTruthy();
+    expect(within(screen.getByRole('row',{name:/Google Search Console/})).getByText('Unverified')).toBeTruthy();
+    expect(within(screen.getByRole('row',{name:/Render Candidate Runtime/})).getByText('Degraded')).toBeTruthy();
     expect(screen.getByText('Publishing and moderation')).toBeTruthy();
 
     fireEvent.click(screen.getAllByRole('button', { name: 'Open' })[0]);
     expect(onNavigate).toHaveBeenCalledWith('Food Costing & Menu Engineering');
+    fireEvent.change(screen.getByLabelText('Search connections'),{target:{value:'Google Analytics 4'}});
+    expect(screen.getByText('Google Analytics 4')).toBeTruthy();
+    expect(screen.queryByText('Paanagam POS Exchange')).toBeNull();
+    fireEvent.change(screen.getByLabelText('Filter connection status'),{target:{value:'Ready'}});
+    expect(screen.getByText('No matching connections')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button',{name:'Clear filters'}));
+    expect(screen.getByText('Paanagam POS Exchange')).toBeTruthy();
   });
 
   it('parses structured HTTP 503 readiness responses and handles partial provider failure', async () => {

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { parseLoyaltySummary } from '../../services/loyalty-summary.mjs';
-import { KpiCard, KpiGrid } from '../ui/primitives';
+import { KpiCard, KpiGrid, buttonSecondaryClass } from '../ui/primitives';
 
 export function LoyaltySummary({
   token,
@@ -10,6 +10,8 @@ export function LoyaltySummary({
   fetchImpl?: typeof fetch;
 }) {
   const [summary, setSummary] = useState<ReturnType<typeof parseLoyaltySummary>>();
+  const [revision, refresh] = useState(0);
+  const reload = () => { setSummary(undefined); refresh(n => n + 1); };
   useEffect(() => {
     const controller = new AbortController();
     const { signal } = controller;
@@ -31,13 +33,13 @@ export function LoyaltySummary({
       if (!signal.aborted) setSummary(null);
     });
     return () => controller.abort();
-  }, [token, fetchImpl]);
+  }, [token, fetchImpl, revision]);
 
   if (!summary) {
     return (
-      <p role="status">
+      <div><p role="status">
         {summary === undefined ? 'Checking loyalty evidence…' : 'Daily POS loyalty summary unavailable.'}
-      </p>
+      </p>{summary === null && <button type="button" className={buttonSecondaryClass} onClick={reload}>Retry loyalty evidence</button>}</div>
     );
   }
   const todayIst = new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10);
@@ -49,6 +51,7 @@ export function LoyaltySummary({
         Latest reported POS day · {summary.businessDay} IST
         {isStale && <span className="ml-2 text-xs text-amber-800">(Stale · {ageDays}d old)</span>}
       </h3>
+      <button type="button" className={buttonSecondaryClass} onClick={reload}>Refresh loyalty evidence</button>
       <KpiGrid>
         <KpiCard label="Members at close" value={summary.members} />
         <KpiCard label="Redemptions" value={summary.redemptions} />

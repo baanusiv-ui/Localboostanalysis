@@ -71,3 +71,18 @@ test('equipment history distinguishes zero downtime from missing measurements',a
  expect(history[1].children[7].textContent).toBe('0');
  expect(history[2].children[7].textContent).toBe('Not recorded');
 });
+
+test('filters stored observations and clears only unsaved entry',async()=>{
+ const row={eventId:'a',kind:'housekeeping',category:'Cleaning task',title:'Clean counter',zone:'Front',status:'OPEN',dueDate:null,notes:'',kwh:null,recordedAt:'2026-12-21T00:00:00Z'};
+ const fetchImpl=vi.fn(async()=>({ok:true,json:async()=>({ok:true,source:'owner_manual',rows:[row]})} as Response));
+ render(<CandidateFacilities kind="housekeeping" access={access} token={token} scopeKey="fixture" fetchImpl={fetchImpl}/>);
+ await screen.findByText('Clean counter');
+ fireEvent.change(screen.getByLabelText('Search observations'),{target:{value:'missing'}});
+ expect(screen.getByText('No matching observations')).toBeTruthy();
+ fireEvent.change(screen.getByLabelText('Search observations'),{target:{value:''}});
+ expect(screen.getByText('Clean counter')).toBeTruthy();
+ fireEvent.change(screen.getByLabelText('Item / task'),{target:{value:'Unsaved'}});
+ fireEvent.click(screen.getByRole('button',{name:'Clear unsaved form'}));
+ expect((screen.getByLabelText('Item / task') as HTMLInputElement).value).toBe('');
+ expect(fetchImpl).toHaveBeenCalledTimes(1);
+});
