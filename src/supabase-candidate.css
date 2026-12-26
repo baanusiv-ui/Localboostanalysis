@@ -116,7 +116,7 @@ body:has(.candidate-shell.dark){background:#222;color:#f5f3ef}
 .candidate-shell .candidate-executive-feed>p{grid-column:1/-1}
 .candidate-shell .candidate-executive-feed>section,.candidate-shell .candidate-executive-feed>div>section{border-radius:12px}
 .candidate-shell .candidate-executive-feed [data-testid="today-kpis"]{grid-template-columns:repeat(2,minmax(0,1fr))}
-.candidate-shell .candidate-executive-feed [data-testid="today-kpis"]>div{padding:10px}
+.candidate-shell .candidate-executive-feed [data-testid="today-kpis"]>*{padding:10px}
 .candidate-shell .candidate-executive-feed [data-testid="today-kpis"] .text-2xl{font-size:1.25rem}
 @media(min-width:801px){
  .candidate-shell .candidate-sidebar{position:static;display:flex;gap:18px;align-items:stretch;overflow-x:auto;overflow-y:hidden;max-height:none;border-radius:12px;padding:10px 12px 12px;scrollbar-width:thin}
@@ -131,9 +131,8 @@ body:has(.candidate-shell.dark){background:#222;color:#f5f3ef}
  .candidate-shell .candidate-executive-feed>div{grid-column:1/-1}
 }
 @media(min-width:1220px){
- .candidate-shell .candidate-executive-feed{grid-template-columns:repeat(4,minmax(0,1fr))}
- .candidate-shell .candidate-executive-feed>section,.candidate-shell .candidate-executive-feed>div{grid-column:span 2}
- .candidate-shell .candidate-executive-feed>section[data-executive-card="Today so far (POS)"],.candidate-shell .candidate-executive-feed>section[data-executive-card="Business health"]{grid-column:span 1}
+ .candidate-shell .candidate-executive-feed{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .candidate-shell .candidate-executive-feed>section,.candidate-shell .candidate-executive-feed>div{grid-column:span 1}
  .candidate-shell .candidate-executive-feed>p{grid-column:1/-1}
  .candidate-shell .candidate-executive-feed>div>section{min-width:0}
 }
@@ -192,3 +191,7 @@ body:has(.candidate-login.dark){background:#222;color:#f5f3ef}
 @media(max-width:767px){.candidate-shell .candidate-nine-workspaces .candidate-module-link{width:100%;max-width:none}.candidate-shell .candidate-workspace-tab{flex:1 1 140px}}
 
 .google-proof-rehearsal{display:grid;gap:.75rem;margin-bottom:1rem}.google-proof-rehearsal:empty{display:none}
+
+/* Workbook M1-01/02: full-width selected-period KPI and exception queue. */
+.candidate-shell .candidate-executive-feed>section:has([data-testid="today-kpis"]),.candidate-shell .candidate-executive-feed>section[data-executive-card^="Priority alerts"]{grid-column:1/-1}
+@media(min-width:800px){.candidate-shell .candidate-executive-feed [data-testid="today-kpis"]{grid-template-columns:repeat(4,minmax(0,1fr))}}

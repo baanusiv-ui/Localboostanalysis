@@ -57,7 +57,7 @@ test('exchange days: today plus current and previous completed windows, IST, wit
   const d7 = exchangeDaysForPeriod('7d', now);
   assert.equal(d7.length, 15); assert.equal(d7[0], '2026-12-05'); assert.equal(d7.at(-1), '2026-12-19');
   assert.equal(exchangeDaysForPeriod('30d', now).length, 61);
-  assert.deepEqual(CANDIDATE_PERIODS.map((p) => p.id), ['today', '7d', '30d']); // 90d would exceed the per-day budget
+  assert.deepEqual(CANDIDATE_PERIODS.map((p) => p.id), ['today', 'yesterday', '7d', '30d']); // 90d would exceed the per-day budget
   assert.throws(() => exchangeDaysForPeriod('90d', now), RangeError);
 });
 

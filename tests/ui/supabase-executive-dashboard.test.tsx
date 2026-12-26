@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import React from 'react';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { SupabaseExecutiveDashboard, type CandidateAccess } from '../../src/components/executive/SupabaseExecutiveDashboard';
 import { addDays, istDateKey } from '../../src/lib/executiveDashboard';
 
@@ -115,4 +115,36 @@ describe('SupabaseExecutiveDashboard', () => {
     fireEvent.click(screen.getAllByRole('button', { name: /Reviews/ })[0]);
     expect(open).toHaveBeenCalledWith('Reputation & Sentiment');
   });
+});
+
+test('Yesterday changes the selected headline and shows one priority queue without an AI generation claim', async () => {
+  render(dash());
+  await waitFor(() => expect(screen.getByRole('region', {name:'7 Days (POS)'})).toBeTruthy());
+  fireEvent.click(screen.getByRole('radio', {name:'Yesterday'}));
+  const card = await screen.findByRole('region', {name:'Yesterday (POS)'});
+  await waitFor(() => expect(within(card).getByText('₹2,500')).toBeTruthy());
+  expect(screen.queryByRole('region', {name:'Today so far (POS)'})).toBeNull();
+  expect(screen.getAllByRole('region', {name:/Priority alerts/})).toHaveLength(1);
+  expect(screen.queryByRole('region', {name:'Recommended actions for the owner'})).toBeNull();
+  expect(screen.getByText(/Rule-based guidance; no AI model is enabled/)).toBeTruthy();
+  expect(screen.getByText(/Product demand unavailable. Missing data is not zero/)).toBeTruthy();
+});
+
+test('relocated candidate KPIs retain comparison trends only for complete completed periods', async () => {
+  render(dash());
+  const week = await screen.findByRole('region', {name:'7 Days (POS)'});
+  await waitFor(() => expect(within(week).getAllByText(/0% vs previous period/)).toHaveLength(3));
+  fireEvent.click(screen.getByRole('radio', {name:'Today'}));
+  const today = await screen.findByRole('region', {name:'Today so far (POS)'});
+  await waitFor(() => expect(within(today).getByText('₹2,500')).toBeTruthy());
+  expect(within(today).queryByText(/vs previous period/)).toBeNull();
+});
+
+test('incomplete prior coverage withholds relocated comparison trends', async () => {
+  const missing = addDays(istDateKey(), -8);
+  render(dash({fetchImpl:exchange(250000,{missing:d=>d===missing})}));
+  const week = await screen.findByRole('region', {name:'7 Days (POS)'});
+  await waitFor(()=>expect(within(week).getByText('₹17,500')).toBeTruthy());
+  expect(screen.getByText(/Comparison withheld/)).toBeTruthy();
+  expect(within(week).queryByText(/vs previous period/)).toBeNull();
 });

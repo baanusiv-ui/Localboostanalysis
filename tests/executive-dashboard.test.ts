@@ -280,7 +280,8 @@ test('alerts are prioritised high → low and only raised from real evidence', (
     sales, posState: 'stale', pendingReplyDrafts: 2, unreadWhatsapp: 1, avgRating: 3.6, ratedReviewCount: 20,
     sources: [{ provider: 'meta_facebook', label: 'Meta', state: 'unavailable' }],
   });
-  assert.equal(alerts[0].id, 'sales-drop');
+  assert.ok(!alerts.some(a => a.id === 'sales-drop'));
+  assert.equal(buildExecutiveAlerts({ sales, posState: 'verified', pendingReplyDrafts: 0, unreadWhatsapp: 0, avgRating: null, sources: [] })[0].id, 'sales-drop');
   const order = ['high', 'medium', 'low'];
   assert.deepEqual(alerts.map((a) => order.indexOf(a.severity)), alerts.map((a) => order.indexOf(a.severity)).sort((a, b) => a - b));
   assert.ok(alerts.some((a) => a.id === 'pos-stale'));
@@ -328,4 +329,12 @@ test('dashboard route validates POS rows and stays read-only', () => {
   const start = src.indexOf("'/restaurants/:restaurantId/master/dashboard'");
   const route = src.slice(start, src.indexOf('res.json(', start));
   assert.ok(!/\bsetDoc\(|\bpatchDoc\(|updateDoc|deleteDoc|addDoc|nextNumericId\(/.test(route), 'dashboard route must not write');
+});
+
+test('Yesterday uses the previous completed IST day, never today', () => {
+  assert.deepEqual(periodWindow('yesterday', NOW), { startDate: '2026-12-16', endDate: '2026-12-16', days: 1, provisional: false });
+  const sales = buildExecutiveSales([row('2026-12-15', 100, 2), row('2026-12-16', 80, 2), row('2026-12-17', 9000, 10)], 'yesterday', NOW);
+  assert.equal(sales.current.netSales, 80);
+  assert.equal(sales.previous.netSales, 100);
+  assert.equal(sales.deltaSalesPct, -20);
 });
