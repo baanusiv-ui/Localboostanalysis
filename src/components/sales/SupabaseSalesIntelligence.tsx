@@ -20,10 +20,12 @@ export function SupabaseSalesIntelligence({ token, access, scopeKey, fetchImpl, 
   const [localPeriod,setLocalPeriod]=useState<ExecutivePeriod>('today');
   const local=useCandidateSalesRange({token,scopeKey,active:allowed&&!sharedRange,period:localPeriod,setPeriod:setLocalPeriod,fetchImpl});
   const {period,setPeriod,current,refresh}=sharedRange??local;
-  const [detail,setDetail]=useState<{scope:string;day:string}|null>(null);
-  const detailDay=detail?.scope===scopeKey+':'+period?detail.day:null;
+  const [detail,setDetail]=useState<{scope:string;day:string;request:number}|null>(null);
+  const activeDetail=detail?.scope===scopeKey+':'+period?detail:null;
+  const detailDay=activeDetail?.day??null;
+  const openDetail=(day:string)=>setDetail(previous=>({scope:scopeKey+':'+period,day,request:(previous?.request??0)+1}));
   const detailsRef=useRef<HTMLElement|null>(null);
-  useEffect(()=>{if(detailDay)detailsRef.current?.focus();},[detailDay]);
+  useEffect(()=>{if(detailDay)detailsRef.current?.focus();},[detailDay,activeDetail?.request]);
   if (!allowed) return <p role="status">Sales Intelligence requires verified owner MFA.</p>;
   const exchange = current?.exchange;
   const sales = current && exchange && !exchange.disabled ? buildExecutiveSales(exchange.rows, period, current.now) : null;
@@ -50,8 +52,8 @@ export function SupabaseSalesIntelligence({ token, access, scopeKey, fetchImpl, 
       <section aria-label="Sales KPIs">
       <p className={muted}>Select net revenue or transactions to inspect the last day of this window.</p>
       <KpiGrid>
-        <KpiCard label="Net revenue" value={formatInr(sales.current.netSales)} onClick={()=>setDetail({scope:scopeKey+':'+period,day:sales.current.endDate})} />
-        <KpiCard label="Transactions" value={sales.current.orders} onClick={()=>setDetail({scope:scopeKey+':'+period,day:sales.current.endDate})} />
+        <KpiCard label="Net revenue" value={formatInr(sales.current.netSales)} onClick={()=>openDetail(sales.current.endDate)} />
+        <KpiCard label="Transactions" value={sales.current.orders} onClick={()=>openDetail(sales.current.endDate)} />
         <KpiCard label="Average bill" value={formatInr(sales.current.avgTransactionValue, 2)} />
         <KpiCard label="Peak transaction hour" value={hourly?.peak?.label} freshness={hourly?.peak ? hourly.peak.transactions + ' bills · IST' : undefined}/>
       </KpiGrid>
@@ -62,7 +64,7 @@ export function SupabaseSalesIntelligence({ token, access, scopeKey, fetchImpl, 
         <details>
           <summary className="min-h-[44px] cursor-pointer">Daily records</summary>
           <ResponsiveTableContainer ariaLabel="Daily sales records">
-            <table className="w-full text-sm"><thead><tr><th scope="col">Date</th><th scope="col">Net revenue</th><th scope="col">Bills</th></tr></thead><tbody>{sales.series.map(d => <tr key={d.date}><td><button type="button" className="underline" onClick={()=>setDetail({scope:scopeKey+':'+period,day:d.date})}>{d.date}</button></td><td>{money(d.netSales)}</td><td>{d.orders ?? 'Not available'}</td></tr>)}</tbody></table>
+            <table className="w-full text-sm"><thead><tr><th scope="col">Date</th><th scope="col">Net revenue</th><th scope="col">Bills</th></tr></thead><tbody>{sales.series.map(d => <tr key={d.date}><td><button type="button" className="underline" onClick={()=>openDetail(d.date)}>{d.date}</button></td><td>{money(d.netSales)}</td><td>{d.orders ?? 'Not available'}</td></tr>)}</tbody></table>
           </ResponsiveTableContainer>
         </details>
       </ChartCard>
@@ -79,8 +81,8 @@ export function SupabaseSalesIntelligence({ token, access, scopeKey, fetchImpl, 
     <section className={cardClass + ' p-4 space-y-2'} ref={detailsRef} tabIndex={-1} aria-label="Daily reconciliation">
       <h3 className="font-semibold">Daily reconciliation</h3>
       <p className={muted}>View recorded refunds, collections, hourly sales and product demand for a specific date.</p>
-      <button className={buttonSecondaryClass} type="button" onClick={() => setDetail(detailDay?null:{scope:scopeKey+':'+period,day:sales?.current.endDate??istDateKey()})}>{detailDay ? 'Close daily reconciliation' : 'Open daily reconciliation'}</button>
-      {detailDay && <PosExchangeCandidatePanel key={scopeKey+detailDay} initialDay={detailDay} getAccessToken={token}/>}
+      <button className={buttonSecondaryClass} type="button" onClick={() => detailDay?setDetail(null):openDetail(sales?.current.endDate??istDateKey())}>{detailDay ? 'Close daily reconciliation' : 'Open daily reconciliation'}</button>
+      {detailDay && <PosExchangeCandidatePanel key={JSON.stringify([scopeKey,detailDay,activeDetail?.request])} initialDay={detailDay} getAccessToken={token}/>}
     </section>
     <p className={muted}>Actual footfall, unique customers and production forecasts require separate verified source data.</p>
   </section>;

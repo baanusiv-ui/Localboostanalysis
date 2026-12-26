@@ -73,7 +73,7 @@ test('daily-record drilldown starts the read-only detail at the selected busines
  const calls:string[]=[];
  vi.stubGlobal('fetch',vi.fn(async(url:unknown,init?:RequestInit)=>{
   calls.push(String(url));expect(init?.method??'GET').toBe('GET');
-  return new Response(JSON.stringify(missingFixture(day)));
+  return new Response(JSON.stringify(missingFixture(new URL(String(url),'http://fixture').searchParams.get('day')!)));
  }));
  render(<SupabaseSalesIntelligence token={token} access={owner} scopeKey="outlet:1" fetchImpl={fixture([])}/>);
  fireEvent.click(screen.getByRole('radio',{name:'7 Days'}));
@@ -82,5 +82,13 @@ test('daily-record drilldown starts the read-only detail at the selected busines
  fireEvent.click(screen.getByRole('button',{name:day}));
  expect((screen.getByLabelText('Business date (IST)') as HTMLInputElement).value).toBe(day);
  await screen.findByText(/No snapshot published for this date/);
- expect(calls).toEqual(['/api/candidate/pos-exchange/daily?day='+day]);
+ const other=addDays(day,-1);
+ fireEvent.change(screen.getByLabelText('Business date (IST)'),{target:{value:other}});
+ await waitFor(()=>expect(calls).toHaveLength(2));
+ expect((screen.getByLabelText('Business date (IST)') as HTMLInputElement).value).toBe(other);
+ fireEvent.click(screen.getByRole('button',{name:day}));
+ await waitFor(()=>expect(calls).toHaveLength(3));
+ expect((screen.getByLabelText('Business date (IST)') as HTMLInputElement).value).toBe(day);
+ await screen.findByText(/No snapshot published for this date/);
+ expect(calls).toEqual([day,other,day].map(d=>'/api/candidate/pos-exchange/daily?day='+d));
 });
