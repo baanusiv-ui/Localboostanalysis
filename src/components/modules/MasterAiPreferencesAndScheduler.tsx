@@ -84,8 +84,13 @@ export function MasterAiPreferencesView({
   const [showAdvancedAi, setShowAdvancedAi] = useState(false);
   const [saving, setSaving] = useState(false);
   const [savedMsg, setSavedMsg] = useState<string | null>(null);
+  const [saveError, setSaveError] = useState(false);
+  const [loadError, setLoadError] = useState(false);
+  const [prefsLoading, setPrefsLoading] = useState(true);
 
   const loadPrefs = useCallback(async (forceRefreshModels = false) => {
+    setPrefsLoading(true);
+    setLoadError(false);
     try {
       const qs = forceRefreshModels ? '?refreshModels=1' : '';
       const res = await apiRequest<PreferencesResponse>(
@@ -113,7 +118,9 @@ export function MasterAiPreferencesView({
         }
       }
     } catch {
-      // Keep local defaults
+      setLoadError(true);
+    } finally {
+      setPrefsLoading(false);
     }
   }, [restaurantId]);
 
@@ -172,6 +179,7 @@ export function MasterAiPreferencesView({
   const handleSave = async () => {
     setSaving(true);
     setSavedMsg(null);
+    setSaveError(false);
     try {
       await apiRequest(`/api/v1/restaurants/${restaurantId}/master/preferences`, {
         method: 'PUT',
@@ -189,7 +197,8 @@ export function MasterAiPreferencesView({
       await loadPrefs(false);
       setSavedMsg('AI provider & workspace preferences saved to Paanagam Intelligence.');
     } catch (err: any) {
-      setSavedMsg(err?.message || 'Unable to save preferences.');
+      setSaveError(true);
+      setSavedMsg('Unable to save preferences. Please retry.');
     } finally {
       setSaving(false);
     }
@@ -231,6 +240,8 @@ export function MasterAiPreferencesView({
           )}
         </div>
 
+        {prefsLoading && <p role="status" className="text-xs">Loading AI preferences…</p>}
+        {loadError && <div role="alert" className="text-xs text-red-700 dark:text-red-300">Unable to load AI preferences. <button type="button" onClick={()=>void loadPrefs(false)} className="underline">Retry</button></div>}
         {/* AIRouter Provider Configuration */}
         <div className="rounded-xl border border-[#E8DEC8] dark:border-[#3E2B21] bg-[#FFF8E7]/70 dark:bg-[#2C1E17] p-4 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-3">
@@ -523,7 +534,7 @@ export function MasterAiPreferencesView({
 
           <button
             type="button"
-            disabled={saving}
+            disabled={saving || prefsLoading || loadError}
             onClick={() => void handleSave()}
             className="px-4 py-2 min-h-[40px] rounded-lg bg-[#3B261C] text-[#FFF8E7] dark:bg-[#D6A437] dark:text-[#17100C] text-xs font-medium cursor-pointer whitespace-nowrap shrink-0"
           >
@@ -532,8 +543,8 @@ export function MasterAiPreferencesView({
         </div>
 
         {savedMsg && (
-          <p className="text-xs text-emerald-700 dark:text-emerald-400 flex items-center gap-1.5">
-            <CheckCircle2 className="w-3.5 h-3.5" />
+          <p role={saveError?"alert":"status"} className={`text-xs flex items-center gap-1.5 ${saveError?"text-red-700 dark:text-red-300":"text-emerald-700 dark:text-emerald-400"}`}>
+            {!saveError && <CheckCircle2 className="w-3.5 h-3.5" />}
             <span>{savedMsg}</span>
           </p>
         )}
@@ -556,6 +567,7 @@ interface ScheduledJob {
 export function MasterScheduledPostsView({ restaurantId }: { restaurantId: number }) {
   const [jobs, setJobs] = useState<ScheduledJob[]>([]);
   const [loading, setLoading] = useState(true);
+  const [jobsError, setJobsError] = useState(false);
   const [channel, setChannel] = useState<ScheduledJob['channel']>('instagram');
   const [title, setTitle] = useState('');
   const [caption, setCaption] = useState('');
@@ -564,13 +576,14 @@ export function MasterScheduledPostsView({ restaurantId }: { restaurantId: numbe
 
   const loadJobs = useCallback(async () => {
     setLoading(true);
+    setJobsError(false);
     try {
       const res = await apiRequest<{ jobs: ScheduledJob[] }>(
         `/api/v1/restaurants/${restaurantId}/master/publishing-jobs`
       );
       setJobs(res.jobs || []);
     } catch {
-      // Ignore transient errors
+      setJobsError(true);
     } finally {
       setLoading(false);
     }
@@ -679,7 +692,11 @@ export function MasterScheduledPostsView({ restaurantId }: { restaurantId: numbe
         </div>
 
         <div className="divide-y divide-[#E8DEC8] dark:divide-[#3E2B21] pt-2">
-          {jobs.length === 0 ? (
+          {loading ? (
+            <p role="status" className="py-4 text-xs">Loading publishing jobs…</p>
+          ) : jobsError ? (
+            <p role="alert" className="py-4 text-xs text-red-700 dark:text-red-300">Unable to load publishing jobs. Use Refresh to retry.</p>
+          ) : jobs.length === 0 ? (
             <p className="py-4 text-xs text-[#6B5142] dark:text-[#D4C2AD]">No scheduled publishing jobs queued yet.</p>
           ) : (
             jobs.map((j) => (
