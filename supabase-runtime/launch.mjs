@@ -9,12 +9,14 @@ app.disable('x-powered-by');
 app.use((_req,res,next)=>{
  const gsi=process.env.PBOS_GOOGLE_LOGIN_PREVIEW==='1';
  const scriptSrc=gsi?"'self' https://accounts.google.com/gsi/client":"'self'";
+ const styleSrc=runtime.googleProof?"'self' 'unsafe-inline' https://accounts.google.com/gsi/style":"'self' 'unsafe-inline'";
  const frameSrc=gsi?"https://accounts.google.com/gsi/":"'none'";
  const connectSrc=gsi?"'self' https://dmazzhiyljwxwthkzsuv.supabase.co https://accounts.google.com/gsi/":"'self' https://dmazzhiyljwxwthkzsuv.supabase.co";
- res.set({'Cache-Control':'no-store','Referrer-Policy':'no-referrer','X-Content-Type-Options':'nosniff','X-Frame-Options':'DENY','Content-Security-Policy':`default-src 'self'; script-src ${scriptSrc}; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src ${connectSrc}; frame-src ${frameSrc}; base-uri 'none'; frame-ancestors 'none'; form-action 'self'`});
+ res.set({'Cache-Control':'no-store','Referrer-Policy':'no-referrer','X-Content-Type-Options':'nosniff','X-Frame-Options':'DENY','Content-Security-Policy':`default-src 'self'; script-src ${scriptSrc}; style-src ${styleSrc}; img-src 'self' data:; connect-src ${connectSrc}; frame-src ${frameSrc}; base-uri 'none'; frame-ancestors 'none'; form-action 'self'`});
+ if(runtime.googleProof)res.set('Cross-Origin-Opener-Policy','same-origin-allow-popups');
  next();
 });
-app.get('/api/candidate/config',(_req,res)=>res.json({publishableKey:runtime.publishable,googleLoginPreview:process.env.PBOS_GOOGLE_LOGIN_PREVIEW==='1'}));
+app.get('/api/candidate/config',(_req,res)=>res.json({publishableKey:runtime.publishable,googleLoginPreview:process.env.PBOS_GOOGLE_LOGIN_PREVIEW==='1',googleProofRehearsal:Boolean(runtime.googleProof)}));
 app.get('/api/candidate/readiness',async(_req,res)=>{
  let dbOk=false;
  try{await runtime.pool.query('SELECT 1');dbOk=true;}catch{dbOk=false;}
@@ -31,6 +33,12 @@ app.get('/api/candidate/readiness',async(_req,res)=>{
   dependencies:{database:dbOk?'ready':'unavailable',retainedSections:retained?'ready':'disabled',whatsappInbox:whatsappStatus,googleLogin:googleLogin?'ready':'disabled'}
  });
 });
+// Candidate proof rehearsal is off by default; it does not grant business access.
+if(runtime.googleProof){
+ const json=express.json({limit:'20kb',strict:true});
+ app.post('/api/candidate/google-proof/challenge',json,runtime.googleProof.challenge);
+ app.post('/api/candidate/google-proof/verify',json,runtime.googleProof.verify);
+}
 app.get('/api/candidate/session',async(req,res)=>{
  try{
   const r=await runtime.authorize({authorization:req.get('authorization'),...runtime.scope});

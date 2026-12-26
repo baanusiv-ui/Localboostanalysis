@@ -11,7 +11,7 @@ const org='paanagam',outlet='branch_valayapatty';
 const owner='00000000-0000-4000-8000-000000000001',staff='00000000-0000-4000-8000-000000000002',session='00000000-0000-4000-8000-000000000003',staffSession='00000000-0000-4000-8000-000000000004';
 test('replay shared migration ledger and verify real PostgreSQL authorization and role isolation',{timeout:30000},async()=>{
  assert.equal(process.env.GITHUB_ACTIONS,'true');assert.equal(process.env.PAANAGAM_SCHEMA_REPLAY_CI,'1');
- const pool=new pg.Pool({host:'127.0.0.1',port:54330,database:'paanagam_schema_replay_ci',user:'postgres',password:'schema-replay-fixture-only',ssl:false,max:1,connectionTimeoutMillis:5000});
+ const pool=new pg.Pool({host:'127.0.0.1',port:Number(process.env.PG_FIXTURE_PORT??54330),database:'paanagam_schema_replay_ci',user:'postgres',password:'schema-replay-fixture-only',ssl:false,max:1,connectionTimeoutMillis:5000});
  const c=await pool.connect();
  try{
   assert.equal((await c.query('select current_database() as name')).rows[0].name,'paanagam_schema_replay_ci');
@@ -224,7 +224,7 @@ test('replay shared migration ledger and verify real PostgreSQL authorization an
    await assert.rejects(c.query('select * from pbos.whatsapp_inbox'),{code:'42501'});
   }finally{await c.query('reset role');}
   // Concurrent duplicate WhatsApp insertion using two separate database connections.
-  const cPool=new pg.Pool({host:'127.0.0.1',port:54330,database:'paanagam_schema_replay_ci',user:'postgres',password:'schema-replay-fixture-only',ssl:false,max:2,connectionTimeoutMillis:5000});
+  const cPool=new pg.Pool({host:'127.0.0.1',port:Number(process.env.PG_FIXTURE_PORT??54330),database:'paanagam_schema_replay_ci',user:'postgres',password:'schema-replay-fixture-only',ssl:false,max:2,connectionTimeoutMillis:5000});
   const [c1,c2]=await Promise.all([cPool.connect(),cPool.connect()]);
   try{
    const raceBody=JSON.stringify({id:'evt-race-1',binding:{organisationId:'10',restaurantId:'20',phoneNumberId:'phone-1',wabaId:'waba-1'}});

@@ -2,6 +2,7 @@ import {createHmac} from 'node:crypto';
 // Isolated runtime composition; no production server import, no automatic grants.
 import {createClient} from '@supabase/supabase-js';
 import pg from 'pg';
+import {preparePbosGoogleProofRuntime} from './google-proof-runtime.mjs';
 import {createSupabaseMembershipGuard} from '../src/security/supabase-membership-guard.mjs';
 const URL='https://dmazzhiyljwxwthkzsuv.supabase.co';
 const expectedRole='paanagam_pbos_runtime';
@@ -61,6 +62,7 @@ export async function createCandidateRuntime(env=process.env){
    return result.rows[0]?.role;
   };
   const authorize=createOwnerOnlyAuthorization(createSupabaseMembershipGuard({verifyClaims,query,ownerLookup}));
-  return {pool,query,verifyClaims,authorize,publishable,scope:{organizationId:'paanagam',outletId:'branch_valayapatty'}};
+  const googleProof=await preparePbosGoogleProofRuntime({env,query,verifyClaims,publishable,key});
+  return {pool,query,verifyClaims,authorize,publishable,googleProof,scope:{organizationId:'paanagam',outletId:'branch_valayapatty'}};
  }catch(e){await pool.end();throw e;}
 }

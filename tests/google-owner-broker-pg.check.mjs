@@ -12,7 +12,7 @@ const stamp=()=>Math.floor(Date.now()/1000);
 test('real PostgreSQL Google broker: scoped grants, atomic replay denial and current membership',{timeout:30000},async()=>{
  assert.equal(process.env.GITHUB_ACTIONS,'true');
  assert.equal(process.env.GOOGLE_BROKER_PG_FIXTURE,'1');
- const pool=new pg.Pool({host:'127.0.0.1',port:54331,database:'google_broker_fixture',user:'postgres',password:'google-broker-fixture-only',ssl:false,max:4});
+ const pool=new pg.Pool({host:'127.0.0.1',port:Number(process.env.PG_FIXTURE_PORT??54331),database:'google_broker_fixture',user:'postgres',password:'google-broker-fixture-only',ssl:false,max:4});
  const c=await pool.connect(),a=await pool.connect(),b=await pool.connect();
  try{
   assert.equal((await c.query('select current_database() as db')).rows[0].db,'google_broker_fixture');

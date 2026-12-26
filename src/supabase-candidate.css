@@ -190,3 +190,5 @@ body:has(.candidate-login.dark){background:#222;color:#f5f3ef}
 .candidate-shell .candidate-workspace-tab{min-height:44px;max-width:100%;padding:8px 12px;border:1px solid var(--pbos-line);border-radius:8px;background:var(--pbos-inset);color:var(--pbos-fg);font-size:13px;text-align:left}
 .candidate-shell .candidate-workspace-tab[aria-current=page]{background:var(--pbos-active);color:var(--pbos-on-active);border-color:var(--pbos-accent)}
 @media(max-width:767px){.candidate-shell .candidate-nine-workspaces .candidate-module-link{width:100%;max-width:none}.candidate-shell .candidate-workspace-tab{flex:1 1 140px}}
+
+.google-proof-rehearsal{display:grid;gap:.75rem;margin-bottom:1rem}.google-proof-rehearsal:empty{display:none}
