@@ -14,6 +14,7 @@ import {CandidateSearchEvidence} from './intelligence/CandidateSearchEvidence';
 import {CandidateProviderEvidence} from './intelligence/CandidateProviderEvidence';
 import {CandidateFacilities} from './intelligence/CandidateFacilities';
 import {CandidateGbpPerformance} from './intelligence/CandidateGbpPerformance';
+import {CandidateGrowthIndex} from './intelligence/CandidateGrowthIndex';
 import {useCandidateSalesRange} from './business/useCandidateSalesRange';
 import {ConnectionCentre} from './settings/ConnectionCentre';
 
@@ -48,7 +49,8 @@ export function RetainedSections({token,access,scopeKey}:{token:()=>Promise<stri
  :section==='Business Intelligence'?<SupabaseBusinessIntelligence key={scopeKey} token={token} access={access} scopeKey={scopeKey} sharedRange={shared} onSales={()=>navigate('Sales Intelligence')} onFoodCosting={()=>navigate(FOOD_COSTING)}/>
  :section===FOOD_COSTING?null
  :section==='Sales Intelligence'?<SupabaseSalesIntelligence key={scopeKey} token={token} access={access} scopeKey={scopeKey} sharedRange={shared}/>
- :section==='Competitor Intelligence'||section==='Growth Overview'||section==='Reputation & Sentiment'||section==='Automation Centre'?<PendingCandidateModule key={section} section={section} access={access} onNavigate={navigate}/>
+ :section==='Growth Overview'?<CandidateGrowthIndex key={scopeKey} token={token} access={access} scopeKey={scopeKey} onNavigate={navigate}/>
+ :section==='Competitor Intelligence'||section==='Reputation & Sentiment'||section==='Automation Centre'?<PendingCandidateModule key={section} section={section} access={access} onNavigate={navigate}/>
  :section==='Search Intelligence'?<CandidateSearchEvidence key={scopeKey} token={token} access={access} scopeKey={scopeKey} onSettings={()=>navigate('Settings & Connections')}/> 
  :section==='Social & Content Intelligence'?<CandidateProviderEvidence key={scopeKey} mode="social" token={token} access={access} scopeKey={scopeKey} onNavigate={navigate}/>
  :section==='Equipment Intelligence'||section==='Staff & Housekeeping'||section==='Compliance & Inspections'?<CandidateFacilities key={JSON.stringify([scopeKey,section])} kind={section==='Equipment Intelligence'?'equipment':section==='Staff & Housekeeping'?'housekeeping':'compliance'} token={token} access={access} scopeKey={scopeKey}/>

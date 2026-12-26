@@ -13,14 +13,21 @@ export function validateGbpRows(rows,now=Date.now()){
   return {day:r.day,retrievedAt:new Date(ts).toISOString(),...Object.fromEntries(metrics.map(k=>[k,r[k]]))};
  }).sort((a,b)=>a.day.localeCompare(b.day));
 }
-export async function readCandidateGbpRows(query,scope){
+// The regular local dashboard keeps its latest-30 projection. The growth index
+// supplies the exact 14 selected days; newer imports must not displace them.
+export async function readCandidateGbpRows(query,scope,days,now=Date.now()){
+ if(days!==undefined&&(!Array.isArray(days)||days.length!==14||new Set(days).size!==14||days.some(day=>typeof day!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(day)||!Number.isFinite(Date.parse(day))||new Date(day+'T00:00:00Z').toISOString().slice(0,10)!==day||Date.parse(day)>now)))throw Error('Invalid GBP window');
+ const selected=days!==undefined;
  const r=await query(`select document_id as "documentId",body->>'day' as day,body->>'retrievedAt' as "retrievedAt",
       body->'impressions' as impressions,body->'callClicks' as "callClicks",body->'directionRequests' as "directionRequests",body->'websiteClicks' as "websiteClicks"
       from pbos.intelligence_documents where organization_id=$1 and outlet_id=$2 and collection='pbosSeoGeoReports'
       and body->>'schemaVersion'='1' and body->>'provider'='google_business_profile' and body->>'source'='windsor_ai_verified_read'
-      and body->>'locationId'=$3 and body->>'syncMode'='manual_import' and document_id like $4
-      order by document_id desc limit 30`,[scope.organizationId,scope.outletId,location,prefix+'%']);
- return validateGbpRows(r.rows);
+      and body->>'locationId'=$3 and body->>'syncMode'='manual_import'
+      ${selected?'and document_id = any($4::text[])':'and document_id like $4'}
+      order by document_id desc limit 30`,[scope.organizationId,scope.outletId,location,selected?days.map(day=>prefix+day):prefix+'%']);
+ const rows=validateGbpRows(r.rows,now);
+ if(selected&&rows.some(row=>!days.includes(row.day)))throw Error('Unexpected GBP day');
+ return rows;
 }
 export function createCandidateGbpRouter({authorize,query,scope}){
  if(typeof authorize!=='function'||typeof query!=='function'||scope?.organizationId!=='paanagam'||scope?.outletId!=='branch_valayapatty')throw Error('Approved scope required');
