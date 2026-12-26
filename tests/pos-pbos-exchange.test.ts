@@ -33,7 +33,7 @@ test('bounded range uses one scoped latest-revision read and distinguishes missi
    return {rows:[{...row,business_day:'2026-12-15',revision:3,published_at:new Date()},{...row,business_day:'2026-12-16',net_revenue_paise:'invalid'}]};
   },scope,'2026-12-14','2026-12-16');
   assert.equal(calls,1);assert.deepEqual(result.replies.map(v=>v.state),['missing','candidate','unavailable']);
-  assert.equal(result.replies[1].revision,3);
+  assert.ok('revision' in result.replies[1]);assert.equal(result.replies[1].revision,3);
   assert.ok(result.replies[1].snapshot&&!('inventory' in result.replies[1].snapshot)&&!('dailyMovements' in result.replies[1].snapshot));
   for(const bad of [{...scope,role:'MANAGER'},{...scope,aal:'aal1'},{...scope,outletId:'foreign'}])await assert.rejects(readPosCandidateRange(async()=>{throw Error('query reached');},bad,'2026-12-14','2026-12-16'),/Verified PBOS/);
   for(const rows of [[{...row,outlet_id:'foreign'}],[row,row],[{...row,business_day:'2026-12-20'}]])await assert.rejects(readPosCandidateRange(async()=>({rows}),scope,'2026-12-14','2026-12-16'),/range scope/);
