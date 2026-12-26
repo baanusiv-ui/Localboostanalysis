@@ -1,7 +1,7 @@
 /**
  * Browser-safe adapter between the approved read-only candidate POS exchange
- * (GET /api/candidate/pos-exchange/daily?day=YYYY-MM-DD) and the Executive Dashboard's daily-summary rows.
- * No Firebase, no writes, no new backend. Missing days stay missing (never zero).
+ * (GET /api/candidate/pos-exchange/range?start=YYYY-MM-DD&end=YYYY-MM-DD) and the Executive Dashboard's daily-summary rows.
+ * No Firebase, no writes. Missing days stay missing (never zero).
  */
 import {validateCandidateEconomics,type CandidateEconomics} from './candidateEconomics.ts';
 import { validatedDemand, type DemandRow } from './unitEconomics.ts';
@@ -10,7 +10,7 @@ import { EXECUTIVE_PERIODS, addDays, isValidDateKey, istDateKey, periodWindow, t
 export const EXCHANGE_PROVIDER = 'pos_candidate_exchange';
 export const MAX_EXCHANGE_DAYS = 62;
 
-/** Exchange periods offered by the candidate: one request per day, so 90 days is not offered (documented dependency). */
+/** Exchange periods offered by the candidate: a bounded 62-day range, so 90 days is not offered. */
 export const CANDIDATE_PERIODS = EXECUTIVE_PERIODS.filter((p) => p.days <= 30);
 
 /** IST dates to read: today (provisional) plus the current and previous completed windows for the period. */
@@ -95,45 +95,46 @@ export async function loadExchangeSales(opts: {
   days: string[];
   signal?: AbortSignal;
   fetchImpl?: typeof fetch;
-  concurrency?: number;
 }): Promise<ExchangeLoad> {
   const doFetch = opts.fetchImpl ?? fetch;
   const token = await opts.getToken();
   if (!token) throw new Error('Authorized PBOS session required');
   const out: ExchangeLoad = { rows: [], missingDays: [], failedDays: [], disabled: false, productDemandByDay: [], economicsByDay: [] };
-  const queue = [...opts.days];
-  const worker = async () => {
-    for (let day = queue.shift(); day !== undefined; day = queue.shift()) {
-      if (opts.signal?.aborted) return;
-      try {
-        const r = await doFetch('/api/candidate/pos-exchange/daily?day=' + encodeURIComponent(day), {
-          signal: opts.signal, cache: 'no-store', credentials: 'omit', headers: { Authorization: 'Bearer ' + token },
-        });
-        const v = (await r.json()) as ExchangeReply;
-        if (r.status === 503 && v?.state === 'disabled') { out.disabled = true; continue; }
-        if (!r.ok || !v || v.ok !== true || v.day !== day) { out.failedDays.push(day); continue; }
-        if (v.state === 'missing') { out.missingDays.push(day); continue; }
-        const row = replyToSummary(day, v);
-        if (row) {
-          const demand=validatedDemand(v.snapshot?.productDemand);
-          const economics=validateCandidateEconomics(v.snapshot?.economics,demand??[],v.snapshot?.totals?.grossCollectedPaise);
-          if(economics&&demand===null)throw Error('Missing product demand');
-          out.rows.push(row);
-          if(economics&&typeof v.publishedAt==='string'&&typeof v.revision==='number')
-            out.economicsByDay!.push({day,revision:v.revision,publishedAt:v.publishedAt,economics});
-          if(demand!==null&&typeof v.publishedAt==='string'&&typeof v.revision==='number')
-            out.productDemandByDay!.push({day,revision:v.revision,publishedAt:v.publishedAt,rows:demand});
-        } else out.failedDays.push(day);
-      } catch {
-        if (opts.signal?.aborted) return;
-        out.failedDays.push(day);
-      }
+  const days = [...opts.days].sort();
+  if (!days.length || days.length > MAX_EXCHANGE_DAYS || days.some((day,i) => !isValidDateKey(day) || (i>0 && day!==addDays(days[i-1],1)))) throw new RangeError('Invalid contiguous exchange range');
+  const start=days[0], end=days[days.length-1];
+  try {
+    if(opts.signal?.aborted)return out;
+    const response=await doFetch('/api/candidate/pos-exchange/range?start='+encodeURIComponent(start)+'&end='+encodeURIComponent(end),{
+      signal:opts.signal,cache:'no-store',credentials:'omit',headers:{Authorization:'Bearer '+token},
+    });
+    const v=await response.json();
+    if(opts.signal?.aborted)return out;
+    if(response.status===503&&v?.state==='disabled'){out.disabled=true;return out;}
+    if(!response.ok||v?.ok!==true||v.authoritative!==false||v.start!==start||v.end!==end||!Array.isArray(v.replies)||v.replies.length!==days.length)throw Error('Invalid exchange range');
+    const byDay=new Map<string,ExchangeReply>();
+    for(const reply of v.replies){
+      if(!reply||typeof reply.day!=='string'||!days.includes(reply.day)||byDay.has(reply.day))throw Error('Invalid range day identity');
+      byDay.set(reply.day,reply);
     }
-  };
-  await Promise.all(Array.from({ length: Math.max(1, Math.min(opts.concurrency ?? 6, 8)) }, worker));
-  out.rows.sort((a, b) => a.periodDate.localeCompare(b.periodDate));
-  out.failedDays.sort(); out.missingDays.sort();
-  out.economicsByDay!.sort((a,b)=>a.day.localeCompare(b.day));
-  out.productDemandByDay!.sort((a,b)=>a.day.localeCompare(b.day));
+    for(const day of days){
+      const reply=byDay.get(day)!;
+      if(reply.ok===true&&reply.authoritative===false&&reply.state==='missing'&&reply.snapshot===null){out.missingDays.push(day);continue;}
+      try{
+        const row=replyToSummary(day,reply);
+        if(!row)throw Error('Invalid candidate snapshot');
+        const demand=validatedDemand(reply.snapshot?.productDemand);
+        const economics=validateCandidateEconomics(reply.snapshot?.economics,demand??[],reply.snapshot?.totals?.grossCollectedPaise);
+        if(economics&&demand===null)throw Error('Missing product demand');
+        out.rows.push(row);
+        if(economics&&typeof reply.publishedAt==='string'&&typeof reply.revision==='number')
+          out.economicsByDay!.push({day,revision:reply.revision,publishedAt:reply.publishedAt,economics});
+        if(demand!==null&&typeof reply.publishedAt==='string'&&typeof reply.revision==='number')
+          out.productDemandByDay!.push({day,revision:reply.revision,publishedAt:reply.publishedAt,rows:demand});
+      }catch{out.failedDays.push(day);}
+    }
+  }catch{
+    if(!opts.signal?.aborted)out.failedDays=days;
+  }
   return out;
 }

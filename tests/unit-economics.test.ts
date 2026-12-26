@@ -1,3 +1,4 @@
+import {rangeFixture,missingFixture} from './fixtures/candidate-range';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {emptyScenario,moneyPaise,unitEconomics,scenarioMenu,validatedDemand,type Scenario} from '../src/lib/unitEconomics.ts';
@@ -30,10 +31,10 @@ test('gross product demand validates uniqueness, negative and missing cases',()=
 test('candidate adapter includes gross item demand only for validated reported snapshot',async()=>{
  const day='2026-12-18';
  const reply={ok:true,day,state:'candidate',authoritative:false,revision:2,publishedAt:'2026-12-18T00:15:00Z',snapshot:{totals:{bills:2,netRevenuePaise:2000},productDemand:[{productId:'a',grossUnitsSold:3}]}};
- const load=await loadExchangeSales({getToken:async()=> 'test-token',days:[day],fetchImpl:async()=>new Response(JSON.stringify(reply))});
+ const load=await loadExchangeSales({getToken:async()=> 'test-token',days:[day],fetchImpl:async(url)=>new Response(JSON.stringify(rangeFixture(url,()=>reply)))});
  assert.equal(load.rows.length,1);
  assert.deepEqual(load.productDemandByDay,[{day,revision:2,publishedAt:reply.publishedAt,rows:[{productId:'a',grossUnitsSold:3}]}]);
- const missing=await loadExchangeSales({getToken:async()=> 'test-token',days:[day],fetchImpl:async()=>new Response(JSON.stringify({...reply,state:'missing',snapshot:null}))});
+ const missing=await loadExchangeSales({getToken:async()=> 'test-token',days:[day],fetchImpl:async(url)=>new Response(JSON.stringify(rangeFixture(url,missingFixture)))});
  assert.deepEqual(missing.missingDays,[day]);assert.deepEqual(missing.productDemandByDay,[]);
 });
 

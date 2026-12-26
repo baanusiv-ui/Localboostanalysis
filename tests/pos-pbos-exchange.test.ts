@@ -18,3 +18,24 @@ test('PBOS consumes restricted POS snapshot without marking it as authoritative'
   process.env.POS_PBOS_EXCHANGE_REHEARSAL='0';await assert.rejects(readPosCandidateSnapshot(async()=>({rows:[row]}),scope,fixture.day),/isolated/);
  }finally{if(oldA===undefined)delete process.env.PAANAGAM_SUPABASE_CANDIDATE;else process.env.PAANAGAM_SUPABASE_CANDIDATE=oldA;if(oldB===undefined)delete process.env.POS_PBOS_EXCHANGE_REHEARSAL;else process.env.POS_PBOS_EXCHANGE_REHEARSAL=oldB;}
 });
+
+test('bounded range uses one scoped latest-revision read and distinguishes missing and invalid days',async()=>{
+ const oldA=process.env.PAANAGAM_SUPABASE_CANDIDATE,oldB=process.env.POS_PBOS_EXCHANGE_REHEARSAL;
+ process.env.PAANAGAM_SUPABASE_CANDIDATE='1';process.env.POS_PBOS_EXCHANGE_REHEARSAL='1';
+ const {readPosCandidateRange,candidateRangeDays}=await import('../src/services/pos-pbos-exchange.ts');
+ try{
+  assert.equal(candidateRangeDays('2026-10-15','2026-12-15').length,62);
+  for(const [start,end] of [['2026-10-14','2026-12-15'],['2026-12-16','2026-12-15'],['2026-02-30','2026-03-01']])assert.throws(()=>candidateRangeDays(start,end));
+  let calls=0;
+  const result=await readPosCandidateRange(async(sql,args)=>{
+   calls++;assert.match(sql,/^select distinct on \(s.business_day\)/);assert.match(sql,/order by s.business_day,revision desc limit 62/);
+   assert.deepEqual(args,['paanagam','branch_valayapatty','2026-12-14','2026-12-16']);
+   return {rows:[{...row,business_day:'2026-12-15',revision:3,published_at:new Date()},{...row,business_day:'2026-12-16',net_revenue_paise:'invalid'}]};
+  },scope,'2026-12-14','2026-12-16');
+  assert.equal(calls,1);assert.deepEqual(result.replies.map(v=>v.state),['missing','candidate','unavailable']);
+  assert.equal(result.replies[1].revision,3);
+  assert.ok(result.replies[1].snapshot&&!('inventory' in result.replies[1].snapshot)&&!('dailyMovements' in result.replies[1].snapshot));
+  for(const bad of [{...scope,role:'MANAGER'},{...scope,aal:'aal1'},{...scope,outletId:'foreign'}])await assert.rejects(readPosCandidateRange(async()=>{throw Error('query reached');},bad,'2026-12-14','2026-12-16'),/Verified PBOS/);
+  for(const rows of [[{...row,outlet_id:'foreign'}],[row,row],[{...row,business_day:'2026-12-20'}]])await assert.rejects(readPosCandidateRange(async()=>({rows}),scope,'2026-12-14','2026-12-16'),/range scope/);
+ }finally{if(oldA===undefined)delete process.env.PAANAGAM_SUPABASE_CANDIDATE;else process.env.PAANAGAM_SUPABASE_CANDIDATE=oldA;if(oldB===undefined)delete process.env.POS_PBOS_EXCHANGE_REHEARSAL;else process.env.POS_PBOS_EXCHANGE_REHEARSAL=oldB;}
+});

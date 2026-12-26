@@ -4,22 +4,20 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { SupabaseExecutiveDashboard, type CandidateAccess } from '../../src/components/executive/SupabaseExecutiveDashboard';
 import { addDays, istDateKey } from '../../src/lib/executiveDashboard';
 
+import {rangeFixture,missingFixture} from '../fixtures/candidate-range';
+
 afterEach(() => cleanup());
 
 const owner: CandidateAccess = { ok: true, role: 'OWNER', aal: 'aal2' };
 const publishedAt = () => new Date().toISOString();
 
-/** Supabase-compatible exchange fixture: same JSON contract as GET /api/candidate/pos-exchange/daily. */
+/** Supabase-compatible exchange fixture: same JSON contract as GET /api/candidate/pos-exchange/range. */
 function exchange(netPaise: number, opts: { missing?: (d: string) => boolean; fail?: (d: string) => boolean; disabled?: boolean; calls?: string[] } = {}): typeof fetch {
   return (async (url: string, init?: RequestInit) => {
-    const day = new URL(url, 'http://x').searchParams.get('day')!;
-    opts.calls?.push(`${day}|${(init?.headers as Record<string, string>)?.Authorization}`);
+    opts.calls?.push(`${url}|${(init?.headers as Record<string, string>)?.Authorization}`);
     const reply = (status: number, body: unknown) => ({ ok: status < 400, status, json: async () => body }) as Response;
     if (opts.disabled) return reply(503, { ok: false, state: 'disabled' });
-    if (opts.fail?.(day)) return reply(403, { ok: false });
-    if (opts.missing?.(day)) return reply(200, { ok: true, state: 'missing', authoritative: false, snapshot: null, day });
-    return reply(200, { ok: true, state: 'candidate', authoritative: false, revision: 2, publishedAt: publishedAt(), day,
-      snapshot: { totals: { bills: 10, netRevenuePaise: netPaise, grossCollectedPaise: netPaise }, hourlySales: [{ hour: 9, bills: 6 }, { hour: 10, bills: 4 }] } });
+    return reply(200,rangeFixture(url,day=>opts.fail?.(day)?{ok:false,day,state:'unavailable',authoritative:false,snapshot:null}:opts.missing?.(day)?missingFixture(day):{ok:true,state:'candidate',authoritative:false,revision:2,publishedAt:publishedAt(),day,snapshot:{totals:{bills:10,netRevenuePaise:netPaise,grossCollectedPaise:netPaise},hourlySales:[{hour:9,bills:6},{hour:10,bills:4}]}}));
   }) as unknown as typeof fetch;
 }
 const dash = (over: Partial<React.ComponentProps<typeof SupabaseExecutiveDashboard>> = {}) => (
@@ -32,7 +30,7 @@ describe('SupabaseExecutiveDashboard', () => {
     render(dash({ fetchImpl: exchange(250000, { calls }) }));
     await waitFor(() => expect(screen.getAllByText('₹2,500').length).toBeGreaterThan(0));
     expect(screen.getByTestId('candidate-notice').textContent).toMatch(/not authoritative/);
-    expect(calls.length).toBe(15);
+    expect(calls.length).toBe(1);
     expect(calls.every((c) => c.endsWith('|Bearer tok'))).toBe(true);
     expect(screen.getByRole('table', { name: /Daily net sales/ }) ?? true).toBeTruthy();
   });
@@ -105,7 +103,7 @@ describe('SupabaseExecutiveDashboard', () => {
     expect(screen.queryByRole('radio', { name: '90 Days' })).toBeNull();
     fireEvent.click(screen.getByRole('radio', { name: 'Today' }));
     await waitFor(() => expect(screen.getByRole('radio', { name: 'Today' }).getAttribute('aria-checked')).toBe('true'));
-    await waitFor(() => expect(calls.length).toBe(16));
+    await waitFor(() => expect(calls.length).toBe(2));
   });
 
   test('drill-downs open candidate sections and are hidden for sections that do not exist', async () => {

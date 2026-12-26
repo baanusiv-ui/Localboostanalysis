@@ -100,6 +100,6 @@ export function SupabaseBusinessIntelligence({ token, access, scopeKey, onSales,
       </ResponsiveTableContainer>}</section>
     </>}
     {onFoodCosting&&<section><h3>Food Costing &amp; Menu Engineering</h3><p>Use the dedicated workspace for recipe costs, POS evidence and menu plans.</p><button type="button" onClick={onFoodCosting}>Open Food Costing</button></section>}
-    <details><summary>Unavailable metrics and dependencies</summary><dl>{dependencies.map(([name, requirement]) => <div key={name}><dt>{name}</dt><dd>Not available — {requirement}.</dd></div>)}</dl><p>Custom ranges beyond the existing supported periods require a bounded range API. No predictions or fabricated data are shown.</p></details>
+    <details><summary>Unavailable metrics and dependencies</summary><dl>{dependencies.map(([name, requirement]) => <div key={name}><dt>{name}</dt><dd>Not available — {requirement}.</dd></div>)}</dl><p>The scoped range API supports the existing periods up to 30 days with a prior comparison. Custom date selection is not yet available. No predictions or fabricated data are shown.</p></details>
   </section>;
 }
