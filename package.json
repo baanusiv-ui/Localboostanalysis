@@ -48,6 +48,7 @@
     "google-auth-library": "10.9.1",
     "jspdf": "^4.2.1",
     "lucide-react": "^0.546.0",
+    "parse5": "8.1.1",
     "pg": "^8.23.1",
     "qrcode": "^1.5.4",
     "react": "^19.0.1",

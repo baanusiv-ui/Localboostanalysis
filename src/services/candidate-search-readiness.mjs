@@ -1,3 +1,4 @@
+import {inspectLandingHtml} from './candidate-landing-evidence.mjs';
 // Fixed public evidence only; not a robots implementation or an indexability verdict.
 const origin='https://96degree.co.in';
 export const searchAgents=['Googlebot','Bingbot','Applebot','OAI-SearchBot','PerplexityBot','GPTBot','Google-Extended','ClaudeBot'];
@@ -78,8 +79,9 @@ export async function probeSearchReadiness(request=fetch){
   read('/sitemap.xml',['application/xml','text/xml'],request,async r=>inspectSitemap(await boundedText(r,512*1024))),
   ...landingPaths.map(path=>read(path,['text/html'],request,async r=>{
    const header=r.headers.get('x-robots-tag');
-   await r.body?.cancel();
-   return {xRobotsTagPresent:header!==null}; // No interpretation of effective agent-specific rules.
+   let html=null;
+   try{html=inspectLandingHtml(await boundedText(r,512*1024),path);}catch{}
+   return {xRobotsTagPresent:header!==null,html}; // Header observation remains available even when static HTML evidence fails.
   }))
  ]);
  return {robots,sitemap,pages:pages.map((p,i)=>({path:landingPaths[i],...p}))};
