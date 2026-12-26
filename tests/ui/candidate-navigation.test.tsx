@@ -1,20 +1,22 @@
 import React from 'react';
 import {afterEach,expect,test,vi} from 'vitest';
 import {cleanup,fireEvent,render,screen,within} from '@testing-library/react';
-import {CandidateNavigation} from '../../src/components/CandidateNavigation';
+import {CandidateNavigation,CandidateWorkspaceTabs} from '../../src/components/CandidateNavigation';
 import {NAV_GROUPS,CANDIDATE_SECTIONS,readCandidateRoute,candidateRouteQuery,searchCandidateRoutes,FOOD_COSTING} from '../../src/lib/candidateNavigation';
 afterEach(cleanup);
-test('all retained modules and settings are available with active module indication',()=>{
+test('exactly nine workspaces, unique tabs and active workspace indication',()=>{
  const onNavigate=vi.fn();vi.spyOn(window,'scrollTo').mockImplementation(()=>{});
- render(<CandidateNavigation section="Sales Intelligence" onNavigate={onNavigate}/>);
+ render(<><CandidateNavigation section="Sales Intelligence" onNavigate={onNavigate}/><CandidateWorkspaceTabs section="Sales Intelligence" onNavigate={onNavigate}/></>);
  const nav=within(screen.getByRole('navigation',{name:'Intelligence modules'}));
- for(const group of NAV_GROUPS){const toggle=nav.getByRole('button',{name:group.label+' group'});if(toggle.getAttribute('aria-expanded')==='false')fireEvent.click(toggle);}
- expect(nav.getAllByRole('button').filter(b=>b.classList.contains('candidate-module-link')).length).toBe(CANDIDATE_SECTIONS.length);
- expect(nav.getByRole('button',{name:'Sales Intelligence'}).getAttribute('aria-current')).toBe('page');
+ expect(NAV_GROUPS).toHaveLength(9);
+ expect(nav.getAllByRole('button').filter(b=>b.classList.contains('candidate-module-link'))).toHaveLength(9);
+ expect(nav.getByRole('button',{name:'Business Intelligence'}).getAttribute('aria-current')).toBe('page');
+ const tabs=within(screen.getByRole('navigation',{name:'Business Intelligence tabs'}));
+ expect(tabs.getByRole('button',{name:'Sales Intelligence'}).getAttribute('aria-current')).toBe('page');
+ expect(tabs.getAllByRole('button')).toHaveLength(4);
+ fireEvent.click(tabs.getByRole('button',{name:'Growth Overview'}));expect(onNavigate).toHaveBeenCalledWith('Growth Overview');
+ fireEvent.click(nav.getByRole('button',{name:'Administration'}));expect(onNavigate).toHaveBeenCalledWith('Settings & Connections');
  expect(nav.queryByRole('button',{name:'Inventory'})).toBeNull();
- for(const name of ['Food Costing & Menu Engineering','Equipment Intelligence','Staff & Housekeeping','Compliance & Inspections','Website Management','Customers & Loyalty','Automation Centre']){fireEvent.click(nav.getByRole('button',{name}));expect(onNavigate).toHaveBeenCalledWith(name);}
- fireEvent.click(nav.getByRole('button',{name:'Settings & Connections'}));
- expect(onNavigate).toHaveBeenCalledWith('Settings & Connections');
  vi.restoreAllMocks();
 });
 test('mobile shortcuts and More toggle route to retained modules',()=>{

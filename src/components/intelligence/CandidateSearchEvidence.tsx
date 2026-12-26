@@ -29,7 +29,7 @@ export function parseSearchReport(v:unknown):Report{
  return {searchconsole:s?{...period(s),clicks:s.clicks,impressions:s.impressions,position:s.position}:null,googleanalytics4:g?{...period(g),sessions:g.sessions,pageViews:g.pageViews}:null};
 }
 const dateLabel=(p:Period)=>p.startDate+' – '+p.endDate+' · Imported '+new Date(p.retrievedAt).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'})+' IST';
-export function CandidateSearchEvidence({token,access,scopeKey,onSettings,fetchImpl,website=false}:{website?:boolean;token:()=>Promise<string|null>;access:CandidateAccess|null;scopeKey:string;onSettings:()=>void;fetchImpl?:typeof fetch}){
+export function CandidateSearchEvidence({token,access,scopeKey,onSettings,fetchImpl,website=false,conversion=false}:{website?:boolean;conversion?:boolean;token:()=>Promise<string|null>;access:CandidateAccess|null;scopeKey:string;onSettings:()=>void;fetchImpl?:typeof fetch}){
  const allowed=access?.ok===true&&access.role==='OWNER'&&access.aal==='aal2';
  const [tab,setTab]=useState<Tab>('SEO'),[rev,refresh]=useState(0),[loaded,setLoaded]=useState<{key:string;report:Report|null}|null>(null);
  const key=JSON.stringify([scopeKey,rev]);
@@ -47,6 +47,12 @@ export function CandidateSearchEvidence({token,access,scopeKey,onSettings,fetchI
  },[allowed,key,token,fetchImpl]);
  if(!allowed)return <p role="status">Search Intelligence requires verified owner MFA.</p>;
  const current=loaded?.key===key?loaded:null,s=current?.report?.searchconsole,g=current?.report?.googleanalytics4,config=strategies[tab];
+ if(conversion)return <section className={cardClass+' p-4 space-y-3'} aria-label="Conversion Intelligence">
+  <h3 className="font-semibold">GA4 conversion evidence</h3><p>Traffic denominators are not purchases. Conversion rate and cost per acquisition require verified events and attribution.</p>
+  <button type="button" className={buttonSecondaryClass} onClick={()=>refresh(n=>n+1)}>Refresh GA4 evidence</button>
+  {!current?<StateBlock kind="loading" title="Checking GA4 report…"/>:!current.report?<StateBlock kind="error" title="GA4 report unavailable" onRetry={()=>refresh(n=>n+1)}/>:g?<><p>{dateLabel(g)}</p><KpiGrid><KpiCard label="Sessions" value={g.sessions}/><KpiCard label="Page views" value={g.pageViews}/></KpiGrid></>:<StateBlock kind="empty" title="No imported GA4 report"/>}
+  <StateBlock kind="unavailable" title="Conversion events not imported" message="A verified funnel and attribution data contract is required; conversion rate is not inferred."/>
+ </section>;
  if(website)return <section className={cardClass+' p-4 space-y-3'} aria-label="Storefront analytics">
   <h3 className="font-semibold">Storefront analytics</h3>
   <p>Stored reports from separate providers. Sessions and clicks can cover different dates.</p>
