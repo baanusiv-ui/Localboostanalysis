@@ -1,6 +1,7 @@
 import {useEffect,useState} from 'react';
 import {validateDimensionReport,keywordReviewCandidate} from '../../services/search-dimension-evidence.mjs';
 import {buttonSecondaryClass,cardClass} from '../ui/primitives';
+import { ResponsiveTableContainer } from '../ResponsiveTableContainer';
 
 type Kind='queryPage'|'googleAiPage';
 type DimensionRow={query?:string;page:string;clicks:number;impressions:number;position?:number|null;searchType?:string};
@@ -39,7 +40,10 @@ export function SearchDimensionEvidence({kind,token,fetchImpl=fetch}:{kind:Kind;
    <label className="block">Filter {organic?'keyword or page':'page'} <input className="border rounded p-2 w-full" value={filter} onChange={e=>setFilter(e.target.value)}/></label>
    {organic&&<><label className="block"><input type="checkbox" checked={onlyReview} onChange={e=>setOnlyReview(e.target.checked)}/> Show review candidates only</label><p className="text-sm">Review threshold: ≥20 impressions, average position 8–20, CTR ≤3%. Advisory rule only; review relevant page title/content. Small samples are not scored.</p></>}
    <p>{rows.length} of {report.rows.length} returned rows</p>
-   {rows.length?<div className="overflow-x-auto"><table className="w-full text-sm text-left"><thead><tr>{(organic?['Query','Page','Impressions','Clicks','CTR','Avg position','Review']:['Page','Impressions','Clicks','CTR']).map(h=><th key={h} className="p-2">{h}</th>)}</tr></thead><tbody>{rows.map(r=><tr key={JSON.stringify([r.query,r.page])} className="border-t">{organic&&<td className="p-2 break-words max-w-48">{r.query}</td>}<td className="p-2 break-all">{r.page}</td><td className="p-2">{r.impressions}</td><td className="p-2">{r.clicks}</td><td className="p-2">{r.impressions?(100*r.clicks/r.impressions).toFixed(2)+'%':'—'}</td>{organic&&<><td className="p-2">{r.position?.toFixed(2)??'—'}</td><td className="p-2">{keywordReviewCandidate(r)?'Review page':'No review signal'}</td></>}</tr>)}</tbody></table></div>:<p>{report.rows.length?'No matching returned rows.':'No rows returned by the stored report.'}</p>}
+   {rows.length?
+   <ResponsiveTableContainer ariaLabel={organic?'Keyword and landing evidence rows':'Google AI page evidence rows'}>
+    <table className="w-full text-sm text-left"><thead><tr>{(organic?['Query','Page','Impressions','Clicks','CTR','Avg position','Review']:['Page','Impressions','Clicks','CTR']).map(h=><th key={h} className="p-2">{h}</th>)}</tr></thead><tbody>{rows.map(r=><tr key={JSON.stringify([r.query,r.page])} className="border-t">{organic&&<td className="p-2 break-words max-w-48">{r.query}</td>}<td className="p-2 break-all">{r.page}</td><td className="p-2">{r.impressions}</td><td className="p-2">{r.clicks}</td><td className="p-2">{r.impressions?(100*r.clicks/r.impressions).toFixed(2)+'%':'—'}</td>{organic&&<><td className="p-2">{r.position?.toFixed(2)??'—'}</td><td className="p-2">{keywordReviewCandidate(r)?'Review page':'No review signal'}</td></>}</tr>)}</tbody></table>
+   </ResponsiveTableContainer>:<p>{report.rows.length?'No matching returned rows.':'No rows returned by the stored report.'}</p>}
   </>:revision>0?<p role="status">Reading stored report…</p>:null}
  </section>;
 }
