@@ -1,6 +1,6 @@
 import React,{useEffect,useState} from 'react';
 import {PendingCandidateModule} from './intelligence/PendingCandidateModule';
-import {OwnerReport} from './executive/OwnerReport';
+import {CandidateReportsWorkspace,CandidateAutomationEvidence} from './executive/CandidateReportsWorkspace';
 import {LoyaltySummary} from './intelligence/LoyaltySummary';
 import {CandidateWhatsappReadiness} from './intelligence/CandidateWhatsappReadiness';
 import {StorefrontAvailability} from './intelligence/StorefrontAvailability';
@@ -56,13 +56,14 @@ export function RetainedSections({token,access,scopeKey}:{token:()=>Promise<stri
  :section==='Sales Intelligence'?<SupabaseSalesIntelligence key={scopeKey} token={token} access={access} scopeKey={scopeKey} sharedRange={shared}/>
  :section==='Growth Overview'?<CandidateGrowthIndex key={scopeKey} token={token} access={access} scopeKey={scopeKey} onNavigate={navigate}/>
  :section==='Reputation & Sentiment'?<><CandidateReviewEvidence key={scopeKey} token={token} access={access} scopeKey={scopeKey}/><CandidateReviewRequestEvidence key={'review-requests:'+scopeKey} token={token} access={access} scopeKey={scopeKey}/></>
- :section==='Competitor Intelligence'||section==='Automation Centre'?<PendingCandidateModule key={section} section={section} access={access} onNavigate={navigate}/>
+ :section==='Automation Centre'?<CandidateAutomationEvidence key={scopeKey} access={access} onNavigate={navigate}/>
+ :section==='Competitor Intelligence'?<PendingCandidateModule key={section} section={section} access={access} onNavigate={navigate}/>
  :section==='Search Intelligence'?<CandidateSearchEvidence key={scopeKey} token={token} access={access} scopeKey={scopeKey} onSettings={()=>navigate('Settings & Connections')}/> 
  :section==='Social & Content Intelligence'?<CandidateProviderEvidence key={scopeKey} mode="social" token={token} access={access} scopeKey={scopeKey} onNavigate={navigate}/>
  :section==='Equipment Intelligence'||section==='Staff & Housekeeping'||section==='Compliance & Inspections'?<CandidateFacilities key={JSON.stringify([scopeKey,section])} kind={section==='Equipment Intelligence'?'equipment':section==='Staff & Housekeeping'?'housekeeping':'compliance'} token={token} access={access} scopeKey={scopeKey}/>
  :section==='Local Intelligence'?<><CandidateGbpPerformance key={scopeKey} token={token} access={access} scopeKey={scopeKey}/><CandidateCitationEvidence key={'citations:'+scopeKey} token={token} access={access} scopeKey={scopeKey}/></>
  :section==='Settings & Connections'?<ConnectionCentre key={'cc:'+scopeKey} token={token} access={access} scopeKey={scopeKey} onNavigate={navigate}/>
- :section==='Reports & Alerts'?<OwnerReport key={scopeKey} token={token}/>
+ :section==='Reports & Alerts'?<CandidateReportsWorkspace key={scopeKey} access={access} token={token} scopeKey={scopeKey} onNavigate={navigate}/>
  :section==='Customers & Loyalty'?<><LoyaltySummary key={scopeKey} token={token}/><CandidateWhatsappReadiness key={'whatsapp:'+scopeKey} token={token} access={access} scopeKey={scopeKey}/></>
  :section==='Website Management'?<StorefrontAvailability key={scopeKey} token={token}/>
  :section==='Conversion Intelligence'?<CandidateSearchEvidence key={'conversion:'+scopeKey} conversion token={token} access={access} scopeKey={scopeKey} onSettings={()=>navigate('Settings & Connections')}/>

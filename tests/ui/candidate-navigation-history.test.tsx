@@ -84,3 +84,15 @@ test('AI Advisor deep link is distinct from Executive Dashboard and does not aut
  fireEvent.click(screen.getByRole('button',{name:'Competitor Intelligence'}));
  expect(window.location.search).toBe('?pbos=competitors');
 });
+
+test('Reports and Automation retained routes show distinct evidence without background fetch',()=>{
+ window.history.replaceState(null,'','?pbos=reports');
+ const f=vi.fn();vi.stubGlobal('fetch',f);
+ render(<RetainedSections token={async()=>'fixture'} access={{ok:true,role:'OWNER',aal:'aal2'}} scopeKey="fixture"/>);
+ expect(screen.getByRole('region',{name:'Reports and alerts workspace'})).toBeTruthy();
+ const tabs=within(screen.getByRole('navigation',{name:'Automation & Reports tabs'}));
+ fireEvent.click(tabs.getByRole('button',{name:'Automation Centre'}));
+ expect(window.location.search).toBe('?pbos=automation');
+ expect(screen.getByRole('region',{name:'Automation evidence'})).toBeTruthy();
+ expect(screen.queryByRole('region',{name:'Reports and alerts workspace'})).toBeNull();expect(f).not.toHaveBeenCalled();
+});

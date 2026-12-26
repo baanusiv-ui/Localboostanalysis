@@ -5,7 +5,7 @@ import type {CandidateAccess} from '../executive/SupabaseExecutiveDashboard';
 import {buttonSecondaryClass,cardClass} from '../ui/primitives';
 type UnknownCohort={state:'missing'|'partial'|'stale'|'invalid';observedAt:null;newReviews:null;repliedAsOf:null;ratingCounts:null;responseRate:null;averageRating:null;medianFirstReplyMinutes:null};
 type Cohort=UnknownCohort|{state:'reported';observedAt:string;newReviews:number;repliedAsOf:number;ratingCounts:number[];responseRate:number|null;averageRating:number|null;medianFirstReplyMinutes:number|null};
-type Report={current:Cohort;previous:Cohort;countChange:number|null;percentChange:number|null};
+export type ReviewEvidenceReport={current:Cohort;previous:Cohort;countChange:number|null;percentChange:number|null};
 const states:Record<string,string>={reported:'Verified stored cohort',missing:'No stored evidence',partial:'Coverage or original creation not verified',stale:'Observation older than 14 days',invalid:'Invalid or unavailable evidence'};
 const count=(n:unknown):n is number=>typeof n==='number'&&Number.isSafeInteger(n)&&n>=0&&n<=5000;
 function parseCohort(raw:unknown,window:{endDate:string}):Cohort{
@@ -22,8 +22,8 @@ function parseCohort(raw:unknown,window:{endDate:string}):Cohort{
  (r.medianFirstReplyMinutes!==null&&(!b||!Number.isFinite(r.medianFirstReplyMinutes)||r.medianFirstReplyMinutes<0||r.medianFirstReplyMinutes>10*365*24*60||!Number.isInteger(r.medianFirstReplyMinutes*2))))throw Error('Invalid cohort');
  return {state:'reported',observedAt:r.observedAt,newReviews:n,repliedAsOf:b,ratingCounts:ratings,responseRate:r.responseRate,averageRating:r.averageRating,medianFirstReplyMinutes:r.medianFirstReplyMinutes};
 }
-function parse(raw:unknown,end:string):Report{
- const r=raw as Report&{ok?:boolean;source?:string;syncMode?:string;windows?:ReturnType<typeof growthWindows>};
+export function parseReviewEvidence(raw:unknown,end:string):ReviewEvidenceReport{
+ const r=raw as ReviewEvidenceReport&{ok?:boolean;source?:string;syncMode?:string;windows?:ReturnType<typeof growthWindows>};
  const expected=growthWindows(end);
  if(r?.ok!==true||r.source!=='Google Business Profile via Windsor.ai'||r.syncMode!=='manual_import'||r.windows?.current?.startDate!==expected.current.startDate||r.windows.current.endDate!==expected.current.endDate||r.windows?.previous?.startDate!==expected.previous.startDate||r.windows.previous.endDate!==expected.previous.endDate)throw Error('Invalid report');
  const current=parseCohort(r.current,expected.current),previous=parseCohort(r.previous,expected.previous),change=compareReviews(current,previous);
@@ -38,7 +38,7 @@ function CohortCard({label,cohort}:{label:string;cohort:Cohort}){
 }
 export function CandidateReviewEvidence({token,access,scopeKey,fetchImpl=fetch}:{token:()=>Promise<string|null>;access:CandidateAccess;scopeKey:string;fetchImpl?:typeof fetch}){
  const allowed=access.ok&&access.role==='OWNER'&&access.aal==='aal2';
- const [end,setEnd]=useState(()=>growthWindows().current.endDate),[revision,refresh]=useState(0),[loaded,setLoaded]=useState<{key:string;report:Report|null}|null>(null);
+ const [end,setEnd]=useState(()=>growthWindows().current.endDate),[revision,refresh]=useState(0),[loaded,setLoaded]=useState<{key:string;report:ReviewEvidenceReport|null}|null>(null);
  const key=JSON.stringify([scopeKey,end,revision]);
  let windows:ReturnType<typeof growthWindows>|null;try{windows=growthWindows(end);}catch{windows=null;}
  useEffect(()=>{
@@ -46,7 +46,7 @@ export function CandidateReviewEvidence({token,access,scopeKey,fetchImpl=fetch}:
   try{growthWindows(end);}catch{return;}
   const c=new AbortController(),{signal}=c;
   void(async()=>{const t=await token();if(!t||signal.aborted)throw Error();const response=await fetchImpl('/api/candidate/review-evidence?end='+encodeURIComponent(end),{headers:{Authorization:'Bearer '+t},credentials:'omit',cache:'no-store',signal});
-   if(!response.ok)throw Error();const report=parse(await response.json(),end);if(!signal.aborted)setLoaded({key,report});
+   if(!response.ok)throw Error();const report=parseReviewEvidence(await response.json(),end);if(!signal.aborted)setLoaded({key,report});
   })().catch(()=>{if(!signal.aborted)setLoaded({key,report:null});});
   return()=>c.abort();
  },[allowed,end,key,revision,token,fetchImpl]);
