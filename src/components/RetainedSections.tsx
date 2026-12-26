@@ -15,6 +15,7 @@ import {CandidateProviderEvidence} from './intelligence/CandidateProviderEvidenc
 import {CandidateFacilities} from './intelligence/CandidateFacilities';
 import {CandidateCitationEvidence} from './intelligence/CandidateCitationEvidence';
 import {CandidateGbpPerformance} from './intelligence/CandidateGbpPerformance';
+import {CandidateReviewRequestEvidence} from './intelligence/CandidateReviewRequestEvidence';
 import {CandidateReviewEvidence} from './intelligence/CandidateReviewEvidence';
 import {CandidateGrowthIndex} from './intelligence/CandidateGrowthIndex';
 import {useCandidateSalesRange} from './business/useCandidateSalesRange';
@@ -52,7 +53,7 @@ export function RetainedSections({token,access,scopeKey}:{token:()=>Promise<stri
  :section===FOOD_COSTING?null
  :section==='Sales Intelligence'?<SupabaseSalesIntelligence key={scopeKey} token={token} access={access} scopeKey={scopeKey} sharedRange={shared}/>
  :section==='Growth Overview'?<CandidateGrowthIndex key={scopeKey} token={token} access={access} scopeKey={scopeKey} onNavigate={navigate}/>
- :section==='Reputation & Sentiment'?<CandidateReviewEvidence key={scopeKey} token={token} access={access} scopeKey={scopeKey}/>
+ :section==='Reputation & Sentiment'?<><CandidateReviewEvidence key={scopeKey} token={token} access={access} scopeKey={scopeKey}/><CandidateReviewRequestEvidence key={'review-requests:'+scopeKey} token={token} access={access} scopeKey={scopeKey}/></>
  :section==='Competitor Intelligence'||section==='Automation Centre'?<PendingCandidateModule key={section} section={section} access={access} onNavigate={navigate}/>
  :section==='Search Intelligence'?<CandidateSearchEvidence key={scopeKey} token={token} access={access} scopeKey={scopeKey} onSettings={()=>navigate('Settings & Connections')}/> 
  :section==='Social & Content Intelligence'?<CandidateProviderEvidence key={scopeKey} mode="social" token={token} access={access} scopeKey={scopeKey} onNavigate={navigate}/>
