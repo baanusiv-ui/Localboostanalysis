@@ -25,3 +25,16 @@ test('withholds export on failed exchange',async()=>{
  expect(await screen.findByText(/Report unavailable/)).toBeTruthy();
  expect(screen.queryByRole('link')).toBeNull();
 });
+
+test('failed weekly report offers direct retry without exposing an export',async()=>{
+ let tokenReads=0;
+ const token=async()=>{tokenReads++;return null;};
+ render(<OwnerReport token={token}/>);
+ fireEvent.click(screen.getByText('Run weekly POS report'));
+ const retry=await screen.findByRole('button',{name:'Retry weekly report'});
+ const before=tokenReads;
+ fireEvent.click(retry);
+ await screen.findByRole('button',{name:'Retry weekly report'});
+ expect(tokenReads).toBeGreaterThan(before);
+ expect(screen.queryByRole('link')).toBeNull();
+});
