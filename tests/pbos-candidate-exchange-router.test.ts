@@ -36,15 +36,18 @@ test('candidate HTTP exchange is read-only, scoped and MFA-gated; no missing-as-
 });
 
 test('candidate /loyalty endpoint enforces owner AAL2, exact scope, and returns validated summary',async()=>{
- let role='OWNER',aal='aal2',foreign=false,enabled=true;
+ let role='OWNER',aal='aal2',foreign=false,enabled=true,empty=false,wrong=false;
+ const selected=new Date(Date.now()+330*60000-86400000).toISOString().slice(0,10);
  const app=express();
  app.use('/exchange',createPbosCandidateExchangeRouter({
   scope,enabled:()=>enabled,
   authorize:async()=>({ok:true,...scope,outletId:foreign?'other':scope.outletId,role,aal}),
   query:async(sql:string,args:unknown[])=>{
    assert.match(sql,/loyalty_daily/);
-   assert.deepEqual(args,['paanagam','branch_valayapatty']);
-   return {rows:[{businessDay:'2026-12-15',members:120,redemptions:9,customers:30,returningCustomers:12}]};
+   assert.match(sql,/revision desc limit 1/);
+   assert.deepEqual(args.slice(0,2),['paanagam','branch_valayapatty']);
+   assert.ok(args[2]===null||args[2]===selected);
+   return {rows:empty?[]:[{businessDay:wrong?new Date(Date.parse(selected)-86400000).toISOString().slice(0,10):args[2]??'2026-12-15',revision:4,members:120,redemptions:9,customers:30,returningCustomers:12}]};
   },
  }));
  const server=await new Promise<import("node:http").Server>(resolve=>{const s=app.listen(0,'127.0.0.1',()=>resolve(s));});
@@ -57,7 +60,11 @@ test('candidate /loyalty endpoint enforces owner AAL2, exact scope, and returns 
   foreign=true;assert.equal((await fetch(url)).status,403);foreign=false;
   assert.equal((await fetch(url+'?outletId=other')).status,400);
   const ok=await fetch(url);assert.equal(ok.status,200);
-  assert.deepEqual(await ok.json(),{ok:true,summary:{businessDay:'2026-12-15',members:120,redemptions:9,customers:30,returningCustomers:12}});
+  assert.deepEqual(await ok.json(),{ok:true,source:'pos_pbos_exchange.loyalty_daily',requestedDay:null,summary:{businessDay:'2026-12-15',revision:4,members:120,redemptions:9,customers:30,returningCustomers:12}});
+  const chosen=await (await fetch(url+'?day='+selected)).json();assert.equal(chosen.summary.businessDay,selected);assert.equal(chosen.requestedDay,selected);
+  for(const q of ['?day=2026-02-30','?day=2020-01-01','?day='+selected+'&day='+selected])assert.equal((await fetch(url+q)).status,400);
+  wrong=true;assert.equal((await fetch(url+'?day='+selected)).status,503);wrong=false;
+  empty=true;assert.equal((await (await fetch(url+'?day='+selected)).json()).summary,null);
   enabled=false;assert.equal((await fetch(url)).status,503);
  }finally{await new Promise(resolve=>server.close(resolve));}
 });

@@ -1,18 +1,18 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, fireEvent, cleanup } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { LoyaltySummary } from '../../src/components/intelligence/LoyaltySummary';
 
 describe('LoyaltySummary', () => {
   afterEach(() => {
-    vi.useRealTimers();
+    cleanup(); vi.useRealTimers();
   });
   it('renders validated daily loyalty KPIs and returning share', async () => {
     const fetchImpl = vi.fn(async () =>
       new Response(
         JSON.stringify({
-          ok: true,
+          ok: true, source: "pos_pbos_exchange.loyalty_daily", requestedDay: null,
           summary: {
-            businessDay: '2026-12-19',
+            revision: 2, businessDay: '2026-12-19',
             members: 140,
             redemptions: 12,
             customers: 40,
@@ -35,9 +35,9 @@ describe('LoyaltySummary', () => {
     const fetchImpl = vi.fn(async () =>
       new Response(
         JSON.stringify({
-          ok: true,
+          ok: true, source: "pos_pbos_exchange.loyalty_daily", requestedDay: null,
           summary: {
-            businessDay: '2026-12-19',
+            revision: 2, businessDay: '2026-12-19',
             members: 10,
             redemptions: 1,
             customers: 5,
@@ -60,9 +60,9 @@ describe('LoyaltySummary', () => {
     const fetchImpl = vi.fn(async () =>
       new Response(
         JSON.stringify({
-          ok: true,
+          ok: true, source: "pos_pbos_exchange.loyalty_daily", requestedDay: null,
           summary: {
-            businessDay: '2026-12-18',
+            revision: 2, businessDay: '2026-12-18',
             members: 100,
             redemptions: 4,
             customers: 20,
@@ -78,4 +78,15 @@ describe('LoyaltySummary', () => {
       expect(screen.getByText('(Stale · 4d old)')).toBeTruthy();
     });
   });
+});
+
+it('selected missing day does not fall back or report zero',async ()=>{
+ const selected=new Date(Date.now()+330*60000-86400000).toISOString().slice(0,10);
+ const f=vi.fn(async (url:string)=>new Response(JSON.stringify({ok:true,source:'pos_pbos_exchange.loyalty_daily',requestedDay:url.includes('?')?selected:null,summary:null}))) as unknown as typeof fetch;
+ try{render(<LoyaltySummary token={async()=>'fixture'} fetchImpl={f}/>);await waitFor(()=>expect(screen.getByText(/missing is not zero/)).toBeTruthy());
+ fireEvent.change(screen.getByLabelText(/Completed IST day/),{target:{value:selected}});
+ await waitFor(()=>expect(screen.getByText('No stored POS loyalty summary for '+selected+'; missing is not zero.')).toBeTruthy());
+ expect(f).toHaveBeenCalledWith('/api/candidate/pos-exchange/loyalty?day='+selected,expect.anything());
+ expect(screen.queryByText('Returning share')).toBeNull();
+ }finally{cleanup();}
 });
