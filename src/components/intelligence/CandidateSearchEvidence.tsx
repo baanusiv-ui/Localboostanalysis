@@ -1,6 +1,7 @@
 import {useEffect,useState} from 'react';
 import {SearchReadinessEvidence} from './SearchReadinessEvidence';
 import {SearchDimensionEvidence} from './SearchDimensionEvidence';
+import {ConversionDimensionEvidence} from './ConversionDimensionEvidence';
 import type {CandidateAccess} from '../executive/SupabaseExecutiveDashboard';
 import {KpiCard,KpiGrid,StateBlock,cardClass,buttonSecondaryClass} from '../ui/primitives';
 type Period={startDate:string;endDate:string;retrievedAt:string};
@@ -53,7 +54,7 @@ export function CandidateSearchEvidence({token,access,scopeKey,onSettings,fetchI
   <h3 className="font-semibold">GA4 conversion evidence</h3><p>Traffic denominators are not purchases. Conversion rate and cost per acquisition require verified events and attribution.</p>
   <button type="button" className={buttonSecondaryClass} onClick={()=>refresh(n=>n+1)}>Refresh GA4 evidence</button>
   {!current?<StateBlock kind="loading" title="Checking GA4 report…"/>:!current.report?<StateBlock kind="error" title="GA4 report unavailable" onRetry={()=>refresh(n=>n+1)}/>:g?<><p>{dateLabel(g)}</p><KpiGrid><KpiCard label="Sessions" value={g.sessions}/><KpiCard label="Page views" value={g.pageViews}/></KpiGrid></>:<StateBlock kind="empty" title="No imported GA4 report"/>}
-  <StateBlock kind="unavailable" title="Conversion events not imported" message="A verified funnel and attribution data contract is required; conversion rate is not inferred."/>
+  <ConversionDimensionEvidence key={scopeKey} token={token} fetchImpl={fetchImpl}/>
  </section>;
  if(website)return <section className={cardClass+' p-4 space-y-3'} aria-label="Storefront analytics">
   <h3 className="font-semibold">Storefront analytics</h3>

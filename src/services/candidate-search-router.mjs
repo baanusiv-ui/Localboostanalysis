@@ -1,5 +1,6 @@
 import express from 'express';
 import {searchDimensionSpecs,validateDimensionReport} from './search-dimension-evidence.mjs';
+import {conversionSpecs,validateConversionReport} from './conversion-dimension-evidence.mjs';
 const specs={
  searchconsole:{account:'sc-domain:96degree.co.in',prefix:'gsc:96degree.co.in:',metrics:['clicks','impressions','position']},
  googleanalytics4:{account:'558347354',prefix:'ga4:558347354:',metrics:['sessions','pageViews']}
@@ -56,6 +57,25 @@ export function createCandidateSearchRouter({authorize,query,scope}){
       and document_id like $4 order by body->>'endDate' desc,body->>'retrievedAt' desc,document_id desc limit 1`,[scope.organizationId,scope.outletId,spec.aggregation,spec.prefix+'%']);
     if(!r.rows.length){result[kind]={state:'missing',report:null};continue;}
     try{result[kind]={state:'reported',report:validateDimensionReport({...r.rows[0].body,documentId:r.rows[0].documentId},kind)};}
+    catch{result[kind]={state:'invalid',report:null};}
+   }
+   return res.json({ok:true,...result});
+  }catch{return res.status(503).json({ok:false});}
+ });
+ router.get('/conversion-dimensions',async(req,res)=>{
+  try{
+   const a=await authorize({authorization:req.get('authorization'),...scope});
+   if(!a?.ok||a.role!=='OWNER'||a.aal!=='aal2'||a.organizationId!==scope.organizationId||a.outletId!==scope.outletId)return res.status(a?.status===503?503:403).json({ok:false});
+   if(Object.keys(req.query).length)return res.status(400).json({ok:false});
+   const result={};
+   for(const [kind,spec] of Object.entries(conversionSpecs)){
+    const r=await query(`select document_id as "documentId",case when octet_length(body::text)<=131072 then body else null end as body
+      from pbos.intelligence_documents where organization_id=$1 and outlet_id=$2 and collection='pbosSeoGeoReports'
+      and body->>'schemaVersion'='2' and body->>'provider'='googleanalytics4' and body->>'accountId'='558347354'
+      and body->>'source'='windsor_ai_verified_read' and body->>'syncMode'='manual_import' and body->>'aggregation'=$3
+      and document_id like $4 order by body->>'endDate' desc,body->>'retrievedAt' desc,document_id desc limit 1`,[scope.organizationId,scope.outletId,spec.aggregation,spec.prefix+'%']);
+    if(!r.rows.length){result[kind]={state:'missing',report:null};continue;}
+    try{result[kind]={state:'reported',report:validateConversionReport({...r.rows[0].body,documentId:r.rows[0].documentId},kind)};}
     catch{result[kind]={state:'invalid',report:null};}
    }
    return res.json({ok:true,...result});
