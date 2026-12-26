@@ -80,3 +80,11 @@ test('every active section is grouped exactly once and deep links reject unregis
  expect(candidateRouteQuery(readCandidateRoute('?pbos=sales&access_token=secret&view=lab'))).toBe('?pbos=sales');
  expect(searchCandidateRoutes('inventory')).toEqual([]);
 });
+
+test('business deep links retain only an allowlisted period, not tokens or unrelated routes',()=>{
+ expect(readCandidateRoute('?pbos=sales&period=30d')).toEqual({section:'Sales Intelligence',period:'30d'});
+ expect(candidateRouteQuery(readCandidateRoute('?pbos=business&period=yesterday&token=secret'))).toBe('?pbos=business&period=yesterday');
+ expect(readCandidateRoute('?pbos=sales&period=90d')).toEqual({section:'Sales Intelligence'});
+ expect(readCandidateRoute('?pbos=settings&period=7d')).toEqual({section:'Settings & Connections'});
+ expect(readCandidateRoute('?pbos=sales&period=7d&period=30d')).toEqual({section:'Executive Dashboard'});
+});

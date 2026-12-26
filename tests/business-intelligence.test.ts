@@ -34,3 +34,11 @@ test('explicit zero snapshots are retained but do not create a divide-by-zero ba
   assert.equal(result.baseline, null);
   assert.equal(result.sales.deltaSalesPct, null);
 });
+
+test('stale or failed exchange does not make trend, best day or anomaly claims',()=>{
+ const result=analyzeBusinessPeriod(full(),'7d',now,false);
+ assert.equal(result.sales.deltaSalesPct,null);
+ assert.equal(result.sales.comparable,false);
+ assert.match(result.sales.comparisonNote??'',/stale or a read failed/);
+ assert.equal(result.best,null);assert.equal(result.baseline,null);assert.deepEqual(result.deviations,[]);
+});

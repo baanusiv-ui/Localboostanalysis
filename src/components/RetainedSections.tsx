@@ -8,12 +8,13 @@ import {SupabaseExecutiveDashboard,type CandidateAccess} from './executive/Supab
 import {FoodCostingWorkspace} from './business/FoodCostingWorkspace';
 import {SupabaseBusinessIntelligence} from './business/SupabaseBusinessIntelligence';
 import {sections} from '../services/section-names.mjs';
-import {FOOD_COSTING,normalizeRoute,readCandidateRoute,candidateRouteQuery,groupFor,NAV_GROUPS,type CandidateRoute,type CostingView} from '../lib/candidateNavigation';
+import {FOOD_COSTING,normalizeRoute,readCandidateRoute,candidateRouteQuery,groupFor,NAV_GROUPS,type CandidateRoute,type CostingView,isBusinessPeriod} from '../lib/candidateNavigation';
 import {CandidateNavigation,CandidateWorkspaceTabs} from './CandidateNavigation';
 import {CandidateSearchEvidence} from './intelligence/CandidateSearchEvidence';
 import {CandidateProviderEvidence} from './intelligence/CandidateProviderEvidence';
 import {CandidateFacilities} from './intelligence/CandidateFacilities';
 import {CandidateGbpPerformance} from './intelligence/CandidateGbpPerformance';
+import {useCandidateSalesRange} from './business/useCandidateSalesRange';
 import {ConnectionCentre} from './settings/ConnectionCentre';
 
 export function RetainedSections({token,access,scopeKey}:{token:()=>Promise<string|null>;access:CandidateAccess;scopeKey:string}){
@@ -23,13 +24,18 @@ export function RetainedSections({token,access,scopeKey}:{token:()=>Promise<stri
  const [costingVisited,setCostingVisited]=useState(section===FOOD_COSTING);
  const apply=(next:CandidateRoute)=>{select(next);if(next.section===FOOD_COSTING){setLastCostingView(next.view??'economics');setCostingVisited(true);}};
  useEffect(()=>{const pop=()=>apply(readCandidateRoute(window.location.search));window.addEventListener('popstate',pop);return()=>window.removeEventListener('popstate',pop);},[]);
- const navigate=(name:string,view?:CostingView)=>{
-  if(!Object.hasOwn(sections,name))return;
-  const next=normalizeRoute(name,name===FOOD_COSTING?view??lastCostingView:undefined);
+ const go=(next:CandidateRoute)=>{
   const query=candidateRouteQuery(next);
   if(window.location.search!==query||window.location.hash)window.history.pushState(null,'',window.location.pathname+query);
   apply(next);
  };
+ const businessPeriod=route.period??'7d';
+ const navigate=(name:string,view?:CostingView)=>{
+  if(!Object.hasOwn(sections,name))return;
+  go(normalizeRoute(name,name===FOOD_COSTING?view??lastCostingView:undefined,groupFor(section)==='business'?route.period:undefined));
+ };
+ const allowed=access.ok&&access.role==='OWNER'&&access.aal==='aal2';
+ const shared=useCandidateSalesRange({token,scopeKey,active:allowed&&(section==='Business Intelligence'||section==='Sales Intelligence'),period:businessPeriod,setPeriod:period=>{if(isBusinessPeriod(period))go(normalizeRoute(section,undefined,period));}});
  const group=NAV_GROUPS.find(g=>g.id===groupFor(section));
  if(!access.ok||access.role!=='OWNER'||access.aal!=='aal2')return <p role="status">Verified owner MFA required.</p>;
  return <div className="candidate-workspace">
@@ -39,9 +45,9 @@ export function RetainedSections({token,access,scopeKey}:{token:()=>Promise<stri
  <CandidateWorkspaceTabs section={section} onNavigate={navigate}/>
  {section==='Executive Dashboard'?<SupabaseExecutiveDashboard key={scopeKey} getAccessToken={token} access={access} scopeKey={scopeKey} onOpenSection={navigate}/>
  :section==='AI Advisor'?<SupabaseExecutiveDashboard briefing key={'advisor-'+scopeKey} getAccessToken={token} access={access} scopeKey={scopeKey} onOpenSection={navigate}/>
- :section==='Business Intelligence'?<SupabaseBusinessIntelligence key={scopeKey} token={token} access={access} scopeKey={scopeKey} onSales={()=>navigate('Sales Intelligence')} onFoodCosting={()=>navigate(FOOD_COSTING)}/>
+ :section==='Business Intelligence'?<SupabaseBusinessIntelligence key={scopeKey} token={token} access={access} scopeKey={scopeKey} sharedRange={shared} onSales={()=>navigate('Sales Intelligence')} onFoodCosting={()=>navigate(FOOD_COSTING)}/>
  :section===FOOD_COSTING?null
- :section==='Sales Intelligence'?<SupabaseSalesIntelligence key={scopeKey} token={token} access={access} scopeKey={scopeKey}/>
+ :section==='Sales Intelligence'?<SupabaseSalesIntelligence key={scopeKey} token={token} access={access} scopeKey={scopeKey} sharedRange={shared}/>
  :section==='Competitor Intelligence'||section==='Growth Overview'||section==='Reputation & Sentiment'||section==='Automation Centre'?<PendingCandidateModule key={section} section={section} access={access} onNavigate={navigate}/>
  :section==='Search Intelligence'?<CandidateSearchEvidence key={scopeKey} token={token} access={access} scopeKey={scopeKey} onSettings={()=>navigate('Settings & Connections')}/> 
  :section==='Social & Content Intelligence'?<CandidateProviderEvidence key={scopeKey} mode="social" token={token} access={access} scopeKey={scopeKey} onNavigate={navigate}/>

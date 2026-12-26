@@ -5,8 +5,8 @@ type Snapshot={hourlySales:HourRow[]|null;forecastReadiness:{ready:false;reason:
 type Reply={ok:boolean;day:string;state:'candidate'|'missing'|'disabled'|'unavailable';authoritative:false;revision?:number;publishedAt?:string|null;snapshot:Snapshot|null};
 const today=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
 const money=(v:number)=>new Intl.NumberFormat('en-IN',{style:'currency',currency:'INR'}).format(v/100);
-export function PosExchangeCandidatePanel({getAccessToken}:{getAccessToken:()=>Promise<string|null>}){
- const [day,setDay]=useState(today),[reload,setReload]=useState(0),[result,setResult]=useState<Reply|null>(null),[message,setMessage]=useState('Loading candidate snapshot…');
+export function PosExchangeCandidatePanel({getAccessToken,initialDay}:{getAccessToken:()=>Promise<string|null>;initialDay?:string}){
+ const [day,setDay]=useState(()=>initialDay??today()),[reload,setReload]=useState(0),[result,setResult]=useState<Reply|null>(null),[message,setMessage]=useState('Loading candidate snapshot…');
  useEffect(()=>{
   let current=true;const abort=new AbortController();setResult(null);setMessage('Loading candidate snapshot…');
   void(async()=>{try{
