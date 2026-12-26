@@ -40,3 +40,46 @@ test('controlled costing subviews preserve local draft and skip reads while inac
  rerender(<FoodCostingWorkspace {...props} view="economics" active/>);
  expect((screen.getByLabelText('Menu item') as HTMLInputElement).value).toBe('Tea plan');
 });
+
+
+test('manual scenario ×3 and prepared ingredient allocation withhold missing input and never claim POS approval',async()=>{
+ const fetchImpl=vi.fn(async(url:unknown)=>({ok:true,json:async()=>rangeFixture(url,missingFixture)} as Response));
+ render(<FoodCostingWorkspace access={owner} token={token} scopeKey="fixture" fetchImpl={fetchImpl}/>);
+ await waitFor(()=>expect(screen.getByText('No economics evidence in the fetched windows.')).toBeTruthy());
+ expect(screen.getByText(/Verified POS BOM cost ×3 and approved POS selling prices are unavailable/)).toBeTruthy();
+ const suggestion=screen.getByText(/Scenario food cost ×3/);
+ expect(suggestion.textContent).toContain('Not available');
+ fireEvent.change(screen.getByLabelText('Ingredient cost per batch (₹)'),{target:{value:'10.01'}});
+ fireEvent.change(screen.getByLabelText('Sellable servings per batch'),{target:{value:'4'}});
+ expect(suggestion.textContent).toContain('₹7.51');
+ fireEvent.change(screen.getByLabelText('Sellable servings per batch'),{target:{value:'0'}});
+ expect(suggestion.textContent).toContain('Not available');
+ fireEvent.click(screen.getByText('Ingredient batch-cost worksheet (manual)'));
+ fireEvent.change(screen.getByLabelText('Ingredient 1'),{target:{value:'Coffee powder'}});
+ fireEvent.change(screen.getByLabelText('Recipe batch quantity'),{target:{value:'250'}});
+ fireEvent.change(screen.getByLabelText('Purchase unit'),{target:{value:'kg'}});
+ fireEvent.change(screen.getByLabelText('Purchase quantity'),{target:{value:'1'}});
+ fireEvent.change(screen.getByLabelText('Purchase cost (₹)'),{target:{value:'100'}});
+ fireEvent.change(screen.getByLabelText('Usable batch output'),{target:{value:'800'}});
+ fireEvent.change(screen.getByLabelText('Prepared ingredient per serving'),{target:{value:'30'}});
+ expect(screen.getByText('Whole portions possible').nextElementSibling?.textContent).toBe('26');
+ expect(screen.getByText('Remaining usable output (not automatically waste)').nextElementSibling?.textContent).toBe('20 ml');
+ expect(screen.getByText('Prepared ingredient cost / serving (rounded up)').nextElementSibling?.textContent).toBe('₹0.94');
+ fireEvent.change(screen.getByLabelText('Purchase cost (₹)'),{target:{value:''}});
+ expect(screen.getByText(/Prepared ingredient allocation unavailable/)).toBeTruthy();
+});
+
+
+test('scope changes discard unsaved costing inputs and lost owner access hides them',async()=>{
+ const fetchImpl=vi.fn(async(url:unknown)=>({ok:true,json:async()=>rangeFixture(url,missingFixture)} as Response));
+ const props={token,access:owner,fetchImpl};
+ const {rerender}=render(<FoodCostingWorkspace {...props} scopeKey="first"/>);
+ fireEvent.change(screen.getByLabelText('Menu item'),{target:{value:'Private owner draft'}});
+ rerender(<FoodCostingWorkspace {...props} scopeKey="second"/>);
+ expect((screen.getByLabelText('Menu item') as HTMLInputElement).value).toBe('');
+ fireEvent.change(screen.getByLabelText('Menu item'),{target:{value:'Second draft'}});
+ rerender(<FoodCostingWorkspace {...props} access={{...owner,aal:'aal1'}} scopeKey="second"/>);
+ expect(screen.queryByLabelText('Menu item')).toBeNull();
+ rerender(<FoodCostingWorkspace {...props} scopeKey="second"/>);
+ expect((screen.getByLabelText('Menu item') as HTMLInputElement).value).toBe('');
+});

@@ -60,18 +60,48 @@ export function validatedDemand(value:unknown):DemandRow[]|null {
 export function recordedCostPerServing(units:number,costed:number,fifoPaise:number|null):number|null {
  return Number.isSafeInteger(units)&&units>0&&units===costed&&fifoPaise!==null&&Number.isSafeInteger(fifoPaise)&&fifoPaise>=0?fifoPaise/units:null;
 }
-export type RecipeCostLine={name:string;amount:string;unit:'g'|'ml'|'each';purchaseAmount:string;purchaseCost:string};
+export type RecipeCostLine={name:string;amount:string;unit:IngredientUnit;purchaseAmount:string;purchaseCost:string;purchaseUnit?:IngredientUnit|''};
+const milliQuantity=(value:string):bigint|null=>{
+ const v=value.trim();
+ if(!/^\d+(\.\d{1,3})?$/.test(v)||Number(v)<=0||Number(v)>10000000)return null;
+ const [whole,fraction='']=v.split('.');
+ return BigInt(whole)*1000n+BigInt(fraction.padEnd(3,'0'));
+};
+const dimension=(unit:IngredientUnit)=>unit==='g'||unit==='kg'?'mass':unit==='ml'||unit==='l'?'volume':unit==='each'?'count':null;
+const toBaseMilli=(amount:bigint,unit:IngredientUnit)=>amount*(unit==='kg'||unit==='l'?1000n:1n);
+const ceilDiv=(numerator:bigint,denominator:bigint)=>(numerator+denominator-1n)/denominator;
+function gcd(a:bigint,b:bigint):bigint{while(b!==0n){const r=a%b;a=b;b=r;}return a;}
 export function recipeBatchCost(lines:readonly RecipeCostLine[]):number|null {
  if(!lines.length||lines.length>100)return null;
- const qty=(v:string)=>/^\d+(\.\d{1,3})?$/.test(v.trim())&&Number(v)>0&&Number(v)<=10000000?Number(v):null;
- let total=0;
+ let numerator=0n,denominator=1n;
+ const names=new Set<string>();
  for(const line of lines){
-  const amount=qty(line.amount),basis=qty(line.purchaseAmount),cost=moneyPaise(line.purchaseCost);
-  if(!line.name.trim()||line.name.length>100||!['g','ml','each'].includes(line.unit)||amount===null||basis===null||cost===null)return null;
-  total+=amount/basis*cost;
-  if(!Number.isFinite(total)||total>100000000000)return null;
+  const amount=milliQuantity(line.amount),basis=milliQuantity(line.purchaseAmount),cost=moneyPaise(line.purchaseCost);
+  const name=line.name.trim().toLowerCase().replace(/\s+/g,' '),purchaseUnit=line.purchaseUnit||line.unit;
+  if(!name||line.name.length>100||names.has(name)||!dimension(line.unit)||dimension(line.unit)!==dimension(purchaseUnit)||amount===null||basis===null||cost===null)return null;
+  names.add(name);
+  const n=toBaseMilli(amount,line.unit)*BigInt(cost),d=toBaseMilli(basis,purchaseUnit);
+  numerator=numerator*d+n*denominator;denominator*=d;
+  const common=gcd(numerator,denominator);numerator/=common;denominator/=common;
+  if(numerator>100000000000n*denominator)return null;
  }
- return Math.ceil(total); // round the total batch cost upward once, to paise
+ return Number(ceilDiv(numerator,denominator)); // exact positive rationals, round batch upward once to paise
+}
+/** Manual recipe pricing only; requires explicit cost and sellable yield, not selling price or overhead. */
+export function scenarioSuggestedPricePaise(batchCost:string,sellableYield:string):number|null {
+ const cost=moneyPaise(batchCost),yieldCount=quantity(sellableYield);
+ return cost!==null&&cost>0&&yieldCount!==null&&yieldCount>0?Number(ceilDiv(BigInt(cost)*3n,BigInt(yieldCount))):null;
+}
+/** Manual allocation of a prepared ingredient's batch cost across its usable output after measured loss. */
+export function manualBatchYield(batchPaise:number|null,usableOutput:string,portionUsage:string,outputUnit:IngredientUnit,usageUnit:IngredientUnit){
+ const output=milliQuantity(usableOutput),usage=milliQuantity(portionUsage);
+ if(batchPaise===null||!Number.isSafeInteger(batchPaise)||batchPaise<0||output===null||usage===null||!dimension(outputUnit)||dimension(outputUnit)!==dimension(usageUnit))return null;
+ const outputBase=toBaseMilli(output,outputUnit),usageBase=toBaseMilli(usage,usageUnit);
+ if(usageBase>outputBase)return null;
+ const portions=outputBase/usageBase;
+ if(portions>10000000n)return null;
+ const remainder=Number(outputBase%usageBase)/Number(toBaseMilli(1000n,outputUnit));
+ return {wholePortions:Number(portions),remainingOutput:remainder,allocatedPaise:Number(ceilDiv(BigInt(batchPaise)*usageBase,outputBase))};
 }
 export type CostingDraft={version:1;rows:Scenario[];fixed:string;target:string};
 export function parseCostingDraft(raw:unknown):CostingDraft {
