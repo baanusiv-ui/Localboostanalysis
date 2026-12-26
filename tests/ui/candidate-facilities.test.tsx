@@ -86,3 +86,65 @@ test('filters stored observations and clears only unsaved entry',async()=>{
  expect((screen.getByLabelText('Item / task') as HTMLInputElement).value).toBe('');
  expect(fetchImpl).toHaveBeenCalledTimes(1);
 });
+
+test('known manual closed interval entry uses IST and exact duration; no silent legacy inference',async()=>{
+ const sent:Record<string,unknown>[]=[];
+ const fetchImpl=vi.fn(async(_url:unknown,init?:RequestInit)=>{
+  if(init?.method==='POST'){const p=JSON.parse(String(init.body));sent.push(p);return {ok:true,json:async()=>({ok:true,eventId:p.eventId})} as Response;}
+  return {ok:true,json:async()=>({ok:true,source:'owner_manual',rows:[]})} as Response;
+ });
+ render(<CandidateFacilities kind="equipment" access={access} token={token} scopeKey="fixture" fetchImpl={fetchImpl}/>);
+ await screen.findByText('No facility observations recorded yet');
+ fireEvent.change(screen.getByLabelText('Category'),{target:{value:'Breakdown'}});
+ fireEvent.change(screen.getByLabelText('Item / task'),{target:{value:'Boiler'}});
+ fireEvent.change(screen.getByLabelText('Zone / responsible team'),{target:{value:'Kitchen'}});
+ fireEvent.change(screen.getByLabelText('Downtime minutes'),{target:{value:'60'}});
+ fireEvent.change(screen.getByLabelText('Observed cause'),{target:{value:'Manual observation'}});
+ fireEvent.change(screen.getByLabelText('Corrective action'),{target:{value:'Inspected'}});
+ fireEvent.click(screen.getByLabelText(/Record known closed interval/));
+ fireEvent.change(screen.getByLabelText('Manual equipment reference'),{target:{value:'boiler-1'}});
+ fireEvent.change(screen.getByLabelText('Downtime start (IST)'),{target:{value:'2026-12-26T05:30'}});
+ fireEvent.change(screen.getByLabelText('Downtime end (IST)'),{target:{value:'2026-12-26T06:00'}});
+ fireEvent.click(screen.getByRole('button',{name:'Record observation'}));
+ expect(await screen.findByText(/Enter a valid closed IST interval/)).toBeTruthy();expect(sent).toHaveLength(0);
+ fireEvent.change(screen.getByLabelText('Downtime end (IST)'),{target:{value:'2026-12-26T06:30'}});
+ fireEvent.click(screen.getByRole('button',{name:'Record observation'}));
+ await waitFor(()=>expect(sent).toHaveLength(1));
+ expect(sent[0].downtimeInterval).toEqual({version:1,assetReference:'BOILER-1',startAt:'2026-12-26T00:00:00.000Z',endAt:'2026-12-26T01:00:00.000Z'});
+});
+
+test('explicit cumulative reading stores manual reference, cycle and IST observation separately',async()=>{
+ const sent:Record<string,unknown>[]=[];
+ const fetchImpl=vi.fn(async(_url:unknown,init?:RequestInit)=>{
+  if(init?.method==='POST'){const p=JSON.parse(String(init.body));sent.push(p);return {ok:true,json:async()=>({ok:true,eventId:p.eventId})} as Response;}
+  return {ok:true,json:async()=>({ok:true,source:'owner_manual',rows:[]})} as Response;
+ });
+ render(<CandidateFacilities kind="equipment" access={access} token={token} scopeKey="fixture" fetchImpl={fetchImpl}/>);
+ await screen.findByText('No facility observations recorded yet');
+ fireEvent.change(screen.getByLabelText('Category'),{target:{value:'Energy reading'}});
+ fireEvent.change(screen.getByLabelText('Item / task'),{target:{value:'Main meter'}});
+ fireEvent.change(screen.getByLabelText('Zone / responsible team'),{target:{value:'Kitchen'}});
+ fireEvent.change(screen.getByLabelText('Recorded energy (kWh)'),{target:{value:'0'}});
+ fireEvent.click(screen.getByLabelText(/Known cumulative meter reading/));
+ fireEvent.change(screen.getByLabelText('Manual meter reference'),{target:{value:'main-1'}});
+ fireEvent.change(screen.getByLabelText(/Counter cycle/),{target:{value:'cycle-1'}});
+ fireEvent.change(screen.getByLabelText('Meter observation (IST)'),{target:{value:'2026-12-26T05:30'}});
+ fireEvent.click(screen.getByRole('button',{name:'Record observation'}));
+ await waitFor(()=>expect(sent).toHaveLength(1));
+ expect(sent[0].kwh).toBe(0);
+ expect(sent[0].meterObservation).toEqual({version:1,meterReference:'MAIN-1',counterCycle:'CYCLE-1',observedAt:'2026-12-26T00:00:00.000Z'});
+});
+
+test('observation review prompt drills into the exact recorded event without inferring closure',async()=>{
+ const row={eventId:'a',kind:'housekeeping',category:'Cleaning task',title:'Clean counter',zone:'Front',status:'FAIL',dueDate:'2026-12-21',notes:'',kwh:null,recordedAt:'2026-12-20T00:00:00Z'};
+ const rows=[row,{...row,eventId:'b',title:'Clean tables',status:'COMPLETED'}];
+ const fetchImpl=vi.fn(async()=>({ok:true,json:async()=>({ok:true,source:'owner_manual',rows})} as Response));
+ render(<CandidateFacilities kind="housekeeping" access={access} token={token} scopeKey="fixture" fetchImpl={fetchImpl}/>);
+ const button=await screen.findByRole('button',{name:'View observation'});
+ fireEvent.click(button);
+ expect(screen.queryByText('Clean tables')).toBeNull();
+ expect(screen.getByText(/History filtered to one recorded observation/)).toBeTruthy();
+ fireEvent.click(screen.getByRole('button',{name:'Show all observations'}));
+ expect(screen.getByText('Clean tables')).toBeTruthy();
+ expect(fetchImpl).toHaveBeenCalledTimes(1);
+});
