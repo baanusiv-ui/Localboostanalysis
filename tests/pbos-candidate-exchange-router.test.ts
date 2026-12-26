@@ -8,7 +8,7 @@ test('candidate HTTP exchange is read-only, scoped and MFA-gated; no missing-as-
  process.env.PAANAGAM_SUPABASE_CANDIDATE='1';process.env.POS_PBOS_EXCHANGE_REHEARSAL='1';
  let role='OWNER',aal='aal2',reads=0,enabled=true,foreign=false;
  const app=express();
- app.use('/exchange',createPbosCandidateExchangeRouter({scope,enabled:()=>enabled,authorize:async (req:typeof scope & {authorization?:string})=>{assert.equal(req.organizationId,scope.organizationId);assert.equal(req.outletId,scope.outletId);return req.authorization==='Bearer test'?{ok:true,...scope,outletId:foreign?'other':scope.outletId,role,aal}:{ok:false,status:403};},query:async(sql:string,args:unknown[])=>{reads++;assert.match(sql,/^select /);assert.deepEqual(args,['paanagam','branch_valayapatty','2026-12-15']);return {rows:[]};}}));
+ app.use('/exchange',createPbosCandidateExchangeRouter({scope,enabled:()=>enabled,authorize:async (req:typeof scope & {authorization?:string})=>{assert.equal(req.organizationId,scope.organizationId);assert.equal(req.outletId,scope.outletId);return req.authorization==='Bearer test'?{ok:true,...scope,outletId:foreign?'other':scope.outletId,role,aal}:{ok:false,status:403};},query:async(sql:string,args:unknown[])=>{reads++;assert.match(sql,/^select /);assert.deepEqual(args,sql.includes('distinct on')?['paanagam','branch_valayapatty','2026-12-15','2026-12-16']:['paanagam','branch_valayapatty','2026-12-15']);return {rows:[]};}}));
  const server=await new Promise<import("node:http").Server>(resolve=>{const s=app.listen(0,'127.0.0.1',()=>resolve(s));});
  const address=server.address();
  assert.ok(address&&typeof address!=='string');
@@ -23,7 +23,15 @@ test('candidate HTTP exchange is read-only, scoped and MFA-gated; no missing-as-
   assert.equal((await get('?day=2026-12-15&outletId=other')).status,400);
   assert.equal((await get(undefined,true,'POST')).status,405);assert.equal(reads,0);
   const r=await get();assert.equal(r.status,200);assert.equal(r.headers.get('cache-control'),'no-store');assert.deepEqual(await r.json(),{ok:true,state:'missing',authoritative:false,snapshot:null,day:'2026-12-15'});assert.equal(reads,1);
-  enabled=false;assert.equal((await get()).status,503);assert.equal(reads,1);
+  const range=base.replace('/daily','/range');
+  const rangeGet=(q='?start=2026-12-15&end=2026-12-16',method='GET')=>fetch(range+q,{method,headers:{authorization:'Bearer test'}});
+  aal='aal1';assert.equal((await rangeGet()).status,403);aal='aal2';
+  role='MANAGER';assert.equal((await rangeGet()).status,403);role='OWNER';
+  for(const q of ['?start=2026-12-15&end=2026-12-16&outletId=foreign','?start=2026-12-15&start=2026-12-16&end=2026-12-16','?start=2026-10-01&end=2026-12-16','?start=2026-02-30&end=2026-12-16'])assert.equal((await rangeGet(q)).status,400);
+  assert.equal((await rangeGet(undefined,'POST')).status,405);assert.equal(reads,1);
+  const rr=await rangeGet();assert.equal(rr.status,200);assert.equal(rr.headers.get('cache-control'),'no-store');
+  assert.deepEqual(await rr.json(),{ok:true,authoritative:false,start:'2026-12-15',end:'2026-12-16',replies:['2026-12-15','2026-12-16'].map(day=>({ok:true,day,state:'missing',authoritative:false,snapshot:null}))});assert.equal(reads,2);
+  enabled=false;assert.equal((await get()).status,503);assert.equal((await rangeGet()).status,503);assert.equal(reads,2);
  }finally{await new Promise(resolve=>server.close(resolve));if(oldA===undefined)delete process.env.PAANAGAM_SUPABASE_CANDIDATE;else process.env.PAANAGAM_SUPABASE_CANDIDATE=oldA;if(oldB===undefined)delete process.env.POS_PBOS_EXCHANGE_REHEARSAL;else process.env.POS_PBOS_EXCHANGE_REHEARSAL=oldB;}
 });
 

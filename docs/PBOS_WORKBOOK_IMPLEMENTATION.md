@@ -10,4 +10,10 @@ Baseline: protected main 3ef03c3. Scope: nine-workspace correction tracker; all 
 - M1-17/18/19/20: prioritized evidence queue, no duplicate candidate recommended-actions list, no stale-data sales-drop alert or claim of AI generation, sales KPI drill-downs, explicit incomplete/stale refresh wording.
 - M1-22: regression tests for period windows, demand coverage and candidate UI. Local checks do not replace exact-commit CI or hosted acceptance.
 
-Open: range API, verified external data sources, approved finance/recipe/COGS projections and owner browser acceptance. Do not mark any workbook task Passed until its full criteria are verified.
+Open after first tranche: range API, verified external data sources, approved finance/recipe/COGS projections and owner browser acceptance. Do not mark any workbook task Passed until its full criteria are verified.
+
+## Second source tranche — M1-05 / M2-05 shared date-range coverage
+
+- Owner AAL2-only read-only GET /api/candidate/pos-exchange/range?start=YYYY-MM-DD&end=YYYY-MM-DD, exact configured organization/outlet, 1–62 inclusive IST days, parameterized select of latest revision per day.
+- Reuses daily snapshot validation; exposes only validated sales totals, gross product demand, economics and hours. Missing snapshots, invalid/oversized projections and failed requests remain distinct, never zero. Foreign or duplicate days fail closed. No new schema or auth policy.
+- Executive, sales, Business Intelligence, Food Costing and weekly owner-report clients now share one range request per period instead of up to 61 daily requests. No silent fallback. Existing single-day diagnostic remains intact. Candidate data remains non-authoritative; live reconciliation and hosted acceptance are still outstanding.

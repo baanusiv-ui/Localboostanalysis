@@ -1,3 +1,4 @@
+import {rangeFixture,missingFixture} from '../fixtures/candidate-range';
 import React from 'react';
 import {afterEach,expect,test,vi} from 'vitest';
 import {act,cleanup,fireEvent,render,screen,waitFor,within} from '@testing-library/react';
@@ -7,7 +8,7 @@ afterEach(()=>{cleanup();vi.unstubAllGlobals();vi.restoreAllMocks();window.histo
 test('deep link, browser history and cross-module drill-down preserve costing draft in one scope',async()=>{
  window.history.replaceState(null,'','?pbos=food-costing&view=lab');
  vi.spyOn(window,'scrollTo').mockImplementation(()=>{});
- vi.stubGlobal('fetch',vi.fn(async(url:unknown)=>({ok:true,json:async()=>String(url).includes('day=')?{ok:true,day:String(url).split('day=')[1],state:'missing'}:{ok:true,rows:[]}} as Response)));
+ vi.stubGlobal('fetch',vi.fn(async(url:unknown)=>({ok:true,json:async()=>String(url).includes('/range?')?rangeFixture(url,missingFixture):String(url).includes('day=')?missingFixture(String(url).split('day=')[1]):{ok:true,rows:[]}} as Response)));
  const token=async()=> 'fixture';
  const access={ok:true,role:'OWNER',aal:'aal2'};
  render(<RetainedSections token={token} access={access} scopeKey="fixture"/>);

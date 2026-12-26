@@ -34,10 +34,14 @@ async function withExchange<T>(opts: { role?: string; aal?: string; foreign?: bo
       : { ok: false, status: 403 }),
     query: async (sql: string, args: unknown[]) => {
       assert.match(sql, /^select /); // read-only
-      const day = args[2] as string; calls.push(day);
-      if (opts.fail?.(day)) throw new Error('db down');
-      if (opts.missing?.(day)) return { rows: [] };
-      return { rows: [{ ...baseRow, business_day: day, published_at: new Date() }] };
+      const start=args[2] as string,end=args[3] as string;calls.push(start);
+      assert.match(sql,/distinct on/);assert.deepEqual(args.slice(0,2),['paanagam','branch_valayapatty']);
+      const rows=[];
+      for(let day=start;day<=end;day=addDays(day,1)){
+        if(opts.missing?.(day))continue;
+        rows.push({...baseRow,business_day:day,published_at:new Date(),...(opts.fail?.(day)?{net_revenue_paise:'invalid'}:{})});
+      }
+      return {rows};
     },
   }));
   const server = await new Promise<import('node:http').Server>((resolve) => { const s = app.listen(0, '127.0.0.1', () => resolve(s)); });
@@ -57,7 +61,7 @@ test('exchange days: today plus current and previous completed windows, IST, wit
   const d7 = exchangeDaysForPeriod('7d', now);
   assert.equal(d7.length, 15); assert.equal(d7[0], '2026-12-05'); assert.equal(d7.at(-1), '2026-12-19');
   assert.equal(exchangeDaysForPeriod('30d', now).length, 61);
-  assert.deepEqual(CANDIDATE_PERIODS.map((p) => p.id), ['today', 'yesterday', '7d', '30d']); // 90d would exceed the per-day budget
+  assert.deepEqual(CANDIDATE_PERIODS.map((p) => p.id), ['today', 'yesterday', '7d', '30d']); // 90d would exceed the range budget
   assert.throws(() => exchangeDaysForPeriod('90d', now), RangeError);
 });
 
@@ -86,7 +90,7 @@ test('end to end through the real exchange router: rows, missing days and failur
     const days = exchangeDaysForPeriod('7d', now);
     const r = await loadExchangeSales({ getToken: token, days, fetchImpl });
     assert.deepEqual(r.missingDays, [missingDay]); assert.deepEqual(r.failedDays, [failDay]);
-    assert.equal(r.rows.length, days.length - 2); assert.equal(calls.length, days.length);
+    assert.equal(r.rows.length, days.length - 2); assert.equal(calls.length, 1);
     const sales = buildExecutiveSales(r.rows, '7d', now);
     assert.equal(sales.comparable, false, 'gaps in coverage withhold the comparison');
     assert.equal(sales.current.daysWithData, 5);
@@ -142,4 +146,29 @@ test('Executive Dashboard runtime sources contain no Firebase / legacy API impor
     const imports = [...readFileSync(f, 'utf8').matchAll(/(?:import|from)\s*(?:[^'"]*from\s*)?['"]([^'"]+)['"]/g)].map((m) => m[1]);
     for (const i of imports) assert.doesNotMatch(i, /firebase|firestore|(^|\/)lib\/api(\.ts)?$|(^|\/)App$|\/db\/|server\.ts$/i, `${f} imports ${i}`);
   }
+});
+
+test('range client rejects foreign, duplicate and missing reply days without fallback',async()=>{
+ const days=['2026-12-14','2026-12-15'];
+ const missing=(day:string)=>({ok:true,state:'missing',authoritative:false,snapshot:null,day});
+ for(const replies of [[missing(days[0]),missing(days[0])],[missing(days[0]),missing('2026-12-16')],[missing(days[0])]]){
+  let calls=0;
+  const r=await loadExchangeSales({days,getToken:token,fetchImpl:async()=>{calls++;return new Response(JSON.stringify({ok:true,authoritative:false,start:days[0],end:days[1],replies}));}});
+  assert.equal(calls,1);assert.deepEqual(r.rows,[]);assert.deepEqual(r.missingDays,[]);assert.deepEqual(r.failedDays,days);
+ }
+});
+
+test('30-day compare uses one scoped request for 61 days, and abort discards late replies',async()=>{
+ const now=Date.now(),days=exchangeDaysForPeriod('30d',now);
+ await withExchange({},async(fetchImpl,calls)=>{
+   const load=await loadExchangeSales({getToken:token,days,fetchImpl});
+   assert.equal(calls.length,1);assert.equal(load.rows.length,61);assert.equal(buildExecutiveSales(load.rows,'30d',now).comparable,true);
+ });
+ const controller=new AbortController();
+ let called=0;
+ const load=await loadExchangeSales({getToken:token,days,signal:controller.signal,fetchImpl:async(_url,init)=>{
+  called++;assert.equal(init?.signal,controller.signal);controller.abort();
+  return new Response(JSON.stringify({ok:true,authoritative:false,start:days[0],end:days.at(-1),replies:days.map(day=>({ok:true,day,state:'missing',authoritative:false,snapshot:null}))}));
+ }});
+ assert.equal(called,1);assert.deepEqual(load.rows,[]);assert.deepEqual(load.missingDays,[]);assert.deepEqual(load.failedDays,[]);
 });

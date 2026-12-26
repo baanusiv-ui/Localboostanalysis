@@ -1,3 +1,4 @@
+import {rangeFixture,missingFixture} from '../fixtures/candidate-range';
 import React from 'react';
 import {afterEach,test,expect} from 'vitest';
 import {render,cleanup,screen,fireEvent} from '@testing-library/react';
@@ -6,11 +7,10 @@ import {addDays,istDateKey} from '../../src/lib/executiveDashboard';
 afterEach(cleanup);
 test('weekly CSV preserves missing days, recorded zero and stays free of tokens',async()=>{
  const fetchImpl=async(url:RequestInfo|URL)=>{
-  const day=String(url).split('day=')[1];
-  return {ok:true,json:async()=>day===addDays(istDateKey(Date.now()),-1)?
+  return {ok:true,json:async()=>rangeFixture(url,day=>day===addDays(istDateKey(Date.now()),-1)?
     {ok:true,state:'candidate',authoritative:false,revision:1,publishedAt:new Date().toISOString(),day,
      snapshot:{totals:{bills:0,netRevenuePaise:0,grossCollectedPaise:0}}}:
-    {ok:true,state:'missing',day}} as Response;
+    missingFixture(day))} as Response;
  };
  render(<OwnerReport token={async()=>'private-token'} fetchImpl={fetchImpl}/>);
  fireEvent.click(screen.getByText('Run weekly POS report'));
