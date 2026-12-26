@@ -73,3 +73,14 @@ test('Business workspace preserves explicit period and shares one scoped POS req
  rerender(<RetainedSections token={token} access={{...access,aal:'aal1'}} scopeKey="scope2"/>);
  expect(screen.queryByRole('link',{name:'Download current period daily CSV'})).toBeNull();
 });
+
+test('AI Advisor deep link is distinct from Executive Dashboard and does not auto-read',()=>{
+ window.history.replaceState(null,'','?pbos=advisor');
+ const f=vi.fn();vi.stubGlobal('fetch',f);
+ render(<RetainedSections token={async()=>'fixture'} access={{ok:true,role:'OWNER',aal:'aal2'}} scopeKey="fixture"/>);
+ expect(screen.getByRole('region',{name:'Evidence-first owner advisor'})).toBeTruthy();
+ expect(screen.getByText('Owner action review')).toBeTruthy();
+ expect(f).not.toHaveBeenCalled();
+ fireEvent.click(screen.getByRole('button',{name:'Competitor Intelligence'}));
+ expect(window.location.search).toBe('?pbos=competitors');
+});

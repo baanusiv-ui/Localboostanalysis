@@ -6,10 +6,10 @@ import type {CandidateAccess} from '../executive/SupabaseExecutiveDashboard';
 
 type Window={startDate:string;endDate:string};
 type Pillar={id:string;label:string;metric:string;weight:number;section:string;state:string;current:number|null;previous:number|null;deltaPct:number|null;component:number|null};
-type Report={version:string;eligible:number;total:number;index:number|null;current:Window;previous:Window;pillars:Pillar[]};
+export type GrowthIndexReport={version:string;eligible:number;total:number;index:number|null;current:Window;previous:Window;pillars:Pillar[]};
 const stateLabel:Record<string,string>={missing:'Missing comparable evidence',invalid:'Invalid/unavailable source',stale:'Import older than 14 days',blocked:'M5 review evidence incomplete',zero_baseline:'Prior period zero; change not defined',reported:'Comparable evidence'};
-function parse(v:unknown,end:string):Report{
- const r=v as Report&{ok?:boolean;source?:string;syncMode?:string};
+export function parseGrowthIndex(v:unknown,end:string):GrowthIndexReport{
+ const r=v as GrowthIndexReport&{ok?:boolean;source?:string;syncMode?:string};
  const expected=growthWindows(end);
  if(r?.ok!==true||r.source!=='Windsor.ai'||r.syncMode!=='manual_import'||r.version!==indexVersion||r.current?.startDate!==expected.current.startDate||r.current?.endDate!==expected.current.endDate||r.previous?.startDate!==expected.previous.startDate||r.previous?.endDate!==expected.previous.endDate||!Array.isArray(r.pillars)||r.pillars.length!==growthPillars.length)throw Error('Invalid report');
  const facts=Object.fromEntries(r.pillars.map((p,i)=>{
@@ -27,7 +27,7 @@ function parse(v:unknown,end:string):Report{
 }
 export function CandidateGrowthIndex({access,scopeKey,token,onNavigate,fetchImpl=fetch}:{access:CandidateAccess;scopeKey:string;token:()=>Promise<string|null>;onNavigate:(s:string)=>void;fetchImpl?:typeof fetch}){
  const allowed=access.ok&&access.role==='OWNER'&&access.aal==='aal2';
- const [end,setEnd]=useState(()=>growthWindows().current.endDate),[revision,refresh]=useState(0),[loaded,setLoaded]=useState<{key:string;report:Report|null}|null>(null);
+ const [end,setEnd]=useState(()=>growthWindows().current.endDate),[revision,refresh]=useState(0),[loaded,setLoaded]=useState<{key:string;report:GrowthIndexReport|null}|null>(null);
  const key=JSON.stringify([scopeKey,end,revision]);
  let windows:ReturnType<typeof growthWindows>|null;try{windows=growthWindows(end);}catch{windows=null;}
  useEffect(()=>{
@@ -36,7 +36,7 @@ export function CandidateGrowthIndex({access,scopeKey,token,onNavigate,fetchImpl
   const a=new AbortController(),{signal}=a;
   void(async()=>{const t=await token();if(!t||signal.aborted)throw Error();
    const r=await fetchImpl('/api/candidate/growth-index?end='+encodeURIComponent(end),{headers:{Authorization:'Bearer '+t},credentials:'omit',cache:'no-store',signal});
-   if(!r.ok)throw Error();const report=parse(await r.json(),end);if(!signal.aborted)setLoaded({key,report});
+   if(!r.ok)throw Error();const report=parseGrowthIndex(await r.json(),end);if(!signal.aborted)setLoaded({key,report});
   })().catch(()=>{if(!signal.aborted)setLoaded({key,report:null});});
   return()=>a.abort();
  },[allowed,key,revision,end,token,fetchImpl]);
