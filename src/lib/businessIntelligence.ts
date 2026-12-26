@@ -1,12 +1,13 @@
 import { buildExecutiveSales, type ExecutivePeriod, type PosSalesSummary } from './executiveDashboard.ts';
 
-export function analyzeBusinessPeriod(rows: readonly PosSalesSummary[], period: ExecutivePeriod, now: number) {
-  const sales = buildExecutiveSales(rows, period, now);
+export function analyzeBusinessPeriod(rows: readonly PosSalesSummary[], period: ExecutivePeriod, now: number, comparisonsTrusted=true) {
+  const computed=buildExecutiveSales(rows,period,now);
+  const sales= !comparisonsTrusted&&computed.comparable?{...computed,comparable:false,comparisonNote:"Comparison withheld because the POS exchange is stale or a read failed.",deltaSalesPct:null,deltaOrdersPct:null,deltaAvgValuePct:null}:computed;
   const current = sales.current;
   const daily = sales.series.filter((d) => d.netSales !== null);
   const averagePerReportedDay = current.netSales !== null && current.daysWithData > 0
     ? Math.round(current.netSales / current.daysWithData * 100) / 100 : null;
-  const complete = current.complete && !current.provisional;
+  const complete = current.complete && !current.provisional && comparisonsTrusted;
   const best = complete ? daily.reduce<(typeof daily)[number] | null>((a, b) =>
     !a || b.netSales! > a.netSales! ? b : a, null) : null;
   // A day is flagged only against a complete, positive prior-period baseline.

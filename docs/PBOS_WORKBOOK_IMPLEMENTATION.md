@@ -17,3 +17,10 @@ Open after first tranche: range API, verified external data sources, approved fi
 - Owner AAL2-only read-only GET /api/candidate/pos-exchange/range?start=YYYY-MM-DD&end=YYYY-MM-DD, exact configured organization/outlet, 1–62 inclusive IST days, parameterized select of latest revision per day.
 - Reuses daily snapshot validation; exposes only validated sales totals, gross product demand, economics and hours. Missing snapshots, invalid/oversized projections and failed requests remain distinct, never zero. Foreign or duplicate days fail closed. No new schema or auth policy.
 - Executive, sales, Business Intelligence, Food Costing and weekly owner-report clients now share one range request per period instead of up to 61 daily requests. No silent fallback. Existing single-day diagnostic remains intact. Candidate data remains non-authoritative; live reconciliation and hosted acceptance are still outstanding.
+
+## Third source tranche — M2-02 / M2-05 / M2-15 Business workspace
+
+- Allowlisted period in Business deep links, shared scoped range between Performance and Sales, no repeated POS query when switching those tabs. Refresh and period/scope changes cancel obsolete requests and hide old results. Competitor/Growth tabs retain the selected period without inventing source evidence.
+- Performance KPI drill-downs retain period when opening Sales. Sales daily rows open the selected-date read-only reconciliation; headline KPIs identify the last date in the selected window. No operational POS changes.
+- Both views export **current-period daily aggregates** with source revision, publication timestamp, window, coverage and candidate/non-authoritative status. Recorded zeros stay numeric; failed/missing/invalid days stay blank. No credentials or customer information.
+- Withhold business trend/anomaly claims on stale or failed exchange, even when dates appear complete. Hosted responsive and financial reconciliation still outstanding; no competitor/target/attribution contract invented.

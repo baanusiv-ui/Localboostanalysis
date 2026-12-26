@@ -26,3 +26,50 @@ test('deep link, browser history and cross-module drill-down preserve costing dr
  expect(screen.getByText('New Menu Lab — unsaved concept')).toBeTruthy();
  await waitFor(()=>expect(screen.getByText('No economics evidence in the fetched windows.')).toBeTruthy());
 });
+
+test('Business workspace preserves explicit period and shares one scoped POS request across tabs',async()=>{
+ window.history.replaceState(null,'','?pbos=business&period=30d');
+ const calls:string[]=[];
+ const fixture=vi.fn(async(url:unknown,init?:RequestInit)=>{
+  if(String(url).includes('/range?')){
+   calls.push(String(url));expect(init?.signal).toBeDefined();
+   return {ok:true,json:async()=>rangeFixture(url,day=>({ok:true,day,authoritative:false,state:'candidate',revision:2,publishedAt:new Date().toISOString(),snapshot:{totals:{bills:2,netRevenuePaise:8000,grossCollectedPaise:8000}}}))} as Response;
+  }
+  return {ok:true,json:async()=>({ok:true,rows:[]})} as Response;
+ });
+ vi.stubGlobal('fetch',fixture);
+ const token=async()=> 'private-fixture';
+ const access={ok:true,role:'OWNER',aal:'aal2'};
+ const {rerender}=render(<RetainedSections token={token} access={access} scopeKey="scope1"/>);
+ const csv=await screen.findByRole('link',{name:'Download current period daily CSV'});
+ const original=csv.getAttribute('href');
+ expect(calls).toHaveLength(1);
+ const tabs=within(screen.getByRole('navigation',{name:'Business Intelligence tabs'}));
+ fireEvent.click(screen.getByRole('button',{name:/Revenue growth/}));
+ expect(window.location.search).toBe('?pbos=sales&period=30d');
+ expect(screen.getByRole('radio',{name:'30 Days'}).getAttribute('aria-checked')).toBe('true');
+ expect(screen.getByRole('link',{name:'Download current period daily CSV'}).getAttribute('href')).toBe(original);
+ expect(calls).toHaveLength(1);
+ fireEvent.click(screen.getByRole('radio',{name:'Yesterday'}));
+ await waitFor(()=>expect(calls).toHaveLength(2));
+ expect(window.location.search).toBe('?pbos=sales&period=yesterday');
+ await screen.findByRole('link',{name:'Download current period daily CSV'});
+ act(()=>{window.history.replaceState(null,'','?pbos=business&period=30d');window.dispatchEvent(new PopStateEvent('popstate'));});
+ expect(screen.getByRole('radio',{name:'30 Days'}).getAttribute('aria-checked')).toBe('true');
+ await screen.findByRole('link',{name:'Download current period daily CSV'});
+ expect(calls).toHaveLength(3);
+ fireEvent.click(tabs.getByRole('button',{name:'Competitor Intelligence'}));
+ expect(window.location.search).toBe('?pbos=competitors&period=30d');
+ expect(screen.queryByRole('link',{name:'Download current period daily CSV'})).toBeNull();
+ fireEvent.click(tabs.getByRole('button',{name:'Growth Overview'}));
+ expect(window.location.search).toBe('?pbos=growth&period=30d');
+ fireEvent.click(tabs.getByRole('button',{name:'Business Intelligence'}));
+ await screen.findByRole('link',{name:'Download current period daily CSV'});
+ expect(calls).toHaveLength(4);
+ rerender(<RetainedSections token={token} access={access} scopeKey="scope2"/>);
+ expect(screen.queryByRole('link',{name:'Download current period daily CSV'})).toBeNull();
+ await screen.findByRole('link',{name:'Download current period daily CSV'});
+ expect(calls).toHaveLength(5);
+ rerender(<RetainedSections token={token} access={{...access,aal:'aal1'}} scopeKey="scope2"/>);
+ expect(screen.queryByRole('link',{name:'Download current period daily CSV'})).toBeNull();
+});

@@ -2,7 +2,9 @@ import {sections} from '../services/section-names.mjs';
 export const FOOD_COSTING='Food Costing & Menu Engineering';
 export const COSTING_VIEWS=[['economics','Unit Economics'],['engineering','Menu Engineering'],['lab','New Menu Lab']] as const;
 export type CostingView=typeof COSTING_VIEWS[number][0];
-export type CandidateRoute={section:string;view?:CostingView};
+export type BusinessPeriod='today'|'yesterday'|'7d'|'30d';
+export type CandidateRoute={section:string;view?:CostingView;period?:BusinessPeriod};
+export const isBusinessPeriod=(v:unknown):v is BusinessPeriod=>['today','yesterday','7d','30d'].includes(v as string);
 export type ModuleVisibility='active'|'hidden'|'retired';
 export type ModuleReadiness='verified'|'partial'|'unavailable';
 export type Entry={
@@ -77,23 +79,24 @@ export const NAV_GROUPS=active.filter(g=>g.entries.length);
 const entries=NAV_GROUPS.flatMap(g=>g.entries);
 export const isCostingView=(v:unknown):v is CostingView=>COSTING_VIEWS.some(([id])=>id===v);
 export const groupFor=(section:string)=>NAV_GROUPS.find(g=>g.entries.some(e=>e.section===section))?.id;
-export function normalizeRoute(section:string,view?:unknown):CandidateRoute{
+export function normalizeRoute(section:string,view?:unknown,period?:unknown):CandidateRoute{
  const e=entries.find(x=>x.section===section);
  if(!e)return {section:'Executive Dashboard'};
- return e.section===FOOD_COSTING?{section:e.section,view:isCostingView(view)?view:'economics'}:{section:e.section};
+ return e.section===FOOD_COSTING?{section:e.section,view:isCostingView(view)?view:'economics'}:groupFor(e.section)==='business'&&isBusinessPeriod(period)?{section:e.section,period}:{section:e.section};
 }
 export function readCandidateRoute(search:string):CandidateRoute{
  const p=new URLSearchParams(search);
- if(p.getAll('pbos').length!==1||p.getAll('view').length>1)return {section:'Executive Dashboard'};
+ if(p.getAll('pbos').length!==1||p.getAll('view').length>1||p.getAll('period').length>1)return {section:'Executive Dashboard'};
  const e=entries.find(x=>x.id===p.get('pbos'));
- return e?normalizeRoute(e.section,p.get('view')):{section:'Executive Dashboard'};
+ return e?normalizeRoute(e.section,p.get('view'),p.get('period')):{section:'Executive Dashboard'};
 }
 export function candidateRouteQuery(route:CandidateRoute):string{
- const r=normalizeRoute(route.section,route.view);
+ const r=normalizeRoute(route.section,route.view,route.period);
  const e=entries.find(x=>x.section===r.section);
  if(!e||r.section==='Executive Dashboard')return '';
  const p=new URLSearchParams({pbos:e.id});
  if(r.view)p.set('view',r.view);
+ if(r.period)p.set('period',r.period);
  return '?'+p.toString();
 }
 export type SearchDestination=CandidateRoute&{label:string};
