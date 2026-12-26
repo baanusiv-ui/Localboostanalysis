@@ -1,0 +1,52 @@
+import {useEffect,useState} from 'react';
+import {buttonSecondaryClass,cardClass} from '../ui/primitives';
+
+const agents=['Googlebot','Bingbot','Applebot','OAI-SearchBot','PerplexityBot','GPTBot','Google-Extended','ClaudeBot'];
+const paths=['/en/menu','/valayapatty-cafe'];
+type Agent={agent:string;namedGroup:boolean;allowRoot:boolean;disallowRoot:boolean};
+type Result<T>={status:number|null;evidence:T|null};
+type Sitemap={reportedUrls:number;landing:{path:string;listed:boolean}[]};
+type Page=Result<{xRobotsTagPresent:boolean}>&{path:string};
+type Report={checkedAt:string;robots:Result<Agent[]>;sitemap:Result<Sitemap>;pages:Page[]};
+const bool=(x:unknown)=>typeof x==='boolean';
+const statusOk=(r:Result<unknown>)=>r&&(r.status===null||Number.isInteger(r.status)&&r.status>=100&&r.status<=599)&&(r.evidence===null||r.status===200);
+function parse(value:unknown):Report{
+ const r=value as Report;
+ if(!r||typeof r.checkedAt!=='string'||!Number.isFinite(Date.parse(r.checkedAt))||Date.parse(r.checkedAt)>Date.now()+120000||!statusOk(r.robots)||!statusOk(r.sitemap)||!Array.isArray(r.pages)||r.pages.length!==paths.length)throw Error('Invalid evidence');
+ if(r.robots.evidence!==null&&(!Array.isArray(r.robots.evidence)||r.robots.evidence.length!==agents.length||!r.robots.evidence.every((a,i)=>a?.agent===agents[i]&&bool(a.namedGroup)&&bool(a.allowRoot)&&bool(a.disallowRoot)&&(a.namedGroup||!a.allowRoot&&!a.disallowRoot))))throw Error('Invalid robots evidence');
+ const s=r.sitemap.evidence;
+ if(s!==null&&(!s||!Number.isSafeInteger(s.reportedUrls)||s.reportedUrls<0||s.reportedUrls>5000||!Array.isArray(s.landing)||s.landing.length!==paths.length||!s.landing.every((p,i)=>p?.path===paths[i]&&bool(p.listed))||s.landing.filter(p=>p.listed).length>s.reportedUrls))throw Error('Invalid sitemap evidence');
+ if(!r.pages.every((p,i)=>statusOk(p)&&p.path===paths[i]&&(p.evidence===null||bool(p.evidence?.xRobotsTagPresent))))throw Error('Invalid landing evidence');
+ return r;
+}
+const http=(r:Result<unknown>)=>r.status===null?'No response':'HTTP '+r.status;
+export function SearchReadinessEvidence({token,fetchImpl=fetch}:{token:()=>Promise<string|null>;fetchImpl?:typeof fetch}){
+ const [revision,refresh]=useState(0),[report,setReport]=useState<Report|null>();
+ useEffect(()=>{
+  if(!revision)return;
+  const controller=new AbortController(),{signal}=controller;
+  void(async()=>{
+   const t=await token();if(!t||signal.aborted)throw Error();
+   const r=await fetchImpl('/api/candidate/storefront/search-readiness',{headers:{Authorization:'Bearer '+t},credentials:'omit',cache:'no-store',signal});
+   if(!r.ok)throw Error();
+   const data=parse(await r.json());
+   if(!signal.aborted)setReport(data);
+  })().catch(()=>{if(!signal.aborted)setReport(null);});
+  return()=>controller.abort();
+ },[revision,token,fetchImpl]);
+ const rules=report?.robots.evidence,sitemap=report?.sitemap.evidence;
+ return <section aria-label="Public search readiness" className={cardClass+' p-4 space-y-3 min-w-0'}>
+  <h3 className="font-semibold">Public crawler &amp; landing evidence</h3>
+  <p className="text-sm">Read-only check of fixed public paths on 96degree.co.in. Reports named robots directives, sitemap entries and HTTP metadata. Does not verify effective crawler access, indexing, schema, ranking or AI citations.</p>
+  <button type="button" className={buttonSecondaryClass} disabled={revision>0&&report===undefined} onClick={()=>{setReport(undefined);refresh(n=>n+1);}}>Check public search readiness</button>
+  {report===null?<p role="alert">Public search readiness evidence unavailable.</p>:report?<>
+   <p className="text-xs">Checked {new Date(report.checkedAt).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'})} IST · May reuse evidence for one minute</p>
+   <h4>robots.txt · {http(report.robots)}</h4>
+   {rules?<ul className="grid gap-1 sm:grid-cols-2">{rules.map(a=><li key={a.agent} className="border rounded p-2 text-sm"><strong>{a.agent}</strong><br/>{!a.namedGroup?'No named group found; other rules may apply':a.allowRoot&&a.disallowRoot?'Both Allow: / and Disallow: / found — review intent':a.allowRoot?'Named Allow: / found':a.disallowRoot?'Named Disallow: / found':'No literal root directive found'}</li>)}</ul>:<p>Named directives not verified.</p>}
+   {rules?.some(a=>a.allowRoot&&a.disallowRoot)&&<p role="status">Review contradictory root directives with the owner; do not assume a crawler is allowed or blocked.</p>}
+   <h4>sitemap.xml · {http(report.sitemap)}</h4>
+   <p>{sitemap?sitemap.reportedUrls+' unique public URLs reported in the supported sitemap.':'Sitemap membership not verified.'}</p>
+   <ul className="space-y-2">{report.pages.map((p,i)=><li key={p.path} className="border rounded p-2 text-sm"><strong>{p.path}</strong> · {http(p)}<br/>{sitemap?sitemap.landing[i].listed?'Listed in sampled sitemap':'Not listed in sampled sitemap; review discovery links':'Sitemap membership unavailable'}<br/>{p.evidence?p.evidence.xRobotsTagPresent?'X-Robots-Tag present; review directives':'No X-Robots-Tag header observed':'Page header evidence unavailable'}</li>)}</ul>
+  </>:revision>0?<p role="status">Checking fixed public paths…</p>:null}
+ </section>;
+}

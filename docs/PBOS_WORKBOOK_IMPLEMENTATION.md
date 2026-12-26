@@ -37,3 +37,9 @@ Open after first tranche: range API, verified external data sources, approved fi
 - 26 Dec actual public read: /api/menu returns HTTP 200 application/json while body reports status/source unavailable, empty arrays and null sync time. HTTP reachability alone cannot certify the POS path.
 - Fixed bounded, allowlisted storefront read: exact website public menu contract and outlet, capped response size, invalid/foreign/duplicate payloads unavailable, recorded zero only for valid status=ok and reported sync timestamp. Exposes only reported count/timestamp/state, not raw menu records.
 - Same owner AAL2, no redirect/credentials forwarded, cache scope and no external writes. UI separates endpoint HTTP availability from semantic menu state and reported timestamp, older contracts explicitly unknown; live POS reconciliation remains outstanding. Website/POS production configuration untouched.
+
+## Sixth source tranche — M4-04 / D10 public crawler evidence
+
+- Manual Search Intelligence SEO check uses four fixed HTTPS paths, no redirects/credential forwarding, bounded UTF-8 reads, one-minute shared cache and the same scoped OWNER AAL2 gate.
+- Reports literal named crawler root directives (not effective access), flags both Allow and Disallow root directives, reports supported simple sitemap URL count and two fixed landing paths' membership plus observed HTTP and X-Robots-Tag presence. No arbitrary URLs, raw web content or crawler impersonation.
+- Missing, invalid, unsupported or unavailable evidence remains unknown, not zero. Review suggestions are conditional; no automatic policy changes, no claim of indexing, schema, ranking or AI citation verification. Actual hosted acceptance remains outstanding.

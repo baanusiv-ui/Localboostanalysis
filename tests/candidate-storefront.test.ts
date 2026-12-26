@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import express from 'express';
+import {boundedText,inspectSitemap,inspectRobots} from '../src/services/candidate-search-readiness.mjs';
 import {createStorefrontRouter,classifyPublicMenu} from '../src/services/candidate-storefront.mjs';
 
 test('only matching MFA owner may check fixed paths, never follows redirects or forwards credentials',async()=>{
@@ -60,4 +61,42 @@ test('authorized menu probe reports semantic failure despite reachable HTTP 200,
  try{const response=await fetch('http://127.0.0.1:'+addr.port+'/');const result=await response.json();const menu=result.results[3];
  assert.equal(menu.available,true);assert.equal(menu.status,200);assert.deepEqual(menu.menu,{state:'unavailable',reportedItems:null,reportedSyncAt:null});assert.equal(menu.items,undefined);assert.equal(menu.source,undefined);
  }finally{server.close();}
+});
+
+test('public search readiness checks only fixed paths after MFA and distinguishes missing or contradictory evidence',async()=>{
+ const scope={organizationId:'paanagam',outletId:'branch_valayapatty'};
+ let aal='aal1';
+ const requests:Array<[string,RequestInit]>=[];
+ const app=express();
+ const request=async(url:RequestInfo|URL,options?:RequestInit)=>{
+  requests.push([String(url),options!]);
+  const path=new URL(String(url)).pathname;
+  if(path==='/robots.txt')return new Response('User-agent: GPTBot\nAllow: /\nDisallow: /\nUser-agent: Googlebot\nAllow: /admin',{headers:{'content-type':'text/plain'}});
+  if(path==='/sitemap.xml')return new Response('<urlset><url><loc>https://96degree.co.in/en/menu</loc></url></urlset>',{headers:{'content-type':'application/xml'}});
+  if(path==='/en/menu')return new Response('',{headers:{'content-type':'text/html','X-Robots-Tag':'noindex'}});
+  return new Response('',{status:302,headers:{location:'https://other.example'}});
+ };
+ app.use(createStorefrontRouter({scope,authorize:async()=>({ok:true,...scope,aal,role:'OWNER'})},request));
+ const server=app.listen(0,'127.0.0.1');await new Promise(resolve=>server.once('listening',resolve));
+ const addr=server.address();assert.ok(addr&&typeof addr!=='string');
+ const get=(q='')=>fetch('http://127.0.0.1:'+addr.port+'/search-readiness'+q,{headers:{Authorization:'Bearer fixture'}});
+ try{
+  assert.equal((await get()).status,403);
+  aal='aal2';assert.equal((await get('?url=https://evil.example')).status,400);assert.equal(requests.length,0);
+  const data=await (await get()).json();
+  assert.deepEqual(data.robots.evidence.find((r:any)=>r.agent==='GPTBot'),{agent:'GPTBot',namedGroup:true,allowRoot:true,disallowRoot:true});
+  assert.deepEqual(data.robots.evidence.find((r:any)=>r.agent==='Googlebot'),{agent:'Googlebot',namedGroup:true,allowRoot:false,disallowRoot:false});
+  assert.deepEqual(data.sitemap.evidence,{reportedUrls:1,landing:[{path:'/en/menu',listed:true},{path:'/valayapatty-cafe',listed:false}]});
+  assert.deepEqual(data.pages.map((r:any)=>r.evidence),[{xRobotsTagPresent:true},null]);
+  await get();assert.equal(requests.length,4);
+  for(const [url,options] of requests){assert.ok(url.startsWith('https://96degree.co.in/'));assert.equal(options.redirect,'manual');assert.equal(options.credentials,'omit');assert.equal(options.headers,undefined);}
+ }finally{server.close();}
+});
+
+test('search audit bounds payloads and rejects unsupported sitemap rather than reporting zero',async()=>{
+ await assert.rejects(boundedText(new Response('oversize'),3),/exceeds bound/);
+ for(const value of ['<urlset></urlset>','<sitemapindex/>','<urlset><url><loc>https://other.example/</loc></url></urlset>','<!DOCTYPE urlset><urlset><url><loc>https://96degree.co.in/en/menu</loc></url></urlset>'])assert.throws(()=>inspectSitemap(value));
+ const report=inspectSitemap('<urlset><url><loc>https://96degree.co.in/en/menu</loc><image:image><image:loc>https://96degree.co.in/image.jpg</image:loc></image:image></url></urlset>');
+ assert.equal(report.reportedUrls,1);
+ assert.equal(inspectRobots('User-agent: *\nAllow: /').find(x=>x.agent==='Googlebot')?.namedGroup,false);
 });
