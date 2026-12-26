@@ -129,3 +129,22 @@ test('Yesterday changes the selected headline and shows one priority queue witho
   expect(screen.getByText(/Rule-based guidance; no AI model is enabled/)).toBeTruthy();
   expect(screen.getByText(/Product demand unavailable. Missing data is not zero/)).toBeTruthy();
 });
+
+test('relocated candidate KPIs retain comparison trends only for complete completed periods', async () => {
+  render(dash());
+  const week = await screen.findByRole('region', {name:'7 Days (POS)'});
+  await waitFor(() => expect(within(week).getAllByText(/0% vs previous period/)).toHaveLength(3));
+  fireEvent.click(screen.getByRole('radio', {name:'Today'}));
+  const today = await screen.findByRole('region', {name:'Today so far (POS)'});
+  await waitFor(() => expect(within(today).getByText('₹2,500')).toBeTruthy());
+  expect(within(today).queryByText(/vs previous period/)).toBeNull();
+});
+
+test('incomplete prior coverage withholds relocated comparison trends', async () => {
+  const missing = addDays(istDateKey(), -8);
+  render(dash({fetchImpl:exchange(250000,{missing:d=>d===missing})}));
+  const week = await screen.findByRole('region', {name:'7 Days (POS)'});
+  await waitFor(()=>expect(within(week).getByText('₹17,500')).toBeTruthy());
+  expect(screen.getByText(/Comparison withheld/)).toBeTruthy();
+  expect(within(week).queryByText(/vs previous period/)).toBeNull();
+});

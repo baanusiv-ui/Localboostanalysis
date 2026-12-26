@@ -181,6 +181,7 @@ export function ExecutiveOverview(p: ExecutiveOverviewProps) {
   const primary = candidate ? cur : sales.today;
   const peak = candidate ? hourly : todayHours;
   const primaryFreshness = candidate ? provisional ? 'Provisional' : undefined : 'Provisional';
+  const showPrimaryTrends = candidate && !provisional && sales.comparable;
   const primaryTitle = candidate && period !== 'today' ? `${periodLabel} (POS)` : 'Today so far (POS)';
 
   const priorityAlerts = (<Section title={`Priority alerts (${alerts.length})`} hint="Rule-based checks on the data above, not AI." action={link(EXEC_TARGETS.alerts, 'All alerts')}>
@@ -199,9 +200,9 @@ export function ExecutiveOverview(p: ExecutiveOverviewProps) {
       <Section title={primaryTitle} hint={candidate ? `${cur.startDate} to ${cur.endDate} IST. ${coverageText}. Read-only POS exchange.` : `Asia/Kolkata business day ${sales.today.date}. Provisional until the day closes. Read-only POS exchange.`} action={<DataStateChip state={pos.state} label="POS" detail={freshnessText?.replace('POS ', '')} />}>
         {posNote && <p role="status" className={`text-xs ${muted}`}>{posNote} Missing sales are not zero sales.</p>}
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3" data-testid="today-kpis">
-          <KpiCard label={candidate && period !== "today" ? "Revenue" : "Today's revenue"} value={formatInr(primary.netSales)} freshness={primaryFreshness} onClick={candidate ? open(EXEC_TARGETS.salesAnalytics) : undefined} />
-          <KpiCard label="Transactions" value={primary.orders === null ? null : primary.orders.toLocaleString('en-IN')} freshness={primaryFreshness} onClick={candidate ? open(EXEC_TARGETS.salesAnalytics) : undefined} />
-          <KpiCard label="Avg transaction value" value={formatInr(primary.avgTransactionValue, 2)} freshness={primaryFreshness} onClick={candidate ? open(EXEC_TARGETS.salesAnalytics) : undefined} />
+          <KpiCard label={candidate && period !== "today" ? "Revenue" : "Today's revenue"} value={formatInr(primary.netSales)} trend={showPrimaryTrends ? delta(sales.deltaSalesPct) : undefined} freshness={primaryFreshness} onClick={candidate ? open(EXEC_TARGETS.salesAnalytics) : undefined} />
+          <KpiCard label="Transactions" value={primary.orders === null ? null : primary.orders.toLocaleString('en-IN')} trend={showPrimaryTrends ? delta(sales.deltaOrdersPct) : undefined} freshness={primaryFreshness} onClick={candidate ? open(EXEC_TARGETS.salesAnalytics) : undefined} />
+          <KpiCard label="Avg transaction value" value={formatInr(primary.avgTransactionValue, 2)} trend={showPrimaryTrends ? delta(sales.deltaAvgValuePct) : undefined} freshness={primaryFreshness} onClick={candidate ? open(EXEC_TARGETS.salesAnalytics) : undefined} />
           <KpiCard label="Peak hour (transactions)" value={peak?.peak?.label ?? null} freshness={peak?.peak ? `${peak.peak.transactions} bills · ${candidate ? periodLabel : "Today"} IST${peak.complete ? "" : " · partial"}` : undefined} onClick={candidate ? open(EXEC_TARGETS.salesAnalytics) : undefined} />
         </div>
         {p.telemetry && (p.telemetry.salesInr !== null || p.telemetry.orders !== null) && !loading && (
