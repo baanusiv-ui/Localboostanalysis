@@ -44,3 +44,36 @@ test('direct callbacks require dedicated secret and verified binding before a du
   assert.equal(saved.size,1);
  }finally{server.close();}
 });
+
+test('readiness uses actual receiver predicate and owner-only exact binding, never inbox or delivery claim',async()=>{
+ const {whatsappConfigurationState,createWhatsappReadinessRouter}=await import('../src/services/candidate-whatsapp.mjs');
+ const secret=randomBytes(32).toString('hex'), token=randomBytes(16).toString('hex');
+ const env={PBOS_WHATSAPP_INBOX_ENABLED:'1',WHATSAPP_WEBHOOK_VERIFY_TOKEN:token,WHATSAPP_META_APP_SECRET:secret,
+  WHATSAPP_PHONE_NUMBER_ID:'111222333',WHATSAPP_WABA_ID:'444555666',PBOS_WHATSAPP_RESTAURANT_ID:'7'};
+ const scope={organizationId:'paanagam',outletId:'branch_valayapatty'};
+ let aal='aal1',role='OWNER',outletId=scope.outletId,reads=0,rows:unknown[]=[];
+ const runtime={scope,authorize:async()=>({ok:true,...scope,outletId,role,aal}),query:async(sql:string,args:unknown[])=>{
+  reads++;assert.match(sql,/^select .*from pbos.whatsapp_binding/s);assert.doesNotMatch(sql,/whatsapp_inbox/);
+  assert.deepEqual(args,[scope.organizationId,scope.outletId,7,env.WHATSAPP_PHONE_NUMBER_ID,env.WHATSAPP_WABA_ID]);return {rows};
+ }};
+ assert.equal(whatsappConfigurationState(runtime,true,true,env),'configured');
+ assert.equal(whatsappConfigurationState(runtime,true,false,env),'unavailable');
+ assert.equal(whatsappConfigurationState(runtime,false,true,env),'unavailable');
+ assert.equal(whatsappConfigurationState(runtime,true,true,{PBOS_WHATSAPP_INBOX_ENABLED:'1',PBOS_WHATSAPP_APP_SECRET:secret,PBOS_WHATSAPP_VERIFY_TOKEN:token}),'unavailable');
+ assert.equal(whatsappConfigurationState(runtime,true,true,{...env,META_APP_SECRET:secret}),'unavailable');
+ assert.equal(whatsappConfigurationState(runtime,true,true,{...env,PBOS_WHATSAPP_INBOX_ENABLED:'0'}),'disabled');assert.equal(reads,0);
+ const app=express();app.use('/probe',createWhatsappReadinessRouter(runtime,env));app.use('/disabled',createWhatsappReadinessRouter(runtime,{...env,PBOS_WHATSAPP_INBOX_ENABLED:'0'}));
+ const server=app.listen(0,'127.0.0.1');await new Promise(resolve=>server.once('listening',resolve));const address=server.address();assert.ok(address&&typeof address!=='string');
+ const url='http://127.0.0.1:'+address.port;
+ try{
+  assert.equal((await fetch(url+'/probe')).status,403);aal='aal2';
+  role='MANAGER';assert.equal((await fetch(url+'/probe')).status,403);role='OWNER';
+  outletId='foreign';assert.equal((await fetch(url+'/probe')).status,403);outletId=scope.outletId;
+  assert.equal((await fetch(url+'/probe?outlet=foreign')).status,400);assert.equal((await fetch(url+'/probe',{method:'POST'})).status,405);
+  assert.deepEqual(await(await fetch(url+'/disabled')).json(),{ok:true,state:'disabled',deliveryVerified:false});assert.equal(reads,0);
+  assert.deepEqual(await(await fetch(url+'/probe')).json(),{ok:true,state:'binding_unavailable',deliveryVerified:false});
+  rows=[{organisationId:3,private:'do-not-return'}];
+  const ok=await fetch(url+'/probe');assert.equal(ok.headers.get('cache-control'),'no-store');
+  assert.deepEqual(await ok.json(),{ok:true,state:'binding_verified',deliveryVerified:false});assert.equal(reads,2);
+ }finally{server.close();}
+});

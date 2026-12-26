@@ -13,7 +13,7 @@ type ReadinessResponse = {
   dependencies: {
     database: 'ready' | 'unavailable';
     retainedSections: 'ready' | 'disabled';
-    whatsappInbox: 'ready' | 'disabled' | 'unavailable';
+    whatsappInbox: 'ready' | 'configured' | 'disabled' | 'unavailable';
     googleLogin: 'ready' | 'disabled';
   };
 };
@@ -64,6 +64,7 @@ function isValidReadiness(v: unknown): v is ReadinessResponse {
     (r.dependencies.database === 'ready' || r.dependencies.database === 'unavailable') &&
     (r.dependencies.retainedSections === 'ready' || r.dependencies.retainedSections === 'disabled') &&
     (r.dependencies.whatsappInbox === 'ready' ||
+      r.dependencies.whatsappInbox === 'configured' ||
       r.dependencies.whatsappInbox === 'disabled' ||
       r.dependencies.whatsappInbox === 'unavailable') &&
     (r.dependencies.googleLogin === 'ready' || r.dependencies.googleLogin === 'disabled')
@@ -277,13 +278,14 @@ export function ConnectionCentre({
       mode: 'Webhook ingestion',
       status: !r
         ? 'Unavailable'
-        : r.dependencies.whatsappInbox === 'ready'
-        ? 'Ready'
+        : (r.dependencies.whatsappInbox === 'ready' || r.dependencies.whatsappInbox === 'configured')
+        ? 'Unverified'
         : r.dependencies.whatsappInbox === 'unavailable'
         ? 'Unavailable'
         : 'Disabled',
-      freshness: 'Flag & secret gated',
-      evidence: 'Strictly isolated from POS and website WhatsApp credentials.',
+      freshness: 'Configuration only',
+      evidence: 'Independent PBOS receiver; configuration is not verified binding or delivery. See Customer Intelligence for the scoped diagnostic.',
+      targetSection: 'Customers & Loyalty',
     },
     {
       id: 'gemini',

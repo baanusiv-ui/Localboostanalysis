@@ -2,6 +2,7 @@ import React,{useEffect,useState} from 'react';
 import {PendingCandidateModule} from './intelligence/PendingCandidateModule';
 import {OwnerReport} from './executive/OwnerReport';
 import {LoyaltySummary} from './intelligence/LoyaltySummary';
+import {CandidateWhatsappReadiness} from './intelligence/CandidateWhatsappReadiness';
 import {StorefrontAvailability} from './intelligence/StorefrontAvailability';
 import {SupabaseSalesIntelligence} from './sales/SupabaseSalesIntelligence';
 import {SupabaseExecutiveDashboard,type CandidateAccess} from './executive/SupabaseExecutiveDashboard';
@@ -61,7 +62,7 @@ export function RetainedSections({token,access,scopeKey}:{token:()=>Promise<stri
  :section==='Local Intelligence'?<><CandidateGbpPerformance key={scopeKey} token={token} access={access} scopeKey={scopeKey}/><CandidateCitationEvidence key={'citations:'+scopeKey} token={token} access={access} scopeKey={scopeKey}/></>
  :section==='Settings & Connections'?<ConnectionCentre key={'cc:'+scopeKey} token={token} access={access} scopeKey={scopeKey} onNavigate={navigate}/>
  :section==='Reports & Alerts'?<OwnerReport key={scopeKey} token={token}/>
- :section==='Customers & Loyalty'?<LoyaltySummary key={scopeKey} token={token}/>
+ :section==='Customers & Loyalty'?<><LoyaltySummary key={scopeKey} token={token}/><CandidateWhatsappReadiness key={'whatsapp:'+scopeKey} token={token} access={access} scopeKey={scopeKey}/></>
  :section==='Website Management'?<StorefrontAvailability key={scopeKey} token={token}/>
  :section==='Conversion Intelligence'?<CandidateSearchEvidence key={'conversion:'+scopeKey} conversion token={token} access={access} scopeKey={scopeKey} onSettings={()=>navigate('Settings & Connections')}/>
  :<p role="status">This section has no verified candidate source.</p>}

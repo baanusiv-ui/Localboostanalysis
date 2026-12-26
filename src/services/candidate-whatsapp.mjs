@@ -10,14 +10,13 @@ const match=(actual,expected)=>{
 };
 export const callbackPaths=['/api/webhooks/whatsapp','/whatsapp/webhook','/api/v1/webhooks/whatsapp','/webhook'];
 
-export function createPbosCallback({scope,query},env=process.env){
- const router=express.Router();
+function callbackConfiguration({scope,query},env){
  const secret=resolveWhatsappAppSecret(env);
  const token=env.WHATSAPP_WEBHOOK_VERIFY_TOKEN?.trim();
  const phone=env.WHATSAPP_PHONE_NUMBER_ID?.trim();
  const waba=(env.WHATSAPP_WABA_ID||env.WHATSAPP_BUSINESS_ACCOUNT_ID)?.trim();
  const restaurantId=Number(env.PBOS_WHATSAPP_RESTAURANT_ID);
- const tenant=[scope.organizationId,scope.outletId];
+ const tenant=[scope?.organizationId,scope?.outletId];
  const configured=env.PBOS_WHATSAPP_INBOX_ENABLED==='1'&&tenant[0]==='paanagam'&&tenant[1]==='branch_valayapatty'&&
    secret&&token&&token!==secret&&token!=='localboost_wa_verify'&&!isCrossAppSecretReuse(env)&&
    Number.isSafeInteger(restaurantId)&&restaurantId>0&&[phone,waba].every(v=>v&&/^\d+$/.test(v)&&!isObsoleteWhatsappAssetId(v));
@@ -28,6 +27,38 @@ export function createPbosCallback({scope,query},env=process.env){
    if(rows.length!==1||!Number.isSafeInteger(rows[0].organisationId)||rows[0].organisationId<1)throw Error();
    return {organisationId:rows[0].organisationId,restaurantId,phoneNumberId:phone,wabaId:waba};
  };
+ return {configured:Boolean(configured),binding,secret,token,tenant};
+}
+
+// Public readiness reports configuration only; no binding or inbound delivery claim.
+export function whatsappConfigurationState(runtime,retained,dbOk,env=process.env){
+ if(env.PBOS_WHATSAPP_INBOX_ENABLED!=='1')return 'disabled';
+ return retained&&dbOk&&callbackConfiguration(runtime,env).configured?'configured':'unavailable';
+}
+
+// Owner-only read of the exact binding used by the receiver; never access inbox contents.
+export function createWhatsappReadinessRouter(runtime,env=process.env){
+ const router=express.Router();
+ router.use((_req,res,next)=>{res.set('Cache-Control','no-store');next();});
+ router.get('/',async(req,res)=>{
+  try{
+   const a=await runtime.authorize({authorization:req.get('authorization'),...runtime.scope});
+   if(!a?.ok||a.role!=='OWNER'||a.aal!=='aal2'||a.organizationId!==runtime.scope.organizationId||a.outletId!==runtime.scope.outletId||runtime.scope.organizationId!=='paanagam'||runtime.scope.outletId!=='branch_valayapatty')return res.status(a?.status===503?503:403).json({ok:false});
+   if(Object.keys(req.query).length)return res.status(400).json({ok:false});
+   const config=callbackConfiguration(runtime,env);
+   let state=env.PBOS_WHATSAPP_INBOX_ENABLED!=='1'?'disabled':!config.configured?'unavailable':'binding_unavailable';
+   if(config.configured){try{await config.binding();state='binding_verified';}catch{state='binding_unavailable';}}
+   return res.json({ok:true,state,deliveryVerified:false});
+  }catch{return res.status(503).json({ok:false});}
+ });
+ router.use((_req,res)=>res.status(405).json({ok:false}));
+ return router;
+}
+
+export function createPbosCallback(runtime,env=process.env){
+ const router=express.Router();
+ const {configured,binding,secret,token,tenant}=callbackConfiguration(runtime,env);
+ const {query}=runtime;
  router.use((_req,res,next)=>{
    res.set('Cache-Control','no-store');
    if(!configured)return res.sendStatus(503);
