@@ -57,3 +57,5 @@ import './google-owner-store.check.mjs';
 import './google-owner-authorization.check.mjs';
 
 import './google-proof-http.check.mjs';
+
+import './google-signature-verifier.check.mjs';

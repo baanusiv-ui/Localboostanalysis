@@ -17,3 +17,7 @@ Reference: https://supabase.com/docs/guides/auth/social-sign-in/auth-google and 
 ## Session-bound HTTP boundary (source only)
 
 `google-proof-http.mjs` introduces same-origin JSON POST handlers with a secure host-only challenge cookie, bounded process-wide issuance, generic errors and no-store responses. Use the trusted `createGoogleProofExchange` adapter for the exchange; do not mount the older tokeninfo-based handler for production sign-in. Before mounting, verify a pinned signature-verifying Google library and lockfile, HTTPS origin and ingress rate limiting, JSON body limit, database grants and the explicit owner policy across every retained route. Browser integration and hosted acceptance remain separate release gates. No existing MFA settings changed.
+
+## Official signature verifier (source only)
+
+`google-signature-verifier.mjs` uses the already locked Google Auth Library 10.9.1, pinned as an explicit root dependency. It validates Google's signature and expected audience, issuer, owner email, expiry and nonce format. The proof exchange still validates the exact challenge nonce and session binding against the database. The offline RSA fixture replaces only certificate retrieval. No live credentials, authentication policy, or runtime routes changed. Connect this verifier to the session-bound exchange only after complete route and broker acceptance.
