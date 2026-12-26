@@ -18,6 +18,7 @@ import {CandidateCitationEvidence} from './intelligence/CandidateCitationEvidenc
 import {CandidateGbpPerformance} from './intelligence/CandidateGbpPerformance';
 import {CandidateReviewRequestEvidence} from './intelligence/CandidateReviewRequestEvidence';
 import {CandidateReviewEvidence} from './intelligence/CandidateReviewEvidence';
+import {CandidateAdvisor} from './intelligence/CandidateAdvisor';
 import {CandidateGrowthIndex} from './intelligence/CandidateGrowthIndex';
 import {useCandidateSalesRange} from './business/useCandidateSalesRange';
 import {ConnectionCentre} from './settings/ConnectionCentre';
@@ -49,7 +50,7 @@ export function RetainedSections({token,access,scopeKey}:{token:()=>Promise<stri
  <div className="candidate-page-heading"><h2>{group?.label??section}</h2><span className="candidate-mode">Candidate · Not live financial reporting</span></div>
  <CandidateWorkspaceTabs section={section} onNavigate={navigate}/>
  {section==='Executive Dashboard'?<SupabaseExecutiveDashboard key={scopeKey} getAccessToken={token} access={access} scopeKey={scopeKey} onOpenSection={navigate}/>
- :section==='AI Advisor'?<SupabaseExecutiveDashboard briefing key={'advisor-'+scopeKey} getAccessToken={token} access={access} scopeKey={scopeKey} onOpenSection={navigate}/>
+ :section==='AI Advisor'?<CandidateAdvisor key={'advisor-'+scopeKey} token={token} access={access} scopeKey={scopeKey} onNavigate={navigate}/>
  :section==='Business Intelligence'?<SupabaseBusinessIntelligence key={scopeKey} token={token} access={access} scopeKey={scopeKey} sharedRange={shared} onSales={()=>navigate('Sales Intelligence')} onFoodCosting={()=>navigate(FOOD_COSTING)}/>
  :section===FOOD_COSTING?null
  :section==='Sales Intelligence'?<SupabaseSalesIntelligence key={scopeKey} token={token} access={access} scopeKey={scopeKey} sharedRange={shared}/>
