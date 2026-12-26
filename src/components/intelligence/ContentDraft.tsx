@@ -12,6 +12,7 @@ export function ContentDraft(){
   <button type="button" className={buttonSecondaryClass} disabled={!topic.trim()||!!text.trim()} onClick={()=>setText(generateCaptionClientSide({businessName:'Paanagam',topic,concise:true}))}>Create caption</button>
   <label className="block">Caption draft<textarea className="block w-full border p-2" rows={6} maxLength={2200} value={text} onChange={e=>setText(e.target.value)}/></label>
   <p>{text.length} / 2200 characters. Clear the draft to generate a new caption.</p>
+  {text&&<button type="button" className={buttonSecondaryClass} onClick={()=>setText('')}>Clear caption draft</button>}
   {text.trim()&&<a className={buttonSecondaryClass} download="paanagam-caption.txt" href={'data:text/plain;charset=utf-8,'+encodeURIComponent(text.replace(/[\uD800-\uDFFF]/gu,'�'))}>Download caption</a>}
  </section>;
 }

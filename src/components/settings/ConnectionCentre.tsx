@@ -85,6 +85,8 @@ export function ConnectionCentre({
 }) {
   const allowed = access?.ok === true && access.role === 'OWNER' && access.aal === 'aal2';
   const [rev, refresh] = useState(0);
+  const [query,setQuery]=useState('');
+  const [statusFilter,setStatusFilter]=useState('');
   const [state, setState] = useState<{
     key: string;
     readiness: ReadinessResponse | null;
@@ -217,9 +219,9 @@ export function ConnectionCentre({
       name: 'Google Search Console',
       category: 'Google & Meta',
       mode: 'Read-only search evidence',
-      status: !r ? 'Unavailable' : r.dependencies.retainedSections === 'disabled' ? 'Disabled' : 'Not Configured',
+      status: !r ? 'Unavailable' : r.dependencies.retainedSections === 'disabled' ? 'Disabled' : 'Unverified',
       freshness: 'Checked per module',
-      evidence: 'Requires verified GSC property and search performance rows.',
+      evidence: 'Open Search Intelligence to check stored Search Console reports. No live token probe here.',
       targetSection: 'Search Intelligence',
     },
     {
@@ -227,10 +229,10 @@ export function ConnectionCentre({
       name: 'Google Analytics 4',
       category: 'Google & Meta',
       mode: 'Read-only report evidence',
-      status: 'Not Configured',
-      freshness: 'Not available',
-      evidence: 'Verified GA4 property binding pending owner acceptance.',
-      targetSection: 'Conversion Intelligence',
+      status: !r ? 'Unavailable' : r.dependencies.retainedSections === 'disabled' ? 'Disabled' : 'Unverified',
+      freshness: 'Checked per module',
+      evidence: 'Open Website Management to check stored GA4 reports. No live token probe here.',
+      targetSection: 'Website Management',
     },
     {
       id: 'facebook',
@@ -331,6 +333,8 @@ export function ConnectionCentre({
     },
   ];
 
+  const term=query.trim().toLowerCase();
+  const visibleRows=rows.filter(row=>(!statusFilter||row.status===statusFilter)&&(!term||[row.name,row.category,row.mode].some(v=>v.toLowerCase().includes(term))));
   const readyCount = rows.filter((x) => x.status === 'Ready').length;
   const storedCount = rows.filter((x) => x.status === 'Stored Evidence').length;
   const unverifiedCount = rows.filter((x) => x.status === 'Unverified').length;
@@ -367,7 +371,8 @@ export function ConnectionCentre({
         ) : totalFailure ? (
           <StateBlock kind="error" title="Could not retrieve connection status." onRetry={() => refresh((n) => n + 1)} />
         ) : (
-          <ResponsiveTableContainer ariaLabel="PBOS unified connector status table">
+          <><div className="flex flex-wrap gap-3 items-end"><label>Search connections<input type="search" className="block w-full" value={query} onChange={e=>setQuery(e.target.value)}/></label><label>Filter connection status<select className="block w-full" value={statusFilter} onChange={e=>setStatusFilter(e.target.value)}><option value="">All statuses</option>{Object.keys(statusBadgeClass).map(status=><option key={status}>{status}</option>)}</select></label><button type="button" className={buttonSecondaryClass} onClick={()=>{setQuery('');setStatusFilter('');}}>Clear filters</button><p role="status">Showing {visibleRows.length} of {rows.length} connections</p></div>
+          {!visibleRows.length?<StateBlock kind="empty" title="No matching connections"/>:<ResponsiveTableContainer ariaLabel="PBOS unified connector status table">
             <table className="w-full text-sm">
               <caption>Connector verification matrix</caption>
               <thead>
@@ -381,7 +386,7 @@ export function ConnectionCentre({
                 </tr>
               </thead>
               <tbody>
-                {rows.map((row) => {
+                {visibleRows.map((row) => {
                   const canNavigate = Boolean(row.targetSection && VALID_SECTIONS.has(row.targetSection));
                   return (
                     <tr key={row.id} className="border-t border-stone-200 align-top">
@@ -415,7 +420,7 @@ export function ConnectionCentre({
                 })}
               </tbody>
             </table>
-          </ResponsiveTableContainer>
+          </ResponsiveTableContainer>}</>
         )}
       </section>
 

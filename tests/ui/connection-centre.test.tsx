@@ -73,6 +73,13 @@ describe('ConnectionCentre', () => {
 
     fireEvent.click(screen.getAllByRole('button', { name: 'Open' })[0]);
     expect(onNavigate).toHaveBeenCalledWith('Food Costing & Menu Engineering');
+    fireEvent.change(screen.getByLabelText('Search connections'),{target:{value:'Google Analytics 4'}});
+    expect(screen.getByText('Google Analytics 4')).toBeTruthy();
+    expect(screen.queryByText('Paanagam POS Exchange')).toBeNull();
+    fireEvent.change(screen.getByLabelText('Filter connection status'),{target:{value:'Ready'}});
+    expect(screen.getByText('No matching connections')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button',{name:'Clear filters'}));
+    expect(screen.getByText('Paanagam POS Exchange')).toBeTruthy();
   });
 
   it('parses structured HTTP 503 readiness responses and handles partial provider failure', async () => {
