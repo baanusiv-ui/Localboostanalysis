@@ -12,6 +12,7 @@ import {CandidateSearchEvidence} from './intelligence/CandidateSearchEvidence';
 import {CandidateProviderEvidence} from './intelligence/CandidateProviderEvidence';
 import {CandidateFacilities} from './intelligence/CandidateFacilities';
 import {CandidateGbpPerformance} from './intelligence/CandidateGbpPerformance';
+import {ConnectionCentre} from './settings/ConnectionCentre';
 
 export function RetainedSections({token,access,scopeKey}:{token:()=>Promise<string|null>;access:CandidateAccess;scopeKey:string}){
  const [route,select]=useState<CandidateRoute>(()=>readCandidateRoute(window.location.search));
@@ -33,6 +34,7 @@ export function RetainedSections({token,access,scopeKey}:{token:()=>Promise<stri
  <div className="candidate-content" id="candidate-content">
  <div className="candidate-page-heading"><p className="candidate-eyebrow">{group?.label??"Intelligence workspace"}</p><h2>{section}</h2><span className="candidate-mode">Candidate · Not live financial reporting</span></div>
  {section==='Executive Dashboard'?<SupabaseExecutiveDashboard key={scopeKey} getAccessToken={token} access={access} scopeKey={scopeKey} onOpenSection={navigate}/>
+ :section==='AI Advisor'?<><SupabaseExecutiveDashboard briefing key={'advisor-'+scopeKey} getAccessToken={token} access={access} scopeKey={scopeKey} onOpenSection={navigate}/><CandidateIntelligenceCoverage section={section} token={token} access={access} scopeKey={scopeKey} onNavigate={navigate}/></>
  :section==='Business Intelligence'?<SupabaseBusinessIntelligence key={scopeKey} token={token} access={access} scopeKey={scopeKey} onSales={()=>navigate('Sales Intelligence')} onFoodCosting={()=>navigate(FOOD_COSTING)}/>
  :section===FOOD_COSTING?null
  :section==='Sales Intelligence'?<SupabaseSalesIntelligence key={scopeKey} token={token} access={access} scopeKey={scopeKey}/>
@@ -43,7 +45,7 @@ export function RetainedSections({token,access,scopeKey}:{token:()=>Promise<stri
  :isCoverageSection(section)?<CandidateIntelligenceCoverage key={JSON.stringify([scopeKey,section])} section={section} token={token} access={access} scopeKey={scopeKey} onNavigate={navigate}/>
  :<p role="status">This section has no verified candidate source.</p>}
  {costingVisited&&<div key={'costing:'+scopeKey} hidden={section!==FOOD_COSTING}><FoodCostingWorkspace token={token} access={access} scopeKey={scopeKey} active={section===FOOD_COSTING} view={lastCostingView} onViewChange={view=>navigate(FOOD_COSTING,view)}/></div>}
- {section==='Settings & Connections'&&<CandidateProviderEvidence key={scopeKey} mode="connections" token={token} access={access} scopeKey={scopeKey} onNavigate={navigate}/>}
+ {section==='Settings & Connections'&&<ConnectionCentre key={'cc:'+scopeKey} token={token} access={access} scopeKey={scopeKey} onNavigate={navigate}/>}
  {section==='Local Intelligence'&&<CandidateGbpPerformance key={scopeKey} token={token} access={access} scopeKey={scopeKey}/>}
  </div></div>;
 }

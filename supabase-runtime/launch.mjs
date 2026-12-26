@@ -7,10 +7,30 @@ const runtime=await createCandidateRuntime();
 const app=express();
 app.disable('x-powered-by');
 app.use((_req,res,next)=>{
- res.set({'Cache-Control':'no-store','Referrer-Policy':'no-referrer','X-Content-Type-Options':'nosniff','X-Frame-Options':'DENY','Content-Security-Policy':"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' https://dmazzhiyljwxwthkzsuv.supabase.co; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"});
+ const gsi=process.env.PBOS_GOOGLE_LOGIN_PREVIEW==='1';
+ const scriptSrc=gsi?"'self' https://accounts.google.com/gsi/client":"'self'";
+ const frameSrc=gsi?"https://accounts.google.com/gsi/":"'none'";
+ const connectSrc=gsi?"'self' https://dmazzhiyljwxwthkzsuv.supabase.co https://accounts.google.com/gsi/":"'self' https://dmazzhiyljwxwthkzsuv.supabase.co";
+ res.set({'Cache-Control':'no-store','Referrer-Policy':'no-referrer','X-Content-Type-Options':'nosniff','X-Frame-Options':'DENY','Content-Security-Policy':`default-src 'self'; script-src ${scriptSrc}; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src ${connectSrc}; frame-src ${frameSrc}; base-uri 'none'; frame-ancestors 'none'; form-action 'self'`});
  next();
 });
 app.get('/api/candidate/config',(_req,res)=>res.json({publishableKey:runtime.publishable,googleLoginPreview:process.env.PBOS_GOOGLE_LOGIN_PREVIEW==='1'}));
+app.get('/api/candidate/readiness',async(_req,res)=>{
+ let dbOk=false;
+ try{await runtime.pool.query('SELECT 1');dbOk=true;}catch{dbOk=false;}
+ const retained=process.env.PBOS_RETAINED_CANDIDATE==='1';
+ const whatsapp=process.env.PBOS_WHATSAPP_INBOX_ENABLED==='1';
+ const whatsappReady=retained&&whatsapp&&dbOk&&Boolean(process.env.PBOS_WHATSAPP_APP_SECRET&&process.env.PBOS_WHATSAPP_VERIFY_TOKEN);
+ const whatsappStatus=!whatsapp?'disabled':whatsappReady?'ready':'unavailable';
+ const googleLogin=process.env.PBOS_GOOGLE_LOGIN_PREVIEW==='1';
+ const status=!dbOk?'unavailable':(retained&&whatsappStatus!=='unavailable')?'ok':'degraded';
+ return res.status(dbOk?200:503).json({
+  ok:dbOk,
+  status,
+  process:'up',
+  dependencies:{database:dbOk?'ready':'unavailable',retainedSections:retained?'ready':'disabled',whatsappInbox:whatsappStatus,googleLogin:googleLogin?'ready':'disabled'}
+ });
+});
 app.get('/api/candidate/session',async(req,res)=>{
  try{
   const r=await runtime.authorize({authorization:req.get('authorization'),...runtime.scope});
@@ -20,11 +40,17 @@ app.get('/api/candidate/session',async(req,res)=>{
 });
 
 if(process.env.PBOS_RETAINED_CANDIDATE==='1'){
+ if(process.env.PBOS_WHATSAPP_INBOX_ENABLED==='1'){
+  const {callbackPaths,createPbosCallback}=await import('../src/services/candidate-whatsapp.mjs');
+  app.use(callbackPaths,createPbosCallback(runtime));
+ }
  const {readSection}=await import('../src/services/retained-sections.mjs');
  const {createCandidateGbpRouter}=await import('../src/services/candidate-gbp-router.mjs');
  app.use('/api/candidate/gbp-performance',createCandidateGbpRouter(runtime));
  const {createCandidateSearchRouter}=await import('../src/services/candidate-search-router.mjs');
  app.use('/api/candidate/search-evidence',createCandidateSearchRouter(runtime));
+ const {createStorefrontRouter}=await import('../src/services/candidate-storefront.mjs');
+ app.use('/api/candidate/storefront',createStorefrontRouter(runtime));
  const {createCandidateProviderRouter}=await import('../src/services/candidate-provider-router.mjs');
  app.use('/api/candidate/provider-evidence',createCandidateProviderRouter(runtime));
  const {createCandidateFacilitiesRouter}=await import('../src/services/candidate-facilities-router.mjs');

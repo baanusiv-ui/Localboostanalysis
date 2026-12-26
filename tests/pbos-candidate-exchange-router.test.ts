@@ -26,3 +26,30 @@ test('candidate HTTP exchange is read-only, scoped and MFA-gated; no missing-as-
   enabled=false;assert.equal((await get()).status,503);assert.equal(reads,1);
  }finally{await new Promise(resolve=>server.close(resolve));if(oldA===undefined)delete process.env.PAANAGAM_SUPABASE_CANDIDATE;else process.env.PAANAGAM_SUPABASE_CANDIDATE=oldA;if(oldB===undefined)delete process.env.POS_PBOS_EXCHANGE_REHEARSAL;else process.env.POS_PBOS_EXCHANGE_REHEARSAL=oldB;}
 });
+
+test('candidate /loyalty endpoint enforces owner AAL2, exact scope, and returns validated summary',async()=>{
+ let role='OWNER',aal='aal2',foreign=false,enabled=true;
+ const app=express();
+ app.use('/exchange',createPbosCandidateExchangeRouter({
+  scope,enabled:()=>enabled,
+  authorize:async()=>({ok:true,...scope,outletId:foreign?'other':scope.outletId,role,aal}),
+  query:async(sql:string,args:unknown[])=>{
+   assert.match(sql,/loyalty_daily/);
+   assert.deepEqual(args,['paanagam','branch_valayapatty']);
+   return {rows:[{businessDay:'2026-12-15',members:120,redemptions:9,customers:30,returningCustomers:12}]};
+  },
+ }));
+ const server=await new Promise<import("node:http").Server>(resolve=>{const s=app.listen(0,'127.0.0.1',()=>resolve(s));});
+ const address=server.address();
+ assert.ok(address&&typeof address!=='string');
+ const url='http://127.0.0.1:'+address.port+'/exchange/loyalty';
+ try{
+  role='MANAGER';assert.equal((await fetch(url)).status,403);role='OWNER';
+  aal='aal1';assert.equal((await fetch(url)).status,403);aal='aal2';
+  foreign=true;assert.equal((await fetch(url)).status,403);foreign=false;
+  assert.equal((await fetch(url+'?outletId=other')).status,400);
+  const ok=await fetch(url);assert.equal(ok.status,200);
+  assert.deepEqual(await ok.json(),{ok:true,summary:{businessDay:'2026-12-15',members:120,redemptions:9,customers:30,returningCustomers:12}});
+  enabled=false;assert.equal((await fetch(url)).status,503);
+ }finally{await new Promise(resolve=>server.close(resolve));}
+});

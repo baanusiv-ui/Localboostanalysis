@@ -33,6 +33,32 @@ export function createCandidateFacilitiesRouter({authorize,query,scope}){
    res.locals.actor=a.userId;next();
   }catch{return res.status(503).json({ok:false});}
  });
+ router.get('/backup',async(req,res)=>{
+  if(Object.keys(req.query).length)return res.sendStatus(400);
+  try{
+   const result=await query(`with audit as (
+     insert into pbos.section_access(organization_id,outlet_id,actor,section)
+     values($1,$2,$3,'Facilities backup requested')
+    ) select event_id as "eventId",kind,body,recorded_at as "recordedAt"
+    from pbos.facility_events where organization_id=$1 and outlet_id=$2
+    order by recorded_at desc,event_id desc limit 1001`,[scope.organizationId,scope.outletId,res.locals.actor]);
+   if(result.rows.length>1000)return res.sendStatus(413);
+   const records=result.rows.map(row=>{
+    const e=validateFacilityEvent({...row.body,eventId:row.eventId,kind:row.kind});
+    return {...e,recordedAt:new Date(row.recordedAt).toISOString()};
+   });
+   return res.json({ok:true,organizationId:scope.organizationId,outletId:scope.outletId,createdAt:new Date().toISOString(),records});
+  }catch{return res.sendStatus(503);}
+ });
+ router.get('/access-history',async(req,res)=>{
+  if(Object.keys(req.query).length)return res.sendStatus(400);
+  try{
+   const r=await query(`select section,count(*)::int as requests,max(accessed_at) as latest
+    from pbos.section_access where organization_id=$1 and outlet_id=$2
+    and accessed_at>=now()-interval '30 days' group by section order by latest desc limit 100`,[scope.organizationId,scope.outletId]);
+   return res.json({ok:true,rows:r.rows.map(({section,requests,latest})=>({section,requests,latest}))});
+  }catch{return res.sendStatus(503);}
+ });
  router.get('/',async(req,res)=>{
   if(Object.keys(req.query).length!==1||typeof req.query.kind!=='string'||!Object.hasOwn(kinds,req.query.kind))return res.status(400).json({ok:false});
   try{const r=await query('select event_id as "eventId",kind,body,recorded_at as "recordedAt" from pbos.facility_events where organization_id=$1 and outlet_id=$2 and kind=$3 order by recorded_at desc,event_id desc limit 100',[scope.organizationId,scope.outletId,req.query.kind]);

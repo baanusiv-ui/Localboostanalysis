@@ -1,6 +1,10 @@
+import {StorefrontAvailability} from './StorefrontAvailability';
+import {CandidateSearchEvidence} from './CandidateSearchEvidence';
+import {LoyaltySummary} from './LoyaltySummary';
 import { useEffect, useState } from 'react';
 import { sections } from '../../services/section-names.mjs';
 import type { CandidateAccess } from '../executive/SupabaseExecutiveDashboard';
+import {OwnerReport} from '../executive/OwnerReport';
 import { KpiCard, KpiGrid, StateBlock, cardClass, buttonSecondaryClass } from '../ui/primitives';
 import { ResponsiveTableContainer } from '../ResponsiveTableContainer';
 
@@ -14,9 +18,9 @@ const modules = {
   'Social & Content Intelligence': { purpose: 'Review marketing and content-calendar source coverage.', metrics: ['Instagram reach','Facebook engagement','Published posts'], limitation: 'Verified Meta account, content and period-level metrics are required; calendar records are not proof of publication.' },
   'Conversion Intelligence': { purpose: 'Review analytics and marketing source coverage.', metrics: ['Conversion rate','Attributed sales','Customer acquisition cost'], limitation: 'Verified event definitions, denominators, campaign attribution and POS reconciliation are required; collection counts cannot establish conversions.' },
   'Reputation & Sentiment': { purpose: 'Review reviews and sentiment source coverage.', metrics: ['Average rating','Verified review count','Positive sentiment rate'], limitation: 'Verified review-level records, platform identity, deduplication and sentiment classifications are required.' },
-  'Website Management': { purpose:'Review available website integration and analytics metadata.',metrics:['Published menu freshness','Verified storefront status','Website orders'],limitation:'Storefront management, menu synchronization verification and live site monitoring require the dedicated website/POS source. Metadata is not proof of availability. No storefront write actions.' },
+  'Website Management': { purpose:'Review available website integration and analytics metadata.',metrics:['Published menu freshness','Verified storefront status','Website orders'],limitation:'Availability checks cannot verify menu synchronization, orders or storefront content. Metadata is not proof of availability. No storefront write actions.' },
   'Customers & Loyalty': { purpose:'Review customer-intelligence source coverage without exposing customer records.',metrics:['Verified loyalty members','Reward redemptions','Returning customer rate'],limitation:'CRM, consent, loyalty ledger and redemption data have not been migrated to this workspace. Analytics and review counts are not customer or reward counts. No outreach or personal data imports.' },
-  'Automation Centre': { purpose:'Review recorded integration and alert metadata.',metrics:['Active workflows','Failed executions','Last verified execution'],limitation:'Workflow execution records, schedules, and retry queues are not yet migrated. No workflow activation or automatic retry is performed.' },
+  'Automation Centre': { purpose:'Review recorded integration and alert metadata.',metrics:['Active workflows','Failed executions','Last verified execution'],limitation:'Workflow execution records, schedules, and retry queues are not yet migrated. Only the visible-session website check can be enabled here.' },
   'Settings & Connections': { purpose: 'Review recorded integration-status evidence.', metrics: ['Verified active connections','Token health','Last successful provider sync'], limitation: 'Recorded integration metadata does not establish current provider authorization or connectivity. POS and PBOS credentials must remain separate.' },
 } as const;
 export type CoverageSection = keyof typeof modules;
@@ -66,6 +70,9 @@ export function CandidateIntelligenceCoverage({section,token,access,scopeKey,fet
   const rows=current?.rows;
   const reported=rows?.filter(r=>r.records>0).length;
   return <section aria-label={section} className="min-w-0 space-y-4">
+    {section==='Automation Centre'&&<StorefrontAvailability automation key={'auto-'+scopeKey} token={token} fetchImpl={fetchImpl}/>}
+    {section==='Website Management'&&<StorefrontAvailability key={scopeKey} token={token} fetchImpl={fetchImpl}/>}
+    {section==='Website Management'&&<CandidateSearchEvidence key={key} website token={token} access={access} scopeKey={scopeKey} fetchImpl={fetchImpl} onSettings={()=>onNavigate?.('Settings & Connections')}/>}
     <header className="space-y-2">
       <h2 className="text-lg font-semibold">{section}</h2>
       <p>{module.purpose}</p>
@@ -75,6 +82,8 @@ export function CandidateIntelligenceCoverage({section,token,access,scopeKey,fet
         {section!=='Settings & Connections'&&onNavigate&&<button type="button" className={buttonSecondaryClass} onClick={()=>onNavigate('Settings & Connections')}>Settings &amp; Connections</button>}
       </div>
     </header>
+    {section==='Reports & Alerts'&&<OwnerReport key={key} token={token} fetchImpl={fetchImpl}/>}
+    {section==='Customers & Loyalty'&&<LoyaltySummary key={key} token={token} fetchImpl={fetchImpl}/>}
     {!current?<StateBlock kind="loading" title="Checking source data…"/>:!rows?<StateBlock kind="error" title="Could not verify access or read this section." onRetry={()=>refresh(n=>n+1)}/>:<>
       <KpiGrid>
         <KpiCard label="Sources reporting records" value={reported+' / '+expected.length}/>

@@ -1,3 +1,4 @@
+import {EnergyIntelligence} from './EnergyIntelligence';
 import {useEffect,useState} from 'react';
 import type {CandidateAccess} from '../executive/SupabaseExecutiveDashboard';
 import {KpiCard,KpiGrid,StateBlock,cardClass,inputClass,buttonPrimaryClass,buttonSecondaryClass} from '../ui/primitives';
@@ -31,6 +32,7 @@ export function CandidateFacilities({kind,token,access,scopeKey,fetchImpl=fetch}
  const [category,setCategory]=useState(categories[kind][0]),[title,setTitle]=useState(''),[zone,setZone]=useState(''),[status,setStatus]=useState<Status>('OPEN'),[due,setDue]=useState(''),[notes,setNotes]=useState(''),[kwh,setKwh]=useState('');
  const [downtime,setDowntime]=useState(''),[severity,setSeverity]=useState<Breakdown['severity']>('MEDIUM'),[cause,setCause]=useState(''),[action,setAction]=useState('');
  const [pending,setPending]=useState<EventInput|null>(null),[busy,setBusy]=useState(false),[message,setMessage]=useState('');
+ const [filter,setFilter]=useState(''),[statusFilter,setStatusFilter]=useState('');
  const key=JSON.stringify([scopeKey,kind,rev]);
  useEffect(()=>{
   if(!allowed){setLoaded(null);return;}const abort=new AbortController();
@@ -40,6 +42,9 @@ export function CandidateFacilities({kind,token,access,scopeKey,fetchImpl=fetch}
  if(!allowed)return <p role="status">{titles[kind]} requires verified owner MFA.</p>;
  const current=loaded?.key===key?loaded:null,rows=current?.rows;
  const isBreakdown=kind==='equipment'&&category==='Breakdown';
+ const term=filter.trim().toLowerCase();
+ const visibleRows=(rows??[]).filter(r=>(!statusFilter||r.status===statusFilter)&&(!term||[r.title,r.category,r.zone,r.notes].some(v=>v.toLowerCase().includes(term))));
+ const clearDraft=()=>{if(busy||pending)return;setCategory(categories[kind][0]);setTitle('');setZone('');setStatus('OPEN');setDue('');setNotes('');setKwh('');setDowntime('');setSeverity('MEDIUM');setCause('');setAction('');setMessage('');};
  const breakdownRows=rows?.filter(r=>r.category==='Breakdown')??[];
  const measured=breakdownRows.filter(r=>r.breakdown!==undefined);
  const save=async()=>{
@@ -69,9 +74,11 @@ export function CandidateFacilities({kind,token,access,scopeKey,fetchImpl=fetch}
    <KpiGrid><KpiCard label="Recent observations" value={rows.length}/><KpiCard label="Open observations (recent 100)" value={rows.filter(r=>r.status==='OPEN').length}/><KpiCard label="Failed observations (recent 100)" value={rows.filter(r=>r.status==='FAIL').length}/></KpiGrid>
    {kind==='equipment'&&<section className={cardClass+' p-4 space-y-2'} aria-label="Breakdown observations"><h3 className="font-semibold">Breakdown &amp; downtime</h3><KpiGrid><KpiCard label="Breakdown observations (recent 100)" value={breakdownRows.length}/><KpiCard label="Recorded downtime minutes" value={measured.length?measured.reduce((sum,r)=>sum+r.breakdown!.downtimeMinutes,0):null}/><KpiCard label="Critical breakdown observations" value={measured.length?measured.filter(r=>r.breakdown!.severity==='CRITICAL').length:null}/></KpiGrid><p>{measured.length} of {breakdownRows.length} breakdown observations have structured downtime. Sum of recorded durations only; overlapping incidents and repeat observations can double-count. Not unique downtime or verified equipment availability.</p></section>}
    <button type="button" className={buttonSecondaryClass} onClick={()=>refresh(n=>n+1)}>Refresh records</button>
-   {!rows.length?<StateBlock kind="empty" title="No facility observations recorded yet"/>:
+   {kind==='equipment'&&<EnergyIntelligence rows={rows}/>}
+   {rows.length>0&&<div className="grid gap-2 sm:grid-cols-2"><label>Search observations<input type="search" className={inputClass} value={filter} onChange={e=>setFilter(e.target.value)}/></label><label>Filter by status<select className={inputClass} value={statusFilter} onChange={e=>setStatusFilter(e.target.value)}><option value="">All statuses</option>{statuses.map(v=><option key={v}>{v}</option>)}</select></label><p role="status">Showing {visibleRows.length} of {rows.length} observations</p></div>}
+   {!rows.length?<StateBlock kind="empty" title="No facility observations recorded yet"/>:!visibleRows.length?<StateBlock kind="empty" title="No matching observations"/>:
    <ResponsiveTableContainer ariaLabel="Recent facility observations">
-    <table className="w-full text-sm"><caption>Recent manual observations (maximum 100)</caption><thead><tr>{['Recorded (IST)','Category','Item','Zone / team','Status','Due date','kWh',...(kind==='equipment'?['Downtime (min)','Severity','Cause','Corrective action']:[]),'Notes'].map(h=><th key={h} scope="col">{h}</th>)}</tr></thead><tbody>{rows.map(r=><tr key={r.eventId}><td>{new Date(r.recordedAt).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'})}</td><td>{r.category}</td><td>{r.title}</td><td>{r.zone}</td><td>{r.status}</td><td>{r.dueDate??'Not recorded'}</td><td>{r.kwh??'Not measured'}</td>{kind==='equipment'&&<><td>{r.breakdown?.downtimeMinutes??'Not recorded'}</td><td>{r.breakdown?.severity??'Not recorded'}</td><td>{r.breakdown?.cause??'Not recorded'}</td><td>{r.breakdown?.correctiveAction??'Not recorded'}</td></>}<td>{r.notes}</td></tr>)}</tbody></table>
+    <table className="w-full text-sm"><caption>Recent manual observations (maximum 100)</caption><thead><tr>{['Recorded (IST)','Category','Item','Zone / team','Status','Due date','kWh',...(kind==='equipment'?['Downtime (min)','Severity','Cause','Corrective action']:[]),'Notes'].map(h=><th key={h} scope="col">{h}</th>)}</tr></thead><tbody>{visibleRows.map(r=><tr key={r.eventId}><td>{new Date(r.recordedAt).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'})}</td><td>{r.category}</td><td>{r.title}</td><td>{r.zone}</td><td>{r.status}</td><td>{r.dueDate??'Not recorded'}</td><td>{r.kwh??'Not measured'}</td>{kind==='equipment'&&<><td>{r.breakdown?.downtimeMinutes??'Not recorded'}</td><td>{r.breakdown?.severity??'Not recorded'}</td><td>{r.breakdown?.cause??'Not recorded'}</td><td>{r.breakdown?.correctiveAction??'Not recorded'}</td></>}<td>{r.notes}</td></tr>)}</tbody></table>
    </ResponsiveTableContainer>}
   </>}
   <form className={cardClass+' p-4 space-y-3'} onSubmit={e=>{e.preventDefault();void save();}}>
@@ -91,7 +98,7 @@ export function CandidateFacilities({kind,token,access,scopeKey,fetchImpl=fetch}
     </>}
     <label className="sm:col-span-2">Notes<textarea className={inputClass} maxLength={240} value={notes} onChange={e=>setNotes(e.target.value)}/></label>
    </fieldset>
-   <button className={buttonPrimaryClass} disabled={busy||!rows} type="submit">{busy?'Saving…':pending?'Retry same observation':'Record observation'}</button>
+   <div className="flex flex-wrap gap-2"><button className={buttonPrimaryClass} disabled={busy||!rows} type="submit">{busy?'Saving…':pending?'Retry same observation':'Record observation'}</button><button className={buttonSecondaryClass} disabled={busy||Boolean(pending)} type="button" onClick={clearDraft}>Clear unsaved form</button></div>
    {message&&<p role="status">{message}</p>}
   </form>
  </section>;
