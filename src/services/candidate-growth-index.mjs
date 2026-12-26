@@ -2,6 +2,7 @@ import express from 'express';
 import {growthWindows,summarizeGrowthIndex,dailyPeriod} from './growth-index-evidence.mjs';
 import {validateSearchEvidence} from './candidate-search-router.mjs';
 import {validateFacebookEvidence} from './candidate-provider-router.mjs';
+import {readReviewComparison} from './candidate-review-router.mjs';
 import {readCandidateGbpRows} from './candidate-gbp-router.mjs';
 
 const specs={
@@ -29,9 +30,10 @@ const pair=(current,previous)=>current.state==='reported'&&previous.state==='rep
 export async function readGrowthIndex(query,scope,windows,now=Date.now()){
  const reads=Object.entries(specs).map(async([id,spec])=>[id,pair(await period(query,scope,spec,windows.current,now),await period(query,scope,spec,windows.previous,now))]);
  reads.push((async()=>{try{const days=Array.from({length:14},(_,i)=>new Date(Date.parse(windows.previous.startDate)+i*86400000).toISOString().slice(0,10));const r=await readCandidateGbpRows(query,scope,days,now);return ['local',pair(dailyPeriod(r,windows.current,now),dailyPeriod(r,windows.previous,now))];}catch{return ['local',{state:'invalid'}];}})());
+ reads.push((async()=>{const r=await readReviewComparison(query,scope,windows,now);
+  return ['reviews',r.current.state==='reported'&&r.previous.state==='reported'?{state:'reported',current:r.current.newReviews,previous:r.previous.newReviews}:
+   {state:[r.current.state,r.previous.state].includes('invalid')?'invalid':[r.current.state,r.previous.state].includes('stale')?'stale':'blocked'}];})());
  const facts=Object.fromEntries(await Promise.all(reads));
- // M5 does not yet expose approved review growth observations.
- facts.reviews={state:'blocked'};
  return {...windows,...summarizeGrowthIndex(facts)};
 }
 export function createCandidateGrowthIndexRouter({authorize,query,scope}){

@@ -7,7 +7,7 @@ import type {CandidateAccess} from '../executive/SupabaseExecutiveDashboard';
 type Window={startDate:string;endDate:string};
 type Pillar={id:string;label:string;metric:string;weight:number;section:string;state:string;current:number|null;previous:number|null;deltaPct:number|null;component:number|null};
 type Report={version:string;eligible:number;total:number;index:number|null;current:Window;previous:Window;pillars:Pillar[]};
-const stateLabel:Record<string,string>={missing:'Missing comparable evidence',invalid:'Invalid/unavailable source',stale:'Import older than 14 days',blocked:'M5 review contract pending',zero_baseline:'Prior period zero; change not defined',reported:'Comparable evidence'};
+const stateLabel:Record<string,string>={missing:'Missing comparable evidence',invalid:'Invalid/unavailable source',stale:'Import older than 14 days',blocked:'M5 review evidence incomplete',zero_baseline:'Prior period zero; change not defined',reported:'Comparable evidence'};
 function parse(v:unknown,end:string):Report{
  const r=v as Report&{ok?:boolean;source?:string;syncMode?:string};
  const expected=growthWindows(end);
@@ -45,7 +45,7 @@ export function CandidateGrowthIndex({access,scopeKey,token,onNavigate,fetchImpl
  return <section className={cardClass+' p-4 space-y-3 min-w-0'} aria-label="Digital Growth Index">
   <h3 className="font-semibold">Digital Growth Index · evidence and momentum</h3>
   <p className="text-sm">Proposed advisory model digital-momentum-v1. Five equal 20% pillars, comparing identical adjacent seven-day periods. Component = 50 + half the percentage change capped at ±100%; full index = weighted average. Not a financial, ranking or business health score.</p>
-  <p>Requires all five verified comparable pillars, positive prior baseline and retrieval within 14 days. Missing, invalid, stale or zero baseline is not zero momentum. M5 review contract remains pending, so no overall score is available.</p>
+  <p>Requires all five verified comparable pillars, positive prior baseline and retrieval within 14 days. Missing, invalid, stale or zero baseline is not zero momentum. M5 requires complete original-creation review cohorts; overall score remains unavailable until all five pillars qualify.</p>
   <label>Current period end date (IST) <input type="date" value={end} onChange={e=>{setEnd(e.target.value);refresh(0);setLoaded(null);}} className="border rounded p-2"/></label>
   {windows?<p className="text-sm">Current {windows.current.startDate} – {windows.current.endDate} · Previous {windows.previous.startDate} – {windows.previous.endDate}</p>:<p role="alert">Choose a valid completed date in the last 90 days.</p>}
   <button type="button" className={buttonSecondaryClass} disabled={!windows||(revision>0&&!current)} onClick={()=>refresh(n=>n+1)}>Compare stored growth evidence</button>

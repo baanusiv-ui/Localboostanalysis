@@ -9,7 +9,7 @@ test('growth overview shows comparable component and withheld index with owning 
  expect(f).not.toHaveBeenCalled();
  await act(async()=>fireEvent.click(screen.getByRole('button',{name:'Compare stored growth evidence'})));
  expect(screen.getByText(/Comparable pillars: 1 of 5/)).toBeTruthy();expect(screen.getByText('20.0%')).toBeTruthy();
- expect(screen.getByText('M5 review contract pending')).toBeTruthy();fireEvent.click(screen.getByRole('button',{name:'Search Intelligence'}));expect(nav).toHaveBeenCalledWith('Search Intelligence');
+ expect(screen.getByText('M5 review evidence incomplete')).toBeTruthy();fireEvent.click(screen.getByRole('button',{name:'Search Intelligence'}));expect(nav).toHaveBeenCalledWith('Search Intelligence');
  fireEvent.change(screen.getByLabelText('Current period end date (IST)'),{target:{value:''}});expect(screen.queryByText('20.0%')).toBeNull();
  }finally{cleanup();}
 });

@@ -25,6 +25,7 @@ test('exact scoped period rows calculated independently, review contract withhel
  const calls:unknown[][]=[];
  const query=async(sql:string,args:unknown[])=>{
   calls.push(args);assert.match(sql,/^select /);assert.deepEqual(args.slice(0,2),[scope.organizationId,scope.outletId]);
+  if(String(args[2]).startsWith('gbp-reviews:'))return {rows:[]};
   if(sql.includes('google_business_profile')){assert.match(sql,/document_id = any\(\$4::text\[\]\)/);assert.equal((args[3] as string[]).length,14);return {rows:[]};}
   const id=String(args[3]),match=/(\d{4}-\d{2}-\d{2}):(\d{4}-\d{2}-\d{2})$/.exec(id);
   assert.ok(match);const [_,startDate,endDate]=match;
@@ -32,13 +33,13 @@ test('exact scoped period rows calculated independently, review contract withhel
   return {rows:[{documentId:id,startDate,endDate,retrievedAt:'2026-12-24T00:00:00Z',clicks:0,impressions:endDate===windows.current.endDate?12:10,position:5,sessions:4,pageViews:5}]};
  };
  const result=await readGrowthIndex(query,scope,windows,now);
- assert.equal(calls.length,7);assert.equal(result.index,null);assert.equal(result.eligible,2);assert.equal(result.pillars[0].deltaPct,20);assert.equal(result.pillars[1].state,'missing');assert.equal(result.pillars[4].state,'blocked');
+ assert.equal(calls.length,9);assert.equal(result.index,null);assert.equal(result.eligible,2);assert.equal(result.pillars[0].deltaPct,20);assert.equal(result.pillars[1].state,'missing');assert.equal(result.pillars[4].state,'blocked');
 });
 test('growth endpoint requires owner MFA before reads, rejects arbitrary query and mutation',async()=>{
  let aal='aal1',reads=0;
  const app=express();app.use('/growth',createCandidateGrowthIndexRouter({scope,authorize:async()=>({ok:true,role:'OWNER',aal,...scope}),query:async()=>{reads++;return {rows:[]};}}));
  const server=app.listen(0,'127.0.0.1');await new Promise(resolve=>server.once('listening',resolve));const addr=server.address();assert.ok(addr&&typeof addr!=='string');const url='http://127.0.0.1:'+addr.port+'/growth';
- try{assert.equal((await fetch(url)).status,403);aal='aal2';assert.equal((await fetch(url+'?account=other')).status,400);assert.equal((await fetch(url+'?end=bad')).status,400);assert.equal((await fetch(url,{method:'POST'})).status,405);assert.equal(reads,0);const r=await(await fetch(url)).json();assert.equal(r.index,null);assert.equal(r.eligible,0);assert.equal(reads,7);}finally{server.close();}
+ try{assert.equal((await fetch(url)).status,403);aal='aal2';assert.equal((await fetch(url+'?account=other')).status,400);assert.equal((await fetch(url+'?end=bad')).status,400);assert.equal((await fetch(url,{method:'POST'})).status,405);assert.equal(reads,0);const r=await(await fetch(url)).json();assert.equal(r.index,null);assert.equal(r.eligible,0);assert.equal(reads,9);}finally{server.close();}
 });
 
 test('historical index reads selected GBP days even when more than 30 newer days exist',async()=>{
