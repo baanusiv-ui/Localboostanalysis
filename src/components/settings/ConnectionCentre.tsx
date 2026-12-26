@@ -372,7 +372,8 @@ export function ConnectionCentre({
           <StateBlock kind="error" title="Could not retrieve connection status." onRetry={() => refresh((n) => n + 1)} />
         ) : (
           <><div className="flex flex-wrap gap-3 items-end"><label>Search connections<input type="search" className="block w-full" value={query} onChange={e=>setQuery(e.target.value)}/></label><label>Filter connection status<select className="block w-full" value={statusFilter} onChange={e=>setStatusFilter(e.target.value)}><option value="">All statuses</option>{Object.keys(statusBadgeClass).map(status=><option key={status}>{status}</option>)}</select></label><button type="button" className={buttonSecondaryClass} onClick={()=>{setQuery('');setStatusFilter('');}}>Clear filters</button><p role="status">Showing {visibleRows.length} of {rows.length} connections</p></div>
-          {!visibleRows.length?<StateBlock kind="empty" title="No matching connections"/>:<ResponsiveTableContainer ariaLabel="PBOS unified connector status table">
+          {!visibleRows.length?<StateBlock kind="empty" title="No matching connections"/>:
+          <ResponsiveTableContainer ariaLabel="PBOS unified connector status table">
             <table className="w-full text-sm">
               <caption>Connector verification matrix</caption>
               <thead>

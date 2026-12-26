@@ -1,4 +1,4 @@
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { ConnectionCentre } from '../../src/components/settings/ConnectionCentre';
 
@@ -67,8 +67,9 @@ describe('ConnectionCentre', () => {
     });
     expect(screen.queryByText(/^Connected$/i)).toBeNull();
     expect(screen.getByText('No Windsor.ai import records found in candidate.')).toBeTruthy();
-    expect(screen.getAllByText('Unverified').length).toBeGreaterThanOrEqual(2);
-    expect(screen.getByText('Degraded')).toBeTruthy();
+    expect(within(screen.getByRole('row',{name:/Paanagam POS Exchange/})).getByText('Unverified')).toBeTruthy();
+    expect(within(screen.getByRole('row',{name:/Google Search Console/})).getByText('Unverified')).toBeTruthy();
+    expect(within(screen.getByRole('row',{name:/Render Candidate Runtime/})).getByText('Degraded')).toBeTruthy();
     expect(screen.getByText('Publishing and moderation')).toBeTruthy();
 
     fireEvent.click(screen.getAllByRole('button', { name: 'Open' })[0]);
