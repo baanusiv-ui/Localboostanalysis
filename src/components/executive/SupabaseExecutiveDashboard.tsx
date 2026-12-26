@@ -2,6 +2,8 @@ import { useCallback, useEffect, useId, useMemo, useState } from 'react';
 import { ExecutiveOverview, type ExecutiveSource } from './ExecutiveOverview';
 import { posSourceState, buildExecutiveAlerts, buildExecutiveSales, buildRecommendedActions, type ExecutivePeriod, type NavTarget } from '../../lib/executiveDashboard';
 import { CANDIDATE_PERIODS, exchangeDaysForPeriod, loadExchangeSales, type ExchangeLoad } from '../../lib/executivePosExchange';
+import { candidateDemand } from '../../lib/candidateDemand';
+import { FOOD_COSTING } from '../../lib/candidateNavigation';
 import { candidateSectionFor, type CANDIDATE_SECTIONS } from '../../lib/executiveCandidateNav';
 
 export interface CandidateAccess { ok: boolean; role?: string; aal?: string }
@@ -110,6 +112,7 @@ export function SupabaseExecutiveDashboard({ getAccessToken, access, scopeKey, o
     </section>;
   }
 
+  const demand = candidateDemand(status === 'loading' ? null : current?.data ?? null, period, now);
   const notes: string[] = [];
   if (current?.data.disabled) notes.push('The POS exchange is disabled, so no sales figures are available.');
   if (current && current.data.failedDays.length > 0) notes.push(`${current.data.failedDays.length} day(s) could not be read and are treated as missing, not zero.`);
@@ -130,6 +133,13 @@ export function SupabaseExecutiveDashboard({ getAccessToken, access, scopeKey, o
         periodNote={notes.length ? notes.join(' ') : 'The candidate exchange is read one day at a time, so 90-day periods are not offered.'}
         status={status}
         candidateNotice={NOTICE}
+        productDemand={<section className="rounded-lg border p-3 min-w-0" aria-labelledby={groupId + '-demand'}>
+          <h3 id={groupId + '-demand'}>Product performance</h3>
+          <p>Gross posted units before refunds · {demand.window.startDate} to {demand.window.endDate} IST · {demand.reportedDays}/{demand.window.days} days reported. Not net sales or margin.</p>
+          {status === 'loading' ? <p>Refreshing…</p> : demand.ranked === null ? <p>Product demand unavailable. Missing data is not zero.</p> : demand.ranked.length === 0 ? <p>No product demand in reported snapshots.</p> :
+            <ol>{demand.ranked.slice(0, 5).map(r => <li key={r.productId} className="break-words">{r.productId}: {r.grossUnitsSold} units</li>)}</ol>}
+          <button type="button" className="min-h-[44px]" onClick={() => onOpenSection(FOOD_COSTING)}>Open Food Costing &amp; Menu Engineering</button>
+        </section>}
         salesSummaries={rows}
         pos={pos}
         sources={UNADAPTED}

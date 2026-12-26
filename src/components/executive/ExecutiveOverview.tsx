@@ -41,6 +41,8 @@ export interface ExecutiveOverviewProps {
   now?: number;
   /** Shown at the top when the figures come from a non-authoritative candidate source. */
   candidateNotice?: string | null;
+  /** Candidate-only scoped, validated product demand projection. */
+  productDemand?: ReactNode;
   /** The single dashboard period filter (the page toolbar), mapped to a POS period. */
   period: ExecutivePeriod;
   /** Shown when the toolbar selection has no POS equivalent and a fallback period is used. */
@@ -161,6 +163,7 @@ export function ExecutiveOverview(p: ExecutiveOverviewProps) {
     sources: [pos, ...sources].map(({ provider, label, state }) => ({ provider, label, state })), serviceIssues: p.serviceIssues,
   })), [loading, sales, pos, sources, p.pendingReplyDrafts, p.unreadWhatsapp, p.avgRating, p.ratedReviewCount, p.serviceIssues]);
   const actions = buildRecommendedActions(alerts);
+  const candidate = Boolean(p.candidateNotice);
 
   const posNote = pos.state === 'loading' ? 'Refreshing POS data…' : pos.state === 'not_connected' ? 'POS is not connected.' : pos.state === 'unavailable' ? 'POS has not delivered valid data.' : pos.state === 'stale' ? 'POS data is stale.' : null;
   const freshnessText = pos.lastSyncAt ? `POS synced ${formatIstDateTime(pos.lastSyncAt)}` : undefined;
@@ -168,28 +171,38 @@ export function ExecutiveOverview(p: ExecutiveOverviewProps) {
   const hasSeries = sales.series.some((d) => d.hasData);
   const cur = sales.current;
   const coverageText = `${cur.daysWithData} of ${cur.days} day${cur.days === 1 ? '' : 's'} with POS data`;
-  const provisional = cur.provisional || !cur.complete;
+  const provisional = cur.provisional || !cur.complete || (Boolean(p.candidateNotice) && pos.state !== 'verified');
   const chartSummary = hasSeries
     ? `Net sales per day, ${cur.startDate} to ${cur.endDate}. ${coverageText}.${provisional ? ' Provisional figures.' : ''}`
     : 'No POS sales data for this period.';
   const sentimentTotal = p.sentiment.reduce((a, s) => a + s.value, 0);
   const axis = { fill: 'currentColor', fontSize: 11 } as const;
   const todayHours = useMemo(() => buildHourlyTransactions(summaries, "today", now), [summaries, now]);
+  const primary = candidate ? cur : sales.today;
+  const peak = candidate ? hourly : todayHours;
+  const primaryFreshness = candidate ? provisional ? 'Provisional' : undefined : 'Provisional';
+  const primaryTitle = candidate && period !== 'today' ? `${periodLabel} (POS)` : 'Today so far (POS)';
+
+  const priorityAlerts = (<Section title={`Priority alerts (${alerts.length})`} hint="Rule-based checks on the data above, not AI." action={link(EXEC_TARGETS.alerts, 'All alerts')}>
+        {alerts.length === 0 ? <p className={`text-xs ${muted}`}>{loading ? 'Refreshing…' : 'No priority alerts from available evidence. Unavailable sources are not confirmed healthy.'}</p> : (
+          <div className="space-y-2">{alerts.map((a) => <ExpandableRow key={a.id} badge={<span className="inline-flex items-center gap-1 rounded-full border border-[#D9CBB0] dark:border-[#4A3328] px-2 py-0.5 text-[11px] font-semibold"><AlertTriangle className="w-3 h-3" aria-hidden="true" />{SEVERITY_LABEL[a.severity]}</span>} title={a.title} detail={a.detail} onOpen={open(a.target)} openLabel="Fix this" />)}</div>
+        )}
+      </Section>);
 
   return (
     <div className={p.candidateNotice?'candidate-executive-feed space-y-4':'space-y-4'} data-testid="executive-overview">
-      {errored && <p role="status" className={`rounded-lg border border-amber-400 dark:border-amber-800 p-2.5 text-xs ${muted}`}>Refresh failed — figures below are the last loaded values and are shown as Stale.</p>}
+      {errored && <p role="status" className={`rounded-lg border border-amber-400 dark:border-amber-800 p-2.5 text-xs ${muted}`}>{candidate ? 'POS refresh incomplete. Any displayed candidate figures are partial or stale; missing data is not zero.' : 'Refresh failed — figures below are the last loaded values and are shown as Stale.'}</p>}
       {p.candidateNotice && <p role="note" data-testid="candidate-notice" className={`rounded-lg border border-[#D9CBB0] dark:border-[#4A3328] p-2.5 text-xs ${muted}`}>{p.candidateNotice}</p>}
       {p.periodNote && <p role="note" className={`text-xs ${muted}`}>{p.periodNote}</p>}
 
       {/* Today from POS */}
-      <Section title="Today so far (POS)" hint={`Asia/Kolkata business day ${sales.today.date}. Provisional until the day closes. Read-only POS exchange.`} action={<DataStateChip state={pos.state} label="POS" detail={freshnessText?.replace('POS ', '')} />}>
+      <Section title={primaryTitle} hint={candidate ? `${cur.startDate} to ${cur.endDate} IST. ${coverageText}. Read-only POS exchange.` : `Asia/Kolkata business day ${sales.today.date}. Provisional until the day closes. Read-only POS exchange.`} action={<DataStateChip state={pos.state} label="POS" detail={freshnessText?.replace('POS ', '')} />}>
         {posNote && <p role="status" className={`text-xs ${muted}`}>{posNote} Missing sales are not zero sales.</p>}
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3" data-testid="today-kpis">
-          <KpiCard label="Today's revenue" value={formatInr(sales.today.netSales)} freshness="Provisional" />
-          <KpiCard label="Transactions" value={sales.today.orders === null ? null : sales.today.orders.toLocaleString('en-IN')} freshness="Provisional" />
-          <KpiCard label="Avg transaction value" value={formatInr(sales.today.avgTransactionValue, 2)} freshness="Provisional" />
-          <KpiCard label="Peak hour (transactions)" value={todayHours?.peak?.label ?? null} freshness={todayHours?.peak ? `${todayHours.peak.transactions} bills · Today IST${todayHours.complete ? "" : " · partial"}` : undefined} />
+          <KpiCard label={candidate && period !== "today" ? "Revenue" : "Today's revenue"} value={formatInr(primary.netSales)} freshness={primaryFreshness} onClick={candidate ? open(EXEC_TARGETS.salesAnalytics) : undefined} />
+          <KpiCard label="Transactions" value={primary.orders === null ? null : primary.orders.toLocaleString('en-IN')} freshness={primaryFreshness} onClick={candidate ? open(EXEC_TARGETS.salesAnalytics) : undefined} />
+          <KpiCard label="Avg transaction value" value={formatInr(primary.avgTransactionValue, 2)} freshness={primaryFreshness} onClick={candidate ? open(EXEC_TARGETS.salesAnalytics) : undefined} />
+          <KpiCard label="Peak hour (transactions)" value={peak?.peak?.label ?? null} freshness={peak?.peak ? `${peak.peak.transactions} bills · ${candidate ? periodLabel : "Today"} IST${peak.complete ? "" : " · partial"}` : undefined} onClick={candidate ? open(EXEC_TARGETS.salesAnalytics) : undefined} />
         </div>
         {p.telemetry && (p.telemetry.salesInr !== null || p.telemetry.orders !== null) && !loading && (
           <details className="text-xs">
@@ -200,6 +213,7 @@ export function ExecutiveOverview(p: ExecutiveOverviewProps) {
         {link(EXEC_TARGETS.salesAnalytics, 'View Sales Intelligence')}
       </Section>
 
+      {candidate && priorityAlerts}
       {/* Business health */}
       <Section title="Business health" hint="Combines sales momentum, reputation, digital growth and integration health. Only verified, sufficiently covered inputs count; missing pillars are excluded, never counted as zero.">
         <div className="flex items-center gap-4">
@@ -256,7 +270,7 @@ export function ExecutiveOverview(p: ExecutiveOverviewProps) {
           <strong className={strong}>{provisional ? 'Provisional' : 'Complete'}</strong>
         </p>
         {sales.comparisonNote && <p role="note" className={`text-[11px] ${muted}`}>{sales.comparisonNote}</p>}
-        {period !== 'today' && <KpiGrid>
+        {!candidate && period !== 'today' && <KpiGrid>
           <KpiCard label="Revenue" value={formatInr(cur.netSales)} trend={delta(sales.deltaSalesPct)} freshness={provisional ? 'Provisional' : undefined} />
           <KpiCard label="Transactions" value={cur.orders === null ? null : cur.orders.toLocaleString('en-IN')} trend={delta(sales.deltaOrdersPct)} freshness={provisional ? 'Provisional' : undefined} />
           <KpiCard label="Avg transaction value" value={formatInr(cur.avgTransactionValue, 2)} trend={delta(sales.deltaAvgValuePct)} freshness={provisional ? 'Provisional' : undefined} />
@@ -298,6 +312,7 @@ export function ExecutiveOverview(p: ExecutiveOverviewProps) {
         </div>
       </ChartCard>
 
+      {candidate && p.productDemand}
       {/* Channels, reputation, marketing */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         <Section title="Google, Instagram & Facebook" action={link(EXEC_TARGETS.gbp, 'GBP')}>
@@ -331,18 +346,14 @@ export function ExecutiveOverview(p: ExecutiveOverviewProps) {
       </Section>
 
       {/* Insights, alerts, actions */}
-      <Section title="AI insights" hint="AI-generated by the Daily Briefing. Verify against the figures above." action={link(EXEC_TARGETS.briefing, 'Daily briefing')}>
-        {p.aiRecommendations.length === 0 ? <p className={`text-xs ${muted}`}>No AI insights generated yet.{p.canNavigate(EXEC_TARGETS.briefing) ? ' Open the Daily Briefing to create one.' : ''}</p> : (
+      <Section title={candidate ? "Owner advisory" : "AI insights"} hint={candidate ? "Rule-based guidance; no AI model is enabled." : "AI-generated by the Daily Briefing. Verify against the figures above."} action={link(EXEC_TARGETS.briefing, candidate ? "Rule-based briefing" : "Daily briefing")}>
+        {p.aiRecommendations.length === 0 ? <p className={`text-xs ${muted}`}>{candidate ? 'AI-generated insights unavailable. Review the evidence-based briefing.' : `No AI insights generated yet.${p.canNavigate(EXEC_TARGETS.briefing) ? ' Open the Daily Briefing to create one.' : ''}`}</p> : (
           <div className="space-y-2">{p.aiRecommendations.map((r, i) => <ExpandableRow key={i} badge={<span className="inline-flex items-center gap-1 rounded-full border border-[#D9CBB0] dark:border-[#4A3328] px-2 py-0.5 text-[11px] font-semibold"><Sparkles className="w-3 h-3 text-[#C66A32] dark:text-[#D6A437]" aria-hidden="true" />AI-generated</span>} title={r.length > 80 ? `${r.slice(0, 77)}…` : r} detail={r} onOpen={open(EXEC_TARGETS.briefing)} openLabel="Open Daily Briefing" />)}</div>
         )}
       </Section>
 
-      <Section title={`Priority alerts (${alerts.length})`} hint="Rule-based checks on the data above, not AI." action={link(EXEC_TARGETS.alerts, 'All alerts')}>
-        {alerts.length === 0 ? <p className={`text-xs ${muted}`}>{loading ? 'Refreshing…' : 'No priority alerts from the verified data available.'}</p> : (
-          <div className="space-y-2">{alerts.map((a) => <ExpandableRow key={a.id} badge={<span className="inline-flex items-center gap-1 rounded-full border border-[#D9CBB0] dark:border-[#4A3328] px-2 py-0.5 text-[11px] font-semibold"><AlertTriangle className="w-3 h-3" aria-hidden="true" />{SEVERITY_LABEL[a.severity]}</span>} title={a.title} detail={a.detail} onOpen={open(a.target)} openLabel="Fix this" />)}</div>
-        )}
-      </Section>
-
+      {!candidate && <>
+      {priorityAlerts}
       <Section title="Recommended actions for the owner" hint="Rule-based (not AI): the top alerts above, in priority order.">
         {actions.length === 0 ? <p className={`text-xs ${muted}`}>Nothing needs your attention right now.</p> : (
           <ol className="space-y-1.5 list-decimal pl-5">{actions.map((a) => <li key={a.id} className="text-xs">{p.canNavigate(a.target)
@@ -350,6 +361,8 @@ export function ExecutiveOverview(p: ExecutiveOverviewProps) {
             : <span className={`font-medium ${strong}`}>{a.title}</span>}</li>)}</ol>
         )}
       </Section>
+
+      </>}
 
       <Section title="Integration connectivity & data freshness">
         <ul aria-label="Data source status" className="flex flex-wrap gap-2">

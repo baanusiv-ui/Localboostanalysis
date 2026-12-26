@@ -40,9 +40,10 @@ import { deduplicatePosSummaries } from './posSummaryDedup.ts';
 import { STALE_AFTER_MS, parseSyncTimestamp, sourceDataState, type DataState } from './dataState.ts';
 
 export const BUSINESS_TIME_ZONE = 'Asia/Kolkata';
-export type ExecutivePeriod = 'today' | '7d' | '30d' | '90d';
+export type ExecutivePeriod = 'today' | 'yesterday' | '7d' | '30d' | '90d';
 export const EXECUTIVE_PERIODS: ReadonlyArray<{ id: ExecutivePeriod; label: string; days: number }> = [
   { id: 'today', label: 'Today', days: 1 },
+  { id: 'yesterday', label: 'Yesterday', days: 1 },
   { id: '7d', label: '7 Days', days: 7 },
   { id: '30d', label: '30 Days', days: 30 },
   { id: '90d', label: '90 Days', days: 90 },
@@ -431,7 +432,7 @@ export function buildExecutiveAlerts(i: AlertInputs): ExecutiveAlert[] {
   } else if (i.posState === 'stale') {
     out.push({ id: 'pos-stale', severity: 'medium', title: 'POS data is stale', detail: 'The newest valid POS record is more than 24 hours old; today\u2019s figures may be incomplete.', target: EXEC_TARGETS.posConnection });
   }
-  if (i.sales.comparable && i.sales.deltaSalesPct !== null && i.sales.deltaSalesPct <= -15) {
+  if (i.posState === 'verified' && i.sales.comparable && i.sales.deltaSalesPct !== null && i.sales.deltaSalesPct <= -15) {
     out.push({ id: 'sales-drop', severity: 'high', title: `Sales down ${Math.abs(i.sales.deltaSalesPct)}% vs previous period`, detail: 'Both periods have full POS coverage. Compare them day by day in Sales Intelligence.', target: EXEC_TARGETS.salesAnalytics });
   }
   if (i.sales.rejectedRows > 0) {
@@ -455,7 +456,8 @@ export function buildExecutiveAlerts(i: AlertInputs): ExecutiveAlert[] {
   }
   const raised = new Set(out.map((a) => a.id));
   for (const svc of i.serviceIssues ?? []) {
-    if (raised.has(`source-${svc.provider}`)) continue;
+    if (raised.has(`source-${svc.provider}`) || raised.has(`service-${svc.provider}`)) continue;
+    raised.add(`service-${svc.provider}`);
     out.push({ id: `service-${svc.provider}`, severity: 'low', title: `${svc.label} is not verified`, detail: svc.detail || 'Connection could not be verified.', target: EXEC_TARGETS.diagnostics });
   }
   return out.sort((a, b) => SEVERITY_ORDER[a.severity] - SEVERITY_ORDER[b.severity]);
