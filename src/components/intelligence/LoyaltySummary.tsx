@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { parseLoyaltySummary } from '../../services/loyalty-summary.mjs';
+import { loyaltySelectedDay, parseLoyaltySummary } from '../../services/loyalty-summary.mjs';
 import { KpiCard, KpiGrid, buttonSecondaryClass } from '../ui/primitives';
 
 export function LoyaltySummary({
@@ -9,16 +9,23 @@ export function LoyaltySummary({
   token: () => Promise<string | null>;
   fetchImpl?: typeof fetch;
 }) {
-  const [summary, setSummary] = useState<ReturnType<typeof parseLoyaltySummary>>();
+  const [day,setDay] = useState('');
   const [revision, refresh] = useState(0);
-  const reload = () => { setSummary(undefined); refresh(n => n + 1); };
+  const [loaded,setLoaded] = useState<{key:string;summary:ReturnType<typeof parseLoyaltySummary>;failed:boolean}>();
+  let valid=true;
+  try { if(day) loyaltySelectedDay(day); } catch { valid=false; }
+  const key=JSON.stringify([day,revision]);
+  const current=loaded?.key===key?loaded:undefined;
+  const summary=current?.summary;
+  const reload = () => { setLoaded(undefined); refresh(n => n + 1); };
   useEffect(() => {
+    if(!valid)return;
     const controller = new AbortController();
     const { signal } = controller;
     void (async () => {
       const bearer = await token();
       if (!bearer || signal.aborted) throw Error();
-      const response = await fetchImpl('/api/candidate/pos-exchange/loyalty', {
+      const response = await fetchImpl('/api/candidate/pos-exchange/loyalty'+(day?'?day='+encodeURIComponent(day):''), {
         headers: { Authorization: 'Bearer ' + bearer },
         credentials: 'omit',
         cache: 'no-store',
@@ -26,42 +33,38 @@ export function LoyaltySummary({
       });
       if (!response.ok) throw Error();
       const body = await response.json();
-      if (body?.ok !== true) throw Error();
+      if (body?.ok !== true || body.source!=='pos_pbos_exchange.loyalty_daily'||body.requestedDay!==(day||null)) throw Error();
       const value = parseLoyaltySummary(body.summary);
-      if (!signal.aborted) setSummary(value);
+      if (value&&day&&value.businessDay!==day)throw Error();
+      if (!signal.aborted) setLoaded({key,summary:value,failed:false});
     })().catch(() => {
-      if (!signal.aborted) setSummary(null);
+      if (!signal.aborted) setLoaded({key,summary:null,failed:true});
     });
     return () => controller.abort();
-  }, [token, fetchImpl, revision]);
-
-  if (!summary) {
-    return (
-      <div><p role="status">
-        {summary === undefined ? 'Checking loyalty evidence…' : 'Daily POS loyalty summary unavailable.'}
-      </p>{summary === null && <button type="button" className={buttonSecondaryClass} onClick={reload}>Retry loyalty evidence</button>}</div>
-    );
-  }
+  }, [token, fetchImpl, day, key, valid]);
   const todayIst = new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10);
-  const ageDays = Math.floor((Date.parse(todayIst + 'T00:00:00Z') - Date.parse(summary.businessDay + 'T00:00:00Z')) / 86_400_000);
-  const isStale = ageDays > 2;
+  const ageDays = summary ? Math.floor((Date.parse(todayIst) - Date.parse(summary.businessDay)) / 86_400_000) : 0;
   return (
-    <section aria-label="Daily loyalty evidence">
+    <section aria-label="Daily loyalty evidence" className="space-y-3">
+      <label>Completed IST day (blank for latest reported) <input type="date" className="border rounded p-2" value={day} onChange={e=>{setLoaded(undefined);setDay(e.target.value);}} /></label>
+      <button type="button" className={buttonSecondaryClass} disabled={!day} onClick={()=>{setLoaded(undefined);setDay('');}}>Latest reported day</button>
+      <button type="button" className={buttonSecondaryClass} disabled={!valid || !current} onClick={reload}>{current?.failed?'Retry loyalty evidence':'Refresh loyalty evidence'}</button>
+      {!valid?<p role="alert">Choose a completed IST day within the last 90 days.</p>:!current?<p role="status">Checking loyalty evidence…</p>:current.failed?<p role="status">Daily POS loyalty summary unavailable.</p>:!summary?<p role="status">No stored POS loyalty summary for {day||'a completed day'}; missing is not zero.</p>:<>
       <h3>
-        Latest reported POS day · {summary.businessDay} IST
-        {isStale && <span className="ml-2 text-xs text-amber-800">(Stale · {ageDays}d old)</span>}
+        {day?'Selected POS day':'Latest reported POS day'} · {summary.businessDay} IST · Revision {summary.revision}
+        {ageDays > 2 && <span className="ml-2 text-xs text-amber-800">{day?`(Historical · ${ageDays}d old)`:`(Stale · ${ageDays}d old)`}</span>}
       </h3>
-      <button type="button" className={buttonSecondaryClass} onClick={reload}>Refresh loyalty evidence</button>
+      <p className="text-sm">Source: restricted POS daily loyalty exchange. Stored summary; publishing and production reconciliation not verified.</p>
       <KpiGrid>
         <KpiCard label="Members at close" value={summary.members} />
         <KpiCard label="Redemptions" value={summary.redemptions} />
         <KpiCard label="Identified customers" value={summary.customers} />
-        <KpiCard
-          label="Returning share"
-          value={summary.customers ? ((summary.returningCustomers * 100) / summary.customers).toFixed(1) + '%' : null}
-        />
+        <KpiCard label="Returning customers" value={summary.returningCustomers} />
+        <KpiCard label="Returning share" value={summary.customers ? ((summary.returningCustomers * 100) / summary.customers).toFixed(1) + '%' : null} />
       </KpiGrid>
-      <p>Returning share counts identified customers with a purchase before this day. Anonymous visits are excluded.</p>
+      <p>One reported day only: returning customers / identified customers ({summary.returningCustomers} / {summary.customers}). Anonymous visits are excluded by the proposed POS contract. No cumulative unique-customer or cohort retention rate inferred.</p>
+      </>}
+      <p>Campaign conversion, eligible rewards and redemption rate are unavailable without a verified eligible population and campaign-specific POS evidence. PBOS does not issue rewards or contact customers here.</p>
     </section>
   );
 }
