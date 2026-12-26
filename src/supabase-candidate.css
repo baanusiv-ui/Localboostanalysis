@@ -183,3 +183,5 @@ body:has(.candidate-login.dark){background:#222;color:#f5f3ef}
 .candidate-login.dark .candidate-signout,.candidate-login.dark .candidate-theme-toggle{background:#272727;color:#f5f3ef;border-color:#696969}
 .candidate-login .candidate-theme-toggle{font-size:13px;font-weight:600}
 .candidate-login.dark .candidate-primary{background:#6b1d2f;color:#fff;border-color:#d6a437}
+
+.google-proof-rehearsal{display:grid;gap:.75rem;margin-bottom:1rem}.google-proof-rehearsal:empty{display:none}

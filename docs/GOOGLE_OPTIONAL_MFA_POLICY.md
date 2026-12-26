@@ -25,3 +25,7 @@ Reference: https://supabase.com/docs/guides/auth/social-sign-in/auth-google and 
 ## Disabled candidate proof rehearsal composition
 
 The isolated launcher now composes the signature verifier, proof exchange, store and HTTP routes only with explicit PBOS_GOOGLE_PROOF_REHEARSAL=1, Google preview enabled, exact approved Render origin and broker preflight. It remains disabled in hosted configuration. Strict business authorization is unchanged; this is not the Google-only cutover. Require real browser proof, ingress rate limiting and policy-aware API/UI acceptance before enabling any optional-owner business access.
+
+## Browser proof rehearsal (disabled by default)
+
+The candidate config exposes only a boolean when the server proof runtime passes its opt-in preflight. The browser requests a same-origin public challenge, renders the official Google button with the hashed nonce, exchanges the credential with the server, and installs only the returned Supabase session. It does not change the dashboard's AAL2 gate or grant API privileges. Google popup CSP/COOP allowances are scoped to the proof rehearsal; the existing PKCE and password/MFA recovery remain available. Hosted browser acceptance and full policy-aware route integration remain required.

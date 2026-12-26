@@ -61,3 +61,5 @@ import './google-proof-http.check.mjs';
 import './google-signature-verifier.check.mjs';
 
 import './google-proof-runtime.check.mjs';
+
+import './google-proof-browser.check.mjs';
