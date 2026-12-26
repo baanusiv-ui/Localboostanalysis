@@ -26,8 +26,8 @@ const entry=(
  id,
  aliases,
  visibility:opts?.visibility??'active',
- readiness:opts?.readiness??'verified',
- roles:opts?.roles??['owner','manager'],
+ readiness:opts?.readiness??'partial',
+ roles:opts?.roles??['owner'],
  permissions:opts?.permissions??['pbos:read'],
  connectors:opts?.connectors??[],
 });
@@ -38,20 +38,20 @@ const definitions:Group[]=[
  {id:'business',label:'Business Intelligence',entries:[
   entry('Business Intelligence','business','analytics performance',{connectors:['pos']}),
   entry('Sales Intelligence','sales','transactions revenue',{connectors:['pos']}),
-  entry(FOOD_COSTING,'food-costing','recipe ingredients purchase costs profitability',{connectors:['pos']}),
-  entry('Competitor Intelligence','competitors','competitor radar',{readiness:'partial'}),
+  entry('Competitor Intelligence','competitors','competitor radar',{readiness:'unavailable'}),
+  entry('Growth Overview','growth','targets growth marketing return',{readiness:'unavailable',connectors:['google','meta']}),
  ]},
- {id:'growth',label:'Growth & Marketing',entries:[
-  entry('Growth Overview','growth','',{connectors:['google','meta']}),
+ {id:'costing',label:FOOD_COSTING,entries:[entry(FOOD_COSTING,'food-costing','recipe ingredients purchase costs profitability',{connectors:['pos']})]},
+ {id:'growth',label:'Digital Growth',entries:[
   entry('Search Intelligence','search','seo aeo geo aio search console',{connectors:['gsc']}),
   entry('Local Intelligence','local','google business profile gbp maps',{connectors:['gbp']}),
   entry('Social & Content Intelligence','social','facebook instagram content studio',{connectors:['meta']}),
   entry('Conversion Intelligence','conversion','ga4 conversion',{connectors:['ga4']}),
-  entry('Reputation & Sentiment','reputation','reviews review responder',{connectors:['gbp']}),
   entry('Website Management','website','storefront menu sync',{connectors:['website']}),
  ]},
- {id:'customers',label:'Customers & Loyalty',entries:[
+ {id:'customers',label:'Customer Intelligence',entries:[
   entry('Customers & Loyalty','customers','crm rewards loyalty',{connectors:['pos','whatsapp']}),
+  entry('Reputation & Sentiment','reputation','reviews review responder',{readiness:'unavailable',connectors:['gbp']}),
  ]},
  {id:'operations',label:'Outlet Operations',entries:[
   entry('Equipment Intelligence','equipment','asset maintenance breakdown energy kwh',{connectors:['supabase']}),
@@ -59,12 +59,12 @@ const definitions:Group[]=[
   entry('Staff & Housekeeping','housekeeping','hygiene cleaning opening closing duties',{connectors:['supabase']}),
   entry('Compliance & Inspections','compliance','licence license fssai gst expiry renewal safety',{connectors:['supabase']}),
  ]},
- {id:'ai',label:'AI, Automation & Reports',entries:[
-  entry('AI Advisor','advisor','recommendations',{connectors:['gemini']}),
-  entry('Automation Centre','automation','workflows recovery',{connectors:['supabase']}),
+ {id:'ai',label:'AI Advisor',entries:[entry('AI Advisor','advisor','recommendations',{connectors:['gemini']})]},
+ {id:'automation',label:'Automation & Reports',entries:[
   entry('Reports & Alerts','reports','priority alerts scheduled reports csv',{connectors:['supabase']}),
+  entry('Automation Centre','automation','workflows recovery',{readiness:'unavailable',connectors:['supabase']}),
  ]},
- {id:'admin',label:'Settings & Administration',entries:[
+ {id:'admin',label:'Administration',entries:[
   entry('Settings & Connections','settings','outlet profile users permissions roles backup audit whatsapp integrations',{roles:['owner'],permissions:['pbos:admin'],connectors:['supabase']}),
  ]},
 ];
