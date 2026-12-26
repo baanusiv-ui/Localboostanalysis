@@ -15,3 +15,27 @@ test('only a scoped verified owner can read fixed provider reports; no writes or
  const server=await new Promise<import('node:http').Server>(resolve=>{const s=app.listen(0,'127.0.0.1',()=>resolve(s));});const addr=server.address();assert.ok(addr&&typeof addr!=='string');const url='http://127.0.0.1:'+addr.port+'/search';const get=(path='',token=true,method='GET')=>fetch(url+path,{method,headers:token?{authorization:'Bearer test'}:{}});
  try{assert.equal((await get('',false)).status,403);role='VIEWER';assert.equal((await get()).status,403);role='OWNER';aal='aal1';assert.equal((await get()).status,403);aal='aal2';outlet='other';assert.equal((await get()).status,403);outlet=scope.outletId;assert.equal((await get('?account=other')).status,400);assert.equal((await get('',true,'POST')).status,405);assert.equal(reads,0);const res=await get();assert.equal(res.status,200);assert.equal(res.headers.get('cache-control'),'no-store');assert.deepEqual(await res.json(),{ok:true,source:'Windsor.ai',syncMode:'manual_import',searchconsole:null,googleanalytics4:null});assert.equal(reads,2);}finally{await new Promise(resolve=>server.close(resolve));}
 });
+
+import {validateDimensionReport,keywordReviewCandidate} from '../src/services/search-dimension-evidence.mjs';
+const dims={schemaVersion:2,provider:'searchconsole',accountId:'sc-domain:96degree.co.in',source:'windsor_ai_verified_read',syncMode:'manual_import',coverage:'returned_rows_only',aggregation:'query_page_period_rows',documentId:'gsc-query-page:96degree.co.in:2026-12-14:2026-12-19',startDate:'2026-12-14',endDate:'2026-12-19',retrievedAt:'2026-12-21T08:30:00Z',rows:[{query:'fixture café',page:'https://96degree.co.in/en/menu',clicks:0,impressions:20,position:12}]};
+test('dimension reports are scoped, unique and non-additive; AI metrics have their own contract',()=>{
+ const now=Date.parse('2026-12-21T10:00:00Z');
+ const r=validateDimensionReport({...dims,rows:[{...dims.rows[0],secret:'not exposed'}]},'queryPage',now);
+ assert.equal(r.rows[0].query,'fixture café');assert.equal('secret' in r.rows[0],false);
+ assert.equal(keywordReviewCandidate(r.rows[0]),true);assert.equal(keywordReviewCandidate({...r.rows[0],impressions:1}),false);
+ for(const bad of [{...dims,accountId:'foreign'},{...dims,coverage:'complete'},{...dims,rows:[...dims.rows,...dims.rows]},{...dims,rows:[{...dims.rows[0],page:'https://evil.example/'}]},{...dims,rows:[{...dims.rows[0],page:'https://96degree.co.in/en/menu?user=1'}]},{...dims,rows:[{...dims.rows[0],page:'https://96degree.co.in/ta/campaign'}]},{...dims,rows:[{...dims.rows[0],query:'email@example.com'}]},{...dims,rows:[{...dims.rows[0],impressions:0}]},{...dims,rows:[{...dims.rows[0],position:0}]}])assert.throws(()=>validateDimensionReport(bad,'queryPage',now));
+ const ai={...dims,aggregation:'google_gen_ai_page_period_rows',documentId:dims.documentId.replace('gsc-query-page','gsc-gen-ai-page'),rows:[{page:dims.rows[0].page,searchType:'web',clicks:0,impressions:2}]};
+ assert.deepEqual(validateDimensionReport(ai,'googleAiPage',now).rows,ai.rows);assert.throws(()=>validateDimensionReport(ai,'queryPage',now));
+ assert.deepEqual(validateDimensionReport({...dims,rows:[]},'queryPage',now).rows,[]);
+});
+test('dimension route has independent missing/invalid reports and scoped read-only fixed inputs',async()=>{
+ let aal='aal1',reads=0;
+ const app=express();app.use('/search',createCandidateSearchRouter({scope,authorize:async()=>({ok:true,role:'OWNER',aal,...scope}),query:async(sql:string,args:unknown[])=>{
+  reads++;assert.match(sql,/^select /);assert.match(sql,/octet_length/);assert.deepEqual(args.slice(0,2),[scope.organizationId,scope.outletId]);
+  return {rows:args[2]==='query_page_period_rows'?[{documentId:dims.documentId,body:dims}]:[{documentId:'foreign',body:null}]};
+ }}));
+ const server=app.listen(0,'127.0.0.1');await new Promise(resolve=>server.once('listening',resolve));const addr=server.address();assert.ok(addr&&typeof addr!=='string');const url='http://127.0.0.1:'+addr.port+'/search/dimensions';
+ try{assert.equal((await fetch(url)).status,403);aal='aal2';assert.equal((await fetch(url+'?account=foreign')).status,400);assert.equal((await fetch(url,{method:'POST'})).status,405);assert.equal(reads,0);
+ const r=await (await fetch(url)).json();assert.equal(r.queryPage.state,'reported');assert.equal(r.googleAiPage.state,'invalid');assert.equal(r.googleAiPage.report,null);assert.equal(reads,2);
+ }finally{server.close();}
+});
