@@ -1,16 +1,18 @@
 import React,{useEffect,useState} from 'react';
-import {buildExecutiveSales,buildExecutiveAlerts,posSourceState} from '../../lib/executiveDashboard';
+import {buildExecutiveSales,buildExecutiveAlerts,posSourceState,istDateKey,formatInr} from '../../lib/executiveDashboard';
 import {loadExchangeSales,exchangeDaysForPeriod} from '../../lib/executivePosExchange';
 
 async function readReport(token:()=>Promise<string|null>,signal:AbortSignal,fetchImpl:typeof fetch){
  const now=Date.now();
- const data=await loadExchangeSales({getToken:token,days:exchangeDaysForPeriod('7d',now),signal,fetchImpl});
+ const data=await loadExchangeSales({getToken:token,days:exchangeDaysForPeriod('7d',now).filter(day=>day!==istDateKey(now)),signal,fetchImpl});
  if(data.disabled||data.failedDays.length)throw Error('Incomplete exchange');
- const sales=buildExecutiveSales(data.rows,'7d',now);
- const alerts=buildExecutiveAlerts({sales,posState:posSourceState(data.rows,false,now).state,
+ const valid=data.rows.filter(r=>Date.parse(r.syncedAt)>=Date.parse(r.periodDate+'T18:30:00.000Z'));
+ const sales=buildExecutiveSales(valid,'7d',now);
+ const alerts=buildExecutiveAlerts({sales,posState:posSourceState(valid,false,now).state,
   pendingReplyDrafts:0,unreadWhatsapp:0,avgRating:null,sources:[]});
- const csv=['date_ist,candidate_net_sales_inr,transactions,coverage',
-  ...sales.series.map(d=>[d.date,d.netSales?.toFixed(2)??'',d.orders??'',d.hasData?'reported':'missing'].join(','))].join('\r\n');
+ const evidence=new Map(valid.map(r=>[r.periodDate,r]));
+ const csv=['date_ist,candidate_net_sales_inr,transactions,coverage,source,revision,published_at_utc',
+  ...sales.series.map(d=>{const r=d.hasData?evidence.get(d.date):undefined;return [d.date,d.netSales?.toFixed(2)??'',d.orders??'',d.hasData?'reported':data.rows.some(r=>r.periodDate===d.date)?'unverified':'missing','pos_candidate_exchange',r?.id??'',r?new Date(r.syncedAt).toISOString():''].join(',');})].join('\r\n');
  return {sales,alerts,csv};
 }
 
@@ -32,12 +34,13 @@ export function OwnerReport({token,fetchImpl=fetch}:{token:()=>Promise<string|nu
  const {sales,alerts,csv}=report;
  return <section className="rounded border p-4 space-y-3" aria-label="Weekly POS report">
   <h3>POS report · {sales.series[0].date} to {sales.series[6].date} IST</h3>
-  <p>Candidate snapshots · {sales.current.daysWithData} of 7 days reported. Blank cells indicate missing data.</p>
+  <p>Non-authoritative POS candidate snapshots · {sales.current.daysWithData} of 7 completed calendar days reported. Blank metric cells indicate missing or unverified data. Publication after day end is not proof of shift closure.</p>
+  <p>{sales.current.complete?'Full reported period':'Partial reported period'} · Net sales: {formatInr(sales.current.netSales,2)??'Unavailable'} · Recorded bills: {sales.current.orders??'Unavailable'}. Independent refund totals are not exposed by this report contract.</p>
   {sales.current.daysWithData>0&&<a className="underline" download={'candidate-sales-'+sales.series[6].date+'.csv'} href={'data:text/csv;charset=utf-8,'+encodeURIComponent(csv)}>Download daily CSV</a>}
   <button type="button" className="rounded border p-2" onClick={reload}>Refresh weekly report</button>
   <h4>POS alerts</h4>
   {sales.comparisonNote&&<p>{sales.comparisonNote}</p>}
   {alerts.map(a=><article key={a.id}><strong>{a.severity} · {a.title}</strong><p>{a.detail}</p></article>)}
-  {alerts.length===0&&sales.comparable&&<p>No POS alert triggered for this comparison.</p>}
+  {alerts.length===0&&sales.comparable&&<p>No POS alert triggered by these rules; not an all-clear assessment.</p>}
  </section>;
 }
