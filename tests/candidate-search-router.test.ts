@@ -39,3 +39,22 @@ test('dimension route has independent missing/invalid reports and scoped read-on
  const r=await (await fetch(url)).json();assert.equal(r.queryPage.state,'reported');assert.equal(r.googleAiPage.state,'invalid');assert.equal(r.googleAiPage.report,null);assert.equal(reads,2);
  }finally{server.close();}
 });
+
+import {validateConversionReport} from '../src/services/conversion-dimension-evidence.mjs';
+const ga={schemaVersion:2,provider:'googleanalytics4',accountId:'558347354',source:'windsor_ai_verified_read',syncMode:'manual_import',coverage:'returned_approved_rows_only',aggregation:'event_name_period_rows',documentId:'ga4-events:558347354:2026-12-14:2026-12-19',startDate:'2026-12-14',endDate:'2026-12-19',retrievedAt:'2026-12-21T08:30:00Z',rows:[{eventName:'view_menu',eventCount:2}]};
+test('GA4 event counts and manual acquisition are independent and reject unapproved labels and duplicates',()=>{
+ const now=Date.parse('2026-12-21T10:00:00Z');
+ assert.deepEqual(validateConversionReport({...ga,rows:[{...ga.rows[0],userId:'not returned'}]},'events',now).rows,ga.rows);
+ for(const bad of [{...ga,accountId:'foreign'},{...ga,coverage:'complete'},{...ga,rows:[...ga.rows,...ga.rows]},{...ga,rows:[{eventName:'call_click',eventCount:1}]},{...ga,rows:[{eventName:'whatsapp_click',eventCount:-1}]}])assert.throws(()=>validateConversionReport(bad,'events',now));
+ const acq={...ga,aggregation:'manual_source_medium_period_rows',documentId:ga.documentId.replace('ga4-events','ga4-manual-acquisition'),rows:[{manualSource:'chatgpt.com',manualMedium:'(not set)',sessions:2}]};
+ assert.deepEqual(validateConversionReport(acq,'manualAcquisition',now).rows,acq.rows);
+ assert.throws(()=>validateConversionReport({...acq,rows:[{manualSource:'private@example.com',manualMedium:'organic',sessions:1}]},'manualAcquisition',now));
+ assert.throws(()=>validateConversionReport(acq,'events',now));
+ assert.deepEqual(validateConversionReport({...ga,rows:[]},'events',now).rows,[]);
+});
+test('conversion dimensions enforce owner MFA and only scoped read queries; missing is not zero',async()=>{
+ let aal='aal1',reads=0;
+ const app=express();app.use('/search',createCandidateSearchRouter({scope,authorize:async()=>({ok:true,role:'OWNER',aal,...scope}),query:async(sql:string,args:unknown[])=>{reads++;assert.match(sql,/^select /);assert.match(sql,/131072/);assert.deepEqual(args.slice(0,2),[scope.organizationId,scope.outletId]);return {rows:args[2]==='event_name_period_rows'?[{documentId:ga.documentId,body:ga}]:[]};}}));
+ const server=app.listen(0,'127.0.0.1');await new Promise(resolve=>server.once('listening',resolve));const addr=server.address();assert.ok(addr&&typeof addr!=='string');const url='http://127.0.0.1:'+addr.port+'/search/conversion-dimensions';
+ try{assert.equal((await fetch(url)).status,403);aal='aal2';assert.equal((await fetch(url+'?provider=other')).status,400);assert.equal((await fetch(url,{method:'POST'})).status,405);assert.equal(reads,0);const r=await (await fetch(url)).json();assert.equal(r.events.state,'reported');assert.deepEqual(r.manualAcquisition,{state:'missing',report:null});assert.equal(reads,2);}finally{server.close();}
+});
