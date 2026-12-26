@@ -1,0 +1,10 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {preparePbosGoogleProofRuntime} from '../supabase-runtime/google-proof-runtime.mjs';
+const env={PBOS_GOOGLE_PROOF_REHEARSAL:'1',PAANAGAM_SUPABASE_CANDIDATE:'1',PBOS_GOOGLE_LOGIN_PREVIEW:'1',PBOS_GOOGLE_PROOF_ORIGIN:'https://paanagam-pbos-supabase-candidate.onrender.com'};
+const ready={challenges:true,bindings:true,evidence:true,finish:true,lookup:true,challenge_grants:true};
+const input={env,publishable:'sb_publishable_fixture',key:'a'.repeat(64),verifyClaims:async()=>({error:true}),query:async()=>({rows:[ready]})};
+test('Google proof rehearsal is disabled by default without accessing database',async()=>{assert.equal(await preparePbosGoogleProofRuntime({env:{},query:()=>{throw Error('Unexpected');}}),null);});
+test('explicit candidate mode and exact allowed HTTPS origin required',async()=>{for(const patch of [{PAANAGAM_SUPABASE_CANDIDATE:'0'},{PBOS_GOOGLE_LOGIN_PREVIEW:'0'},{PBOS_GOOGLE_PROOF_ORIGIN:'https://other.invalid'}])await assert.rejects(preparePbosGoogleProofRuntime({...input,env:{...env,...patch}}),/configuration invalid/);});
+test('missing broker or grants blocks startup of proof rehearsal',async()=>{for(const k of Object.keys(ready))await assert.rejects(preparePbosGoogleProofRuntime({...input,query:async()=>({rows:[{...ready,[k]:false}]})}),/broker unavailable/);});
+test('ready broker composes challenge and verification handlers without altering strict authorization',async()=>{const r=await preparePbosGoogleProofRuntime(input);assert.equal(typeof r.challenge,'function');assert.equal(typeof r.verify,'function');});

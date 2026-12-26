@@ -59,3 +59,5 @@ import './google-owner-authorization.check.mjs';
 import './google-proof-http.check.mjs';
 
 import './google-signature-verifier.check.mjs';
+
+import './google-proof-runtime.check.mjs';

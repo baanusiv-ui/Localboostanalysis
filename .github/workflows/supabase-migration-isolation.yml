@@ -55,7 +55,7 @@ jobs:
           POSTGRES_PASSWORD: schema-replay-fixture-only
           POSTGRES_DB: paanagam_schema_replay_ci
         ports:
-          - 54330:5432
+          - 5432
         options: >-
           --health-cmd "pg_isready -U postgres -d paanagam_schema_replay_ci"
           --health-interval 5s
@@ -72,6 +72,7 @@ jobs:
       - name: Replay canonical migration SQL and verify session and role controls
         env:
           PAANAGAM_SCHEMA_REPLAY_CI: '1'
+          PG_FIXTURE_PORT: ${{ job.services.postgres.ports[5432] }}
         run: node --test tests/shared-schema-replay.check.mjs
 
   google-owner-broker-fixture:
@@ -85,7 +86,7 @@ jobs:
           POSTGRES_PASSWORD: google-broker-fixture-only
           POSTGRES_DB: google_broker_fixture
         ports:
-          - 54331:5432
+          - 5432
         options: >-
           --health-cmd "pg_isready -U postgres -d google_broker_fixture"
           --health-interval 5s
@@ -102,4 +103,5 @@ jobs:
       - name: Disposable PostgreSQL Google owner broker authorization
         env:
           GOOGLE_BROKER_PG_FIXTURE: '1'
+          PG_FIXTURE_PORT: ${{ job.services.postgres.ports[5432] }}
         run: node --test tests/google-owner-broker-pg.check.mjs

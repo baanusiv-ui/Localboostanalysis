@@ -31,6 +31,12 @@ app.get('/api/candidate/readiness',async(_req,res)=>{
   dependencies:{database:dbOk?'ready':'unavailable',retainedSections:retained?'ready':'disabled',whatsappInbox:whatsappStatus,googleLogin:googleLogin?'ready':'disabled'}
  });
 });
+// Candidate proof rehearsal is off by default; it does not grant business access.
+if(runtime.googleProof){
+ const json=express.json({limit:'20kb',strict:true});
+ app.post('/api/candidate/google-proof/challenge',json,runtime.googleProof.challenge);
+ app.post('/api/candidate/google-proof/verify',json,runtime.googleProof.verify);
+}
 app.get('/api/candidate/session',async(req,res)=>{
  try{
   const r=await runtime.authorize({authorization:req.get('authorization'),...runtime.scope});

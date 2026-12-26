@@ -21,3 +21,7 @@ Reference: https://supabase.com/docs/guides/auth/social-sign-in/auth-google and 
 ## Official signature verifier (source only)
 
 `google-signature-verifier.mjs` uses the already locked Google Auth Library 10.9.1, pinned as an explicit root dependency. It validates Google's signature and expected audience, issuer, owner email, expiry and nonce format. The proof exchange still validates the exact challenge nonce and session binding against the database. The offline RSA fixture replaces only certificate retrieval. No live credentials, authentication policy, or runtime routes changed. Connect this verifier to the session-bound exchange only after complete route and broker acceptance.
+
+## Disabled candidate proof rehearsal composition
+
+The isolated launcher now composes the signature verifier, proof exchange, store and HTTP routes only with explicit PBOS_GOOGLE_PROOF_REHEARSAL=1, Google preview enabled, exact approved Render origin and broker preflight. It remains disabled in hosted configuration. Strict business authorization is unchanged; this is not the Google-only cutover. Require real browser proof, ingress rate limiting and policy-aware API/UI acceptance before enabling any optional-owner business access.
