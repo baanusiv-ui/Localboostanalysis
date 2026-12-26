@@ -1,4 +1,4 @@
-import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, within, cleanup } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { ConnectionCentre } from '../../src/components/settings/ConnectionCentre';
 
@@ -137,4 +137,18 @@ describe('ConnectionCentre', () => {
       expect(screen.getByText('Could not retrieve connection status.')).toBeTruthy();
     });
   });
+});
+
+it('configured or legacy ready WhatsApp is unverified, not a confirmed delivery connection',async()=>{
+ cleanup();
+ for (const whatsappInbox of ['ready','configured']){
+  const fetchImpl=vi.fn(async(input:RequestInfo|URL)=>{
+   if(String(input).includes('/api/candidate/readiness'))return new Response(JSON.stringify({ok:true,status:'ok',process:'up',dependencies:{database:'ready',retainedSections:'ready',whatsappInbox,googleLogin:'ready'}}));
+   return new Response('provider unavailable',{status:503});
+  }) as unknown as typeof fetch;
+  const v=render(<ConnectionCentre token={async()=>'fixture'} access={ownerAccess} scopeKey={whatsappInbox} onNavigate={vi.fn()} fetchImpl={fetchImpl}/>);
+  try{await waitFor(()=>expect(within(screen.getByRole('row',{name:/PBOS WhatsApp/})).getByText('Unverified')).toBeTruthy());
+  expect(within(screen.getByRole('row',{name:/PBOS WhatsApp/})).getByText(/configuration is not verified binding or delivery/)).toBeTruthy();
+  }finally{v.unmount();}
+ }
 });

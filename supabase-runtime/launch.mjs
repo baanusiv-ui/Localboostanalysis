@@ -2,6 +2,7 @@ import express from 'express';
 import {resolve} from 'node:path';
 import {createCandidateRuntime} from './server.mjs';
 import {createPbosCandidateExchangeRouter} from '../src/services/pbos-candidate-exchange-router.mjs';
+import {callbackPaths,createPbosCallback,createWhatsappReadinessRouter,whatsappConfigurationState} from '../src/services/candidate-whatsapp.mjs';
 
 const runtime=await createCandidateRuntime();
 const app=express();
@@ -21,9 +22,7 @@ app.get('/api/candidate/readiness',async(_req,res)=>{
  let dbOk=false;
  try{await runtime.pool.query('SELECT 1');dbOk=true;}catch{dbOk=false;}
  const retained=process.env.PBOS_RETAINED_CANDIDATE==='1';
- const whatsapp=process.env.PBOS_WHATSAPP_INBOX_ENABLED==='1';
- const whatsappReady=retained&&whatsapp&&dbOk&&Boolean(process.env.PBOS_WHATSAPP_APP_SECRET&&process.env.PBOS_WHATSAPP_VERIFY_TOKEN);
- const whatsappStatus=!whatsapp?'disabled':whatsappReady?'ready':'unavailable';
+ const whatsappStatus=whatsappConfigurationState(runtime,retained,dbOk);
  const googleLogin=process.env.PBOS_GOOGLE_LOGIN_PREVIEW==='1';
  const status=!dbOk?'unavailable':(retained&&whatsappStatus!=='unavailable')?'ok':'degraded';
  return res.status(dbOk?200:503).json({
@@ -49,9 +48,9 @@ app.get('/api/candidate/session',async(req,res)=>{
 
 if(process.env.PBOS_RETAINED_CANDIDATE==='1'){
  if(process.env.PBOS_WHATSAPP_INBOX_ENABLED==='1'){
-  const {callbackPaths,createPbosCallback}=await import('../src/services/candidate-whatsapp.mjs');
   app.use(callbackPaths,createPbosCallback(runtime));
  }
+ app.use('/api/candidate/whatsapp-readiness',createWhatsappReadinessRouter(runtime));
  const {readSection}=await import('../src/services/retained-sections.mjs');
  const {createCandidateGbpRouter}=await import('../src/services/candidate-gbp-router.mjs');
  app.use('/api/candidate/gbp-performance',createCandidateGbpRouter(runtime));
