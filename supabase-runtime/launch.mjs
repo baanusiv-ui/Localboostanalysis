@@ -1,3 +1,4 @@
+import {setupHandler} from './enrollment-eligibility.mjs';
 import express from 'express';
 import {resolve} from 'node:path';
 import {createCandidateRuntime} from './server.mjs';
@@ -38,11 +39,12 @@ if(runtime.googleProof){
  app.post('/api/candidate/google-proof/challenge',json,runtime.googleProof.challenge);
  app.post('/api/candidate/google-proof/verify',json,runtime.googleProof.verify);
 }
+app.get('/api/candidate/enrollment-eligibility',setupHandler(runtime.canEnroll));
 app.get('/api/candidate/session',async(req,res)=>{
  try{
   const r=await runtime.authorize({authorization:req.get('authorization'),...runtime.scope});
   if(!r.ok)return res.status(r.status).json({ok:false});
-  return res.json({ok:true,role:r.role,aal:r.aal,retained:process.env.PBOS_RETAINED_CANDIDATE==='1'});
+  return res.json({ok:true,role:r.role,aal:r.aal,organizationId:r.organizationId,outletId:r.outletId,retained:process.env.PBOS_RETAINED_CANDIDATE==='1'});
  }catch{return res.status(503).json({ok:false});}
 });
 
@@ -81,7 +83,8 @@ app.use('/api/candidate/pos-exchange',createPbosCandidateExchangeRouter(runtime)
 app.use('/api',(_req,res)=>res.status(404).json({ok:false}));
 app.use(express.static(resolve('dist-supabase-candidate'),{index:false,fallthrough:true}));
 app.get('/',(_req,res)=>res.redirect('/supabase-candidate.html'));
-const port=Number(process.env.PORT??8080);
+const studio=process.argv.includes('--studio');
+const port=Number(process.env.PORT??(studio?3000:8080));
 if(!Number.isInteger(port)||port<1||port>65535){await runtime.pool.end();throw Error('Invalid port');}
-const server=app.listen(port,process.env.RENDER==='true'?'0.0.0.0':'127.0.0.1',()=>console.log('Isolated PBOS candidate listening'));
+const server=app.listen(port,studio||process.env.RENDER==='true'?'0.0.0.0':'127.0.0.1',()=>console.log('Isolated PBOS candidate listening'));
 for(const sig of ['SIGTERM','SIGINT'])process.once(sig,()=>server.close(async()=>{await runtime.pool.end();process.exit(0);}));

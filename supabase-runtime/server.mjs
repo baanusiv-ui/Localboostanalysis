@@ -1,3 +1,4 @@
+import {prepareEnrollment} from './enrollment-eligibility.mjs';
 import {createHmac} from 'node:crypto';
 // Isolated runtime composition; no production server import, no automatic grants.
 import {createClient} from '@supabase/supabase-js';
@@ -63,6 +64,6 @@ export async function createCandidateRuntime(env=process.env){
   };
   const authorize=createOwnerOnlyAuthorization(createSupabaseMembershipGuard({verifyClaims,query,ownerLookup}));
   const googleProof=await preparePbosGoogleProofRuntime({env,query,verifyClaims,publishable,key});
-  return {pool,query,verifyClaims,authorize,publishable,googleProof,scope:{organizationId:'paanagam',outletId:'branch_valayapatty'}};
+  return {pool,query,verifyClaims,authorize,publishable,googleProof,canEnroll:await prepareEnrollment({query,verifyClaims,key}),scope:{organizationId:'paanagam',outletId:'branch_valayapatty'}};
  }catch(e){await pool.end();throw e;}
 }

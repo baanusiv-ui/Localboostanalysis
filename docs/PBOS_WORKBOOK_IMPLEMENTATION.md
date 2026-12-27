@@ -281,3 +281,21 @@ Changed paths including regression evidence
 - tests/candidate-review-request.test.ts
 - tests/smartconnect-pbos-integration.test.ts
 - tests/ui/approved-evidence.test.tsx
+
+### Owner authentication follow-up · [PR #162](https://github.com/baanusiv-ui/Localboostanalysis/pull/162)
+
+Baseline #161 at af49993cd6549fa9b7e01eb6fd04b8c3a2087c21. Implementation 43735bcd0c1356b82f97b11286528798e64a7eec plus the standalone recovery and logout follow-up in the same PR. Reconstructed from the reported Studio behavior. The original Studio diff was unavailable. This supersedes earlier “unchanged” entries for this scope only.
+
+| Tracker | Existing and added source | Status and remaining evidence |
+| --- | --- | --- |
+| M9-04 | Retained separate Google proof and opening-owner guards. Added setup-only AAL1 evidence checks using verified claims, current user, session and active Google-linked owner membership. | Partial. A linked identity alone does not prove a fresh Google sign-in. Google-only policy activation and live proof remain unverified. |
+| M9-05 | Reused the existing broker evidence read. Missing evidence or database failure denies setup. | Interface implemented. Private SQL review, backup/restore, least-privilege execute grant and independent release outstanding. No SQL applied. |
+| M9-06 | Pinned root SDK 2.120.0 to match runtime, synchronized npm and Bun locks. Candidate development serves static assets and API on one port. Added first setup, pending verification or explicit fresh QR and verified-factor precedence without unenrollment. | Source implemented. Requires configured candidate runtime, same-origin eligibility API including for standalone setup, approved provider callbacks, TOTP support and real owner browser checks. |
+| M9-07 | Preserved server OWNER/AAL2 guard. Session returns organization and outlet. All retained modules stay unmounted until the exact scoped decision succeeds. | Candidate gate implemented. Hosted cross-account and direct API acceptance outstanding. |
+| M9-08 | Refresh after challenge, check renewed AAL2 and reauthorize. Invalidate on auth events, expiry and logout. Recheck on focus and every minute. Clear setup state and local session keys on logout. | Source implemented for candidate sessions. Provider-side revocation, recovery links, token rotation, lost verified device and multi-tab live tests outstanding. Local clearing cannot certify remote revocation. |
+
+Changed source includes package.json, package-lock.json, bun.lock, scripts/dev-entry.mjs, src/supabase-candidate.tsx and supabase-runtime/{launch,server,enrollment-eligibility,factor-setup,owner-enrolment}.mjs plus owner-enrolment/index.html. New regressions in tests/owner-setup.test.ts and tests/ui/owner-setup.test.tsx.
+
+Local evidence includes 54 passing backend checks, 6 existing MFA and 9 new UI passes, TypeScript, candidate and standalone builds, both isolation graphs and zero npm audit findings. See [PR checks](https://github.com/baanusiv-ui/Localboostanalysis/pull/162/checks) for final revision regression, production build and security results. No deployment, hosted acceptance, credential changes or workbook edits.
+
+PR #162 review follow-up (M9-05/06/07) adds supabase-runtime/owner-setup-host.mjs and updates docs/OWNER_ENROLMENT.md. A separate same-origin server exposes setup without business routes. A startup privilege probe gates setup independently of verified-owner access. All six focused backend cases passed, including the two additional host and missing-prerequisite checks. Revision a79530c3a86b6519d83f7c182d236ab481cbba3d passed [1,075 regression checks](https://github.com/baanusiv-ui/Localboostanalysis/actions/runs/52122918921) before this follow-up. The new host is unlaunched and the database prerequisite remains deferred.
