@@ -158,3 +158,18 @@ Source commits [3e6332b](https://github.com/baanusiv-ui/Localboostanalysis/commi
 Local checks included 95 focused tests and a subsequent eight-test search router run with overlapping coverage. The candidate build passed after installing the separate runtime lockfile. Root npm audit returned zero advisories. A local Chromium fixture using candidate CSS showed no document overflow in the two changed search and local evidence panels with missing reports at 360×800, 768×1024, 1024×768 and 1440×900. Full signed-in viewport and live provider acceptance remain unverified.
 
 The documentation commit and eventual protected merge have separate SHAs. Check [PR #159 checks](https://github.com/baanusiv-ui/Localboostanalysis/pull/159/checks) and the merge commit's main runs for final status. This report does not certify hosted acceptance.
+
+## [PR #160](https://github.com/baanusiv-ui/Localboostanalysis/pull/160) · search and competitor evidence
+
+Baseline 29cfc7b. Initial audit commit 68d78e0. Source progress only. The sheet and live acceptance remain unchanged.
+
+- M4-04, M4-16 · Extended the two-page static sample to include /ta/menu and /hi/menu. Added literal crawler prefix observations, scoped-header uncertainty and general robots conflict flags. The existing owner AAL2 endpoint, manual redirects, byte limits and cache remain in place. Real rendered-page, performance, accessibility, indexing and reciprocal link checks remain open.
+- M4-05 · The AEO view now reports static FAQPage mainEntity findings by ordinal, including missing answers, duplicates and invalid questions. Raw questions and answers stay server-side. Visible text, human clarity and actual answer engine appearances remain unverified.
+- M2-09, M2-10, M4-19 · Replaced the competitor placeholder with an on-demand comparison of reviewed Maps rows. The existing v1 document accepts locationId, competitorPlaceId and evidenceRef together. The outlet must match the fixed GBP location. Legacy observations remain separate. References require independent reviewer verification. No listing discovery, live rank lookup or competitor sales inference.
+- M4-20 · Existing reviewed link observations now expose public source paths and optional linkType, relevance and evidenceRef. Compare latest presence with the previous check. A first observation cannot establish a gain. Authoritative link coverage and review of the underlying sources remain open.
+
+Changed files under src/services include candidate-landing-evidence.mjs, candidate-search-readiness.mjs, landing-contract.mjs and local-observations.mjs. UI changes cover RetainedSections.tsx and intelligence/{CandidateSearchEvidence,SearchReadinessEvidence,LocalObservations}.tsx. Tests cover candidate-landing-evidence, candidate-storefront, local-observations, UI search-readiness and UI local-observations.
+
+Local verification passed 10 storefront/landing tests and six local observation tests. Focused search and FAQ UI checks passed. Candidate build passed with a chunk-size warning. See the [exact PR checks](https://github.com/baanusiv-ui/Localboostanalysis/pull/160/checks) for final regression and build results. No live imports, migrations, provider writes or hosted acceptance.
+
+Follow-up on d350226 · Preserve general noindex beside parameterized X-Robots-Tag directives while withholding crawler-scoped tokens. Eleven focused backend tests passed after the fix. Five navigation and local evidence UI tests passed. Chromium fixtures for populated search, FAQ and competitor views had no document overflow at 360×800, 768×1024, 1024×768 and 1440×900. These checks did not use hosted pages.

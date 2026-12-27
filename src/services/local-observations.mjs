@@ -12,6 +12,8 @@ export function localSummary(doc, now = Date.now()) {
   const reviewed = timestamp(doc.reviewedAt, now);
   const series = new Map(), links = new Map();
   for (const row of doc.rows) {
+    const evidenceRef=row.evidenceRef??null;
+    if(evidenceRef!==null)check(typeof evidenceRef==='string'&&/^[A-Za-z0-9_-]{1,64}$/.test(evidenceRef));
     const time = timestamp(row.observedAt, reviewed);
     if (row.kind === 'backlink') {
       const url = new URL(row.sourcePage);
@@ -20,10 +22,13 @@ export function localSummary(doc, now = Date.now()) {
         /^[a-z0-9.-]+\.[a-z]{2,}$/.test(url.hostname) && !/(^|\.)96degree\.co\.in$/.test(url.hostname) &&
         ['Namakkal','Valayapatty'].includes(row.area) && typeof row.present === 'boolean' &&
         ['https://96degree.co.in/','https://96degree.co.in/valayapatty-cafe','https://96degree.co.in/ta','https://96degree.co.in/en'].includes(row.target));
+      const linkType=row.linkType??null,relevance=row.relevance??null;
+      check([null,'editorial','directory','sponsored','ugc','nofollow'].includes(linkType));
+      check([null,'local','industry','both','unrelated'].includes(relevance));
       const key = JSON.stringify([row.sourcePage,row.target]);
       const history = links.get(key) ?? new Map();
       check(!history.has(time));
-      history.set(time,{host:url.hostname.replace(/^www\./,''),area:row.area,target:row.target,present:row.present,observedAt:row.observedAt});
+      history.set(time,{sourcePage:row.sourcePage,linkType,relevance,evidenceRef,host:url.hostname.replace(/^www\./,''),area:row.area,target:row.target,present:row.present,observedAt:row.observedAt});
       links.set(key,history);
       continue;
     }
@@ -35,17 +40,25 @@ export function localSummary(doc, now = Date.now()) {
     for (const rank of [row.rank,row.competitorRank]) check(rank === null || (Number.isInteger(rank) && rank>=1 && rank<=row.depth));
     check(row.rank === null || row.rank !== row.competitorRank);
     const {query,competitor,latE5,lngE5,language,device,depth,rank,competitorRank,observedAt} = row;
-    const context = {query,competitor,latE5,lngE5,language,device,depth};
+    const identified=row.locationId!==undefined||row.competitorPlaceId!==undefined;
+    if(identified)check(row.locationId==='locations/10795263805288867929'&&evidenceRef!==null&&
+      typeof row.competitorPlaceId==='string'&&/^[A-Za-z0-9_-]{1,128}$/.test(row.competitorPlaceId));
+    const context = {locationId:row.locationId??null,competitorPlaceId:row.competitorPlaceId??null,query,competitor,latE5,lngE5,language,device,depth};
     const key = JSON.stringify(context), history = series.get(key) ?? new Map();
     check(!history.has(time));
-    history.set(time,{...context,rank,competitorRank,observedAt});
+    history.set(time,{...context,evidenceRef,rank,competitorRank,observedAt});
     series.set(key,history);
   }
   const newest = history => [...history.values()].sort((a,b)=>b.observedAt.localeCompare(a.observedAt));
   const maps = [...series.values()].map(history=>{
     const [last,prior] = newest(history);
-    return {...last,priorAt:prior?.observedAt??null,improvement:prior?.rank!=null && last.rank!==null ? prior.rank-last.rank:null};
+    return {...last,rankGap:last.rank!==null&&last.competitorRank!==null?last.rank-last.competitorRank:null,
+      competitorImprovement:prior?.competitorRank!=null&&last.competitorRank!==null?prior.competitorRank-last.competitorRank:null,
+      priorAt:prior?.observedAt??null,improvement:prior?.rank!=null && last.rank!==null ? prior.rank-last.rank:null};
   });
-  const backlinks = [...links.values()].map(h=>newest(h)[0]);
+  const backlinks = [...links.values()].map(h=>{
+    const [last,prior]=newest(h);
+    return {...last,change:!prior?'First observation':last.present===prior.present?'Unchanged':last.present?'Newly observed':'Lost'};
+  });
   return {reviewedAt:doc.reviewedAt,maps,backlinks,referringHosts:new Set(backlinks.filter(b=>b.present).map(b=>b.host)).size};
 }
