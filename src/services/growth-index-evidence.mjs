@@ -32,10 +32,11 @@ export function dailyPeriod(rows,window,now=Date.now()){
  if(!Array.isArray(rows))return {state:'invalid'};
  const expected=Array.from({length:7},(_,i)=>iso(Date.parse(window.startDate)+i*dayMs));
  if(expected[6]!==window.endDate)return {state:'invalid'};
- const selected=rows.filter(r=>expected.includes(r.day));
+ const selected=rows.filter(r=>expected.includes(r?.day));
  if(selected.length!==7||new Set(selected.map(r=>r.day)).size!==7)return {state:'missing'};
- if(selected.some(r=>!count(r.impressions)||!Number.isFinite(Date.parse(r.retrievedAt))))return {state:'invalid'};
+ if(selected.some(r=>!count(r.impressions)||typeof r.retrievedAt!=='string'||!Number.isFinite(Date.parse(r.retrievedAt))||Date.parse(r.retrievedAt)>now+60000))return {state:'invalid'};
  if(selected.some(r=>now-Date.parse(r.retrievedAt)>14*dayMs))return {state:'stale'};
+ if(selected.some(r=>Date.parse(r.retrievedAt)<Date.parse(r.day)-19800000))return {state:'invalid'};
  const total=selected.reduce((v,r)=>v+r.impressions,0);
  return count(total)?{state:'reported',value:total}:{state:'invalid'};
 }

@@ -45,3 +45,11 @@ export function validateDimensionReport(raw,kind,now=Date.now()){
 export function keywordReviewCandidate(row){
  return row.impressions>=20&&row.position!==null&&row.position>=8&&row.position<=20&&row.clicks/row.impressions<=0.03;
 }
+
+// Explicit query language only. Never infer where a searcher was located.
+export function localIntent(query){
+ const text=query.normalize('NFKC').toLowerCase();
+ if(/(?:^|[^\p{L}\p{M}\d])(?:valaya?patty|valayapatti|namakkal|வளையப்பட்டி|நாமக்கல்)(?![\p{L}\p{M}\d])/u.test(text))return 'Place name';
+ if(/\b(?:near\s+me|nearby|near\s+by)\b|அருகில்|पास में/u.test(text))return 'Proximity';
+ return null;
+}

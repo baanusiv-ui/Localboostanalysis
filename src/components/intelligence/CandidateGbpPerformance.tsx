@@ -1,3 +1,4 @@
+import {LocalObservations} from './LocalObservations';
 import {useEffect,useState} from 'react';
 import type {CandidateAccess} from '../executive/SupabaseExecutiveDashboard';
 import {KpiCard,KpiGrid,StateBlock,cardClass,buttonSecondaryClass} from '../ui/primitives';
@@ -51,5 +52,6 @@ export function CandidateGbpPerformance({token,access,scopeKey}:{token:()=>Promi
    </ResponsiveTableContainer>
    {!selected.length&&!invalidRange&&<StateBlock kind="empty" title="No imported records in the selected period."/>}
   </>}
+  <LocalObservations key={scopeKey} token={token}/>
  </section>;
 }
