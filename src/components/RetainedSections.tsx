@@ -1,5 +1,5 @@
 import React,{useEffect,useState} from 'react';
-import {PendingCandidateModule} from './intelligence/PendingCandidateModule';
+import {LocalObservations} from './intelligence/LocalObservations';
 import {CandidateReportsWorkspace,CandidateAutomationEvidence} from './executive/CandidateReportsWorkspace';
 import {LoyaltySummary} from './intelligence/LoyaltySummary';
 import {CandidateWhatsappReadiness} from './intelligence/CandidateWhatsappReadiness';
@@ -57,7 +57,7 @@ export function RetainedSections({token,access,scopeKey}:{token:()=>Promise<stri
  :section==='Growth Overview'?<CandidateGrowthIndex key={scopeKey} token={token} access={access} scopeKey={scopeKey} onNavigate={navigate}/>
  :section==='Reputation & Sentiment'?<><CandidateReviewEvidence key={scopeKey} token={token} access={access} scopeKey={scopeKey}/><CandidateReviewRequestEvidence key={'review-requests:'+scopeKey} token={token} access={access} scopeKey={scopeKey}/></>
  :section==='Automation Centre'?<CandidateAutomationEvidence key={scopeKey} access={access} onNavigate={navigate}/>
- :section==='Competitor Intelligence'?<PendingCandidateModule key={section} section={section} access={access} onNavigate={navigate}/>
+ :section==='Competitor Intelligence'?(access.ok&&access.role==='OWNER'&&access.aal==='aal2'?<LocalObservations key={'competitor:'+scopeKey} token={token} comparison/>:<p role="status">Verified owner MFA required.</p>)
  :section==='Search Intelligence'?<CandidateSearchEvidence key={scopeKey} token={token} access={access} scopeKey={scopeKey} onSettings={()=>navigate('Settings & Connections')}/> 
  :section==='Social & Content Intelligence'?<CandidateProviderEvidence key={scopeKey} mode="social" token={token} access={access} scopeKey={scopeKey} onNavigate={navigate}/>
  :section==='Equipment Intelligence'||section==='Staff & Housekeeping'||section==='Compliance & Inspections'?<CandidateFacilities key={JSON.stringify([scopeKey,section])} kind={section==='Equipment Intelligence'?'equipment':section==='Staff & Housekeeping'?'housekeeping':'compliance'} token={token} access={access} scopeKey={scopeKey}/>

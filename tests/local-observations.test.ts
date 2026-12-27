@@ -33,3 +33,22 @@ test('future retrieval cannot qualify for momentum',()=>{
  const rows=Array.from({length:7},(_,i)=>({day:'2025-01-0'+(i+1),impressions:1,retrievedAt:last}));
  assert.equal(dailyPeriod(rows,{startDate:rows[0].day,endDate:rows[6].day},Date.parse(last)-120000).state,'invalid');
 });
+test('identified competition is separated from legacy rows and other listing IDs',()=>{
+ const identified={...point,locationId:'locations/10795263805288867929',competitorPlaceId:'place_fixture',evidenceRef:'ref_1'};
+ const current={...identified,observedAt:last,evidenceRef:'ref_2',rank:3,competitorRank:7};
+ const r=localSummary({...doc,rows:[point,identified,current,{...current,competitorPlaceId:'another'}]});
+ assert.equal(r.maps.length,3);
+ assert.equal(r.maps[1].rankGap,-4);
+ assert.equal(r.maps[1].competitorImprovement,-3);
+ assert.equal(r.maps[2].improvement,null);
+ for(const patch of [{locationId:'other'},{evidenceRef:null},{competitorPlaceId:''}]){
+  assert.throws(()=>localSummary({...doc,rows:[{...identified,...patch}]}));
+ }
+});
+test('link evidence preserves reviewed public paths and distinguishes loss from absence',()=>{
+ const link={kind:'backlink',sourcePage:'https://example.org/story',observedAt:first,target:'https://96degree.co.in/',present:true,area:'Namakkal',linkType:'editorial',relevance:'local'};
+ const r=localSummary({...doc,rows:[link,{...link,observedAt:last,present:false}]});
+ assert.equal(r.backlinks[0].change,'Lost');
+ assert.equal(r.backlinks[0].sourcePage,link.sourcePage);
+ assert.throws(()=>localSummary({...doc,rows:[{...link,sourcePage:link.sourcePage+'?contact=private'}]}));
+});
