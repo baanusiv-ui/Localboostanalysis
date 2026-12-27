@@ -187,10 +187,10 @@ function cleanRows(summaries: readonly PosSalesSummary[] | null | undefined, now
   for (const r of deduped) {
     const date = String(r.periodDate ?? '').slice(0, 10);
     const syncedAtMs = parseSyncTimestamp(r.syncedAt, now);
-    const net = Number(r.netSales);
-    const orders = Number(r.orderCount);
+    const net = r.netSales;
+    const orders = r.orderCount;
     const ok = isValidDateKey(date) && date <= today && syncedAtMs !== null
-      && Number.isFinite(net) && net >= 0 && Number.isSafeInteger(orders) && orders >= 0
+      && Number.isSafeInteger(Math.round(net * 100)) && Number.isFinite(net) && net >= 0 && Number.isSafeInteger(orders) && orders >= 0
       && !(orders === 0 && net > 0);
     if (!ok) { rejected++; continue; }
     let hourly = parseHourly((r as { hourlyOrders?: unknown }).hourlyOrders);

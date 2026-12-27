@@ -24,6 +24,8 @@ export function EnergyIntelligence({ rows }: { rows: readonly Reading[] }) {
       <p>{summary.legacyCount} legacy readings excluded from cumulative analysis.</p>
       {summary.series.map(s=><div className="rounded border p-3" key={JSON.stringify([s.meterReference,s.counterCycle])}><h4>{s.meterReference} · cycle {s.counterCycle}</h4>
        <p>{s.observations} distinct observed timestamps · {new Date(s.startAt).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'})} – {new Date(s.endAt).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'})} IST</p>
+       {Date.now()-Date.parse(s.endAt)>30*86400000&&<p role="status">Historical reading · latest observation older than 30 days.</p>}
+       {s.state==='reported'&&<p>Elapsed interval · {((Date.parse(s.endAt)-Date.parse(s.startAt))/3600000).toFixed(2)} hours</p>}
        <p>{s.state==='reported'?'Observed interval consumption: '+Number(s.consumptionKwh!.toPrecision(12))+' kWh':s.state==='conflicting'?'Consumption unavailable: conflicting readings at the same timestamp.':s.state==='reset_or_error'?'Consumption unavailable: counter decreased; verify reset/rollover and use a new cycle.':'Consumption unavailable: need two distinct readings.'}</p>
       </div>)}
       {Array.from(groups, ([key, readings]) => {
