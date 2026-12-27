@@ -9,7 +9,7 @@ const storage={getItem(k){return (k===storageNamespace+'-code-verifier'?localSto
 const by=id=>document.getElementById(id);
 const status=t=>by('status').textContent=t;
 const show=(id,yes)=>by(id).hidden=!yes;
-const clear=()=>{by('password').value='';by('newPassword').value='';by('code').value='';by('secret').textContent='';by('qr').removeAttribute('src');};
+const clear=()=>{by('password').value='';by('newPassword').value='';by('code').value='';show('restart',false);by('qr').removeAttribute('src');};
 let client, busy=false, factorId='', recovery=false;
 const safeError='Could not complete this action. Check the email link, password or authenticator code and retry.';
 async function action(fn){if(busy)return;busy=true;document.querySelectorAll('button').forEach(x=>x.disabled=true);status('Working…');try{await fn();}catch{status(safeError);}finally{busy=false;document.querySelectorAll('button').forEach(x=>x.disabled=false);}}
@@ -22,7 +22,17 @@ async function refresh(){
  status(r.data.currentLevel==='aal2'?'Authenticator verified. Sign out when finished. Business applications still require runtime acceptance.':'Email verified. Set your password if recovering, then enroll or verify your authenticator.');
  return true;
 }
+async function newSetup(){
+ const setup=await startSetup(client);
+ clear();factorId=setup.id;
+ if(setup.qr){by('qr').src=setup.qr;show('enrolDetails',true);}
+ show('verifyForm',true);status('Enter the current six-digit authenticator code.');
+}
 function bind(){
+ by('restart').addEventListener('click',()=>void action(async()=>{
+  if(recovery||!await refresh())throw Error('Sign in required');
+  await newSetup();
+ }));
  by('loginForm').addEventListener('submit',e=>{e.preventDefault();void action(async()=>{const password=by('password').value;by('password').value='';recovery=false;const r=await client.auth.signInWithPassword({email:by('email').value.trim(),password});if(r.error)throw r.error;await refresh();});});
  by('recover').addEventListener('click',()=>void action(async()=>{const email=by('email').value.trim();if(!email||!by('email').checkValidity())throw Error('Enter email');const r=await client.auth.resetPasswordForEmail(email,{redirectTo:base});if(r.error)throw r.error;status('If the account exists, a password recovery email will arrive. Open it in this same browser.');}));
  by('passwordForm').addEventListener('submit',e=>{e.preventDefault();void action(async()=>{if(!recovery)throw Error('Recovery session required');const password=by('newPassword').value;by('newPassword').value='';if(password.length<12)throw Error('Password length');const r=await client.auth.updateUser({password});if(r.error)throw r.error;recovery=false;await refresh();status('Password updated. Enrol or verify your authenticator now.');});});
@@ -36,12 +46,8 @@ function bind(){
   if(verified.length)factorId=verified[0].id;
   else if(pending.length){
    await authorizeSetup(client);
-   factorId=pending[0].id;
-  }else{
-   const setup=await startSetup(client);
-   factorId=setup.id;
-   if(setup.qr){by('qr').src=setup.qr;show('enrolDetails',true);}
-  }
+   factorId=pending[0].id;show('restart',true);
+  }else return newSetup();
   show('verifyForm',true);status('Enter the current six-digit authenticator code.');
  }));
  by('verifyForm').addEventListener('submit',e=>{e.preventDefault();void action(async()=>{const code=by('code').value;by('code').value='';if(!factorId||!/^\d{6}$/.test(code))throw Error('Invalid code');const r=await client.auth.mfa.challengeAndVerify({factorId,code});if(r.error)throw r.error;factorId='';clear();show('verifyForm',false);show('enrolDetails',false);
@@ -50,7 +56,15 @@ function bind(){
  const level=await client.auth.mfa.getAuthenticatorAssuranceLevel(refreshed.data.session.access_token);
  if(level.error||level.data?.currentLevel!=='aal2'||!await refresh())throw Error('Verification incomplete');
  });});
- by('logout').addEventListener('click',()=>void action(async()=>{const r=await client.auth.signOut({scope:'local'});if(r.error)throw r.error;factorId='';recovery=false;clear();show('verifyForm',false);show('enrolDetails',false);show('account',false);show('login',true);status('Signed out.');}));
+ by('logout').addEventListener('click',()=>void action(async()=>{
+  factorId='';recovery=false;clear();show('verifyForm',false);show('enrolDetails',false);show('account',false);show('login',true);
+  try{
+   const r=await client.auth.signOut({scope:'local'});if(r.error)throw r.error;
+   status('Signed out.');
+  }finally{
+   for(const suffix of ['','-code-verifier','-user'])storage.removeItem(storageNamespace+suffix);
+  }
+ }));
 }
 async function init(){
  // Remove callback credentials before any network request. No token-bearing URL is logged.
