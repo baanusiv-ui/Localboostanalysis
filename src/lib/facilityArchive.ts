@@ -1,3 +1,4 @@
+import {validateFacilityEvent} from '../services/facility-validation.mjs';
 const format='pbos-facilities-v1';
 const encoder=new TextEncoder();
 function encode(data:ArrayBuffer){
@@ -34,5 +35,22 @@ export async function verifyFacilities(text:string,pass:string){
  if(iv.length!==12)throw Error('Invalid archive');
  const clear=await crypto.subtle.decrypt({name:'AES-GCM',iv,additionalData:encoder.encode(format)},await derive(pass,decode(file.salt)),decode(file.data));
  const p=validate(JSON.parse(new TextDecoder().decode(clear)));
- return {createdAt:p.createdAt,count:p.records.length};
+ // Replay into an isolated map only. Reuse the server's observation validator.
+ const restored=new Map<string,unknown>();
+ for(const entry of p.records){
+  const row=entry as {eventId:string;kind:string;body:Record<string,unknown>;recordedAt:string};
+  if(!row?.body||typeof row.recordedAt!=='string'||new Date(row.recordedAt).toISOString()!==row.recordedAt||
+    Date.parse(row.recordedAt)>Date.parse(p.createdAt)+60000)throw Error('Invalid recovery row');
+  const event=validateFacilityEvent({...row.body,eventId:row.eventId,kind:row.kind});
+  if(restored.has(event.eventId))throw Error('Duplicate recovery key');
+  restored.set(event.eventId,{...event,recordedAt:row.recordedAt});
+ }
+ const digest=async (rows:unknown[])=>{
+  const data=encoder.encode(JSON.stringify(rows));
+  const bytes=new Uint8Array(await crypto.subtle.digest('SHA-256',data));
+  return Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join('');
+ };
+ const checksum=await digest([...restored.values()]);
+ if(checksum!==await digest(p.records))throw Error('Recovery mismatch');
+ return {createdAt:p.createdAt,count:restored.size,checksum};
 }

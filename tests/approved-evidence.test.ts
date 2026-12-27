@@ -103,3 +103,26 @@ test('exact access check precedes fixed SQL, unknown snapshots, filters and writ
   assert.deepEqual(await response.json(),{kind:'finance',state:'missing'});assert.equal(reads,1);
  }finally{server.close();}
 });
+
+import {recipePreview} from '../src/lib/recipePreview.ts';
+test('recipe extraction flags duplicate inputs, yield conflicts, missing allergens and unsafe fields',()=>{
+ const header='recipeId\tversion\tyield\tingredientId\tquantity\tunit\tallergens';
+ const row='coffee\tv1\t2\tmilk\t100\tml\tdairy';
+ const result=recipePreview([header,row,row,'coffee\tv1\t3\tsugar\t5\tg\t'].join('\n'));
+ assert.equal(result[0].issues.length,0);
+ assert.ok(result[1].issues.includes('Duplicate ingredient'));
+ assert.ok(result[2].issues.includes('Conflicting version or yield'));
+ assert.ok(result[2].issues.includes('Review allergens'));
+ assert.throws(()=>recipePreview(row));
+});
+
+test('approved evidence event preview requires exact scope and does not redispatch a recorded event',()=>{
+ const schedule={id:'brand',approvalRef:'x',approvedAt:'2024-12-01T00:00:00Z',zone:'Asia/Kolkata',channel:'internal',enabled:false,hour:0};
+ const event={...scope,id:'e',type:'snapshot_reviewed',evidenceRef:'r',workflow:'brand',at:observedAt};
+ const data={...scope,observedAt,schedules:[schedule],runs:[],events:[event]};
+ assert.match(workflows(data).at(-1)!,/Manual review pending/);
+ assert.throws(()=>workflows({...data,events:[{...event,outletId:'other'}]}));
+ assert.throws(()=>workflows({...data,events:[event,event]}));
+ const run={id:'run1',workflow:'brand',eventId:'e',started:observedAt,state:'started',retry:0};
+ assert.match(workflows({...data,runs:[run]}).at(-1)!,/already recorded/);
+});

@@ -17,7 +17,7 @@ export function FacilitiesBackup({token,fetchImpl=fetch}:{token:()=>Promise<stri
    if(action==='verify'){
     if(!file||file.size>12000000)throw Error();
     const result=await verifyFacilities(await file.text(),pass);
-    setNotice('Verified '+result.count+' records from '+result.createdAt+'. No records restored.');
+    setNotice('Verified '+result.count+' records from '+result.createdAt+'. Isolated memory replay matched. SHA-256 '+result.checksum+'. No database records restored.');
     return;
    }
    const bearer=await token();

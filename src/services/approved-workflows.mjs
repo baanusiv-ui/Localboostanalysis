@@ -22,6 +22,15 @@ export function nextSlot(frequency,hour,after){
 export function workflows(d){
  const runs=unique(d.runs), schedules=unique(d.schedules);
  const times=new Map();
+ // Only an approved internal evidence event can produce a preview. Never dispatch.
+ const events=unique(d.events??[]).map(event=>{
+  const schedule=schedules.find(s=>s.id===event.workflow);
+  check(schedule&&event.type==='snapshot_reviewed'&&ref(event.evidenceRef)&&
+   event.organizationId===d.organizationId&&event.outletId===d.outletId&&
+   typeof event.at==='string'&&Date.parse(event.at)>=Date.parse(schedule.approvedAt)&&Date.parse(event.at)<=Date.parse(d.observedAt));
+  const handled=runs.some(r=>r.workflow===event.workflow&&r.eventId===event.id);
+  return [event.workflow,event.id,event.evidenceRef,handled?'Run already recorded':'Manual review pending'].join(' · ');
+ });
  const outcomes=runs.map(r=>{
   check(schedules.some(s=>s.id===r.workflow)&&['started','completed','failed','skipped'].includes(r.state)&&
    count(r.retry)&&r.retry<=3&&typeof r.started==='string'&&Date.parse(r.started)<=Date.parse(d.observedAt));
@@ -43,7 +52,7 @@ export function workflows(d){
   const missed=Date.parse(first)<=Date.parse(d.observedAt);
   return [spec.purpose,'Disabled',last?'Last '+new Date(last).toISOString():'No recorded run',
    missed?'Elapsed slot · manual review only':'No elapsed slot','Next preview '+nextSlot(spec.frequency,s.hour,Date.parse(d.observedAt))].join(' · ');
- }),...outcomes];
+ }),...outcomes,...events];
 }
 const transitions={
  alert:{open:['acknowledged','suppressed','resolved'],acknowledged:['resolved','suppressed'],suppressed:['open'],resolved:['open']},

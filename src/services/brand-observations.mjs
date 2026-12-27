@@ -23,10 +23,13 @@ function validate(doc,scope,month,now){
   doc.source==='reviewed_manual_observation'&&doc.month===month&&id(doc.setId)&&id(doc.approvalRef));
  const approval=instant(doc.approvedAt,now),review=instant(doc.reviewedAt,now);
  requireValid(approval<=review&&Array.isArray(doc.samples)&&doc.samples.length>0&&doc.samples.length<=100);
- const seen=new Set(),refs=new Set();
+ const seen=new Set(),refs=new Set(),queries=new Map();
  const samples=doc.samples.map(s=>{
   const {queryId,query,engine,model,version,language,geography,state}=s;
   requireValid(id(queryId)&&[query,engine,model,version,geography].every(label)&&['ta','en','hi'].includes(language));
+  const queryKey=JSON.stringify([queryId,language]);
+  requireValid(!queries.has(queryKey)||queries.get(queryKey)===query);
+  queries.set(queryKey,query);
   const identity={queryId,query,engine,model,version,language,geography};
   const key=JSON.stringify([query,engine,model,version,language,geography]);
   requireValid(!seen.has(key));seen.add(key);

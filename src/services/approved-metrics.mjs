@@ -57,7 +57,7 @@ export function acquisition(d,asOf){
  return [range+' · '+d.campaign+' · last non-direct click',
   'Session conversion '+pct(d.convertingSessions,d.sessions)+' · '+d.convertingSessions+' of '+d.sessions,
   'New customers '+d.newCustomers+' · CAC '+(d.newCustomers?money(Math.round(d.spendPaise/d.newCustomers)):'Undefined'),
-  'Attributed post-refund revenue '+money(d.netRevenuePaise)+' · spend '+money(d.spendPaise)];
+  'Attributed post-refund revenue '+money(d.netRevenuePaise)+' · spend '+money(d.spendPaise)+' · ROAS '+(d.spendPaise?(d.netRevenuePaise/d.spendPaise).toFixed(2)+'×':'Undefined')];
 }
 export function cohorts(d,asOf){
  const range=period(d,asOf);

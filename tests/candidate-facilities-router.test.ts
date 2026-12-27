@@ -64,3 +64,13 @@ test('audited export enforces owner MFA, refuses partial backups and verifies lo
   large=true;assert.equal((await fetch(url+'/backup')).status,413);
  }finally{server.close();}
 });
+
+test('disposable archive replay validates every row and refuses duplicate keys',async()=>{
+ const pass=crypto.randomUUID(),createdAt=new Date().toISOString();
+ const row={...validateFacilityEvent(event),recordedAt:createdAt};
+ const archive=(records:unknown[])=>sealFacilities({ok:true,...scope,createdAt,records},pass);
+ const result=await verifyFacilities(await archive([row]),pass);
+ assert.match(result.checksum,/^[a-f0-9]{64}$/);
+ await assert.rejects(verifyFacilities(await archive([row,row]),pass));
+ await assert.rejects(verifyFacilities(await archive([{...row,body:{...row.body,extra:true}}]),pass));
+});
