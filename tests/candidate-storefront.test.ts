@@ -84,11 +84,11 @@ test('public search readiness checks only fixed paths after MFA and distinguishe
   assert.equal((await get()).status,403);
   aal='aal2';assert.equal((await get('?url=https://evil.example')).status,400);assert.equal(requests.length,0);
   const data=await (await get()).json();
-  assert.deepEqual(data.robots.evidence.find((r:any)=>r.agent==='GPTBot'),{agent:'GPTBot',namedGroup:true,allowRoot:true,disallowRoot:true});
-  assert.deepEqual(data.robots.evidence.find((r:any)=>r.agent==='Googlebot'),{agent:'Googlebot',namedGroup:true,allowRoot:false,disallowRoot:false});
-  assert.deepEqual(data.sitemap.evidence,{reportedUrls:1,landing:[{path:'/en/menu',listed:true},{path:'/valayapatty-cafe',listed:false}]});
-  assert.deepEqual(data.pages.map((r:any)=>r.evidence),[{xRobotsTagPresent:true,html:null},null]);
-  await get();assert.equal(requests.length,4);
+  assert.deepEqual(data.robots.evidence.find((r:any)=>r.agent==='GPTBot'),{agent:'GPTBot',policies:Array(4).fill('conflict'),namedGroup:true,allowRoot:true,disallowRoot:true});
+  assert.deepEqual(data.robots.evidence.find((r:any)=>r.agent==='Googlebot'),{agent:'Googlebot',policies:Array(4).fill('unmatched'),namedGroup:true,allowRoot:false,disallowRoot:false});
+  assert.deepEqual(data.sitemap.evidence,{reportedUrls:1,landing:[{path:'/en/menu',listed:true},{path:'/valayapatty-cafe',listed:false},{path:'/ta/menu',listed:false},{path:'/hi/menu',listed:false}]});
+  assert.deepEqual(data.pages.map((r:any)=>r.evidence),[{xRobotsTagPresent:true,headerTokens:['noindex'],html:null},null,null,null]);
+  await get();assert.equal(requests.length,6);
   for(const [url,options] of requests){assert.ok(url.startsWith('https://96degree.co.in/'));assert.equal(options.redirect,'manual');assert.equal(options.credentials,'omit');assert.equal(options.headers,undefined);}
  }finally{server.close();}
 });
@@ -99,4 +99,11 @@ test('search audit bounds payloads and rejects unsupported sitemap rather than r
  const report=inspectSitemap('<urlset><url><loc>https://96degree.co.in/en/menu</loc><image:image><image:loc>https://96degree.co.in/image.jpg</image:loc></image:image></url></urlset>');
  assert.equal(report.reportedUrls,1);
  assert.equal(inspectRobots('User-agent: *\nAllow: /').find(x=>x.agent==='Googlebot')?.namedGroup,false);
+});
+test('fixed paths use exact groups, longest prefix, wildcard fallback and unknown patterns',async()=>{
+ const {inspectRobots}=await import('../src/services/candidate-search-readiness.mjs');
+ const rows=inspectRobots('User-agent: *\nDisallow: /\nAllow: /ta/\nUser-agent: Googlebot\nDisallow: /hi/\nUser-agent: GPTBot\nDisallow: /*?');
+ assert.deepEqual(rows.find(a=>a.agent==='Googlebot')?.policies,['unmatched','unmatched','unmatched','disallow']);
+ assert.deepEqual(rows.find(a=>a.agent==='Bingbot')?.policies,['disallow','disallow','allow','disallow']);
+ assert.deepEqual(rows.find(a=>a.agent==='GPTBot')?.policies,Array(4).fill('unsupported'));
 });

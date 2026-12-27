@@ -30,5 +30,16 @@ test('fixed endpoint retains header result when HTML unavailable and projects on
   return new Response(path==='/en/menu'?html:'x'.repeat(512*1024+1),{headers:{'Content-Type':'text/html','X-Robots-Tag':'noindex'}});
  });
  assert.equal(result.pages[0].evidence?.html?.canonical,'self');
- assert.deepEqual(result.pages[1].evidence,{xRobotsTagPresent:true,html:null});
+ assert.deepEqual(result.pages[1].evidence,{xRobotsTagPresent:true,headerTokens:['noindex'],html:null});
+});
+test('localized FAQ evidence preserves order and never projects question or answer text',()=>{
+ const q={'@type':'Question',name:'Private fixture?',acceptedAnswer:{'@type':'Answer',text:'Sensitive answer'}};
+ const data={'@graph':[{'@type':'FAQPage',mainEntity:[q,q,{...q,name:'Other',acceptedAnswer:null},{}]}]};
+ const sample='<head><meta name="robots" content="NOINDEX, follow"><script type="application/ld+json">'+JSON.stringify(data)+'</script></head>';
+ for(const path of ['/ta/menu','/hi/menu']){
+  const r=inspectLandingHtml(sample,path);
+  assert.deepEqual(r.metaRobots,['noindex','follow']);
+  assert.deepEqual(r.faq,{blocks:1,truncated:false,questions:['answer_present','duplicate','missing_answer','invalid_question']});
+  assert.doesNotMatch(JSON.stringify(r),/Private|Sensitive/);
+ }
 });

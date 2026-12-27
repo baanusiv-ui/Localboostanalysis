@@ -2,7 +2,8 @@ import {inspectLandingHtml} from './candidate-landing-evidence.mjs';
 // Fixed public evidence only; not a robots implementation or an indexability verdict.
 const origin='https://96degree.co.in';
 export const searchAgents=['Googlebot','Bingbot','Applebot','OAI-SearchBot','PerplexityBot','GPTBot','Google-Extended','ClaudeBot'];
-export const landingPaths=['/en/menu','/valayapatty-cafe'];
+import {landingPaths,directives} from './landing-contract.mjs';
+export {landingPaths};
 export async function boundedText(response,maxBytes=256*1024){
  if(!response.body)throw Error('Missing body');
  const reader=response.body.getReader(),decoder=new TextDecoder('utf-8',{fatal:true});
@@ -19,6 +20,17 @@ export async function boundedText(response,maxBytes=256*1024){
  }finally{try{await reader.cancel();}catch{}reader.releaseLock();}
 }
 
+// Report literal path evidence only. Unsupported patterns cannot establish access.
+function pathRules(groups,path){
+ const rules=groups.flatMap(g=>g.rules).filter(r=>r.value);
+ if(!groups.length)return 'unknown';
+ if(rules.some(r=>!r.value.startsWith('/')||/[*%$]/.test(r.value)))return 'unsupported';
+ const hits=rules.filter(r=>path.startsWith(r.value));
+ if(!hits.length)return 'unmatched';
+ const longest=Math.max(...hits.map(r=>r.value.length));
+ const keys=new Set(hits.filter(r=>r.value.length===longest).map(r=>r.key));
+ return keys.size>1?'conflict':hits.find(r=>r.value.length===longest).key;
+}
 export function inspectRobots(text){
  const groups=[];
  let agents=[],rules=[];
@@ -40,7 +52,9 @@ export function inspectRobots(text){
  return searchAgents.map(agent=>{
   const matching=groups.filter(g=>g.agents.includes(agent.toLowerCase()));
   const directives=matching.flatMap(g=>g.rules);
-  return {agent,namedGroup:matching.length>0,allowRoot:directives.some(r=>r.key==='allow'&&r.value==='/'),disallowRoot:directives.some(r=>r.key==='disallow'&&r.value==='/')};
+  const scope=matching.length?matching:groups.filter(g=>g.agents.includes('*'));
+  const policies=landingPaths.map(path=>pathRules(scope,path));
+  return {agent,policies,namedGroup:matching.length>0,allowRoot:directives.some(r=>r.key==='allow'&&r.value==='/'),disallowRoot:directives.some(r=>r.key==='disallow'&&r.value==='/')};
  });
 }
 // Only recognize this site's simple urlset, not sitemap indexes or external URLs.
@@ -81,7 +95,9 @@ export async function probeSearchReadiness(request=fetch){
    const header=r.headers.get('x-robots-tag');
    let html=null;
    try{html=inspectLandingHtml(await boundedText(r,512*1024),path);}catch{}
-   return {xRobotsTagPresent:header!==null,html}; // Header observation remains available even when static HTML evidence fails.
+   // A scoped header must never be presented as global policy.
+   const headerTokens=header===null||header.includes(':')?null:directives(header);
+   return {xRobotsTagPresent:header!==null,headerTokens,html}; // Header observation remains available even when static HTML evidence fails.
   }))
  ]);
  return {robots,sitemap,pages:pages.map((p,i)=>({path:landingPaths[i],...p}))};

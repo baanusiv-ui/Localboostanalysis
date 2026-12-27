@@ -86,6 +86,7 @@ export function CandidateSearchEvidence({token,access,scopeKey,onSettings,fetchI
   </section>
   {tab==='SEO'&&<SearchDimensionEvidence key={'query:'+scopeKey} kind="queryPage" token={token} fetchImpl={fetchImpl}/>}
   {tab==='AIO'&&<SearchDimensionEvidence key={'ai:'+scopeKey} kind="googleAiPage" token={token} fetchImpl={fetchImpl}/>}
+  {tab==='AEO'&&<SearchReadinessEvidence faqOnly key={'faq:'+scopeKey} token={token} fetchImpl={fetchImpl}/>}
   {tab==='SEO'&&<SearchReadinessEvidence key={scopeKey} token={token} fetchImpl={fetchImpl}/>}
  </section>;
 }
