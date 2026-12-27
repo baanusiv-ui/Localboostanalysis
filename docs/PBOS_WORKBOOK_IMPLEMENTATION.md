@@ -103,3 +103,58 @@ M9-07/08/10/12/14 source acceptance caveat: 103 local existing scoped API, membe
 ## M4-14/D07: exact proposed Google Business Profile campaign evidence (partial)
 
 Actual authorized GA4 property 558347354 field discovery confirms session manual source, medium, campaign name and sessions. 19–25 Dec 2026 exact filter google / organic / gbp_valayapatty returned zero rows at 27 Dec 05:47 IST; returned rows only, sessions non-additive, no verified zero or active link. Actual earlier GBP website URL untagged. Proposed fixed localized URL https://96degree.co.in/ta?utm_source=google&utm_medium=organic&utm_campaign=gbp_valayapatty; read-only HTTP HEAD root returns 307 preserving all query parameters to /ta, /ta returns HTTP 200. Not proof of GA4 receipt, actual listing link or GBP origin. Existing scoped OWNER AAL2 conversion-dimensions route gains independent fixed campaign document schema with exact proposed tag, all other labels rejected, duplicate rejected, one returned aggregate or empty (missing ≠ zero), no identities. Existing Conversion Intelligence displays proposal as non-clickable text and exact stored aggregate status; no provider edit or automatic tracking activation. Owner approval of tag, actual listing URL evidence and consent-aware receipt remain gates. No production import or rollout.
+
+## Source continuation from 5a0ab1f · [PR #159](https://github.com/baanusiv-ui/Localboostanalysis/pull/159)
+
+Read the nine tracker tabs (24 + 16 + 15 + 21 + 15 + 16 + 12 + 13 + 15 = 147 rows). The table records incremental source coverage only. All listed tasks remain partial. Other rows retain their prior status and were not recertified. No hosted acceptance, provider import, deployment or production change.
+
+| Tracker | Existing functionality | Source correction | Remaining evidence or work |
+|---|---|---|---|
+| M1-04, M1-06 | IST daily sales, dashboard and demand | Reject coerced nulls, reconcile daily POS replacement revisions and withhold tied demand revisions | Check live daily coverage and KPI drill-downs |
+| M2-03, M2-15 | Daily CSV and period analysis | Match export revision to KPI deduplication, omit ambiguous provenance | Targets, competitor comparison and authoritative POS reconciliation |
+| M3-05, M3-09 | Recorded FIFO, BOM readiness and ×3 scenario | Share latest-day selection across item economics and gross demand | POS recipe versions, ingredient prices and semi-finished yields |
+| M4-03, M4-19, M4-20, M4-21 | Validated Search Console aggregates, GBP clicks, citation checks and five-pillar index | Explicit query intent and review filter, matched Maps observations, reviewed link presence and distinct hosts, reject impossible GBP retrieval times | Reviewed snapshots, competitor keyword source, independent authority data, directory verification, crawler coverage, event attribution and monthly AI observations |
+| M5-06, M5-12 | Verified original review cohorts | Show unanswered and low-rating counts separately | Verified cohort feed, sentiment, loyalty and inbox acceptance |
+| M6-05 | Cumulative same-cycle readings | Show elapsed hours and flag readings over 30 days old | Maintenance, compliance, tariff and SmartConnect evidence |
+| M7-02, M7-06 | Rule-based POS advice | Reject non-daily and foreign-provider rows | Model approval, structured action persistence and lifecycle |
+| M8-03 | Weekly review CSV | Include outstanding replies and 1–2 star counts with unavailable values blank, add loading feedback | Scheduled runs, alert handling, retries and delivery verification |
+| M9-02, M9-03 | Connection diagnostics | Route both manual observation entries to Local Intelligence with unverified status | Independent connection verification, restore tests and audit history |
+
+### Read-only evidence boundary
+
+Source commits [3e6332b](https://github.com/baanusiv-ui/Localboostanalysis/commit/3e6332b5e5ec45acd5190a08f8731c0224af3e31) and [805d956](https://github.com/baanusiv-ui/Localboostanalysis/commit/805d95632f3845efe3efa70150d71688b74e30b3). The existing scoped OWNER AAL2 search router reads only the reviewed-local-observations:v1 document in pbosSeoGeoReports. No writer is included. A trusted reviewer must attest timestamps and public links before ingestion. Comparisons require identical point, device, query, language, competitor and depth. Null rank means outside the observed range. Distinct hosts are descriptive and cannot establish authority. The 30-day historical warning is an advisory display rule.
+
+### Changed paths
+
+- src/components/business/SupabaseUnitEconomics.tsx
+- src/components/executive/CandidateReviewReport.tsx
+- src/components/intelligence/CandidateGbpPerformance.tsx
+- src/components/intelligence/CandidateReviewEvidence.tsx
+- src/components/intelligence/EnergyIntelligence.tsx
+- src/components/intelligence/LocalObservations.tsx
+- src/components/intelligence/SearchDimensionEvidence.tsx
+- src/components/settings/ConnectionCentre.tsx
+- src/lib/candidateAdvisor.ts
+- src/lib/candidateDemand.ts
+- src/lib/candidateSalesExport.ts
+- src/lib/executiveDashboard.ts
+- src/lib/posSummaryDedup.ts
+- src/services/candidate-search-router.mjs
+- src/services/growth-index-evidence.mjs
+- src/services/local-observations.mjs
+- src/services/search-dimension-evidence.mjs
+- tests/candidate-advisor.test.ts
+- tests/candidate-demand.test.ts
+- tests/candidate-sales-export.test.ts
+- tests/candidate-search-router.test.ts
+- tests/local-observations.test.ts
+- tests/ui/connection-centre.test.tsx
+- docs/PBOS_WORKBOOK_IMPLEMENTATION.md
+
+### Verification
+
+[GitHub regression run 52092193080](https://github.com/baanusiv-ui/Localboostanalysis/actions/runs/52092193080) passed for source 805d956. The recorded phases passed 788 Node, 49 Vitest, 12 Firestore, 185 UI and 3 startup tests, with no skips. TypeScript (repository lint), production build, Firestore rules, dependency gate, heatmap parity and public asset checks passed. Candidate, schema isolation, owner broker, inventory and secret checks passed. Graphify was neutral.
+
+Local checks included 95 focused tests and a subsequent eight-test search router run with overlapping coverage. The candidate build passed after installing the separate runtime lockfile. Root npm audit returned zero advisories. A local Chromium fixture using candidate CSS showed no document overflow in the two changed search and local evidence panels with missing reports at 360×800, 768×1024, 1024×768 and 1440×900. Full signed-in viewport and live provider acceptance remain unverified.
+
+The documentation commit and eventual protected merge have separate SHAs. Check [PR #159 checks](https://github.com/baanusiv-ui/Localboostanalysis/pull/159/checks) and the merge commit's main runs for final status. This report does not certify hosted acceptance.
