@@ -19,3 +19,18 @@ test('recorded zero WhatsApp events and invalid acquisition are rendered separat
  expect(screen.getByText(/WhatsApp click events: 0/)).toBeTruthy();expect(screen.getByText('Invalid report; metrics withheld.')).toBeTruthy();
  }finally{cleanup();}
 });
+test('exact proposed campaign evidence distinguishes empty and recorded zero without implying GBP origin',async()=>{
+ const gbp={...events,aggregation:'manual_gbp_campaign_period_rows',documentId:events.documentId.replace('ga4-events','ga4-gbp-campaign'),rows:[]};
+ let rows:unknown[]=[];
+ const f=vi.fn(async()=>({ok:true,json:async()=>({ok:true,events:{state:'missing',report:null},manualAcquisition:{state:'missing',report:null},gbpCampaign:{state:'reported',report:{...gbp,rows}}})} as Response));
+ try{
+ render(<ConversionDimensionEvidence token={async()=>'fixture'} fetchImpl={f}/>);
+ await act(async()=>fireEvent.click(screen.getByRole('button',{name:'Read stored event and acquisition reports'})));
+ expect(screen.getByText(/Sessions matching google \/ organic \/ gbp_valayapatty: No matching rows returned/)).toBeTruthy();
+ expect(screen.getByText(/It has not been applied/)).toBeTruthy();expect(screen.getByText(/Matching tags alone do not establish GBP origin/)).toBeTruthy();
+ expect(screen.queryByRole('link')).toBeNull();
+ rows=[{manualSource:'google',manualMedium:'organic',manualCampaign:'gbp_valayapatty',sessions:0}];
+ await act(async()=>fireEvent.click(screen.getByRole('button',{name:'Read stored event and acquisition reports'})));
+ expect(screen.getByText('Sessions matching google / organic / gbp_valayapatty: 0')).toBeTruthy();
+ }finally{cleanup();}
+});

@@ -56,5 +56,13 @@ test('conversion dimensions enforce owner MFA and only scoped read queries; miss
  let aal='aal1',reads=0;
  const app=express();app.use('/search',createCandidateSearchRouter({scope,authorize:async()=>({ok:true,role:'OWNER',aal,...scope}),query:async(sql:string,args:unknown[])=>{reads++;assert.match(sql,/^select /);assert.match(sql,/131072/);assert.deepEqual(args.slice(0,2),[scope.organizationId,scope.outletId]);return {rows:args[2]==='event_name_period_rows'?[{documentId:ga.documentId,body:ga}]:[]};}}));
  const server=app.listen(0,'127.0.0.1');await new Promise(resolve=>server.once('listening',resolve));const addr=server.address();assert.ok(addr&&typeof addr!=='string');const url='http://127.0.0.1:'+addr.port+'/search/conversion-dimensions';
- try{assert.equal((await fetch(url)).status,403);aal='aal2';assert.equal((await fetch(url+'?provider=other')).status,400);assert.equal((await fetch(url,{method:'POST'})).status,405);assert.equal(reads,0);const r=await (await fetch(url)).json();assert.equal(r.events.state,'reported');assert.deepEqual(r.manualAcquisition,{state:'missing',report:null});assert.equal(reads,2);}finally{server.close();}
+ try{assert.equal((await fetch(url)).status,403);aal='aal2';assert.equal((await fetch(url+'?provider=other')).status,400);assert.equal((await fetch(url,{method:'POST'})).status,405);assert.equal(reads,0);const r=await (await fetch(url)).json();assert.equal(r.events.state,'reported');assert.deepEqual(r.manualAcquisition,{state:'missing',report:null});assert.deepEqual(r.gbpCampaign,{state:'missing',report:null});assert.equal(reads,3);}finally{server.close();}
+});
+test('GBP campaign contract accepts only one exact tagged aggregate; absent rows are not zero',()=>{
+ const now=Date.parse('2026-12-21T10:00:00Z'),row={manualSource:'google',manualMedium:'organic',manualCampaign:'gbp_valayapatty',sessions:0};
+ const gbp={...ga,aggregation:'manual_gbp_campaign_period_rows',documentId:ga.documentId.replace('ga4-events','ga4-gbp-campaign'),rows:[row]};
+ assert.deepEqual(validateConversionReport({...gbp,rows:[{...row,private:'not returned'}]},'gbpCampaign',now).rows,[row]);
+ assert.deepEqual(validateConversionReport({...gbp,rows:[]},'gbpCampaign',now).rows,[]);
+ for(const rows of [[row,row],[{...row,manualCampaign:'another'}],[{...row,manualSource:'gbp'}],[{...row,manualMedium:'cpc'}],[{...row,sessions:-1}]])assert.throws(()=>validateConversionReport({...gbp,rows},'gbpCampaign',now));
+ assert.throws(()=>validateConversionReport(gbp,'manualAcquisition',now));
 });
