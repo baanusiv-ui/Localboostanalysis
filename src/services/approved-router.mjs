@@ -1,0 +1,63 @@
+import express from 'express';
+import {check,ref,dateIST,finance,targets,forecast,acquisition,cohorts,contribution,recipes} from './approved-metrics.mjs';
+import {assets,licences,footfall,reputation,inbox,outlet,instagram,calendar} from './approved-operations.mjs';
+import {workflows,lifecycle} from './approved-workflows.mjs';
+
+const reports={
+ finance:['pbosAnalytics','pos',finance],
+ targets:['pbosGrowthAudits','owner',targets],
+ forecast:['pbosAnalytics','pos',forecast],
+ acquisition:['pbosMarketingMetrics','reconciled_pos',acquisition],
+ cohorts:['pbosAnalytics','pos',cohorts],
+ contribution:['pbosAnalytics','pos',contribution],
+ recipes:['pbosAnalytics','pos',recipes],
+ assets:['pbosIntegrationStatus','facilities',assets],
+ licences:['pbosIntegrationStatus','facilities',licences],
+ footfall:['pbosAnalytics','smartconnect',footfall],
+ reputation:['pbosSentimentInsights','reviewed_gbp',reputation],
+ inbox:['pbosIntegrationStatus','pbos_whatsapp',inbox],
+ outlet:['pbosIntegrationStatus','pos',outlet],
+ instagram:['pbosMarketingMetrics','instagram',instagram],
+ calendar:['pbosContentCalendar','owner',calendar],
+ workflows:['pbosIntegrationStatus','pbos',workflows],
+ alerts:['pbosGrowthAlerts','pbos',d=>lifecycle('alert',d)],
+ actions:['pbosGrowthRecommendations','pbos',d=>lifecycle('advice',d)],
+ handoff:['pbosGrowthAudits','pos',d=>lifecycle('recipe',d)]
+};
+export function projectApproved(kind,doc,scope,now=Date.now()){
+ check(Object.hasOwn(reports,kind));
+ const [,source,project]=reports[kind];
+ check(doc?.organizationId===scope.organizationId&&doc.outletId===scope.outletId&&doc.schemaVersion===1&&
+  doc.kind===kind&&doc.source===source&&ref(doc.approvalRef)&&typeof doc.observedAt==='string');
+ const observed=Date.parse(doc.observedAt);
+ check(Number.isFinite(observed)&&observed<=now&&new Date(observed).toISOString()===doc.observedAt);
+ const limit=kind==='footfall'?300000:kind==='inbox'?900000:86400000;
+ const stale=now-observed>limit;
+ const lines=project(doc,dateIST(observed));
+ check(lines.length<=250&&lines.every(s=>typeof s==='string'&&s.length<=1024));
+ return {kind,source,observedAt:doc.observedAt,approvalRef:doc.approvalRef,state:stale?'stale':lines.length?'reported':'empty',lines:stale?[]:lines};
+}
+export function approvedRouter({scope,authorize,query}){
+ check(scope?.organizationId==='paanagam'&&scope.outletId==='branch_valayapatty'&&typeof authorize==='function'&&typeof query==='function');
+ const router=express.Router();
+ router.use((_req,res,next)=>{res.set('Cache-Control','no-store');next();});
+ router.get('/:kind',async(req,res)=>{
+  try{
+   const a=await authorize({authorization:req.get('authorization'),...scope});
+   if(!a?.ok||a.role!=='OWNER'||a.aal!=='aal2'||a.organizationId!==scope.organizationId||a.outletId!==scope.outletId)return res.status(a?.status===503?503:403).json({ok:false});
+   const {kind}=req.params;
+   if(Object.keys(req.query).length||!Object.hasOwn(reports,kind))return res.status(400).json({ok:false});
+   const id='approved:v1:'+kind;
+   const {rows}=await query(`select document_id as "documentId",case when octet_length(body::text)<=262144 then body else null end as body
+    from pbos.intelligence_documents where organization_id=$1 and outlet_id=$2 and collection=$3 and document_id=$4 limit 2`,
+    [scope.organizationId,scope.outletId,reports[kind][0],id]);
+   if(!rows.length)return res.json({kind,state:'missing'});
+   try{
+    check(rows.length===1&&rows[0].documentId===id);
+    return res.json(projectApproved(kind,rows[0].body,scope));
+   }catch{return res.json({kind,state:'invalid'});}
+  }catch{return res.status(503).json({ok:false});}
+ });
+ router.use((_req,res)=>res.status(405).json({ok:false}));
+ return router;
+}
