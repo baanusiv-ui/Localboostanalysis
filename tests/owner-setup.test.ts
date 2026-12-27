@@ -41,3 +41,30 @@ test('Studio routes candidate traffic to its own same-origin entry point',()=>{
  assert.deepEqual(devCommand({PAANAGAM_SUPABASE_CANDIDATE:'1'}),['npm','run','dev:pbos']);
  assert.throws(()=>devCommand({PBOS_RETAINED_CANDIDATE:'1'}));
 });
+
+import {prepareEnrollment} from '../supabase-runtime/enrollment-eligibility.mjs';
+import {ownerSetupHost} from '../supabase-runtime/owner-setup-host.mjs';
+import {once} from 'node:events';
+test('missing broker read disables setup independently of business sign-in',async()=>{
+ const check=await prepareEnrollment({query:async(sql:string)=>{
+  assert.match(sql,/has_function_privilege/);
+  return {rows:[{ready:false}]};
+ }});
+ assert.equal(await check('Bearer a.b.c'),503);
+});
+test('isolated setup host serves eligibility but no candidate business APIs',async()=>{
+ const server=ownerSetupHost({publishable:'public',canEnroll:async(h:string)=>h==='Bearer allowed'?200:403}).listen(0,'127.0.0.1');
+ try{
+  await once(server,'listening');
+  const address=server.address();
+  assert.ok(address&&typeof address==='object');
+  const base='http://127.0.0.1:'+address.port;
+  const path=base+'/api/candidate/enrollment-eligibility';
+  assert.equal((await fetch(path)).status,403);
+  const response=await fetch(path,{headers:{Authorization:'Bearer allowed'}});
+  assert.equal(response.headers.get('cache-control'),'no-store');
+  assert.deepEqual(await response.json(),{eligible:true});
+  assert.equal((await fetch(base+'/api/candidate/session')).status,404);
+  assert.deepEqual(await (await fetch(base+'/config.json')).json(),{publishableKey:'public'});
+ }finally{server.close();}
+});

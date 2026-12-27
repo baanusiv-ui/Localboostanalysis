@@ -23,3 +23,14 @@ export function setupHandler(check){
   return res.status(status).json({eligible:status===200});
  };
 }
+
+// A missing optional read must never disable existing verified-owner sign-in.
+export async function prepareEnrollment(options){
+ try{
+  const result=await options.query(`select coalesce(has_function_privilege(
+   current_user,to_regprocedure('pbos.google_owner_evidence_v1(uuid,uuid,bigint,bytea)'),
+   'EXECUTE'),false) as ready`,[]);
+  if(result.rows[0]?.ready===true)return enrollmentEligibility(options);
+ }catch{/* Keep setup unavailable when the prerequisite cannot be verified. */}
+ return async()=>503;
+}
