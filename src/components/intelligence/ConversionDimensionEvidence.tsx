@@ -1,14 +1,15 @@
 import {useEffect,useState} from 'react';
-import {validateConversionReport} from '../../services/conversion-dimension-evidence.mjs';
+import {validateConversionReport,proposedGbpWebsite} from '../../services/conversion-dimension-evidence.mjs';
 import {buttonSecondaryClass,cardClass} from '../ui/primitives';
 import { ResponsiveTableContainer } from '../ResponsiveTableContainer';
 
-type Kind='events'|'manualAcquisition';
+type Kind='events'|'manualAcquisition'|'gbpCampaign';
 type EventRow={eventName:string;eventCount:number};
+type CampaignRow={manualSource:string;manualMedium:string;manualCampaign:string;sessions:number};
 type AcquisitionRow={manualSource:string;manualMedium:string;sessions:number};
 type Report<T>={startDate:string;endDate:string;retrievedAt:string;rows:T[]};
 type Evidence<T>={state:'missing'|'invalid'|'reported';report:Report<T>|null};
-type Reports={events:Evidence<EventRow>;manualAcquisition:Evidence<AcquisitionRow>};
+type Reports={events:Evidence<EventRow>;manualAcquisition:Evidence<AcquisitionRow>;gbpCampaign:Evidence<CampaignRow>};
 function read<T>(item:unknown,kind:Kind):Evidence<T>{
  const data=item as Evidence<T>;
  if(!data)throw Error();
@@ -17,9 +18,9 @@ function read<T>(item:unknown,kind:Kind):Evidence<T>{
  return {state:'reported',report:validateConversionReport(data.report,kind)};
 }
 function parse(v:unknown):Reports{
- const data=v as {ok?:boolean;events?:unknown;manualAcquisition?:unknown};
+ const data=v as {ok?:boolean;events?:unknown;manualAcquisition?:unknown;gbpCampaign?:unknown};
  if(data?.ok!==true)throw Error();
- return {events:read<EventRow>(data.events,'events'),manualAcquisition:read<AcquisitionRow>(data.manualAcquisition,'manualAcquisition')};
+ return {events:read<EventRow>(data.events,'events'),manualAcquisition:read<AcquisitionRow>(data.manualAcquisition,'manualAcquisition'),gbpCampaign:data.gbpCampaign===undefined?{state:'missing',report:null}:read<CampaignRow>(data.gbpCampaign,'gbpCampaign')};
 }
 function Period({report}:{report:Report<unknown>}){
  return <><p className="text-xs">GA4 property 558347354 · Windsor.ai manual import · {report.startDate} – {report.endDate} · Retrieved {new Date(report.retrievedAt).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'})} IST</p>{Date.now()-Date.parse(report.endDate)>7*86400000&&<p role="status">Reporting period ended over seven days ago; not current.</p>}</>;
@@ -38,7 +39,7 @@ export function ConversionDimensionEvidence({token,fetchImpl=fetch}:{token:()=>P
   })().catch(()=>{if(!signal.aborted)setData(null);});
   return()=>a.abort();
  },[revision,token,fetchImpl]);
- const events=data?.events.report,acq=data?.manualAcquisition.report,wa=events?.rows.find(r=>r.eventName==='whatsapp_click'),menu=events?.rows.find(r=>r.eventName==='view_menu');
+ const events=data?.events.report,acq=data?.manualAcquisition.report,gbp=data?.gbpCampaign.report,wa=events?.rows.find(r=>r.eventName==='whatsapp_click'),menu=events?.rows.find(r=>r.eventName==='view_menu');
  const visible=events?.rows.filter(r=>r.eventName.includes(filter.trim().toLowerCase())).sort((a,b)=>b.eventCount-a.eventCount||a.eventName.localeCompare(b.eventName))??[];
  return <section className={cardClass+' p-4 space-y-3 min-w-0'} aria-label="GA4 event and acquisition evidence">
   <h3 className="font-semibold">GA4 event and acquisition evidence</h3>
@@ -60,6 +61,10 @@ export function ConversionDimensionEvidence({token,fetchImpl=fetch}:{token:()=>P
       <table className="w-full text-sm"><thead><tr><th className="text-left p-2">Manual source</th><th className="text-left p-2">Manual medium</th><th className="text-right p-2">Sessions</th></tr></thead><tbody>{acq.rows.map(r=><tr key={JSON.stringify([r.manualSource,r.manualMedium])} className="border-t"><td className="p-2">{r.manualSource}</td><td className="p-2">{r.manualMedium}</td><td className="p-2 text-right">{r.sessions}</td></tr>)}</tbody></table>
      </ResponsiveTableContainer>:<p>No approved manual acquisition rows returned.</p>}</>:<Missing state={data.manualAcquisition.state}/>}
    <p>Sessions are provider rows, not summed. No source label alone proves GBP attribution; a verified listing UTM and matching measurement are required. Event reports and acquisition reports may cover different periods; do not calculate conversion rate from these independent aggregates.</p>
+   <h4 className="font-semibold">Google Business Profile campaign attribution · proposed tag</h4>
+   <p>Proposed website URL for owner review only. It has not been applied or confirmed as the listing URL.</p><code className="block break-all select-all text-xs">{proposedGbpWebsite}</code>
+   {gbp?<><Period report={gbp}/><p>Sessions matching google / organic / gbp_valayapatty: {gbp.rows.length?gbp.rows[0].sessions:'No matching rows returned / unverified'}</p></>:<Missing state={data.gbpCampaign.state}/>}
+   <p>Matching tags alone do not establish GBP origin, calls, messages or purchases. Verify the actual listing URL, consent-gated measurement and matching tagged sessions before claiming attribution. No provider changes or automatic tracking activation here.</p>
   </>:revision>0?<p role="status">Reading stored GA4 reports…</p>:null}
  </section>;
 }
