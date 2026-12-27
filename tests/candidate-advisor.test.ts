@@ -22,3 +22,6 @@ test('growth rules use only reported adequate baselines; no invented missing sco
  const advice=growthAdvice(r,end);assert.equal(advice.filter(x=>x.kind==='review').length,1);assert.equal(advice[0].section,'Search Intelligence');assert.match(advice[0].evidence,/-50.0%/);assert.equal(advice.filter(x=>x.kind==='coverage').length,4);
  assert.equal(growthAdvice(null,end)[0].kind,'coverage');
 });
+test('foreign provider cannot drive a POS recommendation',()=>{
+ assert.equal(posAdvice({...load,rows:rows.map(r=>({...r,sourceProvider:'other'}))},end,now)[0].kind,'coverage');
+});

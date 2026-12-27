@@ -3,7 +3,7 @@ import { ResponsiveTableContainer } from '../ResponsiveTableContainer';
 import {emptyScenario,unitEconomics,scenarioMenu,moneyPaise,recordedCostPerServing,recipeBatchCost,scenarioSuggestedPricePaise,manualBatchYield,parseCostingDraft,type RecipeCostLine,type IngredientUnit,type Scenario,type DemandRow} from '../../lib/unitEconomics';
 import {periodWindow,type ExecutivePeriod,formatInr} from '../../lib/executiveDashboard';
 import type {ExchangeLoad} from '../../lib/executivePosExchange';
-import {parseSyncTimestamp} from '../../lib/dataState';
+import {latestDailySnapshots} from '../../lib/candidateDemand';
 import {COSTING_VIEWS,type CostingView} from '../../lib/candidateNavigation';
 
 const ingredientUnits=['g','kg','ml','l','each'] as const;
@@ -22,7 +22,7 @@ const fields: {key:Exclude<keyof Scenario,'id'|'name'>;label:string;integer?:boo
 const advice={Star:'Maintain quality and availability',Plowhorse:'Review portion cost and price',Puzzle:'Test placement and promotion',Dog:'Review formulation and demand before removal'};
 function Demand({exchange,period,now}:{exchange:ExchangeLoad|null|undefined;period:ExecutivePeriod;now:number}){
  const win=periodWindow(period,now);
- const days=(exchange?.productDemandByDay??[]).filter(d=>d.day>=win.startDate&&d.day<=win.endDate&&parseSyncTimestamp(d.publishedAt,now)!==null);
+ const days=latestDailySnapshots(exchange?.productDemandByDay??[],win,now);
  const byProduct=new Map<string,number>();
  let overflow=false;
  for(const d of days)for(const r of d.rows){
@@ -44,7 +44,7 @@ function Demand({exchange,period,now}:{exchange:ExchangeLoad|null|undefined;peri
 }
 function RecordedEconomics({exchange,period,now}:{exchange:ExchangeLoad|null|undefined;period:ExecutivePeriod;now:number}){
  const win=periodWindow(period,now);
- const days=(exchange?.economicsByDay??[]).filter(d=>d.day>=win.startDate&&d.day<=win.endDate&&parseSyncTimestamp(d.publishedAt,now)!==null);
+ const days=latestDailySnapshots(exchange?.economicsByDay??[],win,now);
  const latest=days.slice().sort((a,b)=>Date.parse(b.publishedAt)-Date.parse(a.publishedAt))[0];
  const items=new Map<string,{productId:string;units:number;costed:number;gross:number;fifo:number|null}>();
  let overflow=false;

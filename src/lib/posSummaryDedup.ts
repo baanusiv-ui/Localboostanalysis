@@ -1,6 +1,6 @@
 /** Deduplicate repeated imports, not distinct sales batches for the same date. */
 export function deduplicatePosSummaries<T extends {
-  restaurantId?: unknown; periodDate?: unknown; periodType?: unknown;
+  id?: unknown; restaurantId?: unknown; periodDate?: unknown; periodType?: unknown;
   sourceProvider?: unknown; dedupeKey?: unknown; syncedAt?: unknown; updatedAt?: unknown;
 }>(rows: readonly T[]): T[] {
   const keyed = new Map<string, T>();
@@ -13,15 +13,18 @@ export function deduplicatePosSummaries<T extends {
       unkeyed.push(row);
       continue;
     }
+    // Candidate exchange publishes full daily replacements. Its key includes the revision.
+    const snapshot = row.sourceProvider === 'pos_candidate_exchange' && row.periodType === 'daily'
+      && Number.isSafeInteger(row.id) && Number(row.id)>0;
     const key = JSON.stringify([
       String(row.restaurantId ?? ''),
       String(row.periodDate || '').slice(0, 10),
       String(row.periodType || ''),
       String(row.sourceProvider || '').trim().toLowerCase(),
-      importKey,
+      snapshot ? 'daily-snapshot' : importKey,
     ]);
     const previous = keyed.get(key);
-    if (!previous || timestamp(row) > timestamp(previous)) keyed.set(key, row);
+    if (!previous || (snapshot && row.id !== previous.id ? Number(row.id) > Number(previous.id) : timestamp(row) > timestamp(previous))) keyed.set(key, row);
   }
   return [...keyed.values(), ...unkeyed];
 }

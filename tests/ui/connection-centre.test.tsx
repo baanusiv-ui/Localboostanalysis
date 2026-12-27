@@ -170,7 +170,9 @@ it('uses validated stored search reports with distinct freshness and correct own
  await waitFor(()=>expect(within(screen.getByRole('row',{name:/Google Search Console/})).getByText('Stale Evidence')).toBeTruthy());
  const ga=within(screen.getByRole('row',{name:/Google Analytics 4/}));expect(ga.getByText('Stored Evidence')).toBeTruthy();fireEvent.click(ga.getByRole('button',{name:'Open'}));expect(nav).toHaveBeenCalledWith('Conversion Intelligence');
  expect(within(screen.getByRole('row',{name:/Google owner login/})).getByText('Unverified')).toBeTruthy();
- expect(within(screen.getByRole('row',{name:/Geographic Maps rank/})).getByText('Contract Unavailable')).toBeTruthy();
+ expect(within(screen.getByRole('row',{name:/Geographic Maps rank/})).getByText('Unverified')).toBeTruthy();
+ fireEvent.click(within(screen.getByRole('row',{name:/Local backlinks/})).getByRole('button',{name:'Open'}));
+ expect(nav).toHaveBeenCalledWith('Local Intelligence');
  fireEvent.click(screen.getByRole('button',{name:'Security'}));expect(screen.getByText(/Current candidate session: verified OWNER AAL2/)).toBeTruthy();
  fireEvent.click(screen.getByRole('button',{name:'Preferences'}));expect(screen.getByText(/No POS settings are editable here/)).toBeTruthy();
  fireEvent.click(screen.getByRole('button',{name:'Backup & access history'}));expect(screen.getByText('Facilities backup and access history')).toBeTruthy();

@@ -19,3 +19,11 @@ test('daily CSV contains only selected dates, recorded zero, explicit missing/fa
  assert.equal(candidateSalesCsv(buildExecutiveSales([],'7d',now),{...exchange,rows:[]},now),null);
  assert.equal(candidateSalesCsv(sales,{...exchange,disabled:true},now),null);
 });
+test('CSV uses the same revision as the KPI and missing numeric fields are not zero',()=>{
+ const current=row('2026-12-25',22,1);
+ const older={...current,id:1,dedupeKey:'earlier-revision',netSales:10,syncedAt:'2026-12-25T23:00:00Z'};
+ const exchange={rows:[current,older],missingDays:[],failedDays:[],disabled:false};
+ const sales=buildExecutiveSales(exchange.rows,'7d',now);
+ assert.match(candidateSalesCsv(sales,exchange,now)!,/2026-12-25,22.00,1,reported,3,/);
+ assert.equal(buildExecutiveSales([{...current,netSales:null as unknown as number}],'7d',now).current.daysWithData,0);
+});

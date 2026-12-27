@@ -66,3 +66,34 @@ test('GBP campaign contract accepts only one exact tagged aggregate; absent rows
  for(const rows of [[row,row],[{...row,manualCampaign:'another'}],[{...row,manualSource:'gbp'}],[{...row,manualMedium:'cpc'}],[{...row,sessions:-1}]])assert.throws(()=>validateConversionReport({...gbp,rows},'gbpCampaign',now));
  assert.throws(()=>validateConversionReport(gbp,'manualAcquisition',now));
 });
+
+test('local observations deny cross-scope reads, require owner MFA and distinguish missing and invalid',async()=>{
+ let access={...scope,role:'OWNER',aal:'aal2',ok:true};
+ let reads=0;
+ const app=express();
+ app.use(createCandidateSearchRouter({scope,authorize:async()=>access,query:async(sql:string,args:string[])=>{
+  assert.match(sql,/organization_id=\$1 and outlet_id=\$2/);
+  assert.deepEqual(args,[scope.organizationId,scope.outletId]);
+  return {rows:++reads===1?[]:[{body:{}}]};
+ }}));
+ const server=app.listen(0,'127.0.0.1');
+ await new Promise(resolve=>server.once('listening',resolve));
+ try{
+  const address=server.address();assert.ok(address&&typeof address==='object');
+  const url='http://127.0.0.1:'+address.port+'/local-observations';
+  const owner=access;
+  for(const patch of [{outletId:'other'},{organizationId:'other'},{role:'VIEWER'},{aal:'aal1'}]){
+   access={...owner,...patch};
+   assert.equal((await fetch(url)).status,403);
+  }
+  access=owner;
+  assert.equal((await fetch(url+'?outletId=other')).status,400);
+  assert.equal((await fetch(url,{method:'POST'})).status,405);
+  assert.equal(reads,0);
+  for(const state of ['missing','invalid']){
+   const response=await fetch(url);
+   assert.equal(response.headers.get('cache-control'),'no-store');
+   assert.deepEqual(await response.json(),{ok:true,state});
+  }
+ }finally{server.close();}
+});

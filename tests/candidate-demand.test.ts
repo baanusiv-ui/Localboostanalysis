@@ -14,3 +14,10 @@ test('missing and disabled data cannot imply zero demand', () => {
  assert.equal(candidateDemand(base,'7d',now).ranked,null);
  assert.equal(candidateDemand({...base,disabled:true},'today',now).ranked,null);
 });
+test('duplicate latest revision cannot become authoritative by input order',()=>{
+ const day={day:'2026-12-25',revision:2,publishedAt:'2026-12-26T10:00:00Z',rows:[{productId:'tea',grossUnitsSold:3}]};
+ const data=[day,{...day,revision:1},{...day,rows:[{productId:'tea',grossUnitsSold:4}]}];
+ for(const productDemandByDay of [data,[...data].reverse()]){
+  assert.equal(candidateDemand({...base,productDemandByDay},'yesterday',now).ranked,null);
+ }
+});

@@ -13,7 +13,7 @@ export function posAdvice(load:ExchangeLoad|null,end:string,now=Date.now()):Advi
  for(const r of load?.rows??[]){
   const published=Date.parse(r.syncedAt);
   const dayEnd=Date.parse(r.periodDate+'T18:30:00.000Z');
-  if(!days.includes(r.periodDate)||rows.has(r.periodDate)||!Number.isSafeInteger(r.id)||r.id<1||!Number.isSafeInteger(r.orderCount)||r.orderCount<0||!Number.isFinite(published)||published<dayEnd||published>now){invalid=true;continue;}
+  if(r.sourceProvider!=='pos_candidate_exchange'||r.periodType!=='daily'||!days.includes(r.periodDate)||rows.has(r.periodDate)||!Number.isSafeInteger(r.id)||r.id<1||!Number.isSafeInteger(r.orderCount)||r.orderCount<0||!Number.isFinite(published)||published<dayEnd||published>now){invalid=true;continue;}
   rows.set(r.periodDate,r);
  }
  const coverage=days.filter(d=>rows.has(d)).length;

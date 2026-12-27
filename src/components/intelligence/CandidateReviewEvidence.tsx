@@ -33,6 +33,7 @@ export function parseReviewEvidence(raw:unknown,end:string):ReviewEvidenceReport
 function CohortCard({label,cohort}:{label:string;cohort:Cohort}){
  return <div className="border rounded p-3 min-w-0 space-y-1"><h4 className="font-semibold">{label}</h4><p>{states[cohort.state]}</p>{cohort.state==='reported'&&cohort.ratingCounts&&<>
   <p>New verified reviews: {cohort.newReviews} · Replied as of observation: {cohort.repliedAsOf}</p><p>Response coverage: {cohort.responseRate===null?'Not defined':cohort.responseRate.toFixed(1)+'%'} · Avg rating: {cohort.averageRating===null?'—':cohort.averageRating.toFixed(2)+' / 5'}</p>
+  <p>Awaiting a reply at observation · {cohort.newReviews-cohort.repliedAsOf} of {cohort.newReviews}. Low ratings (1–2 stars) · {cohort.ratingCounts[0]+cohort.ratingCounts[1]}. Ratings alone do not establish sentiment.</p>
   <ul aria-label={label+' rating distribution'}>{cohort.ratingCounts.map((n,i)=><li className="flex items-center gap-2" key={i}><span className="w-16">{i+1} star</span><span className="grow bg-slate-100 rounded"><span className="block bg-orange-500 h-2 rounded" style={{width:(cohort.newReviews?100*n/cohort.newReviews:0)+'%'}}/></span><span>{n}</span></li>)}</ul>
   <p>Median first reply delay: {cohort.medianFirstReplyMinutes===null?'Not verified':cohort.medianFirstReplyMinutes+' minutes'}</p><p className="text-xs">Observed {cohort.observedAt}</p></>}</div>;
 }
