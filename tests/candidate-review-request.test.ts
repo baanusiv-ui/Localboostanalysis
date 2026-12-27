@@ -32,3 +32,12 @@ test('route is owner/scope gated, exact ids only and no writes or raw document l
  const r=await(await fetch(url)).json();assert.equal(r.link.reviewUri,expectedReviewUri);assert.equal(r.requests.totalRequests,null);assert.ok(!JSON.stringify(r).includes('fixture-secret'));assert.deepEqual(reads,[reviewLinkId,requestPeriodId(growthWindows().current)]);
  }finally{server.close();}
 });
+
+test('optional review manifest deduplicates across channels and strips consent references',()=>{
+ const manifest=requestChannels.map((channel,i)=>({channel,status:'delivered',requestId:'req'+i,dedupeKey:'key'+i,consentRef:'private'+i,createdAt:window.startDate+'T04:00:00Z'}));
+ const r=evaluateRequestPeriod(period({manifest}),window,now);
+ assert.equal(r.state,'reported');assert.doesNotMatch(JSON.stringify(r),/private|req0/);
+ for(const patch of [{requestId:'req0'},{dedupeKey:'key0'},{status:'failed'},{consentRef:null},{createdAt:'2020-01-01T00:00:00Z'}]){
+  assert.equal(evaluateRequestPeriod(period({manifest:[manifest[0],{...manifest[1],...patch},manifest[2]]}),window,now).state,'invalid');
+ }
+});

@@ -38,5 +38,21 @@ export function evaluateRequestPeriod(raw,window,now=Date.now()){
   channels.push({channel,requests:r.requests,pending:r.pending,delivered:r.delivered,failed:r.failed,cancelled:r.cancelled});
  }
  if(channels.reduce((sum,r)=>sum+r.requests,0)!==raw.totalRequests)return requestUnknown('invalid');
+ // Optional bounded, pseudonymous audit manifest. Never return request or consent IDs.
+ if(Object.hasOwn(raw,'manifest')){
+  if(!Array.isArray(raw.manifest)||raw.manifest.length!==raw.totalRequests)return requestUnknown('invalid');
+  const ids=new Set(),seen=new Set();
+  const validId=v=>typeof v==='string'&&/^[a-zA-Z0-9_-]{1,64}$/.test(v);
+  for(const r of raw.manifest){
+   const created=time(r?.createdAt);
+   if(!validId(r?.requestId)||!validId(r?.dedupeKey)||!validId(r?.consentRef)||
+    ids.has(r.requestId)||seen.has(r.dedupeKey)||!requestChannels.includes(r.channel)||!requestStatuses.includes(r.status)||
+    !Number.isFinite(created)||created<Date.parse(window.startDate+'T00:00:00+05:30')||created>=end)return requestUnknown('invalid');
+   ids.add(r.requestId);seen.add(r.dedupeKey);
+  }
+  for(const row of channels)for(const status of requestStatuses){
+   if(raw.manifest.filter(r=>r.channel===row.channel&&r.status===status).length!==row[status])return requestUnknown('invalid');
+  }
+ }
  return {state:'reported',observedAt:new Date(observed).toISOString(),channels,totalRequests:raw.totalRequests};
 }

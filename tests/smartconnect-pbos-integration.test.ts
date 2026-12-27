@@ -54,10 +54,14 @@ test('SmartConnectOfflineSyncQueue deduplicates and preserves tenant isolation',
   const sample = getLatestSmartConnectSnapshot(1, 'valayapatty-main');
   assert.equal(queue.enqueue('evt-1', 'tenant-a', sample), true);
   assert.equal(queue.enqueue('evt-1', 'tenant-a', sample), false);
-  assert.equal(queue.listPending('tenant-a').length, 1);
-  assert.equal(queue.listPending('tenant-b').length, 0);
-  queue.markSynced('evt-1');
-  assert.equal(queue.listPending('tenant-a').length, 0);
+  assert.equal(queue.listPending('tenant-a',sample.outletId).length, 1);
+  assert.equal(queue.listPending('tenant-b',sample.outletId).length, 0);
+  assert.equal(queue.enqueue('evt-1','tenant-b',sample),true);
+  assert.equal(queue.enqueue('evt-1','tenant-a',{...sample,outletId:'another'}),true);
+  queue.markSynced('evt-1','tenant-a',sample.outletId);
+  assert.equal(queue.listPending('tenant-b',sample.outletId).length,1);
+  assert.equal(queue.listPending('tenant-a','another').length,1);
+  assert.equal(queue.listPending('tenant-a',sample.outletId).length, 0);
 });
 
 

@@ -56,6 +56,8 @@ if(process.env.PBOS_RETAINED_CANDIDATE==='1'){
  app.use('/api/candidate/gbp-performance',createCandidateGbpRouter(runtime));
  const {createCandidateCitationRouter}=await import('../src/services/candidate-citation-router.mjs');
  app.use('/api/candidate/citations',createCandidateCitationRouter(runtime));
+ const {approvedRouter}=await import('../src/services/approved-router.mjs');
+ app.use('/api/candidate/approved-evidence',approvedRouter(runtime));
  const {createCandidateSearchRouter}=await import('../src/services/candidate-search-router.mjs');
  app.use('/api/candidate/search-evidence',createCandidateSearchRouter(runtime));
  const {createCandidateGrowthIndexRouter}=await import('../src/services/candidate-growth-index.mjs');

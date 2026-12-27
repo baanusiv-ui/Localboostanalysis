@@ -1,3 +1,4 @@
+import {BrandObservations} from '../intelligence/BrandObservations';
 import {useEffect,useState} from 'react';
 import {SearchReadinessEvidence} from './SearchReadinessEvidence';
 import {SearchDimensionEvidence} from './SearchDimensionEvidence';
@@ -82,7 +83,7 @@ export function CandidateSearchEvidence({token,access,scopeKey,onSettings,fetchI
    {tab==='SEO'?(!current?<StateBlock kind="loading" title="Loading search evidence…"/>:!current.report?<StateBlock kind="error" title="Search evidence could not be read." onRetry={()=>refresh(n=>n+1)}/>:<>
     <h4 className="font-semibold">Google Search Console</h4><p className="text-xs">{s?dateLabel(s):'No imported Search Console report.'}</p><KpiGrid><KpiCard label="Search impressions" value={s?.impressions}/><KpiCard label="Search clicks" value={s?.clicks}/><KpiCard label="Click-through rate" value={s&&s.impressions>0?(100*s.clicks/s.impressions).toFixed(2)+'%':null}/><KpiCard label="Average search position" value={s?.position?.toFixed(2)}/></KpiGrid>
     <h4 className="font-semibold">Google Analytics 4</h4><p className="text-xs">{g?dateLabel(g):'No imported GA4 report.'}</p><KpiGrid><KpiCard label="Website sessions" value={g?.sessions}/><KpiCard label="Page views" value={g?.pageViews}/></KpiGrid><p className="text-xs">Provider period totals are not summed across days. Missing data is not zero; search clicks do not equal sessions.</p>
-   </>):<><KpiGrid>{config.metrics.map(label=><KpiCard key={label} label={label} value={null}/>)}</KpiGrid><StateBlock kind="unavailable" title="Direct observation required" message="No direct brand appearance observations are available. Provider aggregates below do not establish scores or citations."/></>}
+   </>):tab==='GEO'?<BrandObservations key={key} token={token} fetchImpl={fetchImpl}/>:<><KpiGrid>{config.metrics.map(label=><KpiCard key={label} label={label} value={null}/>)}</KpiGrid><StateBlock kind="unavailable" title="Direct observation required" message="No direct brand appearance observations are available. Provider aggregates below do not establish scores or citations."/></>}
   </section>
   {tab==='SEO'&&<SearchDimensionEvidence key={'query:'+scopeKey} kind="queryPage" token={token} fetchImpl={fetchImpl}/>}
   {tab==='AIO'&&<SearchDimensionEvidence key={'ai:'+scopeKey} kind="googleAiPage" token={token} fetchImpl={fetchImpl}/>}

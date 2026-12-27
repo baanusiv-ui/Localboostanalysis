@@ -173,3 +173,111 @@ Changed files under src/services include candidate-landing-evidence.mjs, candida
 Local verification passed 10 storefront/landing tests and six local observation tests. Focused search and FAQ UI checks passed. Candidate build passed with a chunk-size warning. See the [exact PR checks](https://github.com/baanusiv-ui/Localboostanalysis/pull/160/checks) for final regression and build results. No live imports, migrations, provider writes or hosted acceptance.
 
 Follow-up on d350226 · Preserve general noindex beside parameterized X-Robots-Tag directives while withholding crawler-scoped tokens. Eleven focused backend tests passed after the fix. Five navigation and local evidence UI tests passed. Chromium fixtures for populated search, FAQ and competitor views had no document overflow at 360×800, 768×1024, 1024×768 and 1440×900. These checks did not use hosted pages.
+
+## [PR #161](https://github.com/baanusiv-ui/Localboostanalysis/pull/161) · D15 and blocked source contracts
+
+Started at protected main cd73c10. Initial contract commit [bdcb2ff](https://github.com/baanusiv-ui/Localboostanalysis/commit/bdcb2ff9a5d0f33bca194ca8b6535c345c92f21c). The read-only review of 147 rows found 40 data-contract blocks and 12 release gates. Five overlap prior changes and three concern restricted authentication work. The remaining 44 rows have incremental source work. Partial means a source boundary, projection, calculation or preview is implemented. No provider approval, active writer, hosted acceptance or production data is implied.
+
+### D15 observation contract
+
+The existing OWNER AAL2 search router reads exactly two adjacent IST months via GET /api/candidate/search-evidence/brand-observations?month=YYYY-MM. Source documents are stored under pbosSeoGeoReports with IDs brand-observations:v1:YYYY-MM. An approved upstream reviewer must supply the complete planned set including missing samples. The app validates references and dates, but cannot independently attest approval or completeness. No engine is queried. No automated run is enabled.
+
+Each scoped v1 document records organizationId, outletId, source reviewed_manual_observation, month, setId, approvalRef, approvedAt, reviewedAt and 1–100 samples. Each sample records queryId, query, language, engine, model, version, geography and state. Missing rows have no observations. Blocked and no_result rows require a date and evidence reference without citations. Mentioned and not_mentioned answers require observedAt, evidenceRef and a list of up to ten public HTTPS citations with no query or fragment. Timestamps are canonical UTC ISO strings. The first-party approval and review timestamps bound the observations. See tests/brand-observations.test.ts for exact lowercase states and examples.
+
+Search Intelligence → GEO displays evidence per sample. Reports & Alerts provides the comparison as JSON. Differences sum changes in binary mention status over matched answers only. Matching includes the query text and ID, set, geography, language, engine, model and version. No matches means unavailable. No percentage of global visibility is inferred. Recommendations remain in M7 and schedule previews in M8.
+
+### Other read-only projections
+
+GET /api/candidate/approved-evidence/:kind uses the retained runtime and fixed collection map in src/services/approved-router.mjs. Only the matching OWNER AAL2 scope may read approved:v1:<kind>. Upstream producers must supply schemaVersion 1, organizationId, outletId, kind, source, approvalRef and canonical UTC observedAt with the fields validated in approved-metrics.mjs, approved-operations.mjs or approved-workflows.mjs. Each read is capped at 256 KiB. No general document endpoint or write path is included. Snapshot views have their own dates. Stale rows are withheld after five minutes for footfall, fifteen minutes for inbox and 24 hours otherwise. These are provisional display limits. The existing candidate POS exchange does not become authoritative. Each new source requires independent review of its producer, period coverage and approval evidence.
+
+The disabled scheduler uses Monday for weekly and the first day for monthly previews. The retry proposal is exponential in minutes with up to three retries. It cannot initiate work. The 35-day forecast uses four matching weekdays per prediction, reserving the last week for a separate historical error check. Recipe values use integer paise and round each allocated input to nearest paise. No POS price changes. The facilities rehearsal uses an isolated in-memory map, compares SHA-256 digests and discards the map. Recovery point is limited to the export timestamp. Full database RPO/RTO has not been measured. No restore to an existing store is permitted by this interface.
+
+| Task | Source status / kind | Evidence added or preserved | Remaining dependency |
+|---|---|---|---|
+| M1-07 | Partial · finance | Gross and margin withheld without complete FIFO | Closed POS period and reconciled post-refund COGS |
+| M1-08 | Partial · finance | Signed expense reversals and conditional net result | Full signed POS expense ledger projection |
+| M1-15 | Partial · footfall | Hourly entry and exit reconciliation | Private device attestation, no live counts |
+| M1-16 | Partial · reputation / inbox | Review themes and conversation state lookups | Reviewed GBP sample and independent PBOS inbox feed |
+| M2-06 | Partial · finance | Signed expenses and profit with complete coverage | Cash movement classification and reconciled finance export |
+| M2-09 | Prior source | PR 160 competitor identity interface | Approved register |
+| M2-10 | Prior source | PR 160 comparable Maps observations | Additional competitive price and keyword evidence |
+| M2-12 | Partial · targets | Approved baseline to target change by metric | Approved target versions and period coverage |
+| M2-13 | Partial · acquisition | POS matched outcome and spend projection | Deduplicated conversion and campaign joins |
+| M2-14 | Partial · forecast | 35 contiguous days and seven-day holdout error | Authoritative closed net sales and seasonal review |
+| M3-02 | Partial · recipes | Paise, purchase quantity, dated price and compatible units | POS master extraction and current price sign-off |
+| M3-03 | Partial · recipes | Version, approval, yield, missing inputs and cycle checks | Approved recipe snapshots |
+| M3-04 | Partial · recipes | Intermediate batch conversion and proportional usage | Measured batch yields |
+| M3-08 | Partial · contribution | Net item revenue less COGS and other variable costs | Item-level refund and cost attribution |
+| M3-11 | Partial · handoff | Validates concept through SOP and owner decisions | Persistent POS workflow and trial capture |
+| M3-12 | Partial · preview | Local tab-separated extraction, conflict and allergen preview | Approved PDF/XLSX extraction and POS ID matching |
+| M3-13 | Partial · handoff | Owner transition and POS receipt validation only | Encrypted POS master, separate key and handoff execution |
+| M4-06 | Partial · D15 | Matched monthly observations, GEO detail and M8 download | Owner-approved set, reviewed manual evidence and history |
+| M4-10 | Partial · instagram | Dated account reach, impressions and interactions | Approved account read and refresh |
+| M4-12 | Partial · calendar | Deduplication, approval and publication receipt checks | Approved publishing service disabled |
+| M4-13 | Partial · acquisition | Matched session denominator and converting sessions | Event dictionary, consent and funnel source |
+| M4-14 | Partial · acquisition | CAC and ROAS only with matched outcomes and spend | Campaign mapping, verified UTM and call/WhatsApp events |
+| M4-19 | Prior source | PR 160 location-specific observations | Approved location evidence |
+| M4-20 | Prior source | PR 160 reviewed backlink history | Reviewed referring URLs and independent source |
+| M5-03 | Partial · cohorts | Returning share with deduplicated period denominator | Privacy-reviewed POS cohorts |
+| M5-05 | Partial · cohorts | Frequency threshold, new, returning and opt-in segments | Aggregate approvals, no list delivery |
+| M5-06 | Prior source | PR 159 review cohort evidence | Stable provider history and ingestion approval |
+| M5-07 | Partial · reputation | Star histogram and reviewed theme/sentiment including uncertain | Human-reviewed classification and sample coverage |
+| M5-08 | Partial · reputation | Review reply status and posted receipt checks | Draft editor, owner approval and provider permissions |
+| M5-10 | Partial · inbox | Unread, role assignment, consent and delivery receipt display | Independent conversation persistence and permitted replies |
+| M5-15 | Partial · requests | Optional consent manifest and cross-channel dedup against totals | Verified link and compliant request records |
+| M6-02 | Partial · assets | Unique equipment, zone, model, warranty and service interval | Asset owner register |
+| M6-03 | Partial · assets | Service due and overdue calculations | Usage schedules, checklist and work-order history |
+| M6-09 | Partial · licences | Expiry warnings and inspection corrective references | Verified inspection and issue records |
+| M6-10 | Partial · licences | Opaque references only | Private document access and attachment policy |
+| M6-11 | Partial · footfall | Aggregate projection and scoped adapter queue isolation | Private persistence and end-to-end operator approval |
+| M6-12 | Partial · footfall | HTTPS, no redirects and exact outlet in adapter | Private network and device-only credentials unverified |
+| M6-13 | Partial · footfall | Hourly sums, opening balance, occupancy and camera summary | Five-minute scoped device feed |
+| M7-04 | Partial · adapter | Injected zero-budget provider boundary and timeout | No configured or invoked live model |
+| M7-05 | Partial · adapter | Allowlisted action, confidence, priority, reason, limitations and known evidence | Approved provider and owner review integration |
+| M7-07 | Partial · forecast | Weekday model, assumptions and historical error | Approved history and scenario assumptions |
+| M7-08 | Partial · actions | Review, accept/reject, assign, due and completion transition checks | Persistent owner actions and audit writer |
+| M8-04 | Partial · workflows | Approved internal schedule projection, preview and last run | Runner, storage and delivery disabled |
+| M8-06 | Partial · alerts | Alert state transitions, actor, reason and due escalation | Persistent queue and audited mutations |
+| M8-07 | Partial · workflows | Five disabled named definitions with dependencies | Registry persistence and activation policy |
+| M8-08 | Partial · workflows | IST slot calculations and elapsed-slot detection | Trusted trigger runner and release approval |
+| M8-09 | Partial · workflows | Run outcome validation, bounded retry preview and error omission | Durable run store and idempotent executor |
+| M9-04 | Unchanged | Existing Google policy retained | Auth changes excluded, live proof required |
+| M9-05 | Unchanged | Existing broker retained | Independent release and role review |
+| M9-06 | Unchanged | Existing login and MFA retained | Live owner sign-in acceptance outside scope |
+| M9-09 | Partial · outlet | Complete week, IST, INR and hours validation | Approved outlet profile and POS change process |
+| M9-11 | Partial · replay | Disposable in-memory facilities replay with count and SHA-256 comparison | Database restore rehearsal, RLS, role grants and measured RPO/RTO |
+
+### Verification and files
+
+Local targeted run passed 32 backend tests including route scope/authorization, D15 sample identity, costing, finance, workflow events, recovery and SmartConnect isolation. The earlier focused UI run passed 13 tests covering monthly reports, navigation, stale and missing evidence. Candidate production build passed with a bundle size warning. Root npm audit reported no vulnerabilities. Chromium fixtures for a populated D15 panel, missing finance snapshot and opened recipe preview showed no horizontal document overflow at 360×800, 768×1024, 1024×768 and 1440×900. These fixture checks are not authenticated hosted acceptance. See [PR checks](https://github.com/baanusiv-ui/Localboostanalysis/pull/161/checks) for exact-head regression, TypeScript and build outcomes. No claim of individual task acceptance.
+
+Changed paths including regression evidence
+
+- docs/PBOS_WORKBOOK_IMPLEMENTATION.md
+- server/services/smartConnectAdapter.ts
+- src/components/RetainedSections.tsx
+- src/components/business/RecipePreview.tsx
+- src/components/business/SupabaseUnitEconomics.tsx
+- src/components/executive/CandidateReportsWorkspace.tsx
+- src/components/intelligence/ApprovedEvidence.tsx
+- src/components/intelligence/BrandObservations.tsx
+- src/components/intelligence/CandidateSearchEvidence.tsx
+- src/components/intelligence/FacilitiesBackup.tsx
+- src/lib/facilityArchive.ts
+- src/lib/recipePreview.ts
+- src/services/approved-metrics.mjs
+- src/services/approved-operations.mjs
+- src/services/approved-router.mjs
+- src/services/approved-workflows.mjs
+- src/services/brand-observations.mjs
+- src/services/candidate-facilities-router.mjs
+- src/services/candidate-search-router.mjs
+- src/services/facility-validation.mjs
+- src/services/review-request-evidence.mjs
+- supabase-runtime/launch.mjs
+- tests/approved-evidence.test.ts
+- tests/brand-observations.test.ts
+- tests/candidate-facilities-router.test.ts
+- tests/candidate-review-request.test.ts
+- tests/smartconnect-pbos-integration.test.ts
+- tests/ui/approved-evidence.test.tsx

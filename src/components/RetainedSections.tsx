@@ -1,3 +1,4 @@
+import {ApprovedEvidence} from './intelligence/ApprovedEvidence';
 import React,{useEffect,useState} from 'react';
 import {LocalObservations} from './intelligence/LocalObservations';
 import {CandidateReportsWorkspace,CandidateAutomationEvidence} from './executive/CandidateReportsWorkspace';
@@ -69,5 +70,6 @@ export function RetainedSections({token,access,scopeKey}:{token:()=>Promise<stri
  :section==='Conversion Intelligence'?<CandidateSearchEvidence key={'conversion:'+scopeKey} conversion token={token} access={access} scopeKey={scopeKey} onSettings={()=>navigate('Settings & Connections')}/>
  :<p role="status">This section has no verified candidate source.</p>}
  {costingVisited&&<div key={'costing:'+scopeKey} hidden={section!==FOOD_COSTING}><FoodCostingWorkspace token={token} access={access} scopeKey={scopeKey} active={section===FOOD_COSTING} view={lastCostingView} onViewChange={view=>navigate(FOOD_COSTING,view)}/></div>}
+ <ApprovedEvidence key={JSON.stringify([section,scopeKey])} section={section} token={token}/>
  </div></div>;
 }

@@ -1,3 +1,4 @@
+import {RecipePreview} from './RecipePreview';
 import {useRef,useState} from 'react';
 import { ResponsiveTableContainer } from '../ResponsiveTableContainer';
 import {emptyScenario,unitEconomics,scenarioMenu,moneyPaise,recordedCostPerServing,recipeBatchCost,scenarioSuggestedPricePaise,manualBatchYield,parseCostingDraft,type RecipeCostLine,type IngredientUnit,type Scenario,type DemandRow} from '../../lib/unitEconomics';
@@ -183,6 +184,7 @@ export function SupabaseUnitEconomics({exchange,period,now,view,onViewChange}:{e
  </>}
  {selected==='lab'&&<>
  <h3>New Menu Lab — unsaved concept</h3><p>Adapted from the earlier concept → BOM/yield → trial → owner review workflow. This is a local costing draft; SOP dispatch, saved trials, AI generation, approval and publication are unavailable in this candidate.</p>
+ <RecipePreview/>
  <label>Concept and demand rationale<textarea value={concept} maxLength={1000} onChange={e=>setConcept(e.target.value)}/></label>
  {editor(draft,(k,v)=>setDraft(r=>({...r,[k]:v})))}{result(draft)}
  <button type="button" disabled={!draft.name.trim()||!unitEconomics(draft)||rows.length>=50} onClick={()=>{const id=String(nextId.current++);setRows(prev=>[...prev,{...draft,id}]);setDraft(emptyScenario('draft'));setConcept('');setSelected('economics');}}>Copy costing draft to scenario</button>

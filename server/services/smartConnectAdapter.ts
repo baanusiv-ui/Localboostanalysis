@@ -29,17 +29,19 @@ export class SmartConnectOfflineSyncQueue {
   private queue = new Map<string, { idempotencyKey: string; tenantId: string; payload: SmartConnectAggregatedMetrics; synced: boolean }>();
 
   enqueue(idempotencyKey: string, tenantId: string, payload: SmartConnectAggregatedMetrics): boolean {
-    if (this.queue.has(idempotencyKey)) return false;
-    this.queue.set(idempotencyKey, { idempotencyKey, tenantId, payload, synced: false });
+    if (!tenantId || !payload.outletId || !idempotencyKey) return false;
+    const key = JSON.stringify([tenantId, payload.outletId, idempotencyKey]);
+    if (this.queue.has(key)) return false;
+    this.queue.set(key, { idempotencyKey, tenantId, payload: structuredClone(payload), synced: false });
     return true;
   }
 
-  listPending(tenantId: string) {
-    return Array.from(this.queue.values()).filter((e) => e.tenantId === tenantId && !e.synced);
+  listPending(tenantId: string, outletId: string) {
+    return Array.from(this.queue.values()).filter((e) => e.tenantId === tenantId && e.payload.outletId === outletId && !e.synced).map(e=>structuredClone(e));
   }
 
-  markSynced(idempotencyKey: string): void {
-    const entry = this.queue.get(idempotencyKey);
+  markSynced(idempotencyKey: string, tenantId: string, outletId: string): void {
+    const entry = this.queue.get(JSON.stringify([tenantId, outletId, idempotencyKey]));
     if (entry) entry.synced = true;
   }
 }
@@ -66,16 +68,16 @@ export function ingestSmartConnectSync(
   idempotencyKey?: string
 ): { accepted: boolean; duplicate: boolean; snapshot: SmartConnectAggregatedMetrics } {
   const key = idempotencyKey || payload.idempotencyKey;
-  const scopedId = `${orgId}:${outletId}`;
+  const scopedId = JSON.stringify([String(orgId), outletId]);
 
   if (payload.outletId && payload.outletId !== outletId) {
     throw new Error('Forbidden: cross-tenant/outlet payload rejected');
   }
 
-  if (key && seenSyncKeys.has(`${scopedId}:${key}`)) {
+  if (key && seenSyncKeys.has(JSON.stringify([scopedId,key]))) {
     const existing = snapshotStore.get(scopedId);
     if (existing) {
-      return { accepted: true, duplicate: true, snapshot: existing };
+      return { accepted: true, duplicate: true, snapshot: structuredClone(existing) };
     }
   }
 
@@ -94,8 +96,8 @@ export function ingestSmartConnectSync(
     lastSyncedAt,
   };
 
-  snapshotStore.set(scopedId, snapshot);
-  if (key) seenSyncKeys.add(`${scopedId}:${key}`);
+  snapshotStore.set(scopedId, structuredClone(snapshot));
+  if (key) seenSyncKeys.add(JSON.stringify([scopedId,key]));
   return { accepted: true, duplicate: false, snapshot };
 }
 
@@ -104,7 +106,7 @@ export function getLatestSmartConnectSnapshot(
   outletId: string,
   maxStaleMs = 300_000
 ): SmartConnectAggregatedMetrics {
-  const snapshot = snapshotStore.get(`${orgId}:${outletId}`);
+  const snapshot = snapshotStore.get(JSON.stringify([String(orgId), outletId]));
   if (!snapshot) {
     return {
       status: 'unavailable',
@@ -121,7 +123,7 @@ export function getLatestSmartConnectSnapshot(
   }
   const isStale = isSyncStale(snapshot.lastSyncedAt, maxStaleMs);
   return {
-    ...snapshot,
+    ...structuredClone(snapshot),
     status: isStale ? 'stale' : 'connected',
   };
 }
@@ -146,18 +148,21 @@ export async function fetchSmartConnectMetrics(
     return unavailable('unavailable');
   }
 
+  const controller = new AbortController();
+  const t = setTimeout(() => controller.abort(), 3000);
   try {
-    const controller = new AbortController();
-    const t = setTimeout(() => controller.abort(), 3000);
+    const endpoint = new URL(config.baseUrl);
+    if (endpoint.protocol !== 'https:' || endpoint.username || endpoint.password || endpoint.search || endpoint.hash) return unavailable('disconnected');
     const res = await fetch(`${config.baseUrl.replace(/\/$/, '')}/api/v1/smart-wifi/pbos/sync-payload`, {
       headers: {
         Authorization: `Bearer ${config.deviceSecret}`,
         'x-pbos-device-id': config.deviceId,
         'x-pbos-tenant-id': config.tenantId,
       },
+      redirect: 'error',
+      credentials: 'omit',
       signal: controller.signal,
     });
-    clearTimeout(t);
     if (!res.ok) return unavailable('disconnected');
 
     const data = (await res.json()) as {
@@ -180,7 +185,7 @@ export async function fetchSmartConnectMetrics(
     };
 
     // Enforce tenant/outlet isolation
-    if (data.outletId && data.outletId !== config.outletId) {
+    if (data.outletId !== config.outletId) {
       return unavailable('disconnected');
     }
 
@@ -214,5 +219,7 @@ export async function fetchSmartConnectMetrics(
     };
   } catch {
     return unavailable('disconnected');
+  } finally {
+    clearTimeout(t);
   }
 }

@@ -1,3 +1,4 @@
+import {months,brandPeriod} from './brand-observations.mjs';
 import {localSummary} from './local-observations.mjs';
 import express from 'express';
 import {searchDimensionSpecs,validateDimensionReport} from './search-dimension-evidence.mjs';
@@ -42,6 +43,27 @@ export function createCandidateSearchRouter({authorize,query,scope}){
     result[provider]=r.rows.length?validateSearchEvidence(r.rows[0],provider):null;
    }
    return res.json({ok:true,source:'Windsor.ai',syncMode:'manual_import',...result});
+  }catch{return res.status(503).json({ok:false});}
+ });
+ router.get('/brand-observations',async(req,res)=>{
+  try{
+   const a=await authorize({authorization:req.get('authorization'),...scope});
+   if(!a?.ok||a.role!=='OWNER'||a.aal!=='aal2'||a.organizationId!==scope.organizationId||a.outletId!==scope.outletId)return res.status(a?.status===503?503:403).json({ok:false});
+   const now=Date.now();
+   let periods;
+   try{
+    if(Object.keys(req.query).length!==1)throw Error();
+    periods=months(req.query.month,now);
+   }catch{return res.status(400).json({ok:false});}
+   const reports=await Promise.all(periods.map(async month=>{
+    const documentId='brand-observations:v1:'+month;
+    const result=await query(`select document_id as "documentId",case when octet_length(body::text)<=262144 then body else null end as body
+     from pbos.intelligence_documents where organization_id=$1 and outlet_id=$2 and collection='pbosSeoGeoReports'
+     and document_id=$3 limit 2`,[scope.organizationId,scope.outletId,documentId]);
+    const rows=result.rows;
+    return brandPeriod(!rows.length?undefined:rows.length===1&&rows[0].documentId===documentId?rows[0].body??null:null,scope,month,now);
+   }));
+   return res.json({ok:true,periods,reports});
   }catch{return res.status(503).json({ok:false});}
  });
  router.get('/local-observations',async(req,res)=>{
