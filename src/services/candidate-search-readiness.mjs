@@ -83,6 +83,22 @@ async function read(path,types,request,inspect){
   return {status,evidence:inspect?await inspect(response):null};
  }catch{return {status,evidence:null};}
 }
+// Once a crawler prefix starts, later comma-separated tokens may share its scope.
+// Parameterized directives are not crawler names. Keep earlier general evidence.
+export function generalHeaderTokens(header){
+ if(header===null)return null;
+ const general=[];
+ for(const part of header.split(',')){
+  const token=part.trim().toLowerCase();
+  if(token.includes(':')){
+   if(/^(max-snippet|max-image-preview|max-video-preview|unavailable_after)\s*:/.test(token))continue;
+   break;
+  }
+  general.push(token);
+ }
+ const recognized=directives(general.join(','));
+ return recognized.length?recognized:null;
+}
 export async function probeSearchReadiness(request=fetch){
  const [robots,sitemap,...pages]=await Promise.all([
   read('/robots.txt',['text/plain'],request,async r=>{
@@ -96,7 +112,7 @@ export async function probeSearchReadiness(request=fetch){
    let html=null;
    try{html=inspectLandingHtml(await boundedText(r,512*1024),path);}catch{}
    // A scoped header must never be presented as global policy.
-   const headerTokens=header===null||header.includes(':')?null:directives(header);
+   const headerTokens=generalHeaderTokens(header);
    return {xRobotsTagPresent:header!==null,headerTokens,html}; // Header observation remains available even when static HTML evidence fails.
   }))
  ]);

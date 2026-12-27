@@ -43,3 +43,14 @@ test('localized FAQ evidence preserves order and never projects question or answ
   assert.doesNotMatch(JSON.stringify(r),/Private|Sensitive/);
  }
 });
+test('parameter values preserve general blockers while crawler-scoped tokens remain separate',async()=>{
+ const {generalHeaderTokens}=await import('../src/services/candidate-search-readiness.mjs');
+ const {conflicts}=await import('../src/services/landing-contract.mjs');
+ assert.deepEqual(generalHeaderTokens('max-image-preview:large, nofollow'),['nofollow']);
+ assert.equal(generalHeaderTokens('googlebot: noindex, nofollow'),null);
+ assert.deepEqual(generalHeaderTokens('follow, Googlebot: noindex'),['follow']);
+ const report=await probeSearchReadiness(async()=>new Response('<head><meta name="robots" content="index"></head>',{headers:{'content-type':'text/html','X-Robots-Tag':'noindex, max-snippet:0'}}));
+ const page=report.pages[0].evidence!;
+ assert.deepEqual(page.headerTokens,['noindex']);
+ assert.equal(conflicts([...(page.headerTokens??[]),...(page.html?.metaRobots??[])]),true);
+});
