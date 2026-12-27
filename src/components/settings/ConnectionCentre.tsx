@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { CandidateAccess } from '../executive/SupabaseExecutiveDashboard';
+import { parseSearchReport } from '../intelligence/CandidateSearchEvidence';
 import { parseProviderEvidence } from '../intelligence/CandidateProviderEvidence';
 import { FacilitiesBackup } from '../intelligence/FacilitiesBackup';
 import { NAV_GROUPS } from '../../lib/candidateNavigation';
@@ -21,6 +22,9 @@ type ReadinessResponse = {
 export type ConnectorStatus =
   | 'Ready'
   | 'Stored Evidence'
+  | 'Stale Evidence'
+  | 'No Stored Evidence'
+  | 'Contract Unavailable'
   | 'Unverified'
   | 'Degraded'
   | 'Disabled'
@@ -40,6 +44,9 @@ type ConnectorRow = {
 
 const statusBadgeClass: Record<ConnectorStatus, string> = {
   Ready: 'bg-emerald-100 text-emerald-900 border border-emerald-300',
+  'Stale Evidence': 'bg-amber-100 text-amber-900 border border-amber-400',
+  'No Stored Evidence': 'bg-stone-100 text-stone-700 border border-stone-300',
+  'Contract Unavailable': 'bg-stone-100 text-stone-700 border border-stone-300',
   'Stored Evidence': 'bg-amber-100 text-amber-900 border border-amber-300',
   Unverified: 'bg-sky-100 text-sky-900 border border-sky-300',
   Degraded: 'bg-amber-100 text-amber-900 border border-amber-400',
@@ -59,7 +66,7 @@ function isValidReadiness(v: unknown): v is ReadinessResponse {
   return (
     typeof r.ok === 'boolean' &&
     (r.status === 'ok' || r.status === 'degraded' || r.status === 'unavailable') &&
-    typeof r.process === 'string' &&
+    r.process === 'up' &&
     !!r.dependencies &&
     (r.dependencies.database === 'ready' || r.dependencies.database === 'unavailable') &&
     (r.dependencies.retainedSections === 'ready' || r.dependencies.retainedSections === 'disabled') &&
@@ -67,7 +74,9 @@ function isValidReadiness(v: unknown): v is ReadinessResponse {
       r.dependencies.whatsappInbox === 'configured' ||
       r.dependencies.whatsappInbox === 'disabled' ||
       r.dependencies.whatsappInbox === 'unavailable') &&
-    (r.dependencies.googleLogin === 'ready' || r.dependencies.googleLogin === 'disabled')
+    (r.dependencies.googleLogin === 'ready' || r.dependencies.googleLogin === 'disabled') &&
+    (r.dependencies.database === 'ready' ? r.ok === true && r.status !== 'unavailable' : r.ok === false && r.status === 'unavailable') &&
+    (r.status !== 'ok' || (r.dependencies.retainedSections === 'ready' && r.dependencies.whatsappInbox !== 'unavailable'))
   );
 }
 
@@ -85,6 +94,7 @@ export function ConnectionCentre({
   fetchImpl?: typeof fetch;
 }) {
   const allowed = access?.ok === true && access.role === 'OWNER' && access.aal === 'aal2';
+  const [view,setView]=useState<'connections'|'security'|'preferences'|'backup'>('connections');
   const [rev, refresh] = useState(0);
   const [query,setQuery]=useState('');
   const [statusFilter,setStatusFilter]=useState('');
@@ -94,6 +104,8 @@ export function ConnectionCentre({
     provider: ReturnType<typeof parseProviderEvidence> | null;
     readinessFailed: boolean;
     providerFailed: boolean;
+    search: ReturnType<typeof parseSearchReport> | null;
+    searchFailed: boolean;
   } | null>(null);
   const key = JSON.stringify([scopeKey, rev]);
 
@@ -107,7 +119,7 @@ export function ConnectionCentre({
     void (async () => {
       const t = await token();
       if (!t || abort.signal.aborted) throw Error('Session required');
-      const [readinessRes, providerRes] = await Promise.allSettled([
+      const [readinessRes, providerRes,searchRes] = await Promise.allSettled([
         doFetch('/api/candidate/readiness', { cache: 'no-store', credentials: 'omit', signal: abort.signal }),
         doFetch('/api/candidate/provider-evidence', {
           headers: { Authorization: `Bearer ${t}` },
@@ -115,6 +127,7 @@ export function ConnectionCentre({
           credentials: 'omit',
           signal: abort.signal,
         }),
+        doFetch('/api/candidate/search-evidence',{headers:{Authorization:'Bearer '+t},cache:'no-store',credentials:'omit',signal:abort.signal}),
       ]);
 
       // Parse structured readiness payload even on HTTP 503 so database/dependency failures remain visible.
@@ -122,7 +135,7 @@ export function ConnectionCentre({
       let readinessFailed = false;
       if (readinessRes.status === 'fulfilled') {
         const raw = await readinessRes.value.json().catch(() => null);
-        if (isValidReadiness(raw)) {
+        if (isValidReadiness(raw) && (raw.ok ? readinessRes.value.ok : readinessRes.value.status===503)) {
           readiness = raw;
         } else {
           readinessFailed = true;
@@ -143,12 +156,14 @@ export function ConnectionCentre({
         providerFailed = true;
       }
 
+      let search:ReturnType<typeof parseSearchReport>|null=null;
+      if(searchRes.status==='fulfilled'&&searchRes.value.ok){try{search=parseSearchReport(await searchRes.value.json());}catch{/* fail closed */}}
       if (!abort.signal.aborted) {
-        setState({ key, readiness, provider, readinessFailed, providerFailed });
+        setState({ key, readiness, provider, readinessFailed, providerFailed,search,searchFailed:!search });
       }
     })().catch(() => {
       if (!abort.signal.aborted) {
-        setState({ key, readiness: null, provider: null, readinessFailed: true, providerFailed: true });
+        setState({ key, readiness: null, provider: null, readinessFailed: true, providerFailed: true,search:null,searchFailed:true });
       }
     });
     return () => abort.abort();
@@ -159,18 +174,17 @@ export function ConnectionCentre({
   const current = state?.key === key ? state : null;
   const r = current?.readiness;
   const p = current?.provider;
-  const totalFailure = Boolean(current && current.readinessFailed && current.providerFailed);
-  const partialFailure = Boolean(current && !totalFailure && (current.readinessFailed || current.providerFailed));
+  const totalFailure = Boolean(current && current.readinessFailed && current.providerFailed && current.searchFailed);
+  const partialFailure = Boolean(current && !totalFailure && (current.readinessFailed || current.providerFailed || current.searchFailed));
 
   const hasGoogleImport = p?.google.state === 'imported';
   const hasFacebookImport = p?.facebook.state === 'imported';
-  const windsorStatus: ConnectorStatus = !p
-    ? 'Unavailable'
-    : hasGoogleImport || hasFacebookImport
-    ? 'Stored Evidence'
-    : p.google.state === 'no_import' && p.facebook.state === 'no_import'
-    ? 'Not Configured'
-    : 'Unavailable';
+  const importStatus=(timestamp:string|null|undefined):ConnectorStatus=>!timestamp||!Number.isFinite(Date.parse(timestamp))||Date.parse(timestamp)>Date.now()+60000?'Unavailable':Date.now()-Date.parse(timestamp)>14*86400000?'Stale Evidence':'Stored Evidence';
+  const googleStatus:ConnectorStatus=hasGoogleImport?importStatus(p?.google.retrievedAt):p?.google.state==='no_import'?'No Stored Evidence':'Unavailable';
+  const fbStatus:ConnectorStatus=hasFacebookImport?importStatus(p?.facebook.report?.retrievedAt):p?.facebook.state==='no_import'?'No Stored Evidence':'Unavailable';
+  const s=current?.search;
+  const searchStatus=(report:{retrievedAt:string}|null|undefined):ConnectorStatus=>!s?'Unavailable':report?importStatus(report.retrievedAt):'No Stored Evidence';
+  const windsorStatus:ConnectorStatus=[googleStatus,fbStatus,searchStatus(s?.searchconsole),searchStatus(s?.googleanalytics4)].includes('Stored Evidence')?'Stored Evidence':[googleStatus,fbStatus,searchStatus(s?.searchconsole),searchStatus(s?.googleanalytics4)].includes('Stale Evidence')?'Stale Evidence':p&&s&&p.google.state==='no_import'&&p.facebook.state==='no_import'&&!s.searchconsole&&!s.googleanalytics4?'No Stored Evidence':'Unavailable';
 
   const rows: ConnectorRow[] = [
     {
@@ -208,7 +222,7 @@ export function ConnectionCentre({
       name: 'Google Business Profile',
       category: 'Google & Meta',
       mode: 'Windsor.ai manual import',
-      status: hasGoogleImport ? 'Stored Evidence' : p?.google.state === 'no_import' ? 'Not Configured' : 'Unavailable',
+      status: googleStatus,
       freshness: formatIst(p?.google.retrievedAt),
       evidence: hasGoogleImport
         ? `${p.google.records} recorded days stored (does not prove live token health)`
@@ -220,9 +234,9 @@ export function ConnectionCentre({
       name: 'Google Search Console',
       category: 'Google & Meta',
       mode: 'Read-only search evidence',
-      status: !r ? 'Unavailable' : r.dependencies.retainedSections === 'disabled' ? 'Disabled' : 'Unverified',
-      freshness: 'Checked per module',
-      evidence: 'Open Search Intelligence to check stored Search Console reports. No live token probe here.',
+      status: r?.dependencies.retainedSections==='disabled'?'Disabled':searchStatus(s?.searchconsole),
+      freshness: formatIst(s?.searchconsole?.retrievedAt),
+      evidence: s?.searchconsole ? s.searchconsole.startDate+' – '+s.searchconsole.endDate+' · stored period totals only; no live token probe.' : 'No validated period report returned. Missing report is not proof of unconfigured account.',
       targetSection: 'Search Intelligence',
     },
     {
@@ -230,17 +244,17 @@ export function ConnectionCentre({
       name: 'Google Analytics 4',
       category: 'Google & Meta',
       mode: 'Read-only report evidence',
-      status: !r ? 'Unavailable' : r.dependencies.retainedSections === 'disabled' ? 'Disabled' : 'Unverified',
-      freshness: 'Checked per module',
-      evidence: 'Open Website Management to check stored GA4 reports. No live token probe here.',
-      targetSection: 'Website Management',
+      status: r?.dependencies.retainedSections==='disabled'?'Disabled':searchStatus(s?.googleanalytics4),
+      freshness: formatIst(s?.googleanalytics4?.retrievedAt),
+      evidence: s?.googleanalytics4 ? s.googleanalytics4.startDate+' – '+s.googleanalytics4.endDate+' · stored period totals only; no live token probe.' : 'No validated period report returned. Missing report is not proof of unconfigured account.',
+      targetSection: 'Conversion Intelligence',
     },
     {
       id: 'facebook',
       name: 'Facebook Page (Paanagam)',
       category: 'Google & Meta',
       mode: 'Windsor.ai manual import',
-      status: hasFacebookImport ? 'Stored Evidence' : p?.facebook.state === 'no_import' ? 'Not Configured' : 'Unavailable',
+      status: fbStatus,
       freshness: formatIst(p?.facebook.report?.retrievedAt),
       evidence: p?.facebook.report
         ? `${p.facebook.report.startDate} – ${p.facebook.report.endDate} (manual import only; no auto-sync)`
@@ -263,11 +277,11 @@ export function ConnectionCentre({
       category: 'Google & Meta',
       mode: 'Manual import',
       status: windsorStatus,
-      freshness: formatIst(p?.facebook.report?.retrievedAt ?? p?.google.retrievedAt),
+      freshness: 'Per-source timestamp',
       evidence:
-        windsorStatus === 'Stored Evidence'
-          ? 'Provides read-only Google/Facebook imports. Never implies live OAuth health.'
-          : windsorStatus === 'Not Configured'
+        (windsorStatus === 'Stored Evidence'||windsorStatus==='Stale Evidence')
+          ? 'Validated stored reports only. Never implies live OAuth health. See each source for its own retrieval timestamp.'
+          : windsorStatus === 'No Stored Evidence'
           ? 'No Windsor.ai import records found in candidate.'
           : 'Provider evidence endpoint could not be read.',
     },
@@ -292,9 +306,9 @@ export function ConnectionCentre({
       name: 'Gemini AI Advisor',
       category: 'Communication & AI',
       mode: 'Advisory only',
-      status: 'Not Configured',
+      status: 'Contract Unavailable',
       freshness: 'Not available',
-      evidence: 'AI provider key verification pending owner acceptance.',
+      evidence: 'No approved model invocation in retained advisor; deterministic rules only.',
       targetSection: 'AI Advisor',
     },
     {
@@ -320,7 +334,7 @@ export function ConnectionCentre({
       name: 'Cloudflare Edge / DNS',
       category: 'Infrastructure & Hardware',
       mode: 'External control plane',
-      status: 'Not Configured',
+      status: 'Unverified',
       freshness: 'Managed externally',
       evidence: 'Maintenance rules and DNS managed outside candidate runtime.',
     },
@@ -333,16 +347,23 @@ export function ConnectionCentre({
       freshness: 'Local agent preserved',
       evidence: 'Kept independent (PR #112 preserved). No camera ports or credentials exposed.',
     },
+    {id:'google-login',name:'Google owner login',category:'Infrastructure & Hardware',mode:'Candidate login configuration',status:!r?'Unavailable':r.dependencies.googleLogin==='ready'?'Unverified':'Disabled',freshness:'Configuration only',evidence:'Preview configuration is not proof of Google login, consent, callback or session binding. Owner AAL2 remains enforced.'},
+    {id:'citations',name:'Apple Maps / Bing / Justdial citations',category:'Google & Meta',mode:'Manual observation evidence',status:'Unverified',freshness:'Checked in Local Intelligence',evidence:'Inspect stored named directory observations; no live provider token, listing absence, or NAP claim.',targetSection:'Local Intelligence'},
+    {id:'maps-rank',name:'Geographic Maps rank',category:'Google & Meta',mode:'Observation contract',status:'Contract Unavailable',freshness:'Not available',evidence:'No approved comparable geographic rank observations. GBP impressions are not rankings.',targetSection:'Local Intelligence'},
+    {id:'backlinks',name:'Local backlinks & authority',category:'Google & Meta',mode:'Observation contract',status:'Contract Unavailable',freshness:'Not available',evidence:'No verified backlink source contract; search totals do not establish authority.',targetSection:'Search Intelligence'},
+    {id:'media',name:'Real café photo & video library',category:'Google & Meta',mode:'Asset provenance contract',status:'Contract Unavailable',freshness:'Not available',evidence:'No verified real media library, ownership or usage-rights contract.',targetSection:'Social & Content Intelligence'},
   ];
 
   const term=query.trim().toLowerCase();
   const visibleRows=rows.filter(row=>(!statusFilter||row.status===statusFilter)&&(!term||[row.name,row.category,row.mode].some(v=>v.toLowerCase().includes(term))));
   const readyCount = rows.filter((x) => x.status === 'Ready').length;
-  const storedCount = rows.filter((x) => x.status === 'Stored Evidence').length;
+  const storedCount = rows.filter((x) => x.status === 'Stored Evidence'||x.status==='Stale Evidence').length;
   const unverifiedCount = rows.filter((x) => x.status === 'Unverified').length;
 
   return (
     <div className="space-y-4 min-w-0">
+      <nav aria-label="Administration views" className="flex flex-wrap gap-2">{(['connections','security','preferences','backup'] as const).map(v=><button key={v} type="button" className={buttonSecondaryClass} aria-pressed={view===v} onClick={()=>setView(v)}>{({connections:'Connections',security:'Security',preferences:'Preferences',backup:'Backup & access history'})[v]}</button>)}</nav>
+      {view==='security'?<section className={cardClass+' p-4 space-y-2'}><h3>Security and access</h3><p>Current candidate session: verified OWNER AAL2. Google preview configuration does not verify Google sign-in; session binding, logout/revocation and broker rollout require authenticated acceptance. No policy changes here.</p><p>POS authority and production authentication remain separate.</p></section>:view==='preferences'?<section className={cardClass+' p-4 space-y-2'}><h3>Outlet preferences</h3><p>Reporting uses IST and INR. Approved outlet profile and editable PBOS preferences require a scoped contract. No POS settings are editable here.</p></section>:view==='backup'?<FacilitiesBackup key={scopeKey} token={token} fetchImpl={fetchImpl}/>:<>
       <section aria-label="Unified Connection Centre" className={cardClass + ' p-4 space-y-4 min-w-0'}>
         <header className="flex flex-wrap items-start justify-between gap-3">
           <div className="space-y-1">
@@ -350,10 +371,10 @@ export function ConnectionCentre({
             <p className="text-sm text-stone-700">
               Single view of configuration, verification evidence, freshness, and isolation boundaries. Feature enablement never implies live connectivity. No credentials or tokens are exposed.
             </p>
-            <p className="text-xs text-stone-600">
+            {current&&!totalFailure&&<p className="text-xs text-stone-600">
               {readyCount} ready · {storedCount} stored evidence · {unverifiedCount} unverified ·{' '}
-              {rows.length - readyCount - storedCount - unverifiedCount} disabled / not configured / degraded / unavailable
-            </p>
+              {rows.length - readyCount - storedCount - unverifiedCount} other states
+            </p>}
           </div>
           <button type="button" className={buttonSecondaryClass} onClick={() => refresh((n) => n + 1)}>
             Re-check status
@@ -363,8 +384,8 @@ export function ConnectionCentre({
         {partialFailure && (
           <p role="alert" className="text-xs rounded border border-amber-300 bg-amber-50 text-amber-900 px-3 py-2">
             Partial telemetry failure:{' '}
-            {current?.readinessFailed ? 'Readiness probe unavailable.' : 'Provider evidence unavailable.'}{' '}
-            Showing verified data from the responding endpoint only.
+            {current?.readinessFailed&&'Readiness probe unavailable. '}{current?.providerFailed&&'Provider evidence unavailable. '}{current?.searchFailed&&'Search/GA4 report unavailable.'}{' '}
+            Showing validated evidence from responding endpoints only.
           </p>
         )}
 
@@ -427,14 +448,12 @@ export function ConnectionCentre({
         )}
       </section>
 
-      <FacilitiesBackup key={scopeKey} token={token} fetchImpl={fetchImpl} />
-
       <section className={cardClass + ' p-4 space-y-2'}>
         <h4 className="font-semibold">Publishing and moderation</h4>
         <p className="text-sm text-stone-700">
           Posting, scheduling, review replies, comment moderation and direct messages are not enabled in this candidate. No ad spending or publishing occurs.
         </p>
-      </section>
+      </section></>}
     </div>
   );
 }
