@@ -7,7 +7,8 @@
     "node": "24.x"
   },
   "scripts": {
-    "dev": "tsx server.ts",
+    "dev": "node scripts/dev-entry.mjs",
+    "dev:pbos": "vite build --config vite.supabase-candidate.config.ts && node supabase-runtime/launch.mjs --studio",
     "start": "node --import tsx server.ts",
     "build": "vite build",
     "preview": "vite preview",
@@ -32,6 +33,7 @@
     "@fastify/jwt": "^10.2.9",
     "@fastify/rate-limit": "^11.3.0",
     "@google/genai": "^3.4.0",
+    "@supabase/supabase-js": "2.120.0",
     "@tailwindcss/vite": "^4.3.3",
     "@types/d3": "^7.4.3",
     "@types/pg": "^8.23.1",
