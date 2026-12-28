@@ -486,3 +486,5 @@ No historical SQL migration was edited. Live owner access, provider credentials,
 
 - M5-09 through M5-11. Customer Intelligence exposes a bounded signed inbox sample, masked contact search, human review and bilingual drafts. Changes of scope clear the sample and abort pending requests. Review acknowledgement requires a separate gate and exact evidence. Sending remains disabled. POS receipt coverage is read-only and grants no marketing consent.
 - M5-13, M5-14 and M9-07. Fixture tests cover owner MFA, scope, stale reviews and consent boundaries. Hosted acceptance requires the approved binding, signed callback credentials, scoped SQL grants and review ledger. SQL files are proposals only.
+
+- M5-09 through M5-11 and M9-02. Added disabled server configuration defaults and staged WACRM setup guidance in docs/integrations/wacrm-reuse.md. Live credentials, binding and delivery remain unverified.
