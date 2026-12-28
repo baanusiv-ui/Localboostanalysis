@@ -34,3 +34,11 @@ for (const { label, ...options } of entries) {
   console.log(label + ' Supabase entry dependency graph: PASS (' +
     Object.keys(metafile.inputs).length + ' inputs checked)');
 }
+
+import {readFileSync} from 'node:fs';
+for (const lock of ['package-lock.json', 'supabase-runtime/package-lock.json']) {
+  const packages = JSON.parse(readFileSync(lock, 'utf8')).packages;
+  for (const [name, metadata] of Object.entries(packages)) {
+    assert.doesNotMatch(name + ' ' + metadata.resolved, /firebase|firestore|firestorm/i, lock + ' contains a retired package');
+  }
+}

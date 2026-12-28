@@ -1,7 +1,7 @@
 import {rangeFixture,missingFixture} from '../fixtures/candidate-range';
 import React from 'react';
 import {afterEach,expect,test,vi} from 'vitest';
-import {cleanup,fireEvent,render,screen,waitFor} from '@testing-library/react';
+import {act,cleanup,fireEvent,render,screen,waitFor} from '@testing-library/react';
 import {FoodCostingWorkspace} from '../../src/components/business/FoodCostingWorkspace';
 afterEach(cleanup);
 const owner={ok:true,role:'OWNER',aal:'aal2'};
@@ -82,4 +82,38 @@ test('scope changes discard unsaved costing inputs and lost owner access hides t
  expect(screen.queryByLabelText('Menu item')).toBeNull();
  rerender(<FoodCostingWorkspace {...props} scopeKey="second"/>);
  expect((screen.getByLabelText('Menu item') as HTMLInputElement).value).toBe('');
+});
+
+test('visible costing workspace refreshes POS evidence and preserves worksheet edits',async()=>{
+ vi.useFakeTimers();
+ const fetchImpl=vi.fn(async(url:unknown)=>({ok:true,json:async()=>rangeFixture(url,missingFixture)} as Response));
+ try{
+  await act(async()=>{render(<FoodCostingWorkspace access={owner} token={token} scopeKey="fixture" fetchImpl={fetchImpl}/>);});
+  const count=fetchImpl.mock.calls.length;
+  expect(count).toBeGreaterThan(0);
+  fireEvent.click(screen.getByText('Ingredient batch-cost worksheet (manual)'));
+  fireEvent.change(screen.getByLabelText('Ingredient 1'),{target:{value:'Tea'}});
+  await act(async()=>{await vi.advanceTimersByTimeAsync(900000);});
+  expect(fetchImpl.mock.calls.length).toBe(2*count);
+  expect((screen.getByLabelText('Ingredient 1') as HTMLInputElement).value).toBe('Tea');
+ }finally{vi.useRealTimers();}
+});
+
+test('inactive or revoked workspace cancels automatic refresh without changing hook order',async()=>{
+ vi.useFakeTimers();
+ const fetchImpl=vi.fn(async(url:unknown)=>({ok:true,json:async()=>rangeFixture(url,missingFixture)} as Response));
+ const props={access:owner,token,scopeKey:'fixture',fetchImpl};
+ try{
+  const view=render(<FoodCostingWorkspace {...props}/>);
+  await act(async()=>{});
+  const count=fetchImpl.mock.calls.length;
+  expect(count).toBeGreaterThan(0);
+  await act(async()=>{view.rerender(<FoodCostingWorkspace {...props} active={false}/>);});
+  await act(async()=>{await vi.advanceTimersByTimeAsync(900000);});
+  expect(fetchImpl.mock.calls.length).toBe(count);
+  await act(async()=>{view.rerender(<FoodCostingWorkspace {...props} access={{...owner,aal:'aal1'}}/>);});
+  await act(async()=>{await vi.advanceTimersByTimeAsync(900000);});
+  expect(screen.getByText('Food Costing requires verified owner MFA.')).toBeTruthy();
+  expect(fetchImpl.mock.calls.length).toBe(count);
+ }finally{vi.useRealTimers();}
 });

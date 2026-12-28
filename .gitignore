@@ -14,3 +14,5 @@ coverage/
 /data/meta-persistent-connection.json
 
 /dist-supabase-candidate/
+
+/dist-owner-enrolment/

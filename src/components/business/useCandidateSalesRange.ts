@@ -1,4 +1,4 @@
-import {useEffect,useState} from 'react';
+import {useCallback,useEffect,useState} from 'react';
 import {exchangeDaysForPeriod,loadExchangeSales,type ExchangeLoad} from '../../lib/executivePosExchange';
 import {istDateKey,type ExecutivePeriod} from '../../lib/executiveDashboard';
 
@@ -25,5 +25,6 @@ export function useCandidateSalesRange({token,scopeKey,active,period,setPeriod,f
    .catch(()=>{if(!abort.signal.aborted)setLoaded({key,now,exchange:null,token});});
   return()=>abort.abort();
  },[active,key,period,token,fetchImpl]);
- return {period,setPeriod,revision,current:active&&loaded?.key===key&&loaded.token===token?loaded:null,refresh:()=>reload(n=>n+1)};
+ const refresh=useCallback(()=>reload(n=>n+1),[]);
+ return {period,setPeriod,revision,current:active&&loaded?.key===key&&loaded.token===token?loaded:null,refresh};
 }

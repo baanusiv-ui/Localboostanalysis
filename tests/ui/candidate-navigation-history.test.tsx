@@ -121,3 +121,15 @@ test('administration deep links restore the selected view on popstate',async()=>
  await act(async()=>{window.history.replaceState(null,'','?pbos=settings&view=backup');window.dispatchEvent(new PopStateEvent('popstate'));});
  expect(tabs.getByText('Backup & access history').getAttribute('aria-pressed')).toBe('true');
 });
+
+test('website campaign remains a separate owner-only handoff without embedding or session parameters',()=>{
+ window.history.replaceState(null,'','?pbos=website');
+ const token=async()=>'fixture';
+ const view=render(<RetainedSections token={token} access={{ok:true,role:'OWNER',aal:'aal2'}} scopeKey="website"/>);
+ const link=screen.getByRole('link',{name:/Open Web V2 campaign/});
+ expect(link.getAttribute('href')).toBe('https://96degree.co.in/admin?conversation=');
+ expect(link.getAttribute('rel')).toBe('noopener noreferrer');
+ expect(document.querySelector('iframe')).toBeNull();
+ view.rerender(<RetainedSections token={token} access={{ok:true,role:'OWNER',aal:'aal1'}} scopeKey="website"/>);
+ expect(screen.queryByRole('link',{name:/Open Web V2 campaign/})).toBeNull();
+});

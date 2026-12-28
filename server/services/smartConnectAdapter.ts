@@ -47,13 +47,13 @@ export class SmartConnectOfflineSyncQueue {
 }
 
 // A missing, malformed or implausibly future publication time is never fresh.
-const normalizeSyncTime = (value: unknown, now = Date.now()): string | null => {
+export const normalizeSyncTime = (value: unknown, now = Date.now()): string | null => {
   if (typeof value !== 'string' || !value.trim()) return null;
   const timestamp = Date.parse(value);
   return Number.isFinite(timestamp) && timestamp <= now + 60_000
     ? new Date(timestamp).toISOString() : null;
 };
-const isSyncStale = (value: unknown, maxStaleMs = 300_000, now = Date.now()): boolean => {
+export const isSyncStale = (value: unknown, maxStaleMs = 300_000, now = Date.now()): boolean => {
   const timestamp = normalizeSyncTime(value, now);
   return timestamp === null || now - Date.parse(timestamp) > maxStaleMs;
 };
@@ -129,7 +129,7 @@ export function getLatestSmartConnectSnapshot(
 }
 
 export async function fetchSmartConnectMetrics(
-  config: SmartConnectClientConfig
+  config: SmartConnectClientConfig, request: typeof fetch = fetch
 ): Promise<SmartConnectAggregatedMetrics> {
   const unavailable = (status: SmartConnectAggregatedMetrics['status']): SmartConnectAggregatedMetrics => ({
     status,
@@ -153,19 +153,30 @@ export async function fetchSmartConnectMetrics(
   try {
     const endpoint = new URL(config.baseUrl);
     if (endpoint.protocol !== 'https:' || endpoint.username || endpoint.password || endpoint.search || endpoint.hash) return unavailable('disconnected');
-    const res = await fetch(`${config.baseUrl.replace(/\/$/, '')}/api/v1/smart-wifi/pbos/sync-payload`, {
+    const res = await request(`${config.baseUrl.replace(/\/$/, '')}/api/v1/smart-wifi/pbos/sync-payload`, {
       headers: {
         Authorization: `Bearer ${config.deviceSecret}`,
         'x-pbos-device-id': config.deviceId,
         'x-pbos-tenant-id': config.tenantId,
       },
-      redirect: 'error',
-      credentials: 'omit',
-      signal: controller.signal,
+      signal: controller.signal, redirect:'error', credentials:'omit',cache:'no-store',
     });
     if (!res.ok) return unavailable('disconnected');
 
-    const data = (await res.json()) as {
+    if(!res.body)return unavailable('disconnected');
+    const reader=res.body.getReader();
+    let bytes=0,raw='';
+    const decoder=new TextDecoder('utf-8',{fatal:true});
+    for(;;){
+      const chunk=await reader.read();
+      if(chunk.done)break;
+      bytes+=chunk.value.length;
+      if(bytes>65536){await reader.cancel();return unavailable('disconnected');}
+      raw+=decoder.decode(chunk.value,{stream:true});
+    }
+    const data = JSON.parse(raw+decoder.decode()) as {
+      tenantId?: string;
+      deviceId?: string;
       outletId?: string;
       footfall?: {
         entriesToday?: number;
@@ -185,7 +196,9 @@ export async function fetchSmartConnectMetrics(
     };
 
     // Enforce tenant/outlet isolation
-    if (data.outletId !== config.outletId) {
+    if (data.outletId !== config.outletId ||
+        (data.tenantId!==undefined && data.tenantId!==config.tenantId) ||
+        (data.deviceId!==undefined && data.deviceId!==config.deviceId)) {
       return unavailable('disconnected');
     }
 

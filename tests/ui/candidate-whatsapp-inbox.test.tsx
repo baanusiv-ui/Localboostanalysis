@@ -48,3 +48,23 @@ test('separately gated review records the exact evidence only and reloads the du
   expect(fetchImpl.mock.calls.filter(([url])=>url.endsWith('/review')).length).toBe(1);
  }finally{cleanup();}
 });
+test('scope change cancels a pending review and clears private inbox data',async()=>{
+ let signal:AbortSignal|null|undefined;
+ const fetchImpl:typeof fetch=async(_,opts)=>{
+  if(opts?.method==='POST'){
+   signal=opts.signal;
+   return new Promise<Response>((_,reject)=>signal?.addEventListener('abort',()=>reject(Error('cancelled'))));
+  }
+  return new Response(JSON.stringify({...sample,reviewEnabled:true}));
+ };
+ try{
+  const view=render(<CandidateWhatsappInbox {...props} fetchImpl={fetchImpl}/>);
+  await act(async()=>fireEvent.click(screen.getByRole('button',{name:'Check latest inbox'})));
+  await act(async()=>fireEvent.click(screen.getByRole('button',{name:'Record reviewed (no send)'})));
+  expect(signal?.aborted).toBe(false);
+  view.rerender(<CandidateWhatsappInbox {...props} scopeKey="different" fetchImpl={fetchImpl}/>);
+  expect(signal?.aborted).toBe(true);
+  expect(screen.queryByText(/Contact ••••1234/)).toBeNull();
+  expect(screen.getByText('Inbox not verified')).toBeTruthy();
+ }finally{cleanup();}
+});

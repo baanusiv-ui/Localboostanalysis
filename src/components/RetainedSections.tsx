@@ -76,7 +76,14 @@ export function RetainedSections({token,access,scopeKey}:{token:()=>Promise<stri
  :id==='settings'?<ConnectionCentre selectedView={isAdminView(route.view)?route.view:'connections'} onViewChange={view=>navigate(section,view)} key={'cc:'+scopeKey} token={token} access={access} scopeKey={scopeKey} onNavigate={navigate}/>
  :id==='reports'?<CandidateReportsWorkspace {...nested} key={scopeKey} access={access} token={token} scopeKey={scopeKey} onNavigate={navigate}/>
  :id==='customers'?<><LoyaltySummary key={scopeKey} token={token}/><PosCustomerReceiptCoverage key={'coverage:'+scopeKey} token={token} access={access} scopeKey={scopeKey}/><CandidateWhatsappReadiness key={'whatsapp:'+scopeKey} token={token} access={access} scopeKey={scopeKey}/><CandidateWhatsappInbox key={'inbox:'+scopeKey} token={token} access={access} scopeKey={scopeKey}/></>
- :id==='website'?<StorefrontAvailability key={scopeKey} token={token}/>
+ :id==='website'?<>
+   <StorefrontAvailability key={scopeKey} token={token}/>
+   <section aria-label="Website campaign">
+    <h3>Website QR campaign</h3>
+    <p>Use your separate website admin sign-in for registrations and the website inbox. PBOS WhatsApp stays independent.</p>
+    <a href="https://96degree.co.in/admin?conversation=" target="_blank" rel="noopener noreferrer" className="underline">Open Web V2 campaign in a new tab</a>
+   </section>
+  </>
  :id==='conversion'?<CandidateSearchEvidence key={'conversion:'+scopeKey} conversion token={token} access={access} scopeKey={scopeKey} onSettings={()=>navigate('Settings & Connections')}/>
  :<p role="status">This section has no verified candidate source.</p>}
  {costingVisited&&<div key={'costing:'+scopeKey} hidden={section!==FOOD_COSTING}><FoodCostingWorkspace {...periodProps} token={token} access={access} scopeKey={scopeKey} active={section===FOOD_COSTING} view={lastCostingView} onViewChange={view=>navigate(FOOD_COSTING,view)}/></div>}

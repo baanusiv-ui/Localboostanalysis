@@ -1,4 +1,4 @@
-import {useEffect,useState} from 'react';
+import {useEffect,useState,useRef} from 'react';
 import type {CandidateAccess} from '../executive/SupabaseExecutiveDashboard';
 import type {CandidateReplyReview} from '../../lib/whatsapp-approval-draft';
 import {buttonSecondaryClass,cardClass} from '../ui/primitives';
@@ -25,8 +25,15 @@ export function validInboxSample(v:unknown):v is Sample{
     (m.audit===undefined||m.audit.state==='evidence_changed'||(m.audit.state==='recorded'&&validDate(m.audit.recordedAt)))))&&
   x.statusEvents+x.excluded+x.conversations.reduce((n,c)=>n+c.sampleMessages,0)===x.sampledEvents;
 }
-export function CandidateWhatsappInbox({token,access,scopeKey,fetchImpl=fetch}:{token:()=>Promise<string|null>;access:CandidateAccess;scopeKey:string;fetchImpl?:typeof fetch}){
- const allowed=access.ok&&access.role==='OWNER'&&access.aal==='aal2';
+type InboxProps={token:()=>Promise<string|null>;access:CandidateAccess;scopeKey:string;fetchImpl?:typeof fetch};
+export function CandidateWhatsappInbox(props:InboxProps){
+ const {access}=props;
+ if(!access.ok||access.role!=='OWNER'||access.aal!=='aal2')return null;
+ return <ScopedInbox key={props.scopeKey} {...props}/>;
+}
+function ScopedInbox({token,scopeKey,fetchImpl=fetch}:InboxProps){
+ const pending=useRef<AbortController|null>(null);
+ useEffect(()=>()=>pending.current?.abort(),[]);
  const [attempt,setAttempt]=useState(0);
  const [result,setResult]=useState<{key:string;state:'disabled'|'binding_unavailable'|'unavailable'|'sample_available';sample?:Sample}>();
  const [search,setSearch]=useState('');
@@ -35,7 +42,7 @@ export function CandidateWhatsappInbox({token,access,scopeKey,fetchImpl=fetch}:{
  const key=JSON.stringify([scopeKey,attempt]);
  const current=result?.key===key?result:undefined;
  useEffect(()=>{
-  if(!allowed||!attempt)return;
+  if(!attempt)return;
   const controller=new AbortController(),{signal}=controller;
   void(async()=>{
    const t=await token();if(!t||signal.aborted)throw Error();
@@ -47,22 +54,26 @@ export function CandidateWhatsappInbox({token,access,scopeKey,fetchImpl=fetch}:{
    else throw Error();
   })().catch(()=>{if(!signal.aborted)setResult({key,state:'unavailable'});});
   return()=>controller.abort();
- },[allowed,attempt,key,token,fetchImpl]);
- if(!allowed)return null;
+ },[attempt,key,token,fetchImpl]);
+
  const sample=current?.sample;
  async function recordReview(m:Message){
-  if(!allowed||!sample?.reviewEnabled||m.audit||saving)return;
+  if(!sample?.reviewEnabled||m.audit||pending.current)return;
+  const controller=new AbortController();
+  const {signal}=controller;
+  pending.current=controller;
   setSaving(m.eventId);setSaveResult('');
   try{
-   const t=await token();if(!t)throw Error();
+   const t=await token();if(signal.aborted)return;if(!t)throw Error();
    const decision=m.review.state==='draft_only'?'draft_reviewed':m.review.state==='consent_review'?'opt_out_reviewed':'human_reviewed';
-   const r=await fetchImpl('/api/candidate/whatsapp-inbox/review',{method:'POST',headers:{Authorization:'Bearer '+t,'Content-Type':'application/json'},cache:'no-store',credentials:'omit',body:JSON.stringify({eventId:m.eventId,evidenceDigest:m.evidenceDigest,decision})});
+   const r=await fetchImpl('/api/candidate/whatsapp-inbox/review',{signal,method:'POST',headers:{Authorization:'Bearer '+t,'Content-Type':'application/json'},cache:'no-store',credentials:'omit',body:JSON.stringify({eventId:m.eventId,evidenceDigest:m.evidenceDigest,decision})});
    const b=await r.json();
+   if(signal.aborted)return;
    if(!r.ok||b?.ok!==true||b.state!=='recorded'||b.sendEnabled!==false||b.consentVerified!==false||!validDate(b.recordedAt))throw Error();
    setSaveResult('Review recorded. No consent change or message sent.');
    setAttempt(n=>n+1);
-  }catch{setSaveResult('Review not confirmed. Refresh the inbox before retrying.');}
-  finally{setSaving(null);}
+  }catch{if(!signal.aborted)setSaveResult('Review not confirmed. Refresh the inbox before retrying.');}
+  finally{pending.current=null;if(!signal.aborted)setSaving(null);}
  }
  const q=search.trim().toLowerCase();
  const items=sample?.conversations.filter(c=>!q||c.contact.toLowerCase().includes(q)||c.messages.some(m=>m.preview.toLowerCase().includes(q)))??[];

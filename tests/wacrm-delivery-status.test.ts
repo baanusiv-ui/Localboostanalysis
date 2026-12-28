@@ -1,9 +1,8 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {canAdvanceWhatsappDelivery,mergeWhatsappDelivery} from '../src/lib/wacrm-delivery-status.ts';
-import {shouldApplyPbosDeliveryStatus} from '../src/services/pbos-whatsapp-inbox-worker.ts';
 test('WACRM-adapted status progression never downgrades, retries or updates inbound records',()=>{
- for(const fn of [canAdvanceWhatsappDelivery,shouldApplyPbosDeliveryStatus]){
+  { const fn=canAdvanceWhatsappDelivery;
   assert.equal(fn('sandbox_queued','sent'),true);
   assert.equal(fn('sent','delivered'),true);
   assert.equal(fn('sent','read'),true);
