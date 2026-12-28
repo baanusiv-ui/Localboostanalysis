@@ -1,7 +1,6 @@
 import {createHash} from 'node:crypto';
 import {canonicalMetaContact} from '../lib/wacrm-contact-identity.ts';
 import {extractPbosWhatsappEvents,type PbosWhatsappBinding} from './pbos-whatsapp-inbox.ts';
-import {parseMetaWebhookPayload} from '../lib/whatsapp.ts';
 
 type LedgerRow={event_id:string;received_at:string|Date;body:unknown};
 type InboxMessage={eventId:string;receivedAt:string;type:string;preview:string};
@@ -9,6 +8,18 @@ type Conversation={key:string;contact:string;lastReceivedAt:string;sampleMessage
 const cap=100;
 export const PBOS_INBOX_SAMPLE_LIMIT=cap;
 const safeText=(value:unknown)=>typeof value==='string'?value.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g,'').slice(0,500):'';
+// Candidate-only preview: do not import legacy WhatsApp transport or its Firebase
+// dependency graph. Use only the already bound, signed, single inbound event.
+function inboundPreview(raw:any):{type:string;preview:string}{
+ const type=typeof raw?.type==='string'?raw.type.toLowerCase():'unknown';
+ const read=(value:unknown)=>safeText(value).trim();
+ if(type==='text')return {type,preview:read(raw.text?.body)};
+ if(type==='button')return {type:'interactive',preview:read(raw.button?.text)};
+ if(type==='interactive')return {type,preview:read(raw.interactive?.button_reply?.title??raw.interactive?.list_reply?.title)};
+ if(['image','video','audio','document','location','sticker','reaction'].includes(type))
+  return {type,preview:type==='image'||type==='video'?read(raw[type]?.caption)||'Attachment received':'Attachment or event received'};
+ return {type:'unknown',preview:'Unsupported inbound message'};
+}
 export function projectCandidateInbox(binding:PbosWhatsappBinding,rows:LedgerRow[]){
  if(!Array.isArray(rows)||rows.length>cap)throw Error('Inbox sample bounds');
  const seen=new Set<string>(),conversations=new Map<string,Conversation>();
@@ -25,13 +36,13 @@ export function projectCandidateInbox(binding:PbosWhatsappBinding,rows:LedgerRow
    const receivedAt=new Date(row.received_at).toISOString();
    if(event.providerMessageId.startsWith('wamid.probe_')||event.providerMessageId.startsWith('wamid.sim_')){excluded++;continue;}
    if(event.kind==='status'){statusEvents++;continue;} // do not claim ownership of POS receipt status
-   const raw=event.payload.entry[0].changes[0].value.messages[0];
-   const parsed=parseMetaWebhookPayload(event.payload).messages;
-   if(parsed.length!==1||parsed[0].wamid!==event.providerMessageId)throw Error();
-   const phone=canonicalMetaContact(raw.from,parsed[0].waId);
-   if(!phone||phone!==parsed[0].customerPhone)throw Error();
+   const value=checked[0].payload.entry[0].changes[0].value;
+   const raw=value.messages[0];
+   if(value.messages.length!==1||raw.id!==event.providerMessageId)throw Error();
+   const phone=canonicalMetaContact(raw.from);
+   if(!phone||value.contacts.some((c:any)=>canonicalMetaContact(raw.from,c.wa_id)!==phone))throw Error();
    const key=createHash('sha256').update(JSON.stringify([binding.organisationId,binding.restaurantId,binding.wabaId,binding.phoneNumberId,phone])).digest('hex');
-   const m={eventId:row.event_id,receivedAt,type:parsed[0].messageType,preview:safeText(parsed[0].body)};
+   const m={eventId:row.event_id,receivedAt,...inboundPreview(raw)};
    const c=conversations.get(key)??{key,contact:'Contact ••••'+phone.slice(-4),lastReceivedAt:receivedAt,sampleMessages:0,messages:[],marketingConsent:'not_verified' as const};
    c.sampleMessages++;c.messages.push(m);if(receivedAt>c.lastReceivedAt)c.lastReceivedAt=receivedAt;
    conversations.set(key,c);

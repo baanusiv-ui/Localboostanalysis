@@ -26,6 +26,17 @@ test('Scoped inbox sample groups only verified exact inbound identities, exclude
  assert.equal(result.sendEnabled,false);assert.equal(result.consentVerified,false);
  assert.doesNotMatch(JSON.stringify(result),/919876543210|919812345678|wamid\.status/);
 });
+test('Candidate-only inbound preview handles safe text and attachments without emitting media IDs or location coordinates',()=>{
+ const messages=[
+  {...msg('a'),type:'location',location:{latitude:12.3,longitude:45.6,address:'private address'}},
+  {...msg('b'),type:'image',image:{id:'private-media-id',caption:'Photo'}},
+  {...msg('c'),type:'interactive',interactive:{list_reply:{title:'Menu',id:'private-selection-id'}}},
+ ];
+ const sample=projectCandidateInbox(binding,rows(pack(messages)));
+ const found=sample.conversations[0].messages;
+ assert.deepEqual(found.map(m=>[m.type,m.preview]),[['location','Attachment or event received'],['image','Photo'],['interactive','Menu']]);
+ assert.doesNotMatch(JSON.stringify(sample),/private address|private-media-id|private-selection-id|12\.3|45\.6/);
+});
 test('Candidate inbox read gate, exact scope and AAL2; never writes or sends',async()=>{
  const env={PBOS_WHATSAPP_INBOX_ENABLED:'1',PBOS_WHATSAPP_INBOX_READ_ENABLED:'1',WHATSAPP_WEBHOOK_VERIFY_TOKEN:randomBytes(16).toString('hex'),
   WHATSAPP_META_APP_SECRET:randomBytes(32).toString('hex'),WHATSAPP_PHONE_NUMBER_ID:binding.phoneNumberId,WHATSAPP_WABA_ID:binding.wabaId,PBOS_WHATSAPP_RESTAURANT_ID:String(binding.restaurantId)};
