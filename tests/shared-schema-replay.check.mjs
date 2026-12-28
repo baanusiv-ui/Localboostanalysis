@@ -267,6 +267,14 @@ test('replay shared migration ledger and verify real PostgreSQL authorization an
    finally{await c.query('reset role');}
   }
 
+  // Separate POS aggregate extension must keep permissions disjoint and require an existing source revision.
+  await c.query(readFileSync(new URL('pos-pbos-customer-receipt-coverage-candidate.sql',proposals),'utf8'));
+  const coverageGrants=(await c.query("select has_column_privilege('paanagam_pos_runtime','pos_pbos_exchange.customer_receipt_coverage_daily','gross_verified_bills','INSERT') as writer,has_table_privilege('paanagam_pbos_runtime','pos_pbos_exchange.customer_receipt_coverage_daily','SELECT') as reader,has_column_privilege('paanagam_pbos_runtime','pos_pbos_exchange.customer_receipt_coverage_daily','gross_verified_bills','INSERT') as reader_write,has_table_privilege('anon','pos_pbos_exchange.customer_receipt_coverage_daily','SELECT') as anon_read")).rows[0];
+  assert.deepEqual(coverageGrants,{writer:true,reader:true,reader_write:false,anon_read:false});
+  await c.query('set role paanagam_pos_runtime');
+  try{await assert.rejects(c.query("insert into pos_pbos_exchange.customer_receipt_coverage_daily values($1,$2,'2020-01-01',2147483647,1,0,1,0)",[org,outlet]),{code:'23503'});}
+  finally{await c.query('reset role');}
+
   // 2. Loyalty summary: POS writes valid past-day; future/cross-outlet/duplicate rejected; latest revision selected.
   await c.query("insert into pos_pbos_exchange.loyalty_daily(organization_id,outlet_id,business_day,revision,members,redemptions,customers,returning_customers) values('other','foreign',(now() at time zone 'Asia/Kolkata')::date - 1,1,9,9,9,9)");
   await c.query('set role paanagam_pos_runtime');
