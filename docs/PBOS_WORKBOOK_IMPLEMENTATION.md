@@ -490,3 +490,9 @@ No historical SQL migration was edited. Live owner access, provider credentials,
 - M5-09 through M5-11 and M9-02. Added disabled server configuration defaults and staged WACRM setup guidance in docs/integrations/wacrm-reuse.md. Live credentials, binding and delivery remain unverified.
 
 - M5-09, M5-10, M5-11, M5-13, M9-02 and M9-07. Added dual-signature non-campaign routing with no keyword requirement in the existing PBOS callback. Retained direct mode, scoped binding, immutable event IDs and owner-only inbox. Hosted migration 20261228074004 limits runtime reads to three months. Live routing, physical deletion and delivery acceptance remain open.
+
+## Priority 2 backend integrations
+
+- M9-02, M9-07, M6-11 and M6-13. Administration checks the 19 approved reports in one scoped OWNER AAL2 read at GET /api/candidate/approved-evidence/status. Each result contains only kind, validation state and, for validated reports, observation time. The existing projections enforce freshness and private SmartConnect aggregate checks. Instagram reach evidence is independent of direct API access. Refresh to re-evaluate freshness.
+- M5-02 through M5-04 and M5-13. The loyalty and receipt coverage readers distinguish an absent exchange relation from an empty day, disabled gate or failed read. No changes to POS authority or consent.
+- Read-only hosted inventory at review time found six rehearsal snapshots, none authoritative or exportable, seven SEO documents and zero approved reports for the scoped outlet. Neither loyalty_daily nor customer_receipt_coverage_daily was installed. Approved publishers, private outlet connectivity, authorized exchange schema and authenticated live acceptance remain open. This change creates no records or grants.

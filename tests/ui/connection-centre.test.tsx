@@ -176,7 +176,7 @@ it('uses validated stored search reports with distinct freshness and correct own
  fireEvent.click(screen.getByRole('button',{name:'Security'}));expect(screen.getByText(/Current candidate session: verified OWNER AAL2/)).toBeTruthy();
  fireEvent.click(screen.getByRole('button',{name:'Preferences'}));expect(screen.getByText(/No POS settings are editable here/)).toBeTruthy();
  fireEvent.click(screen.getByRole('button',{name:'Backup & access history'}));expect(screen.getByText('Facilities backup and access history')).toBeTruthy();
- expect(f).toHaveBeenCalledTimes(3);
+ expect(f).toHaveBeenCalledTimes(4);
  }finally{v.unmount();}
 });
 
@@ -190,5 +190,25 @@ it('rejects contradictory readiness flags and reports only remaining valid evide
  try{await waitFor(()=>expect(screen.getByRole('alert').textContent).toContain('Readiness probe unavailable'));
  expect(within(screen.getByRole('row',{name:/Supabase PostgreSQL/})).getByText('Unavailable')).toBeTruthy();
  expect(within(screen.getByRole('row',{name:/Google owner login/})).getByText('Unavailable')).toBeTruthy();
+ }finally{v.unmount();}
+});
+
+it('shows scoped report availability and drops stale SmartConnect results on refresh',async()=>{
+ cleanup();
+ const {NAV_GROUPS}=await import('../../src/lib/candidateNavigation');
+ const kinds=NAV_GROUPS.flatMap(group=>group.entries.flatMap(entry=>Object.keys(entry.snapshots??{})));
+ let stale=true;
+ const f=async(url:RequestInfo|URL)=>String(url).endsWith('/approved-evidence/status')
+  ? Response.json({ok:true,reports:kinds.map(kind=>kind==='footfall'&&stale
+    ? {kind,state:'stale',observedAt:'2025-01-01T00:00:00.000Z'}:{kind,state:'missing'})})
+  : new Response('',{status:503});
+ const v=render(<ConnectionCentre token={async()=>'test'} scopeKey="test" access={ownerAccess} onNavigate={vi.fn()} fetchImpl={f}/>);
+ try{
+  expect(await screen.findByText(/0 of 19 reporting/)).toBeTruthy();
+  const camera=()=>within(screen.getByRole('row',{name:/SmartConnect/}));
+  expect(camera().getByText('Stale Evidence')).toBeTruthy();
+  stale=false;
+  fireEvent.click(screen.getByRole('button',{name:'Re-check status'}));
+  await waitFor(()=>expect(camera().getByText('No Stored Evidence')).toBeTruthy());
  }finally{v.unmount();}
 });

@@ -90,3 +90,9 @@ it('selected missing day does not fall back or report zero',async ()=>{
  expect(screen.queryByText('Returning share')).toBeNull();
  }finally{cleanup();}
 });
+
+it('identifies an absent loyalty contract separately from an empty day',async()=>{
+ const view=render(<LoyaltySummary token={async()=>'fixture'} fetchImpl={async()=>Response.json({ok:false,state:'contract_missing'},{status:503})}/>);
+ try{expect(await screen.findByText('POS loyalty feed is not installed.')).toBeTruthy();}
+ finally{view.unmount();}
+});
