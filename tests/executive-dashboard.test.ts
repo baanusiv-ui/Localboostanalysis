@@ -1,8 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import type { PosSalesSummary } from '../src/lib/api';
-import { canAccessPbosRoute, resolveNavigationTarget, ROUTE_REGISTRY, LEGACY_ROUTE_REDIRECTS } from '../src/config/routeRegistry';
+import type { PosSalesSummary } from '../src/lib/executiveDashboard';
 import { parseSyncTimestamp, sourceDataState } from '../src/lib/dataState';
 import {
   EXEC_TARGETS, MIN_RATED_REVIEWS, addDays, buildExecutiveAlerts, buildExecutiveSales, buildHourlyTransactions,
@@ -303,34 +301,6 @@ test('rejected POS records raise a visible alert; POS not connected is a high al
 });
 
 /* ── Navigation ── */
-test('every drill-down target is a direct, retained registry route (no legacy redirects)', () => {
-  for (const [name, t] of Object.entries(EXEC_TARGETS)) {
-    const id = `${t.section}:${t.subTab}`;
-    assert.ok(ROUTE_REGISTRY[id], `${name} → ${id} is not in ROUTE_REGISTRY`);
-    assert.ok(!Object.prototype.hasOwnProperty.call(LEGACY_ROUTE_REDIRECTS, id), `${name} → ${id} is a legacy route`);
-    assert.deepEqual(resolveNavigationTarget(t.section, t.subTab), { section: t.section, subTab: t.subTab }, `${name} must resolve to itself`);
-  }
-});
-test('RBAC: unknown and customer roles get no drill-downs; owner gets all', () => {
-  for (const t of Object.values(EXEC_TARGETS)) {
-    assert.equal(canAccessPbosRoute('owner', resolveNavigationTarget(t.section, t.subTab)), true, `owner ${t.section}:${t.subTab}`);
-    assert.equal(canAccessPbosRoute(undefined, resolveNavigationTarget(t.section, t.subTab)), false);
-    assert.equal(canAccessPbosRoute('customer', resolveNavigationTarget(t.section, t.subTab)), false);
-  }
-  assert.equal(canAccessPbosRoute('manager', resolveNavigationTarget('ai_advisor', 'advisor_brief')), false); // owner-only
-});
-
-/* ── Server projection (static) ── */
-test('dashboard route validates POS rows and stays read-only', () => {
-  const src = fs.readFileSync('src/routes/master-upgrade.ts', 'utf8');
-  for (const needle of ['isValidDateKey(periodDate)', 'periodDate > todayIst', 'poisonedDates', 'seenHours', 'Number.isSafeInteger(Number(v))']) {
-    assert.ok(src.includes(needle), `route is missing: ${needle}`);
-  }
-  const start = src.indexOf("'/restaurants/:restaurantId/master/dashboard'");
-  const route = src.slice(start, src.indexOf('res.json(', start));
-  assert.ok(!/\bsetDoc\(|\bpatchDoc\(|updateDoc|deleteDoc|addDoc|nextNumericId\(/.test(route), 'dashboard route must not write');
-});
-
 test('Yesterday uses the previous completed IST day, never today', () => {
   assert.deepEqual(periodWindow('yesterday', NOW), { startDate: '2026-12-16', endDate: '2026-12-16', days: 1, provisional: false });
   const sales = buildExecutiveSales([row('2026-12-15', 100, 2), row('2026-12-16', 80, 2), row('2026-12-17', 9000, 10)], 'yesterday', NOW);

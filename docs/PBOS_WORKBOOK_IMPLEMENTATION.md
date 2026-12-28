@@ -471,3 +471,13 @@ Protected main `b52bd9b1ece1178d443eb2723d17e8242db91dab`, existing branch `clau
 For M1-02/22, M6-11/13/16 and M9-07/15 the offline Chromium fixture mounted the retained components with a synthetic owner and intercepted requests. At 360×800, 768×1024, 1024×768 and 1440×900 the navigation matrix exercised nine workspace buttons, 21 destinations, 17 nested views, browser history and 19 unavailable snapshot actions per size. An additional desktop smoke pass clicked 210 eligible button instances. Fifteen button instances were disabled, lacked visible text or were no longer visible. These checks do not cover every control or authenticated success path. A source regression caught the missing responsive table wrapper in hourly traffic. After wrapping the table, the populated 24-hour fixture rendered 48 meters at all four sizes without page overflow.
 
 The local denial matrix covered 40 router paths and 21 section names with five denied identities each (305 checks, zero database queries). It does not certify hosted authentication, every backend route or successful provider responses. The cloud browser occupies port 8085. Full regression uses a disposable copy with local emulator references changed to 18085, including the startup guard. No repository emulator configuration or hosted resource was changed.
+
+## Supabase-only cutover from 3b2191b
+
+- M9-13 and M9-14. PRs 163 and 164 reconcile the development branch and compatible histories. See PBOS_BRANCH_REVIEW_163.md for branch decisions. The legacy server, web and native clients, emulator tooling and deployment recipes are recoverable from Git at 3b2191b. Legacy-only features are retired pending approved equivalents.
+- M9-04 through M9-08. Keep the Supabase owner broker, enrolment, MFA and session boundary. Development fails closed without explicit candidate mode. No alternate sign-in path.
+- M9-10 and M9-11. Keep encrypted facilities export and verification. The legacy Firestore backup adapter is retired. Full hosted recovery remains unverified.
+- M9-15. Use Node 24 and npm. Run npm ci in the root and supabase-runtime, then npm run lint, npm test, npm run build and node scripts/check-supabase-runtime-isolation.mjs. CI retains disposable PostgreSQL replay and broker checks. Earlier emulator and Bun instructions are historical.
+- M6-11, M6-13 and M6-16. Keep SmartConnect private. No public ingestion route or polling was added. PBOS WhatsApp retains its independent callback parser and Supabase handling.
+
+No historical SQL migration was edited. Live owner access, provider credentials, private outlet connectivity, production POS feeds, approved writes and recovery drills remain external acceptance work.

@@ -37,7 +37,7 @@ test('setup refuses a denied owner, an identity change or missing factor discove
  assert.equal(calls,0);
 });
 test('Studio routes candidate traffic to its own same-origin entry point',()=>{
- assert.deepEqual(devCommand({}),['tsx','server.ts']);
+ assert.throws(()=>devCommand({}));
  assert.deepEqual(devCommand({PAANAGAM_SUPABASE_CANDIDATE:'1'}),['npm','run','dev:pbos']);
  assert.throws(()=>devCommand({PBOS_RETAINED_CANDIDATE:'1'}));
 });
