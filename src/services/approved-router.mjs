@@ -35,7 +35,15 @@ export function projectApproved(kind,doc,scope,now=Date.now()){
  const stale=now-observed>limit;
  const lines=project(doc,dateIST(observed));
  check(lines.length<=250&&lines.every(s=>typeof s==='string'&&s.length<=1024));
- return {kind,source,observedAt:doc.observedAt,approvalRef:doc.approvalRef,state:stale?'stale':lines.length?'reported':'empty',lines:stale?[]:lines};
+ // Only allowlisted aggregates leave the validated private-link projection.
+ const series=kind==='footfall'&&!stale
+  ?{hourly:doc.hourlyFootfall.map(({hour,entries,exits})=>({hour,entries,exits}))}:{};
+ // Slice only the validated, sanitized workflow lines. Never return raw jobs.
+ const workflow=kind==='workflows'&&!stale?{
+  scheduleCount:doc.schedules.length,runCount:doc.runs.length,
+  failures:doc.runs.flatMap((run,i)=>run.state==='failed'?[i]:[])
+ }:{};
+ return {...workflow,...series,kind,source,observedAt:doc.observedAt,approvalRef:doc.approvalRef,state:stale?'stale':lines.length?'reported':'empty',lines:stale?[]:lines};
 }
 export function approvedRouter({scope,authorize,query}){
  check(scope?.organizationId==='paanagam'&&scope.outletId==='branch_valayapatty'&&typeof authorize==='function'&&typeof query==='function');

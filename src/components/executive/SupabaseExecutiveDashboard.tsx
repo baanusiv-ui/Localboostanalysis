@@ -1,7 +1,8 @@
+import {CandidatePeriodToolbar} from '../business/CandidatePeriodToolbar';
 import { useCallback, useEffect, useId, useMemo, useState } from 'react';
 import { ExecutiveOverview, type ExecutiveSource } from './ExecutiveOverview';
 import { posSourceState, buildExecutiveAlerts, buildExecutiveSales, buildRecommendedActions, type ExecutivePeriod, type NavTarget } from '../../lib/executiveDashboard';
-import { CANDIDATE_PERIODS, exchangeDaysForPeriod, loadExchangeSales, type ExchangeLoad } from '../../lib/executivePosExchange';
+import { exchangeDaysForPeriod, loadExchangeSales, type ExchangeLoad } from '../../lib/executivePosExchange';
 import { candidateDemand } from '../../lib/candidateDemand';
 import { FOOD_COSTING } from '../../lib/candidateNavigation';
 import { candidateSectionFor, type CANDIDATE_SECTIONS } from '../../lib/executiveCandidateNav';
@@ -15,6 +16,8 @@ export interface SupabaseExecutiveDashboardProps {
   /** Changes whenever the signed-in session or outlet scope changes; figures never survive a change. */
   scopeKey: string;
   onOpenSection: (section: (typeof CANDIDATE_SECTIONS)[number]) => void;
+  selectedPeriod?: ExecutivePeriod;
+  onPeriodChange?: (period: ExecutivePeriod) => void;
   fetchImpl?: typeof fetch;
   briefing?: boolean;
 }
@@ -29,12 +32,13 @@ const UNADAPTED: ExecutiveSource[] = [
   { provider: 'whatsapp_cloud_api', label: 'WhatsApp', state: 'not_connected', lastSyncAt: null },
 ];
 
-interface Loaded { scopeKey: string; period: ExecutivePeriod; data: ExchangeLoad; now: number }
+interface Loaded { token: SupabaseExecutiveDashboardProps['getAccessToken']; revision:number; scopeKey: string; period: ExecutivePeriod; data: ExchangeLoad; now: number }
 
-export function SupabaseExecutiveDashboard({ getAccessToken, access, scopeKey, onOpenSection, fetchImpl, briefing }: SupabaseExecutiveDashboardProps) {
+export function SupabaseExecutiveDashboard({ selectedPeriod, onPeriodChange, getAccessToken, access, scopeKey, onOpenSection, fetchImpl, briefing }: SupabaseExecutiveDashboardProps) {
   const groupId = useId();
   const allowed = access?.ok === true && access.role === 'OWNER' && access.aal === 'aal2';
-  const [period, setPeriod] = useState<ExecutivePeriod>('7d');
+  const [localPeriod, setLocalPeriod] = useState<ExecutivePeriod>('7d');
+  const period = selectedPeriod ?? localPeriod, setPeriod = onPeriodChange ?? setLocalPeriod;
   const [reload, setReload] = useState(0);
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   const [inFlight, setInFlight] = useState(false);
@@ -49,7 +53,7 @@ export function SupabaseExecutiveDashboard({ getAccessToken, access, scopeKey, o
       try {
         const data = await loadExchangeSales({ getToken: getAccessToken, days: exchangeDaysForPeriod(period, now), signal: abort.signal, fetchImpl });
         if (abort.signal.aborted) return;
-        setLoaded({ scopeKey, period, data, now });
+        setLoaded({ token:getAccessToken, revision:reload, scopeKey, period, data, now });
         setFailed(data.failedDays.length > 0);
       } catch {
         if (!abort.signal.aborted) setFailed(true);
@@ -70,7 +74,7 @@ export function SupabaseExecutiveDashboard({ getAccessToken, access, scopeKey, o
   }, [allowed, inFlight, scopeKey, period]);
 
   // Outlet / session isolation: figures loaded under another scope are never rendered.
-  const current = loaded && loaded.scopeKey === scopeKey && loaded.period === period ? loaded : null;
+  const current = loaded && loaded.token===getAccessToken && loaded.revision===reload && loaded.scopeKey === scopeKey && loaded.period === period ? loaded : null;
   const status: 'ready' | 'loading' | 'error' = inFlight || (!current && !failed) ? 'loading' : failed ? 'error' : 'ready';
   const rows = useMemo(() => (current ? current.data.rows : []), [current]);
   const now = current?.now ?? Date.now();
@@ -120,17 +124,11 @@ export function SupabaseExecutiveDashboard({ getAccessToken, access, scopeKey, o
 
   return (
     <section aria-label="Executive Dashboard" className="space-y-3">
-      <div role="radiogroup" aria-label="Dashboard period" className="flex flex-wrap items-center gap-2">
-        {CANDIDATE_PERIODS.map((p) => (
-          <button key={p.id} id={`${groupId}-${p.id}`} type="button" role="radio" aria-checked={period === p.id} onClick={() => setPeriod(p.id)}
-            className={`min-h-[44px] rounded-lg border px-3 text-sm font-medium ${period === p.id ? 'bg-[#6F3F28] text-white border-[#6F3F28]' : 'border-[#D9CBB0] dark:border-[#4A3328]'}`}>{p.label}</button>
-        ))}
-        <button type="button" disabled={inFlight} onClick={() => setReload((n) => n + 1)} className="min-h-[44px] rounded-lg border border-[#D9CBB0] dark:border-[#4A3328] px-3 text-sm disabled:opacity-50">{inFlight ? "Refreshing…" : "Refresh"}</button>
-      </div>
+      <CandidatePeriodToolbar label="Dashboard period" busyLabel="Refreshing…" period={period} setPeriod={setPeriod} busy={inFlight} refresh={()=>setReload(n=>n+1)} />
       <p className="text-xs text-[#6B5142] dark:text-[#D4C2AD]">Auto-refresh every 5 minutes while this page is visible. Figures are candidate snapshots, not a live till balance.</p>
       <ExecutiveOverview
         period={period}
-        periodNote={notes.length ? notes.join(' ') : 'The candidate exchange is read one day at a time, so 90-day periods are not offered.'}
+        periodNote={notes.length ? notes.join(' ') : 'The POS range includes up to 62 days of current and comparison data.'}
         status={status}
         candidateNotice={NOTICE}
         productDemand={<section className="rounded-lg border p-3 min-w-0" aria-labelledby={groupId + '-demand'}>

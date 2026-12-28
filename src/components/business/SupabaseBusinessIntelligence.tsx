@@ -1,8 +1,8 @@
-import { useEffect, useId, useState } from 'react';
+import {CandidatePeriodToolbar} from '../business/CandidatePeriodToolbar';
+import { useEffect, useState } from 'react';
 import { ResponsiveTableContainer } from '../ResponsiveTableContainer';
 import type { CandidateAccess } from '../executive/SupabaseExecutiveDashboard';
 import { analyzeBusinessPeriod } from '../../lib/businessIntelligence';
-import { CANDIDATE_PERIODS } from '../../lib/executivePosExchange';
 import { formatInr, formatIstDateTime, posSourceState, type ExecutivePeriod } from '../../lib/executiveDashboard';
 import { parseSyncTimestamp } from '../../lib/dataState';
 import {useCandidateSalesRange,type CandidateSalesRange} from './useCandidateSalesRange';
@@ -28,7 +28,6 @@ export function SupabaseBusinessIntelligence({ token, access, scopeKey, onSales,
   const local=useCandidateSalesRange({token,scopeKey,active:allowed&&!sharedRange,period:localPeriod,setPeriod:setLocalPeriod});
   const {period,setPeriod,current,refresh,revision}=sharedRange??local;
   const [loadedSources,setLoadedSources]=useState<LoadedSources|null>(null);
-  const radio=useId();
   const key=JSON.stringify([scopeKey,revision]);
   useEffect(()=>{
     setLoadedSources(null);
@@ -61,10 +60,7 @@ export function SupabaseBusinessIntelligence({ token, access, scopeKey, onSales,
   const sales = analysis?.sales;
   return <section className="bi-module" aria-label="Business Intelligence">
     <header><h2>Business Intelligence</h2><p>Candidate insights · IST · INR · Read-only, not for live financial reporting.</p></header>
-    <div className="bi-controls" role="radiogroup" aria-label="Business period">
-      {CANDIDATE_PERIODS.map(p => <button type="button" key={p.id} id={radio + p.id} role="radio" aria-checked={period === p.id} onClick={() => setPeriod(p.id)}>{p.label}</button>)}
-      <button type="button" onClick={refresh}>Refresh</button>
-    </div>
+    <CandidatePeriodToolbar label="Business period" period={period} setPeriod={setPeriod} busy={!current} refresh={refresh} />
     {!current ? <p role="status">Checking scoped data…</p> : <>
       {!exchange ? <p role="alert">POS exchange unavailable.</p> : exchange.disabled ? <p role="status">POS exchange not connected.</p> : <>
         <p role="status">{exchange.failedDays.length > 0 ? exchange.failedDays.length + ' day(s) failed to load. ' : ''}{exchange.missingDays.length > 0 ? exchange.missingDays.length + ' day(s) have no snapshot. ' : ''}Missing days are not zero. {pos?.state==='stale'?'POS snapshots are stale. ':pos?.state==='unavailable'?'POS freshness unavailable. ':''}{pos?.lastSyncAt?'Latest publication: '+formatIstDateTime(pos.lastSyncAt)+'.':''}</p>

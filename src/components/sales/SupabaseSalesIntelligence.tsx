@@ -1,7 +1,7 @@
+import {CandidatePeriodToolbar} from '../business/CandidatePeriodToolbar';
 import { useEffect,useRef,useState } from 'react';
 import { Area, AreaChart, Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { buildExecutiveSales, buildHourlyTransactions, formatInr, formatIstDateTime, istDateKey, posSourceState, type ExecutivePeriod } from '../../lib/executiveDashboard';
-import { CANDIDATE_PERIODS } from '../../lib/executivePosExchange';
 import { ChartCard, KpiCard, KpiGrid, DataStateChip, buttonSecondaryClass, cardClass } from '../ui/primitives';
 import { ResponsiveTableContainer } from '../ResponsiveTableContainer';
 import { PosExchangeCandidatePanel } from '../PosExchangeCandidatePanel';
@@ -40,10 +40,7 @@ export function SupabaseSalesIntelligence({ token, access, scopeKey, fetchImpl, 
       <p className={muted}>Candidate POS exchange · IST · INR · Read-only, non-authoritative. Not for live financial reporting.</p>
       <p className={muted}>Trial and commercial sales are not separately identified in the published snapshots.</p>
     </header>
-    <div role="radiogroup" aria-label="Sales period" className="flex flex-wrap items-center gap-2">
-      {CANDIDATE_PERIODS.map(p => <button key={p.id} type="button" role="radio" aria-checked={period === p.id} onClick={() => setPeriod(p.id)} className={buttonSecondaryClass + (period === p.id ? ' font-bold underline' : '')}>{p.label}</button>)}
-      <button type="button" disabled={!current} className={buttonSecondaryClass} onClick={refresh}>Refresh</button>
-    </div>
+    <CandidatePeriodToolbar label="Sales period" period={period} setPeriod={setPeriod} busy={!current} refresh={refresh} />
     {!current ? <p role="status">Checking scoped POS snapshots…</p> : !exchange ? <p role="alert">POS exchange unavailable.</p> : exchange.disabled ? <p role="status">POS exchange not connected.</p> : sales && <>
       <div className="flex flex-wrap items-center gap-2">
         {state && <DataStateChip state={state} label="POS candidate" detail={pos?.lastSyncAt ? 'synced ' + formatIstDateTime(pos.lastSyncAt) : undefined}/>}

@@ -1,5 +1,5 @@
 import express from 'express';
-import {validateFacilityEvent,kinds,uuid} from './facility-validation.mjs';
+import {validateFacilityEvent,kinds,uuid,correctionId} from './facility-validation.mjs';
 export {validateFacilityEvent};
 export function createCandidateFacilitiesRouter({authorize,query,scope}){
  if(typeof authorize!=='function'||typeof query!=='function'||scope?.organizationId!=='paanagam'||scope?.outletId!=='branch_valayapatty')throw Error('Approved scope required');
@@ -50,7 +50,13 @@ export function createCandidateFacilitiesRouter({authorize,query,scope}){
   try{
    const args=[scope.organizationId,scope.outletId,e.eventId,res.locals.actor,e.kind,JSON.stringify(e.body)];
    // Atomic insert, immutable records; retry same ID returns success only for identical content and actor.
-   const inserted=await query('insert into pbos.facility_events(organization_id,outlet_id,event_id,actor,kind,body) values($1,$2,$3,$4,$5,$6::jsonb) on conflict do nothing returning event_id',args);
+   const parent=e.body.corrects;
+   if(parent&&e.eventId!==await correctionId(parent))return res.status(400).json({ok:false});
+   const inserted=parent?await query(`insert into pbos.facility_events(organization_id,outlet_id,event_id,actor,kind,body)
+     select organization_id,outlet_id,$3::uuid,$4::uuid,kind,$6::jsonb from pbos.facility_events
+     where organization_id=$1 and outlet_id=$2 and kind=$5 and event_id=$7::uuid
+     on conflict do nothing returning event_id`,[...args,parent])
+    :await query('insert into pbos.facility_events(organization_id,outlet_id,event_id,actor,kind,body) values($1,$2,$3,$4,$5,$6::jsonb) on conflict do nothing returning event_id',args);
    if(inserted.rows.length===1)return res.status(201).json({ok:true,eventId:e.eventId});
    const existing=await query('select event_id from pbos.facility_events where organization_id=$1 and outlet_id=$2 and event_id=$3 and actor=$4 and kind=$5 and body=$6::jsonb',args);
    return existing.rows.length===1?res.json({ok:true,eventId:e.eventId}):res.status(409).json({ok:false});

@@ -49,6 +49,10 @@ test('occupancy reconciles all IST hours. Invalid and stale projections cannot e
  const record={...scope,kind:'footfall',source:'smartconnect',schemaVersion:1,approvalRef:'a',observedAt,deviceRef:'device',status:'connected',
   privateLinkVerified:true,day:asOf,entriesToday:12,exitsToday:6,openingOccupancy:1,estimatedLiveOccupancy:7,
   hourlyFootfall:Array.from({length:6},(_,i)=>({hour:'0'+i,entries:2,exits:1}))};
+ const fresh=projectApproved('footfall',record,scope,now);
+ assert.deepEqual(fresh.hourly,record.hourlyFootfall);
+ assert.ok(!Object.hasOwn(fresh,'deviceRef'));
+ assert.ok(!Object.hasOwn(projectApproved('footfall',record,scope,now+300001),'hourly'));
  assert.match(footfall(record,asOf)[0],/occupancy 7/);
  assert.deepEqual(projectApproved('footfall',record,scope,now+300001).lines,[]);
  for(const patch of [{outletId:'other'},{organizationId:'other'},{estimatedLiveOccupancy:5},{privateLinkVerified:false},{hourlyFootfall:[]}]){
@@ -66,6 +70,8 @@ test('disabled IST schedule preview, missed slot, bounded retries, no error data
  const schedule={id:'brand',approvalRef:'x',approvedAt:'2024-12-01T00:00:00Z',zone:'Asia/Kolkata',channel:'internal',enabled:false,hour:0};
  const run={id:'r',workflow:'brand',started:'2025-01-01T00:00:00Z',ended:'2025-01-01T00:01:00Z',retry:1,state:'failed',transient:true,error:'sensitive'};
  const report=workflows({observedAt,runs:[run],schedules:[schedule]});
+ const preview=projectApproved("workflows",{...scope,source:"pbos",kind:"workflows",schemaVersion:1,approvalRef:"a",observedAt,runs:[run],schedules:[schedule]},scope,now);
+ assert.deepEqual(preview.failures,[0]);assert.equal(preview.scheduleCount,1);assert.equal(preview.runCount,1);
  assert.match(report[0],/Elapsed slot/);assert.match(report[1],/00:03:00/);assert.doesNotMatch(report[1],/sensitive/);
  assert.throws(()=>workflows({observedAt,runs:[{...run,retry:4}],schedules:[schedule]}));
 });

@@ -1,3 +1,4 @@
+import {correctionId,uuid} from '../../services/facility-validation.mjs';
 import {EnergyIntelligence} from './EnergyIntelligence';
 import {istMinuteToUtc,normalizeDowntimeInterval,summarizeDowntime} from '../../services/facility-downtime.mjs';
 import {normalizeMeterObservation} from '../../services/facility-energy.mjs';
@@ -14,9 +15,9 @@ const statuses=['OPEN','COMPLETED','PASS','FAIL'] as const;
 type Status=typeof statuses[number];
 const severities=['LOW','MEDIUM','HIGH','CRITICAL'] as const;
 type Breakdown={downtimeMinutes:number;severity:typeof severities[number];cause:string;correctiveAction:string};
-type EventInput={eventId:string;kind:FacilityKind;category:string;title:string;zone:string;status:Status;dueDate:string|null;notes:string;kwh:number|null;breakdown?:Breakdown;downtimeInterval?:ReturnType<typeof normalizeDowntimeInterval>;meterObservation?:ReturnType<typeof normalizeMeterObservation>};
+type EventInput={corrects?:string;eventId:string;kind:FacilityKind;category:string;title:string;zone:string;status:Status;dueDate:string|null;notes:string;kwh:number|null;breakdown?:Breakdown;downtimeInterval?:ReturnType<typeof normalizeDowntimeInterval>;meterObservation?:ReturnType<typeof normalizeMeterObservation>};
 type FacilityEvent=EventInput&{recordedAt:string};
-type Loaded={key:string;rows:FacilityEvent[]|null};
+type Loaded={token:()=>Promise<string|null>;key:string;rows:FacilityEvent[]|null};
 export function parseFacilityRows(value:unknown,kind:FacilityKind):FacilityEvent[]{
  const v=value as {ok?:unknown;source?:unknown;rows?:unknown}|null;
  if(v?.ok!==true||v.source!=='owner_manual'||!Array.isArray(v.rows)||v.rows.length>100)throw Error('Invalid response');
@@ -28,7 +29,8 @@ export function parseFacilityRows(value:unknown,kind:FacilityKind):FacilityEvent
   if(b!==undefined&&(kind!=='equipment'||r.category!=='Breakdown'||!b||typeof b!=='object'||Object.keys(b).length!==4||!Number.isSafeInteger(b.downtimeMinutes)||b.downtimeMinutes<0||b.downtimeMinutes>10080||!severities.includes(b.severity)||typeof b.cause!=='string'||!b.cause.trim()||b.cause.length>240||typeof b.correctiveAction!=='string'||!b.correctiveAction.trim()||b.correctiveAction.length>240))throw Error('Invalid breakdown');
   const interval=r.downtimeInterval===undefined?undefined:(kind==='equipment'&&r.category==='Breakdown'&&b?normalizeDowntimeInterval(r.downtimeInterval,b.downtimeMinutes):(()=>{throw Error('Invalid downtime interval')})());
   const meter=r.meterObservation===undefined?undefined:(kind==='equipment'&&r.category==='Energy reading'?normalizeMeterObservation(r.meterObservation,r.kwh):(()=>{throw Error('Invalid cumulative reading')})());
-  seen.add(r.eventId);return {eventId:r.eventId,kind,category:r.category,title:r.title,zone:r.zone,status:r.status,dueDate:r.dueDate,notes:r.notes,kwh:r.kwh,...(b!==undefined?{breakdown:{downtimeMinutes:b.downtimeMinutes,severity:b.severity,cause:b.cause,correctiveAction:b.correctiveAction}}:{}),...(interval?{downtimeInterval:interval}:{}),...(meter?{meterObservation:meter}:{}),recordedAt:r.recordedAt};
+  if(r.corrects!==undefined&&(!uuid(r.corrects)||r.corrects===r.eventId))throw Error('Invalid correction');
+  seen.add(r.eventId);return {...(r.corrects?{corrects:r.corrects}:{}),eventId:r.eventId,kind,category:r.category,title:r.title,zone:r.zone,status:r.status,dueDate:r.dueDate,notes:r.notes,kwh:r.kwh,...(b!==undefined?{breakdown:{downtimeMinutes:b.downtimeMinutes,severity:b.severity,cause:b.cause,correctiveAction:b.correctiveAction}}:{}),...(interval?{downtimeInterval:interval}:{}),...(meter?{meterObservation:meter}:{}),recordedAt:r.recordedAt};
  });
 }
 export function CandidateFacilities({kind,token,access,scopeKey,fetchImpl=fetch}:{kind:FacilityKind;token:()=>Promise<string|null>;access:CandidateAccess|null;scopeKey:string;fetchImpl?:typeof fetch}){
@@ -40,18 +42,34 @@ export function CandidateFacilities({kind,token,access,scopeKey,fetchImpl=fetch}
  const [cumulative,setCumulative]=useState(false),[meterRef,setMeterRef]=useState(''),[cycle,setCycle]=useState(''),[meterTime,setMeterTime]=useState('');
  const [pending,setPending]=useState<EventInput|null>(null),[busy,setBusy]=useState(false),[message,setMessage]=useState('');
  const [filter,setFilter]=useState(''),[statusFilter,setStatusFilter]=useState(''),[selectedEvent,setSelectedEvent]=useState('');
+ const [editing,setEditing]=useState('');
  const key=JSON.stringify([scopeKey,kind,rev]);
  useEffect(()=>{
   if(!allowed){setLoaded(null);return;}const abort=new AbortController();
-  void(async()=>{const bearer=await token();if(!bearer||abort.signal.aborted)throw Error('Session unavailable');const res=await fetchImpl('/api/candidate/facilities?kind='+kind,{headers:{Authorization:'Bearer '+bearer},cache:'no-store',credentials:'omit',signal:abort.signal});if(!res.ok)throw Error('Source unavailable');const rows=parseFacilityRows(await res.json(),kind);if(!abort.signal.aborted)setLoaded({key,rows});})().catch(()=>{if(!abort.signal.aborted)setLoaded({key,rows:null});});
+  void(async()=>{const bearer=await token();if(!bearer||abort.signal.aborted)throw Error('Session unavailable');const res=await fetchImpl('/api/candidate/facilities?kind='+kind,{headers:{Authorization:'Bearer '+bearer},cache:'no-store',credentials:'omit',signal:abort.signal});if(!res.ok)throw Error('Source unavailable');const rows=parseFacilityRows(await res.json(),kind);if(!abort.signal.aborted)setLoaded({token,key,rows});})().catch(()=>{if(!abort.signal.aborted)setLoaded({token,key,rows:null});});
   return()=>abort.abort();
  },[allowed,key,kind,token,fetchImpl]);
  if(!allowed)return <p role="status">{titles[kind]} requires verified owner MFA.</p>;
- const current=loaded?.key===key?loaded:null,rows=current?.rows;
+ const current=loaded?.key===key&&loaded.token===token?loaded:null;
+ const history=current?.rows;
+ const replaced=new Set(history?.map(r=>r.corrects));
+ const rows=history?.filter(r=>!replaced.has(r.eventId));
+ const edit=(r:FacilityEvent)=>{
+  const minute=(iso:string)=>new Date(Date.parse(iso)+19800000).toISOString().slice(0,16);
+  setEditing(r.eventId);setCategory(r.category);setTitle(r.title);setZone(r.zone);
+  setStatus(r.status);setNotes(r.notes);setDue(r.dueDate??'');setKwh(String(r.kwh??''));
+  setDowntime(String(r.breakdown?.downtimeMinutes??''));setSeverity(r.breakdown?.severity??'MEDIUM');
+  setCause(r.breakdown?.cause??'');setAction(r.breakdown?.correctiveAction??'');
+  const d=r.downtimeInterval,m=r.meterObservation;
+  setUseInterval(!!d);setAsset(d?.assetReference??'');setStart(d?minute(d.startAt):'');setEnd(d?minute(d.endAt):'');
+  setCumulative(!!m);setMeterRef(m?.meterReference??'');setCycle(m?.counterCycle??'');setMeterTime(m?minute(m.observedAt):'');
+  setMessage('');
+  document.getElementById('facility-title')?.focus();
+ };
  const isBreakdown=kind==='equipment'&&category==='Breakdown';
  const term=filter.trim().toLowerCase();
  const visibleRows=(rows??[]).filter(r=>(!selectedEvent||r.eventId===selectedEvent)&&(!statusFilter||r.status===statusFilter)&&(!term||[r.title,r.category,r.zone,r.notes].some(v=>v.toLowerCase().includes(term))));
- const clearDraft=()=>{if(busy||pending)return;setCategory(categories[kind][0]);setTitle('');setZone('');setStatus('OPEN');setDue('');setNotes('');setKwh('');setDowntime('');setSeverity('MEDIUM');setCause('');setAction('');setUseInterval(false);setAsset('');setStart('');setEnd('');setCumulative(false);setMeterRef('');setCycle('');setMeterTime('');setMessage('');};
+ const clearDraft=()=>{if(busy||pending)return;setEditing('');setCategory(categories[kind][0]);setTitle('');setZone('');setStatus('OPEN');setDue('');setNotes('');setKwh('');setDowntime('');setSeverity('MEDIUM');setCause('');setAction('');setUseInterval(false);setAsset('');setStart('');setEnd('');setCumulative(false);setMeterRef('');setCycle('');setMeterTime('');setMessage('');};
  const breakdownRows=rows?.filter(r=>r.category==='Breakdown')??[];
  const measured=breakdownRows.filter(r=>r.breakdown!==undefined);
  const intervalSummary=summarizeDowntime(breakdownRows);
@@ -67,16 +85,19 @@ export function CandidateFacilities({kind,token,access,scopeKey,fetchImpl=fetch}
   let draft=pending;
   try{
    setBusy(true);setMessage('');
-   draft=draft??{eventId:crypto.randomUUID(),kind,category,title:title.trim(),zone:zone.trim(),status,dueDate:due||null,notes:notes.trim(),kwh:category==='Energy reading'?Number(kwh):null,...(isBreakdown?{breakdown:{downtimeMinutes:Number(downtime),severity,cause:cause.trim(),correctiveAction:action.trim()}}:{}),...(interval?{downtimeInterval:interval}:{}),...(meter?{meterObservation:meter}:{})};
+   draft=draft??{...(editing?{eventId:await correctionId(editing),corrects:editing}:{eventId:crypto.randomUUID()}),kind,category,title:title.trim(),zone:zone.trim(),status,dueDate:due||null,notes:notes.trim(),kwh:category==='Energy reading'?Number(kwh):null,...(isBreakdown?{breakdown:{downtimeMinutes:Number(downtime),severity,cause:cause.trim(),correctiveAction:action.trim()}}:{}),...(interval?{downtimeInterval:interval}:{}),...(meter?{meterObservation:meter}:{})};
    setPending(draft);
    const bearer=await token();if(!bearer)throw Error('Session unavailable');
    const response=await fetchImpl('/api/candidate/facilities',{method:'POST',headers:{Authorization:'Bearer '+bearer,'Content-Type':'application/json'},cache:'no-store',credentials:'omit',body:JSON.stringify(draft)});
    if(!pending&&(response.status===400||response.status===413)){
     setPending(null);setMessage('Observation rejected. Correct the fields and submit again.');return;
    }
+   if(editing&&response.status===409){
+    setPending(null);setMessage('Correction conflict. Refresh records and review the latest observation.');return;
+   }
    const result=await response.json();
    if(!response.ok||result.ok!==true||result.eventId!==draft.eventId)throw Error('Not confirmed');
-   setPending(null);setTitle('');setZone('');setNotes('');setDue('');setKwh('');setDowntime('');setSeverity('MEDIUM');setCause('');setAction('');setUseInterval(false);setAsset('');setStart('');setEnd('');setCumulative(false);setMeterRef('');setCycle('');setMeterTime('');setMessage('Observation recorded.');refresh(n=>n+1);
+   setEditing('');setSelectedEvent('');setPending(null);setTitle('');setZone('');setNotes('');setDue('');setKwh('');setDowntime('');setSeverity('MEDIUM');setCause('');setAction('');setUseInterval(false);setAsset('');setStart('');setEnd('');setCumulative(false);setMeterRef('');setCycle('');setMeterTime('');setMessage('Observation recorded.');refresh(n=>n+1);
   }catch{setMessage('Save not confirmed. Retry the same observation to avoid a duplicate.');}
   finally{setBusy(false);}
  };
@@ -98,17 +119,22 @@ export function CandidateFacilities({kind,token,access,scopeKey,fetchImpl=fetch}
    <button type="button" className={buttonSecondaryClass} onClick={()=>{setSelectedEvent('');refresh(n=>n+1);}}>Refresh records</button>
    {kind==='equipment'&&<EnergyIntelligence rows={rows}/>}
    {selectedEvent&&<p role="status">History filtered to one recorded observation. <button type="button" className={buttonSecondaryClass} onClick={()=>setSelectedEvent('')}>Show all observations</button></p>}
+   <details><summary>Observation audit history (latest 100 entries)</summary>
+    <ol>{history?.map(r=><li className="break-words" key={r.eventId}>{r.recordedAt} · {r.title} · {r.status} · {r.eventId}
+     {r.corrects&&' · Corrects '+r.corrects}{replaced.has(r.eventId)&&' · Superseded'}
+     <pre className="whitespace-pre-wrap break-all">{JSON.stringify(r,null,2)}</pre></li>)}</ol>
+   </details>
    {rows.length>0&&<div className="grid gap-2 sm:grid-cols-2"><label>Search observations<input type="search" className={inputClass} value={filter} onChange={e=>setFilter(e.target.value)}/></label><label>Filter by status<select className={inputClass} value={statusFilter} onChange={e=>setStatusFilter(e.target.value)}><option value="">All statuses</option>{statuses.map(v=><option key={v}>{v}</option>)}</select></label><p role="status">Showing {visibleRows.length} of {rows.length} observations</p></div>}
    {!rows.length?<StateBlock kind="empty" title="No facility observations recorded yet"/>:!visibleRows.length?<StateBlock kind="empty" title="No matching observations"/>:
    <ResponsiveTableContainer ariaLabel="Recent facility observations">
-    <table className="w-full text-sm"><caption>Recent manual observations (maximum 100)</caption><thead><tr>{['Recorded (IST)','Category','Item','Zone / team','Status','Due date','kWh',...(kind==='equipment'?['Downtime (min)','Severity','Cause','Corrective action']:[]),'Notes'].map(h=><th key={h} scope="col">{h}</th>)}</tr></thead><tbody>{visibleRows.map(r=><tr key={r.eventId}><td>{new Date(r.recordedAt).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'})}</td><td>{r.category}</td><td>{r.title}</td><td>{r.zone}</td><td>{r.status}</td><td>{r.dueDate??'Not recorded'}</td><td>{r.kwh??'Not measured'}{r.meterObservation&&<div>{r.meterObservation.meterReference} / {r.meterObservation.counterCycle} · cumulative · {new Date(r.meterObservation.observedAt).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'})} IST</div>}</td>{kind==='equipment'&&<><td>{r.breakdown?.downtimeMinutes??'Not recorded'}</td><td>{r.breakdown?.severity??'Not recorded'}</td><td>{r.breakdown?.cause??'Not recorded'}</td><td>{r.breakdown?.correctiveAction??'Not recorded'}{r.downtimeInterval&&<div>{r.downtimeInterval.assetReference} · {new Date(r.downtimeInterval.startAt).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'})} – {new Date(r.downtimeInterval.endAt).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'})} IST</div>}</td></>}<td>{r.notes}</td></tr>)}</tbody></table>
+    <table className="w-full text-sm"><caption>Recent manual observations (maximum 100)</caption><thead><tr>{['Recorded (IST)','Category','Item','Zone / team','Status','Due date','kWh',...(kind==='equipment'?['Downtime (min)','Severity','Cause','Corrective action']:[]),'Notes','Action'].map(h=><th key={h} scope="col">{h}</th>)}</tr></thead><tbody>{visibleRows.map(r=><tr key={r.eventId}><td>{new Date(r.recordedAt).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'})}</td><td>{r.category}</td><td>{r.title}</td><td>{r.zone}</td><td>{r.status}</td><td>{r.dueDate??'Not recorded'}</td><td>{r.kwh??'Not measured'}{r.meterObservation&&<div>{r.meterObservation.meterReference} / {r.meterObservation.counterCycle} · cumulative · {new Date(r.meterObservation.observedAt).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'})} IST</div>}</td>{kind==='equipment'&&<><td>{r.breakdown?.downtimeMinutes??'Not recorded'}</td><td>{r.breakdown?.severity??'Not recorded'}</td><td>{r.breakdown?.cause??'Not recorded'}</td><td>{r.breakdown?.correctiveAction??'Not recorded'}{r.downtimeInterval&&<div>{r.downtimeInterval.assetReference} · {new Date(r.downtimeInterval.startAt).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'})} – {new Date(r.downtimeInterval.endAt).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'})} IST</div>}</td></>}<td>{r.notes}</td><td><button type="button" disabled={busy||!!pending||!!editing||!!title||!!zone||!!notes} className={buttonSecondaryClass} onClick={()=>edit(r)}>Edit observation</button></td></tr>)}</tbody></table>
    </ResponsiveTableContainer>}
   </>}
   <form className={cardClass+' p-4 space-y-3'} onSubmit={e=>{e.preventDefault();void save();}}>
-   <h3 className="font-semibold">Record an observation</h3><p>Use team/role labels rather than personal identifiers. Records are append-only; do not enter private credentials or employee personal details.</p>
+   <h3 className="font-semibold">{editing?'Correct observation '+editing:'Record an observation'}</h3><p>Use team/role labels rather than personal identifiers. Records are append-only; do not enter private credentials or employee personal details.</p>
    <fieldset disabled={busy||Boolean(pending)} className="grid gap-3 sm:grid-cols-2">
     <label>Category<select className={inputClass} value={category} onChange={e=>setCategory(e.target.value)}>{categories[kind].map(v=><option key={v}>{v}</option>)}</select></label>
-    <label>Item / task<input className={inputClass} required maxLength={120} value={title} onChange={e=>setTitle(e.target.value)}/></label>
+    <label>Item / task<input id="facility-title" className={inputClass} required maxLength={120} value={title} onChange={e=>setTitle(e.target.value)}/></label>
     <label>Zone / responsible team<input className={inputClass} required maxLength={80} value={zone} onChange={e=>setZone(e.target.value)}/></label>
     <label>Observed status<select className={inputClass} value={status} onChange={e=>setStatus(e.target.value as Status)}>{statuses.map(v=><option key={v}>{v}</option>)}</select></label>
     <label>Due date (optional)<input className={inputClass} type="date" value={due} onChange={e=>setDue(e.target.value)}/></label>
@@ -129,7 +155,7 @@ export function CandidateFacilities({kind,token,access,scopeKey,fetchImpl=fetch}
     </>}
     <label className="sm:col-span-2">Notes<textarea className={inputClass} maxLength={240} value={notes} onChange={e=>setNotes(e.target.value)}/></label>
    </fieldset>
-   <div className="flex flex-wrap gap-2"><button className={buttonPrimaryClass} disabled={busy||!rows} type="submit">{busy?'Saving…':pending?'Retry same observation':'Record observation'}</button><button className={buttonSecondaryClass} disabled={busy||Boolean(pending)} type="button" onClick={clearDraft}>Clear unsaved form</button></div>
+   <div className="flex flex-wrap gap-2"><button className={buttonPrimaryClass} disabled={busy||!rows} type="submit">{busy?'Saving…':pending?'Retry same observation':editing?'Save correction':'Record observation'}</button><button className={buttonSecondaryClass} disabled={busy||Boolean(pending)} type="button" onClick={clearDraft}>Clear unsaved form</button></div>
    {message&&<p role="status">{message}</p>}
   </form>
  </section>;

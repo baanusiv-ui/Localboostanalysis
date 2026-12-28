@@ -13,8 +13,8 @@ test('exactly nine workspaces, unique tabs and active workspace indication',()=>
  expect(nav.getByRole('button',{name:'Business Intelligence'}).getAttribute('aria-current')).toBe('page');
  const tabs=within(screen.getByRole('navigation',{name:'Business Intelligence tabs'}));
  expect(tabs.getByRole('button',{name:'Sales Intelligence'}).getAttribute('aria-current')).toBe('page');
- expect(tabs.getAllByRole('button')).toHaveLength(4);
- fireEvent.click(tabs.getByRole('button',{name:'Growth Overview'}));expect(onNavigate).toHaveBeenCalledWith('Growth Overview');
+ expect(tabs.getAllByRole('button')).toHaveLength(3);
+ expect(NAV_GROUPS.find(g=>g.id==='growth')?.entries.some(e=>e.id==='growth')).toBe(true);
  fireEvent.click(nav.getByRole('button',{name:'Administration'}));expect(onNavigate).toHaveBeenCalledWith('Settings & Connections');
  expect(nav.queryByRole('button',{name:'Inventory'})).toBeNull();
  vi.restoreAllMocks();
@@ -87,4 +87,25 @@ test('business deep links retain only an allowlisted period, not tokens or unrel
  expect(readCandidateRoute('?pbos=sales&period=90d')).toEqual({section:'Sales Intelligence'});
  expect(readCandidateRoute('?pbos=settings&period=7d')).toEqual({section:'Settings & Connections'});
  expect(readCandidateRoute('?pbos=sales&period=7d&period=30d')).toEqual({section:'Executive Dashboard'});
+});
+
+test('every workspace is searchable and every snapshot has a single owner',()=>{
+ const ids=new Set<string>(),snapshots=new Set<string>();
+ for(const group of NAV_GROUPS){
+  expect(searchCandidateRoutes(group.label)[0].section).toBe(group.entries[0].section);
+  for(const item of group.entries){
+   expect(ids.has(item.id)).toBe(false);
+   ids.add(item.id);
+   for(const key of Object.keys(item.snapshots??{})){
+    expect(snapshots.has(key)).toBe(false);
+    snapshots.add(key);
+   }
+  }
+ }
+ expect(snapshots.size).toBe(19);
+ for(const section of ['Executive Dashboard','Business Intelligence',FOOD_COSTING]){
+  const parsed=readCandidateRoute(candidateRouteQuery({section,period:'yesterday'}));
+  expect(parsed.period).toBe('yesterday');
+  expect(parsed.section).toBe(section);
+ }
 });

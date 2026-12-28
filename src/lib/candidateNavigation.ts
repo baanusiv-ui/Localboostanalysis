@@ -1,9 +1,24 @@
-import {sections} from '../services/section-names.mjs';
-export const FOOD_COSTING='Food Costing & Menu Engineering';
+import {registry,FOOD_COSTING} from '../services/section-names.mjs';
+export {FOOD_COSTING};
 export const COSTING_VIEWS=[['economics','Unit Economics'],['engineering','Menu Engineering'],['lab','New Menu Lab']] as const;
 export type CostingView=typeof COSTING_VIEWS[number][0];
 export type BusinessPeriod='today'|'yesterday'|'7d'|'30d';
-export type CandidateRoute={section:string;view?:CostingView;period?:BusinessPeriod};
+export const ADMIN_VIEWS=[['connections','Connections'],['security','Security'],['preferences','Preferences'],['backup','Backup & access history']] as const;
+export type AdminView=typeof ADMIN_VIEWS[number][0];
+export const SEARCH_VIEWS=['SEO','AEO','GEO','AIO'] as const;
+export const REPORT_VIEWS=[['reports','Report library'],['alerts','Alert sources']] as const;
+export const AUTOMATION_VIEWS=[['workflows','Workflows'],['schedules','Schedules'],['history','Run history'],['recovery','Recovery']] as const;
+const views={
+ settings:ADMIN_VIEWS,automation:AUTOMATION_VIEWS,reports:REPORT_VIEWS,
+ search:SEARCH_VIEWS.map(id=>[id,id] as const),'food-costing':COSTING_VIEWS
+};
+export type CandidateView=typeof views[keyof typeof views][number][0];
+export type NestedNavigation={selectedView?:CandidateView;onViewChange?:(value:CandidateView)=>void};
+export function selectedViewFor<T extends string>(options:readonly (readonly [T,string])[],view:unknown):T{
+ return (options.find(([id])=>id===view)??options[0])[0];
+}
+export const isAdminView=(v:unknown):v is AdminView=>ADMIN_VIEWS.some(([id])=>id===v);
+export type CandidateRoute={section:string;view?:CandidateView;period?:BusinessPeriod};
 export const isBusinessPeriod=(v:unknown):v is BusinessPeriod=>['today','yesterday','7d','30d'].includes(v as string);
 export type ModuleVisibility='active'|'hidden'|'retired';
 export type ModuleReadiness='verified'|'partial'|'unavailable';
@@ -16,73 +31,34 @@ export type Entry={
  roles:readonly string[];
  permissions:readonly string[];
  connectors:readonly string[];
+ snapshots?:Record<string,string>;
 };
-type Group={id:string;label:string;entries:Entry[]};
-const entry=(
- section:string,
- id:string,
- aliases='',
- opts?:Partial<Pick<Entry,'visibility'|'readiness'|'roles'|'permissions'|'connectors'>>
-):Entry=>({
- section,
- id,
- aliases,
- visibility:opts?.visibility??'active',
- readiness:opts?.readiness??'partial',
- roles:opts?.roles??['owner'],
- permissions:opts?.permissions??['pbos:read'],
- connectors:opts?.connectors??[],
-});
-const definitions:Group[]=[
- {id:'executive',label:'Executive Dashboard',entries:[
-  entry('Executive Dashboard','home','overview executive',{connectors:['pos','supabase']}),
- ]},
- {id:'business',label:'Business Intelligence',entries:[
-  entry('Business Intelligence','business','analytics performance',{connectors:['pos']}),
-  entry('Sales Intelligence','sales','transactions revenue',{connectors:['pos']}),
-  entry('Competitor Intelligence','competitors','competitor radar',{readiness:'unavailable'}),
-  entry('Growth Overview','growth','targets growth marketing return',{readiness:'unavailable',connectors:['google','meta']}),
- ]},
- {id:'costing',label:FOOD_COSTING,entries:[entry(FOOD_COSTING,'food-costing','recipe ingredients purchase costs profitability',{connectors:['pos']})]},
- {id:'growth',label:'Digital Growth',entries:[
-  entry('Search Intelligence','search','seo aeo geo aio search console',{connectors:['gsc']}),
-  entry('Local Intelligence','local','google business profile gbp maps',{connectors:['gbp']}),
-  entry('Social & Content Intelligence','social','facebook instagram content studio',{connectors:['meta']}),
-  entry('Conversion Intelligence','conversion','ga4 conversion',{connectors:['ga4']}),
-  entry('Website Management','website','storefront menu sync',{connectors:['website']}),
- ]},
- {id:'customers',label:'Customer Intelligence',entries:[
-  entry('Customers & Loyalty','customers','crm rewards loyalty',{connectors:['pos','whatsapp']}),
-  entry('Reputation & Sentiment','reputation','reviews review responder',{readiness:'unavailable',connectors:['gbp']}),
- ]},
- {id:'operations',label:'Outlet Operations',entries:[
-  entry('Equipment Intelligence','equipment','asset maintenance breakdown energy kwh',{connectors:['supabase']}),
-  entry('CCTV & SmartConnect','smartconnect','cctv camera ai footfall wifi',{readiness:'partial',connectors:['smartconnect']}),
-  entry('Staff & Housekeeping','housekeeping','hygiene cleaning opening closing duties',{connectors:['supabase']}),
-  entry('Compliance & Inspections','compliance','licence license fssai gst expiry renewal safety',{connectors:['supabase']}),
- ]},
- {id:'ai',label:'AI Advisor',entries:[entry('AI Advisor','advisor','recommendations',{connectors:['gemini']})]},
- {id:'automation',label:'Automation & Reports',entries:[
-  entry('Reports & Alerts','reports','priority alerts scheduled reports csv',{connectors:['supabase']}),
-  entry('Automation Centre','automation','workflows recovery',{readiness:'unavailable',connectors:['supabase']}),
- ]},
- {id:'admin',label:'Administration',entries:[
-  entry('Settings & Connections','settings','outlet profile users permissions roles backup audit whatsapp integrations',{roles:['owner'],permissions:['pbos:admin'],connectors:['supabase']}),
- ]},
-];
-export const CANDIDATE_SECTIONS=Object.keys(sections) as (keyof typeof sections)[];
-const active=definitions.map(g=>({
- ...g,
- entries:g.entries.filter(e=>e.visibility==='active'&&Object.hasOwn(sections,e.section)),
-}));
-export const NAV_GROUPS=active.filter(g=>g.entries.length);
+type Group={id:string;shortcut?:string;label:string;entries:Entry[]};
+export const NAV_GROUPS:Group[]=registry.map(group=>({
+ ...group,entries:group.entries.filter(item=>item.visibility==='active') as Entry[]
+})).filter(group=>group.entries.length);
 const entries=NAV_GROUPS.flatMap(g=>g.entries);
+export const entryFor=(section:string)=>entries.find(item=>item.section===section);
+export const CANDIDATE_SECTIONS=entries.map(item=>item.section);
+export function canOpen(section:string,access:{ok:boolean;role?:string;aal?:string}){
+ const item=entryFor(section);
+ return access.ok&&access.role==='OWNER'&&access.aal==='aal2'&&!!item?.roles.includes('owner')
+  &&item.permissions.every(p=>p==='pbos:read'||p==='pbos:admin');
+}
 export const isCostingView=(v:unknown):v is CostingView=>COSTING_VIEWS.some(([id])=>id===v);
 export const groupFor=(section:string)=>NAV_GROUPS.find(g=>g.entries.some(e=>e.section===section))?.id;
 export function normalizeRoute(section:string,view?:unknown,period?:unknown):CandidateRoute{
- const e=entries.find(x=>x.section===section);
+ const e=entryFor(section);
  if(!e)return {section:'Executive Dashboard'};
- return e.section===FOOD_COSTING?{section:e.section,view:isCostingView(view)?view:'economics'}:groupFor(e.section)==='business'&&isBusinessPeriod(period)?{section:e.section,period}:{section:e.section};
+ const route:CandidateRoute={section};
+ const options=views[e.id as keyof typeof views];
+ if(options&&typeof view==='string'){
+  const match=options.find(([key])=>key===view);
+  if(match)route.view=match[0];
+ }
+ if(section===FOOD_COSTING)route.view=isCostingView(view)?view:'economics';
+ if(isBusinessPeriod(period)&&(['executive','business','costing'].includes(groupFor(section)!)||e.id==='growth'))route.period=period;
+ return route;
 }
 export function readCandidateRoute(search:string):CandidateRoute{
  const p=new URLSearchParams(search);
@@ -92,27 +68,32 @@ export function readCandidateRoute(search:string):CandidateRoute{
 }
 export function candidateRouteQuery(route:CandidateRoute):string{
  const r=normalizeRoute(route.section,route.view,route.period);
- const e=entries.find(x=>x.section===r.section);
- if(!e||r.section==='Executive Dashboard')return '';
+ const e=entryFor(r.section);
+ if(!e||(!r.period&&r.section==='Executive Dashboard'))return '';
  const p=new URLSearchParams({pbos:e.id});
  if(r.view)p.set('view',r.view);
  if(r.period)p.set('period',r.period);
  return '?'+p.toString();
 }
 export type SearchDestination=CandidateRoute&{label:string};
-const costingSearch:[CostingView,string,string][]=[
- ['economics','Unit Economics','ingredient batch worksheet recipe costing purchase rate price yield wastage packaging overhead contribution'],
- ['engineering','Menu Engineering','bom approved recipe fifo historical recorded cost demand matrix break even reports'],
- ['lab','New Menu Lab','new menu recipe trial concept'],
-];
+const costingAliases:Record<CostingView,string>={
+ economics:'ingredient batch worksheet recipe costing purchase rate price yield wastage packaging overhead contribution',
+ engineering:'bom approved recipe fifo historical recorded cost demand matrix break even reports',
+ lab:'new menu recipe trial concept',
+};
 export function searchCandidateRoutes(query:string):SearchDestination[]{
  const term=query.trim().toLowerCase();
+ const workspace=NAV_GROUPS.find(group=>group.label.toLowerCase()===term);
+ if(workspace)return [{section:workspace.entries[0].section,label:workspace.label}];
  const top=entries.map(e=>({section:e.section,label:e.section,hay:(e.section+' '+e.aliases).toLowerCase()}));
  const exact=top.find(e=>e.label.toLowerCase()===term);
  if(exact)return [{section:exact.section,label:exact.label}];
- const nested=Object.hasOwn(sections,FOOD_COSTING)?costingSearch.map(([view,label,aliases])=>({section:FOOD_COSTING,view,label,hay:(label+' '+aliases).toLowerCase()})):[];
- const nestedExact=nested.find(e=>e.label.toLowerCase()===term);
- if(nestedExact)return [{section:nestedExact.section,view:nestedExact.view,label:nestedExact.label}];
+ const nested=CANDIDATE_SECTIONS.includes(FOOD_COSTING)?COSTING_VIEWS.map(([view,label])=>({section:FOOD_COSTING,view,label,hay:(label+' '+costingAliases[view]).toLowerCase()})):[];
+ for(const item of entries){
+  const options=views[item.id as keyof typeof views];
+  const match=options?.find(([id,label])=>label.toLowerCase()===term||id.toLowerCase()===term);
+  if(match)return [{section:item.section,view:match[0],label:match[1]}];
+ }
  const words=term.split(/\s+/);
  const matching=(hay:string)=>words.every(w=>hay.includes(w));
  const sub=term?nested.filter(e=>matching(e.hay)):[];

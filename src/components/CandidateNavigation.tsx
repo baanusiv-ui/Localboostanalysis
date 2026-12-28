@@ -1,12 +1,13 @@
 import React,{useState} from 'react';
 import {LayoutDashboard,ChartNoAxesCombined,Calculator,TrendingUp,Users,Store,Sparkles,Workflow,Settings,Search,Menu,X} from 'lucide-react';
-import {NAV_GROUPS,groupFor,searchCandidateRoutes,type CostingView} from '../lib/candidateNavigation';
+import {NAV_GROUPS,groupFor,searchCandidateRoutes,type CandidateView} from '../lib/candidateNavigation';
 const icons:Record<string,typeof LayoutDashboard>={executive:LayoutDashboard,business:ChartNoAxesCombined,costing:Calculator,growth:TrendingUp,customers:Users,operations:Store,ai:Sparkles,automation:Workflow,admin:Settings};
-const quick=[['Executive Dashboard','Home',LayoutDashboard],['Search Intelligence','Growth',TrendingUp],['AI Advisor','Advisor',Sparkles],['Reports & Alerts','Reports',Workflow]] as const;
-export function CandidateNavigation({section,view,onNavigate}:{section:string;view?:CostingView;onNavigate:(name:string,view?:CostingView)=>void}){
+const quick=NAV_GROUPS.flatMap(group=>group.shortcut?
+ [[group.entries[0].section,group.shortcut,icons[group.id]] as const]:[]);
+export function CandidateNavigation({section,view,onNavigate}:{section:string;view?:CandidateView;onNavigate:(name:string,view?:CandidateView)=>void}){
  const [expanded,setExpanded]=useState(false),[query,setQuery]=useState('');
  const term=query.trim(),matches=searchCandidateRoutes(term),active=groupFor(section);
- const choose=(name:string,targetView?:CostingView)=>{setExpanded(false);setQuery('');if(targetView)onNavigate(name,targetView);else onNavigate(name);if(typeof window!=='undefined')window.scrollTo({top:0,behavior:'auto'});};
+ const choose=(name:string,targetView?:CandidateView)=>{setExpanded(false);setQuery('');if(targetView)onNavigate(name,targetView);else onNavigate(name);if(typeof window!=='undefined')window.scrollTo({top:0,behavior:'auto'});};
  return <>
  <form className="candidate-module-search" role="search" aria-label="Find an intelligence module" onSubmit={e=>{e.preventDefault();if(term&&matches.length===1)choose(matches[0].section,matches[0].view);else setExpanded(true);}}>
   <label className="candidate-search-field"><Search size={20} aria-hidden="true"/><span className="candidate-visually-hidden">Search PBOS modules</span><input type="search" value={query} placeholder="Find modules, BOM, licences…" onChange={e=>{setQuery(e.target.value);setExpanded(true);}}/></label>
