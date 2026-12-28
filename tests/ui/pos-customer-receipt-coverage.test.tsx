@@ -13,3 +13,11 @@ test('POS purchase receipt evidence clearly distinguishes known receipt consent 
   expect(screen.getByText(/not total customers, visits, marketing consent/)).toBeTruthy();
  }finally{cleanup();}
 });
+
+test('identifies an absent receipt contract after an explicit check',async()=>{
+ try{
+  render(<PosCustomerReceiptCoverage {...props} fetchImpl={async()=>Response.json({ok:false,state:'contract_missing'},{status:503})}/>);
+  fireEvent.click(screen.getByRole('button',{name:'Check POS receipt coverage'}));
+  expect(await screen.findByText('POS receipt coverage feed is not installed.')).toBeTruthy();
+ }finally{cleanup();}
+});

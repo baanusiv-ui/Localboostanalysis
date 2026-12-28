@@ -97,3 +97,23 @@ test('POS purchase identity coverage uses dedicated hold, AAL2 and latest exact 
   enabled=false;assert.equal((await fetch(url)).status,503);
  }finally{await new Promise<void>(resolve=>server.close(()=>resolve()));}
 });
+
+test('optional POS feeds distinguish a missing relation from a denied read without exposing SQL',async()=>{
+ let code='42P01';
+ const app=express();
+ app.use(createPbosCandidateExchangeRouter({scope,enabled:()=>true,coverageEnabled:()=>true,
+  authorize:async()=>({...scope,ok:true,role:'OWNER',aal:'aal2'}),
+  query:async()=>{throw Object.assign(Error('private query details'),{code});}}));
+ const server=app.listen(0,'127.0.0.1');
+ await new Promise(resolve=>server.once('listening',resolve));
+ try{
+  const address=server.address();assert.ok(address&&typeof address==='object');
+  for(const path of ['loyalty','customer-coverage']){
+   for(code of ['42P01','42501']){
+    const res:Response=await fetch('http://127.0.0.1:'+address.port+'/'+path);
+    assert.equal(res.status,503);
+    assert.deepEqual(await res.json(),{ok:false,state:code==='42P01'?'contract_missing':'unavailable'});
+   }
+  }
+ }finally{server.close();}
+});

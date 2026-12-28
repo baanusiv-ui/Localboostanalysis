@@ -45,6 +45,31 @@ export function projectApproved(kind,doc,scope,now=Date.now()){
  }:{};
  return {...workflow,...series,kind,source,observedAt:doc.observedAt,approvalRef:doc.approvalRef,state:stale?'stale':lines.length?'reported':'empty',lines:stale?[]:lines};
 }
+// One bounded read for the connection matrix. Never return report content here.
+async function reportStates(query,scope){
+ const kinds=Object.keys(reports);
+ const ids=kinds.map(kind=>'approved:v1:'+kind);
+ const collections=kinds.map(kind=>reports[kind][0]);
+ const {rows}=await query(`select d.document_id as "documentId",d.collection,
+  case when octet_length(d.body::text)<=262144 then d.body else null end as body
+  from pbos.intelligence_documents d
+  join unnest($3::text[],$4::text[]) as expected(collection,document_id)
+  using(collection,document_id)
+  where d.organization_id=$1 and d.outlet_id=$2 limit $5`,
+  [scope.organizationId,scope.outletId,collections,ids,kinds.length+1]);
+ check(rows.length<=kinds.length);
+ const now=Date.now();
+ return kinds.map((kind,i)=>{
+  const matches=rows.filter(row=>row.documentId===ids[i]&&row.collection===collections[i]);
+  if(!matches.length)return {kind,state:'missing'};
+  try{
+   check(matches.length===1);
+   const {state,observedAt}=projectApproved(kind,matches[0].body,scope,now);
+   return {kind,state,observedAt};
+  }catch{return {kind,state:'invalid'};}
+ });
+}
+
 export function approvedRouter({scope,authorize,query}){
  check(scope?.organizationId==='paanagam'&&scope.outletId==='branch_valayapatty'&&typeof authorize==='function'&&typeof query==='function');
  const router=express.Router();
@@ -54,7 +79,9 @@ export function approvedRouter({scope,authorize,query}){
    const a=await authorize({authorization:req.get('authorization'),...scope});
    if(!a?.ok||a.role!=='OWNER'||a.aal!=='aal2'||a.organizationId!==scope.organizationId||a.outletId!==scope.outletId)return res.status(a?.status===503?503:403).json({ok:false});
    const {kind}=req.params;
-   if(Object.keys(req.query).length||!Object.hasOwn(reports,kind))return res.status(400).json({ok:false});
+   if(Object.keys(req.query).length)return res.status(400).json({ok:false});
+   if(kind==='status')return res.json({ok:true,reports:await reportStates(query,scope)});
+   if(!Object.hasOwn(reports,kind))return res.status(400).json({ok:false});
    const id='approved:v1:'+kind;
    const {rows}=await query(`select document_id as "documentId",case when octet_length(body::text)<=262144 then body else null end as body
     from pbos.intelligence_documents where organization_id=$1 and outlet_id=$2 and collection=$3 and document_id=$4 limit 2`,

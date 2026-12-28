@@ -8,6 +8,21 @@ import { NAV_GROUPS } from '../../lib/candidateNavigation';
 import { StateBlock, cardClass, buttonSecondaryClass } from '../ui/primitives';
 import { ResponsiveTableContainer } from '../ResponsiveTableContainer';
 
+const reportLabels=new Map(NAV_GROUPS.flatMap(group=>group.entries.flatMap(entry=>Object.entries(entry.snapshots??{}))));
+const feedStates=['reported','empty','stale','invalid','missing'] as const;
+type FeedState=typeof feedStates[number];
+function parseFeeds(raw:unknown){
+  const data=raw as {ok:boolean;reports: {kind:string;state:FeedState;observedAt?:string}[]};
+  if(data?.ok!==true||!Array.isArray(data.reports)||data.reports.length!==reportLabels.size)return null;
+  const feeds=new Map<string,FeedState>();
+  for(const row of data.reports){
+    if(!reportLabels.has(row?.kind)||feeds.has(row.kind)||!feedStates.includes(row.state))return null;
+    if(['reported','empty','stale'].includes(row.state)&&(!row.observedAt||!Number.isFinite(Date.parse(row.observedAt))||Date.parse(row.observedAt)>Date.now()+60000))return null;
+    feeds.set(row.kind,row.state);
+  }
+  return feeds;
+}
+
 type ReadinessResponse = {
   ok: boolean;
   status: 'ok' | 'degraded' | 'unavailable';
@@ -105,6 +120,7 @@ export function ConnectionCentre({
   const [statusFilter,setStatusFilter]=useState('');
   const [state, setState] = useState<{
     key: string;
+    feeds: ReturnType<typeof parseFeeds>;
     readiness: ReadinessResponse | null;
     provider: ReturnType<typeof parseProviderEvidence> | null;
     readinessFailed: boolean;
@@ -124,7 +140,7 @@ export function ConnectionCentre({
     void (async () => {
       const t = await token();
       if (!t || abort.signal.aborted) throw Error('Session required');
-      const [readinessRes, providerRes,searchRes] = await Promise.allSettled([
+      const [readinessRes, providerRes,feedRes,searchRes] = await Promise.allSettled([
         doFetch('/api/candidate/readiness', { cache: 'no-store', credentials: 'omit', signal: abort.signal }),
         doFetch('/api/candidate/provider-evidence', {
           headers: { Authorization: `Bearer ${t}` },
@@ -132,6 +148,7 @@ export function ConnectionCentre({
           credentials: 'omit',
           signal: abort.signal,
         }),
+        doFetch('/api/candidate/approved-evidence/status',{headers:{Authorization:'Bearer '+t},cache:'no-store',credentials:'omit',signal:abort.signal}),
         doFetch('/api/candidate/search-evidence',{headers:{Authorization:'Bearer '+t},cache:'no-store',credentials:'omit',signal:abort.signal}),
       ]);
 
@@ -161,14 +178,18 @@ export function ConnectionCentre({
         providerFailed = true;
       }
 
+      let feeds:ReturnType<typeof parseFeeds>=null;
+      if(feedRes.status==='fulfilled'&&feedRes.value.ok){
+        try{feeds=parseFeeds(await feedRes.value.json());}catch{/* isolated failure */}
+      }
       let search:ReturnType<typeof parseSearchReport>|null=null;
       if(searchRes.status==='fulfilled'&&searchRes.value.ok){try{search=parseSearchReport(await searchRes.value.json());}catch{/* fail closed */}}
       if (!abort.signal.aborted) {
-        setState({ key, readiness, provider, readinessFailed, providerFailed,search,searchFailed:!search });
+        setState({ key, feeds, readiness, provider, readinessFailed, providerFailed,search,searchFailed:!search });
       }
     })().catch(() => {
       if (!abort.signal.aborted) {
-        setState({ key, readiness: null, provider: null, readinessFailed: true, providerFailed: true,search:null,searchFailed:true });
+        setState({ key, feeds:null, readiness: null, provider: null, readinessFailed: true, providerFailed: true,search:null,searchFailed:true });
       }
     });
     return () => abort.abort();
@@ -179,7 +200,7 @@ export function ConnectionCentre({
   const current = state?.key === key ? state : null;
   const r = current?.readiness;
   const p = current?.provider;
-  const totalFailure = Boolean(current && current.readinessFailed && current.providerFailed && current.searchFailed);
+  const totalFailure = Boolean(current && !current.feeds && current.readinessFailed && current.providerFailed && current.searchFailed);
   const partialFailure = Boolean(current && !totalFailure && (current.readinessFailed || current.providerFailed || current.searchFailed));
 
   const hasGoogleImport = p?.google.state === 'imported';
@@ -191,6 +212,15 @@ export function ConnectionCentre({
   const searchStatus=(report:{retrievedAt:string}|null|undefined):ConnectorStatus=>!s?'Unavailable':report?importStatus(report.retrievedAt):'No Stored Evidence';
   const windsorStatus:ConnectorStatus=[googleStatus,fbStatus,searchStatus(s?.searchconsole),searchStatus(s?.googleanalytics4)].includes('Stored Evidence')?'Stored Evidence':[googleStatus,fbStatus,searchStatus(s?.searchconsole),searchStatus(s?.googleanalytics4)].includes('Stale Evidence')?'Stale Evidence':p&&s&&p.google.state==='no_import'&&p.facebook.state==='no_import'&&!s.searchconsole&&!s.googleanalytics4?'No Stored Evidence':'Unavailable';
 
+  const feeds=current?.feeds;
+  const feedStatus=(kind:string):ConnectorStatus=>{
+    switch(feeds?.get(kind)){
+      case 'reported':return 'Stored Evidence';
+      case 'stale':return 'Stale Evidence';
+      case 'empty':case 'missing':return 'No Stored Evidence';
+      default:return 'Unavailable';
+    }
+  };
   const rows: ConnectorRow[] = [
     {
       id: 'pos',
@@ -268,12 +298,12 @@ export function ConnectionCentre({
     },
     {
       id: 'instagram',
-      name: 'Instagram (@paanagam.cafe)',
+      name: 'Instagram reach',
       category: 'Google & Meta',
-      mode: 'Not configured',
-      status: 'Not Configured',
-      freshness: 'Not available',
-      evidence: 'No approved Instagram account configured in candidate runtime.',
+      mode: 'Approved reach snapshot',
+      status: feedStatus('instagram'),
+      freshness: '24-hour validity at check time',
+      evidence: 'Stored aggregates only. Direct Instagram API access remains unverified.',
       targetSection: 'Social & Content Intelligence',
     },
     {
@@ -347,10 +377,11 @@ export function ConnectionCentre({
       id: 'smartconnect',
       name: 'SmartConnect & CCTV (Read-Only)',
       category: 'Infrastructure & Hardware',
-      mode: 'Excluded / preserved',
-      status: 'Disabled',
-      freshness: 'Local agent preserved',
-      evidence: 'Kept independent (PR #112 preserved). No camera ports or credentials exposed.',
+      mode: 'Private aggregate snapshot',
+      status: feedStatus('footfall'),
+      freshness: 'Five-minute validity at check time',
+      evidence: 'Verified hourly counts only. No camera ports or credentials exposed.',
+      targetSection: 'CCTV & SmartConnect',
     },
     {id:'google-login',name:'Google owner login',category:'Infrastructure & Hardware',mode:'Candidate login configuration',status:!r?'Unavailable':r.dependencies.googleLogin==='ready'?'Unverified':'Disabled',freshness:'Configuration only',evidence:'Preview configuration is not proof of Google login, consent, callback or session binding. Owner AAL2 remains enforced.'},
     {id:'citations',name:'Apple Maps / Bing / Justdial citations',category:'Google & Meta',mode:'Manual observation evidence',status:'Unverified',freshness:'Checked in Local Intelligence',evidence:'Inspect stored named directory observations; no live provider token, listing absence, or NAP claim.',targetSection:'Local Intelligence'},
@@ -399,7 +430,12 @@ export function ConnectionCentre({
         ) : totalFailure ? (
           <StateBlock kind="error" title="Could not retrieve connection status." onRetry={() => refresh((n) => n + 1)} />
         ) : (
-          <><div className="flex flex-wrap gap-3 items-end"><label>Search connections<input type="search" className="block w-full" value={query} onChange={e=>setQuery(e.target.value)}/></label><label>Filter connection status<select className="block w-full" value={statusFilter} onChange={e=>setStatusFilter(e.target.value)}><option value="">All statuses</option>{Object.keys(statusBadgeClass).map(status=><option key={status}>{status}</option>)}</select></label><button type="button" className={buttonSecondaryClass} onClick={()=>{setQuery('');setStatusFilter('');}}>Clear filters</button><p role="status">Showing {visibleRows.length} of {rows.length} connections</p></div>
+          <>
+          {feeds?<details className={cardClass+' p-3'}>
+            <summary>Approved reports · {[...feeds.values()].filter(state=>state==='reported').length} of {feeds.size} reporting at last check</summary>
+            <ul>{[...reportLabels].map(([kind,label])=><li key={kind}>{label} · {feeds.get(kind)}</li>)}</ul>
+          </details>:<p>Approved report status unavailable. Re-check status to retry.</p>}
+          <div className="flex flex-wrap gap-3 items-end"><label>Search connections<input type="search" className="block w-full" value={query} onChange={e=>setQuery(e.target.value)}/></label><label>Filter connection status<select className="block w-full" value={statusFilter} onChange={e=>setStatusFilter(e.target.value)}><option value="">All statuses</option>{Object.keys(statusBadgeClass).map(status=><option key={status}>{status}</option>)}</select></label><button type="button" className={buttonSecondaryClass} onClick={()=>{setQuery('');setStatusFilter('');}}>Clear filters</button><p role="status">Showing {visibleRows.length} of {rows.length} connections</p></div>
           {!visibleRows.length?<StateBlock kind="empty" title="No matching connections"/>:
           <ResponsiveTableContainer ariaLabel="PBOS unified connector status table">
             <table className="w-full text-sm">

@@ -132,3 +132,40 @@ test('approved evidence event preview requires exact scope and does not redispat
  const run={id:'run1',workflow:'brand',eventId:'e',started:observedAt,state:'started',retry:0};
  assert.match(workflows({...data,runs:[run]}).at(-1)!,/already recorded/);
 });
+
+test('report status validates the registry in one scoped read and exposes only state and observation time',async()=>{
+ const owner={ok:true,...scope,role:'OWNER',aal:'aal2'};
+ let access={...owner,aal:'aal1'},reads=0;
+ const app=express();
+ const stamp=new Date().toISOString();
+ app.use(approvedRouter({scope,authorize:async()=>access,query:async(sql:string,args:unknown[])=>{
+  reads++;
+  assert.match(sql,/^select /);
+  assert.deepEqual(args.slice(0,2),Object.values(scope));
+  assert.equal((args[3] as string[]).length,19);
+  const body={...scope,schemaVersion:1,approvalRef:'private',observedAt:stamp,rows:[],source:'owner',kind:'calendar'};
+  return {rows:[
+   {collection:'pbosContentCalendar',documentId:'approved:v1:calendar',body},
+   {collection:'pbosGrowthAudits',documentId:'approved:v1:targets',body:{...body,kind:'targets',observedAt}},
+   {collection:'pbosAnalytics',documentId:'approved:v1:finance',body:{...body,outletId:'foreign'}}
+  ]};
+ }}));
+ const server=app.listen(0,'127.0.0.1');
+ await new Promise(resolve=>server.once('listening',resolve));
+ try{
+  const address=server.address();assert.ok(address&&typeof address==='object');
+  const url='http://127.0.0.1:'+address.port+'/status';
+  assert.equal((await fetch(url)).status,403);
+  access=owner;
+  assert.equal((await fetch(url+'?scope=other')).status,400);
+  assert.equal(reads,0);
+  const response=await fetch(url);
+  assert.equal(response.headers.get('cache-control'),'no-store');
+  const {reports}=await response.json();
+  assert.equal(reads,1);assert.equal(reports.length,19);
+  assert.deepEqual(reports.filter((r:{state:string})=>r.state!=='missing'),[
+   {kind:'finance',state:'invalid'},{kind:'targets',state:'stale',observedAt},
+   {kind:'calendar',state:'empty',observedAt:stamp}
+  ]);
+ }finally{server.close();}
+});
