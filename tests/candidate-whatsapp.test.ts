@@ -1,3 +1,4 @@
+import {PAANAGAM_WHATSAPP_CONFIG} from '../src/config/metaWhatsappConfig.ts';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import express from 'express';
@@ -75,5 +76,63 @@ test('readiness uses actual receiver predicate and owner-only exact binding, nev
   rows=[{organisationId:3,private:'do-not-return'}];
   const ok=await fetch(url+'/probe');assert.equal(ok.headers.get('cache-control'),'no-store');
   assert.deepEqual(await ok.json(),{ok:true,state:'binding_verified',deliveryVerified:false});assert.equal(reads,2);
+ }finally{server.close();}
+});
+
+test('shared WACRM ingress requires independent ownership and Meta signatures before scoped ingestion',async()=>{
+ const key=randomBytes(32),secret=randomBytes(32).toString('hex'),now=Math.floor(Date.now()/1000);
+ const env={PBOS_WHATSAPP_INBOX_ENABLED:'1',PBOS_WHATSAPP_SOURCE:'shared',PBOS_WHATSAPP_RELAY_KEY_HEX:key.toString('hex'),
+  WHATSAPP_META_APP_SECRET:secret,WHATSAPP_PHONE_NUMBER_ID:'111222333',WHATSAPP_WABA_ID:'444555666',PBOS_WHATSAPP_RESTAURANT_ID:'7'};
+ const scope={organizationId:'paanagam',outletId:'branch_valayapatty'};
+ const saved=new Set<string>();let bound=true,online=true;
+ const runtime={scope,query:async(sql:string,args:unknown[])=>{
+  if(sql.startsWith('select'))return {rows:bound?[{organisationId:12}]:[]};
+  if(!online)throw Error();
+  assert.match(sql,/on conflict do nothing/);
+  for(const event of JSON.parse(String(args[2])))saved.add(event.providerMessageId);
+  return {rows:[]};
+ }};
+ const app=express();app.use('/relay',createPbosCallback(runtime,env));
+ app.use('/unsafe',createPbosCallback(runtime,{...env,WHATSAPP_PHONE_NUMBER_ID:PAANAGAM_WHATSAPP_CONFIG.phoneNumberId,
+  PBOS_WHATSAPP_SOURCE:'direct',WHATSAPP_WEBHOOK_VERIFY_TOKEN:'fixture'}));
+ app.use('/missing',createPbosCallback(runtime,{...env,PBOS_WHATSAPP_RELAY_KEY_HEX:''}));
+ const server=app.listen(0,'127.0.0.1');await new Promise(resolve=>server.once('listening',resolve));
+ const addr=server.address();assert.ok(addr&&typeof addr!=='string');
+ const base='http://127.0.0.1:'+addr.port;
+ const message={id:'wamid.test',from:'919999999999',type:'text',text:{body:'What is on the menu?'}};
+ const row={id:message.id,organisationId:12,restaurantId:7,complete:true,campaignInbound:'excluded',matches:[]};
+ async function post(rows:unknown[],messages:unknown[]=[message],time=now,signingKey=key,appSecret=secret){
+  const value={metadata:{phone_number_id:env.WHATSAPP_PHONE_NUMBER_ID},messages,statuses:[{id:'wamid.pos',status:'read'}]};
+  const body=JSON.stringify({object:'whatsapp_business_account',entry:[{id:env.WHATSAPP_WABA_ID,changes:[{field:'messages',value}]}]});
+  const proof=Buffer.from(JSON.stringify(rows)).toString('base64url');
+  const mac=createHmac('sha256',signingKey).update('pbos-wa-v1.'+time+'.'+proof+'.'+body).digest('hex');
+  const meta='sha256='+createHmac('sha256',appSecret).update(body).digest('hex');
+  return (await fetch(base+'/relay',{method:'POST',body,headers:{'content-type':'application/json','x-hub-signature-256':meta,
+   'x-pbos-timestamp':String(time),'x-pbos-signature':mac,'x-pbos-ownership':proof}})).status;
+ }
+ try{
+  assert.equal((await fetch(base+'/unsafe')).status,503);
+  assert.equal((await fetch(base+'/missing')).status,503);
+  assert.equal((await fetch(base+'/relay')).status,405);
+  assert.equal(await post([row],undefined,now-301),401);
+  assert.equal(await post([row],undefined,now,randomBytes(32)),401);
+  assert.equal(await post([row],undefined,now,key,'bad'),401);
+  for(const bad of [[],[row,row],[{...row,complete:false}],[{...row,campaignInbound:'unknown'}],[{...row,restaurantId:1}],[{...row,id:'foreign'}]])
+   assert.equal(await post(bad),403);
+  assert.equal(await post([row],[message,{...message,from:'919999999998'}]),403);
+  const reply={...message,context:{id:'wamid.receipt'}};
+  assert.equal(await post([row],[reply]),403);
+  assert.equal(await post([{...row,campaignInbound:'claimed'}]),200);
+  bound=false;assert.equal(await post([row]),503);bound=true;
+  online=false;assert.equal(await post([row]),503);online=true;
+  assert.equal(saved.size,0);
+  const batch=[message,{...message,id:'wamid.campaign'}];
+  const proof=[row,{...row,id:'wamid.campaign',campaignInbound:'claimed'}];
+  assert.equal(await post(proof,batch),200);assert.equal(await post(proof,batch),200);
+  assert.deepEqual([...saved],[message.id]);
+  const match={organisationId:12,restaurantId:7,phoneNumberId:env.WHATSAPP_PHONE_NUMBER_ID,wabaId:env.WHATSAPP_WABA_ID,
+   recipient:message.from,messageId:reply.context.id,owner:'pos_receipt'};
+  assert.equal(await post([{...row,id:'wamid.reply',matches:[match]}],[{...reply,id:'wamid.reply'}]),200);
+  assert.ok(saved.has('wamid.reply'));
  }finally{server.close();}
 });

@@ -1,4 +1,4 @@
-// Source-only contract for a future single verified shared ingress.
+// Shared ingress routing for authenticated PBOS events.
 // It neither forwards webhooks nor makes any provider calls. The receiver must
 // authenticate the original envelope and use the existing durable inbox.
 import {extractPbosWhatsappEvents,type PbosWhatsappBinding} from './pbos-whatsapp-inbox.ts';

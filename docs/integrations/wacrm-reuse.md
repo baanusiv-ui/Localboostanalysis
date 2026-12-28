@@ -44,3 +44,15 @@ Use the WhatsApp section in the root `.env.example` with the existing PBOS serve
 4. **Review** — after approval of the immutable ledger and grants in `whatsapp-inbox-review.sql`, set `PBOS_WHATSAPP_REVIEW_ENABLED=1` to record owner acknowledgements. This cannot send a reply or grant consent.
 
 The SQL files are proposals. No schema changes are performed by configuration. To disable reviews or inbox access, return the corresponding flags to 0. Disabling the receiver also stops callback intake. Process environment changes take effect on restart.
+
+## Shared number and WACRM ownership
+
+For the shared Paanagam phone set PBOS_WHATSAPP_SOURCE=shared. The dedicated direct mode cannot ingest this phone. Preserve the website callback and POS receipts. No customer keyword is required. The existing PBOS endpoint /api/webhooks/whatsapp requires both the original Meta signature and separate authenticated ownership evidence. The Meta console alone cannot produce that evidence. No website, POS or Meta settings were changed.
+
+An authorized routing service must forward the exact Meta JSON bytes with x-hub-signature-256. Supply x-pbos-timestamp as the current Unix seconds and x-pbos-ownership as a base64url JSON array, at most 8192 encoded characters. Each inbound message needs one record with its exact provider id, organisationId and restaurantId from the enabled binding, complete=true, campaignInbound (claimed or excluded) and matches per RoutingEvidence in src/services/wacrm-shared-routing-plan.ts. Only an authoritative campaign and sender lookup may assert completeness. Never infer exclusion from silence or a missing lookup.
+
+Use independent random 32-byte PBOS_WHATSAPP_RELAY_KEY_HEX material on both servers. The lowercase hex x-pbos-signature is HMAC-SHA256 over the UTF-8 prefix `pbos-wa-v1.<timestamp>.<ownership>.` followed by the original body bytes, with the decoded binary key. Allow five minutes of clock skew. Never expose the signing keys or log payloads. Shared mode does not answer Meta challenges.
+
+PBOS excludes campaign traffic and status events. Unresolved replies, partial or conflicting evidence and duplicate inbound IDs reject the batch before any write. Correct the evidence and retry with a fresh signature. The existing event ID prevents duplicate inserts. Only verified customer events enter shared inbox views and owner review. POS receipt enquiries can reach human review without changing POS state.
+
+The hosted database migration 20261228074004 enforces three calendar months of runtime read access. Physical deletion still requires maintenance. Keep the receiver disabled pending approved binding, secret provisioning, a verified source of ownership evidence, retention maintenance and live acceptance.
