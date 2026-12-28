@@ -1,7 +1,8 @@
 import express from 'express';
 import {createHmac,timingSafeEqual} from 'node:crypto';
-import {isCrossAppSecretReuse,isObsoleteWhatsappAssetId,resolveWhatsappAppSecret} from '../config/metaWhatsappConfig.ts';
+import {PAANAGAM_WHATSAPP_CONFIG,isCrossAppSecretReuse,isObsoleteWhatsappAssetId,resolveWhatsappAppSecret} from '../config/metaWhatsappConfig.ts';
 import {projectCandidateInbox,PBOS_INBOX_SAMPLE_LIMIT,reviewDecision} from './candidate-whatsapp-inbox-read.ts';
+import {planSharedWhatsappRoutes} from './wacrm-shared-routing-plan.ts';
 import {extractPbosWhatsappEvents} from './pbos-whatsapp-inbox.ts';
 
 const match=(actual,expected)=>{
@@ -18,8 +19,16 @@ function callbackConfiguration({scope,query},env){
  const waba=(env.WHATSAPP_WABA_ID||env.WHATSAPP_BUSINESS_ACCOUNT_ID)?.trim();
  const restaurantId=Number(env.PBOS_WHATSAPP_RESTAURANT_ID);
  const tenant=[scope?.organizationId,scope?.outletId];
+ const mode=env.PBOS_WHATSAPP_SOURCE??'direct';
+ const shared=phone===PAANAGAM_WHATSAPP_CONFIG.phoneNumberId;
+ const relayKey=env.PBOS_WHATSAPP_RELAY_KEY_HEX?.trim();
+ const validKey=/^[a-f0-9]{64}$/.test(relayKey??'')&&
+   ![secret,token,env.META_APP_SECRET,env.WHATSAPP_ACCESS_TOKEN].some(v=>v?.trim().toLowerCase()===relayKey);
+ const credentials=secret&&!isCrossAppSecretReuse(env)&&(mode==='shared'
+   ? validKey
+   : mode==='direct'&&!shared&&token&&token!==secret&&token!=='localboost_wa_verify');
  const configured=env.PBOS_WHATSAPP_INBOX_ENABLED==='1'&&tenant[0]==='paanagam'&&tenant[1]==='branch_valayapatty'&&
-   secret&&token&&token!==secret&&token!=='localboost_wa_verify'&&!isCrossAppSecretReuse(env)&&
+   credentials&&
    Number.isSafeInteger(restaurantId)&&restaurantId>0&&[phone,waba].every(v=>v&&/^\d+$/.test(v)&&!isObsoleteWhatsappAssetId(v));
  const binding=async()=>{
    const {rows}=await query(`select legacy_org as "organisationId" from pbos.whatsapp_binding
@@ -28,7 +37,7 @@ function callbackConfiguration({scope,query},env){
    if(rows.length!==1||!Number.isSafeInteger(rows[0].organisationId)||rows[0].organisationId<1)throw Error();
    return {organisationId:rows[0].organisationId,restaurantId,phoneNumberId:phone,wabaId:waba};
  };
- return {configured:Boolean(configured),binding,secret,token,tenant};
+ return {configured:Boolean(configured),binding,secret,token,tenant,mode,relayKey};
 }
 
 // Public readiness reports configuration only; no binding or inbound delivery claim.
@@ -73,7 +82,7 @@ export function createPbosInboxReadRouter(runtime,env=process.env){
     where organization_id=$1 and outlet_id=$2 and body#>>'{binding,organisationId}'=$3 and body#>>'{binding,restaurantId}'=$4
       and body#>>'{binding,phoneNumberId}'=$5 and body#>>'{binding,wabaId}'=$6
     order by received_at desc,event_id limit $7`,[...config.tenant,String(binding.organisationId),String(binding.restaurantId),binding.phoneNumberId,binding.wabaId,PBOS_INBOX_SAMPLE_LIMIT]);
-   const sample=projectCandidateInbox(binding,rows);
+   const sample=projectCandidateInbox(binding,config.mode==='shared'?rows.filter(r=>r.body?.ownership==='pbos_customer_v1'):rows);
    const reviewEnabled=env.PBOS_WHATSAPP_REVIEW_ENABLED==='1';
    if(reviewEnabled){
     const messages=sample.conversations.flatMap(c=>c.messages);
@@ -106,7 +115,7 @@ export function createPbosInboxReadRouter(runtime,env=process.env){
    const binding=await config.binding();
    const source=await runtime.query(`select event_id,received_at,body from pbos.whatsapp_inbox
      where organization_id=$1 and outlet_id=$2 and event_id=$3`,[...config.tenant,b.eventId]);
-   if(source.rows.length!==1)return res.status(404).json({ok:false});
+   if(source.rows.length!==1||(config.mode==='shared'&&source.rows[0].body?.ownership!=='pbos_customer_v1'))return res.status(404).json({ok:false});
    const sample=projectCandidateInbox(binding,source.rows);
    const message=sample.conversations.flatMap(c=>c.messages)[0];
    if(!message||message.eventId!==b.eventId||message.evidenceDigest!==b.evidenceDigest||reviewDecision(message.review)!==b.decision)return res.status(409).json({ok:false});
@@ -125,9 +134,42 @@ export function createPbosInboxReadRouter(runtime,env=process.env){
  return router;
 }
 
+// The routing authority signs the exact Meta bytes plus per-event ownership
+// evidence. A valid Meta signature alone cannot exclude website campaigns.
+function sharedEnquiries(bound,payload,proof){
+ const records=JSON.parse(Buffer.from(proof,'base64url').toString('utf8'));
+ if(!Array.isArray(records)||records.length>100)throw Error();
+ const events=extractPbosWhatsappEvents(bound,payload);
+ // The legacy splitter deduplicates by provider ID. Refuse ambiguous duplicates
+ // before using one signed ownership decision for two different messages.
+ const count=payload.entry.flatMap(e=>e.changes).reduce((n,c)=>n+(c.value.messages?.length??0),0);
+ if(count!==events.filter(e=>e.kind==='message').length)throw Error();
+ const inbound=new Set(events.filter(e=>e.kind==='message').map(e=>e.providerMessageId));
+ const evidence=new Map();
+ for(const row of records){
+  if(!inbound.has(row?.id)||evidence.has(row.id)||row.organisationId!==bound.organisationId||
+     row.restaurantId!==bound.restaurantId||row.complete!==true||!Array.isArray(row.matches)||
+     !['claimed','excluded'].includes(row.campaignInbound))throw Error();
+  evidence.set(row.id,row);
+ }
+ const enquiries=[];
+ for(const event of events){
+  if(event.kind!=='message')continue;
+  const raw=event.payload.entry[0].changes[0].value.messages[0];
+  const row=evidence.get(event.providerMessageId);
+  if(!row||raw.id!==event.providerMessageId||typeof raw.type!=='string'||!raw.type.trim()||
+     (raw.context!==undefined&&(typeof raw.context?.id!=='string'||!raw.context.id.trim()))||
+     (!raw.context&&row.matches.length))throw Error();
+  const [decision]=planSharedWhatsappRoutes(bound,event.payload,()=>row);
+  if(decision.destination==='review')throw Error();
+  if(decision.destination==='pbos_customer')enquiries.push({...event,ownership:'pbos_customer_v1',routingReason:decision.reason});
+ }
+ return enquiries;
+}
+
 export function createPbosCallback(runtime,env=process.env){
  const router=express.Router();
- const {configured,binding,secret,token,tenant}=callbackConfiguration(runtime,env);
+ const {configured,binding,secret,token,tenant,mode,relayKey}=callbackConfiguration(runtime,env);
  const {query}=runtime;
  router.use((_req,res,next)=>{
    res.set('Cache-Control','no-store');
@@ -135,6 +177,7 @@ export function createPbosCallback(runtime,env=process.env){
    next();
  });
  router.get('/',async(req,res)=>{
+   if(mode==='shared')return res.sendStatus(405);
    const challenge=req.query['hub.challenge'];
    if(req.query['hub.mode']!=='subscribe'||!match(req.query['hub.verify_token'],token)||
     typeof challenge!=='string'||!/^\d{1,128}$/.test(challenge))return res.sendStatus(403);
@@ -144,11 +187,24 @@ export function createPbosCallback(runtime,env=process.env){
    if(!Buffer.isBuffer(req.body)||Object.keys(req.query).length)return res.sendStatus(400);
    const signature='sha256='+createHmac('sha256',secret).update(req.body).digest('hex');
    if(!match(req.get('x-hub-signature-256'),signature))return res.sendStatus(401);
+   const relay=mode==='shared';
+   const proof=req.get('x-pbos-ownership')??'';
+   if(relay){
+     const time=req.get('x-pbos-timestamp')??'';
+     if(!/^\d{10}$/.test(time)||Math.abs(Math.floor(Date.now()/1000)-Number(time))>300||
+        !/^[A-Za-z0-9_-]{1,8192}$/.test(proof))return res.sendStatus(401);
+     const mac=createHmac('sha256',Buffer.from(relayKey,'hex'))
+       .update('pbos-wa-v1.'+time+'.'+proof+'.').update(req.body).digest('hex');
+     if(!match(req.get('x-pbos-signature'),mac))return res.sendStatus(401);
+   }
    let bound;
    try{bound=await binding();}catch{return res.sendStatus(503);}
    let events;
-   try{events=extractPbosWhatsappEvents(bound,JSON.parse(req.body.toString('utf8')));}
-   catch{return res.sendStatus(403);}
+   try{
+     const payload=JSON.parse(req.body.toString('utf8'));
+     events=relay?sharedEnquiries(bound,payload,proof):extractPbosWhatsappEvents(bound,payload);
+   }catch{return res.sendStatus(403);}
+   if(!events.length)return res.sendStatus(200);
    try{
      await query(`insert into pbos.whatsapp_inbox(organization_id,outlet_id,event_id,body)
       select $1,$2,event->>'id',event from jsonb_array_elements($3::jsonb) as event

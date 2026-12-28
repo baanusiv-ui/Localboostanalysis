@@ -488,3 +488,5 @@ No historical SQL migration was edited. Live owner access, provider credentials,
 - M5-13, M5-14 and M9-07. Fixture tests cover owner MFA, scope, stale reviews and consent boundaries. Hosted acceptance requires the approved binding, signed callback credentials, scoped SQL grants and review ledger. SQL files are proposals only.
 
 - M5-09 through M5-11 and M9-02. Added disabled server configuration defaults and staged WACRM setup guidance in docs/integrations/wacrm-reuse.md. Live credentials, binding and delivery remain unverified.
+
+- M5-09, M5-10, M5-11, M5-13, M9-02 and M9-07. Added dual-signature non-campaign routing with no keyword requirement in the existing PBOS callback. Retained direct mode, scoped binding, immutable event IDs and owner-only inbox. Hosted migration 20261228074004 limits runtime reads to three months. Live routing, physical deletion and delivery acceptance remain open.

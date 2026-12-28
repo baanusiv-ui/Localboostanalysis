@@ -30,7 +30,7 @@ export function CandidateWhatsappReadiness({token,access,scopeKey,fetchImpl=fetc
  if(!allowed)return null;
  return <section aria-label="Independent PBOS WhatsApp" className={cardClass+' p-4 space-y-3'}>
   <h3 className="font-semibold">Independent PBOS WhatsApp</h3>
-  <p>Separate from POS receipts and website messaging. This diagnostic checks receiver configuration and the scoped enabled binding only.</p>
+  <p>On the shared number, WACRM accepts verified non-campaign enquiries without a keyword. This check confirms receiver configuration and outlet binding only.</p>
   <button type="button" className={buttonSecondaryClass} disabled={attempt>0&&!current} onClick={()=>refresh(n=>n+1)}>Check PBOS WhatsApp readiness</button>
   <p role="status">{current?(current.state?states[current.state]:'Readiness unavailable'):attempt?'Checking receiver binding…':'Receiver binding not verified'}</p>
   <p>Inbound delivery, conversation queue, consent, retention and outbound replies remain unverified. No message content is read or sent by this check.</p>
