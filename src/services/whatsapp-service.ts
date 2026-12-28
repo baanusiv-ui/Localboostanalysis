@@ -1,3 +1,4 @@
+import {canAdvanceWhatsappDelivery,mergeWhatsappDelivery} from '../lib/wacrm-delivery-status.ts';
 import { EventEmitter } from 'node:events';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -1349,15 +1350,6 @@ export async function processMetaWebhookPayload(params: {
   };
 }
 
-const STATUS_RANK: Record<WhatsappMessageStatus, number> = {
-  sandbox_queued: 0,
-  received: 0,
-  sent: 1,
-  delivered: 2,
-  read: 3,
-  failed: 4,
-};
-
 export async function applyDeliveryStatusUpdate(params: {
   restaurantId: number;
   statusUpdate: ParsedWebhookStatusUpdate;
@@ -1366,7 +1358,14 @@ export async function applyDeliveryStatusUpdate(params: {
 }): Promise<boolean> {
   const store = getRestaurantStore(params.restaurantId);
   const { wamid, status, timestamp, errorCode, errorTitle, errorMessage } = params.statusUpdate;
-  const target = store.messages.find((m) => m.wamid === wamid);
+  const matchesLocal=store.messages.filter(m=>m.wamid===wamid);
+  if(matchesLocal.length>1)return false;
+  const target=matchesLocal[0];
+  const correlated=(m:WhatsappMessageRecord)=>m.direction==='outbound' &&
+    (!params.ownerUid||m.ownerUid===params.ownerUid) &&
+    Number(m.restaurantId)===params.restaurantId &&
+    !!normalizePhoneDigits(params.statusUpdate.recipientPhone)&&
+    normalizePhoneDigits(m.customerPhone)===normalizePhoneDigits(params.statusUpdate.recipientPhone);
   const errSummary =
     status === 'failed'
       ? [errorCode ? `Code ${errorCode}` : '', errorTitle, errorMessage]
@@ -1375,14 +1374,15 @@ export async function applyDeliveryStatusUpdate(params: {
       : null;
 
   if (target) {
-    // Only move forward in status lifecycle (unless failed)
-    if (status === 'failed' || STATUS_RANK[status] >= STATUS_RANK[target.status]) {
+    if(!correlated(target))return false;
+    // Provider callbacks never downgrade delivered/read, revive failed or mutate inbound.
+    if (target.direction==='outbound' && canAdvanceWhatsappDelivery(target.status,status)) {
       target.status = status;
       target.statusUpdatedAt = timestamp;
       if (errSummary) {
         target.statusError = redactWhatsappSecretString(errSummary).slice(0, 500);
         recordApiError(params.restaurantId, 'webhook_delivery_status', null, errorCode ?? null, errSummary);
-      }
+      }else target.statusError=null;
       recomputeDeliveryStats(store);
       schedulePersist();
 
@@ -1392,7 +1392,7 @@ export async function applyDeliveryStatusUpdate(params: {
           {
             status: target.status,
             statusUpdatedAt: target.statusUpdatedAt,
-            ...(target.statusError ? { statusError: target.statusError } : {}),
+            statusError:target.statusError??null,
           },
           params.idToken
         ).catch(() => {});
@@ -1425,13 +1425,15 @@ export async function applyDeliveryStatusUpdate(params: {
       ],
       params.idToken
     ).catch(() => []);
+    if(matches.length!==1||!correlated(matches[0]))return false;
     if (matches[0]) {
+      if(!canAdvanceWhatsappDelivery(matches[0].status,status))return true;
       await patchDoc(
         `restaurants/${params.restaurantId}/whatsappMessages/${matches[0].id}`,
         {
           status,
           statusUpdatedAt: timestamp,
-          ...(errSummary ? { statusError: redactWhatsappSecretString(errSummary).slice(0, 500) } : {}),
+          statusError:errSummary?redactWhatsappSecretString(errSummary).slice(0,500):null,
         },
         params.idToken
       ).catch(() => {});
@@ -1443,7 +1445,7 @@ export async function applyDeliveryStatusUpdate(params: {
           wamid,
           customerPhone: matches[0].customerPhone,
           status,
-          statusError: errSummary,
+          statusError: errSummary?redactWhatsappSecretString(errSummary).slice(0,500):null,
           statusUpdatedAt: timestamp,
         },
       });
@@ -1972,13 +1974,16 @@ export function mergeMessagesWithStore(
     if (!existing) {
       byKey.set(key, local);
     } else {
-      const mergedStatus =
-        STATUS_RANK[local.status] >= STATUS_RANK[existing.status] ? local.status : existing.status;
+      if(existing.direction!==local.direction)continue;
+      const mergedStatus=mergeWhatsappDelivery(existing.status,local.status);
+      const statusEvidence=mergedStatus===existing.status?existing:local;
       byKey.set(key, {
         ...existing,
         ...local,
         id: existing.id,
         status: mergedStatus,
+        statusUpdatedAt:statusEvidence.statusUpdatedAt,
+        statusError:mergedStatus==='failed'?statusEvidence.statusError:null,
         aiSuggestion: local.aiSuggestion || existing.aiSuggestion || null,
         mediaMetadata: local.mediaMetadata || existing.mediaMetadata || null,
         readByOperator: Boolean(local.readByOperator || existing.readByOperator),

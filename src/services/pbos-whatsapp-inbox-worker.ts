@@ -1,3 +1,4 @@
+import {canAdvanceWhatsappDelivery} from '../lib/wacrm-delivery-status.ts';
 import { buildPbosApprovalDraft, stagePbosInboundCrm } from './pbos-whatsapp-enrichment.ts';
 import type { Firestore } from 'firebase-admin/firestore';
 import { buildWhatsappMessageRecord, normalizePhoneDigits, parseMetaWebhookPayload, redactWhatsappSecretString } from '../lib/whatsapp.ts';
@@ -6,11 +7,8 @@ import { PBOS_WHATSAPP_INBOX, extractPbosWhatsappEvents, type PbosWhatsappBindin
 
 type Binding = Omit<PbosWhatsappBinding, 'organisationId'>;
 type Outcome = 'projected' | 'awaiting_correlation' | 'quarantined' | 'ignored' | 'skipped';
-const rank: Record<string, number> = { sent: 1, delivered: 2, read: 3, failed: 0 };
 export function shouldApplyPbosDeliveryStatus(current: string, incoming: string): boolean {
-  if (!(incoming in rank)) return false;
-  if (incoming === 'failed') return current === 'sent' || current === 'sandbox_queued';
-  return (rank[incoming] || 0) > (rank[current] || 0);
+  return canAdvanceWhatsappDelivery(current,incoming);
 }
 
 /** One transaction commits the inbox projection and completion marker together.
