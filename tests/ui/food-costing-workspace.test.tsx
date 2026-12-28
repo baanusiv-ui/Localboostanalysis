@@ -6,7 +6,7 @@ import {FoodCostingWorkspace} from '../../src/components/business/FoodCostingWor
 afterEach(cleanup);
 const owner={ok:true,role:'OWNER',aal:'aal2'};
 const token=async()=> 'fixture';
-test('owner-only costing, no source request without verified MFA',()=>{const fetchImpl=vi.fn();render(<FoodCostingWorkspace access={{...owner,aal:'aal1'}} token={token} scopeKey="fixture" fetchImpl={fetchImpl}/>);expect(screen.getByText('Food Costing requires verified owner MFA.')).toBeTruthy();expect(fetchImpl).not.toHaveBeenCalled();});
+test('owner-only costing, no source request without verified MFA',()=>{const fetchImpl=vi.fn();render(<FoodCostingWorkspace access={{...owner,aal:'aal1'}} token={token} scopeKey="fixture" fetchImpl={fetchImpl}/>);expect(screen.getByText('Food Costing requires verified owner sign-in.')).toBeTruthy();expect(fetchImpl).not.toHaveBeenCalled();});
 test('standalone food costing loads existing exchange and uses the retained worksheet',async()=>{
  const fetchImpl=vi.fn(async(url:unknown)=>({ok:true,json:async()=>rangeFixture(url,missingFixture)} as Response));
  render(<FoodCostingWorkspace access={owner} token={token} scopeKey="fixture" fetchImpl={fetchImpl}/>);
@@ -113,7 +113,7 @@ test('inactive or revoked workspace cancels automatic refresh without changing h
   expect(fetchImpl.mock.calls.length).toBe(count);
   await act(async()=>{view.rerender(<FoodCostingWorkspace {...props} access={{...owner,aal:'aal1'}}/>);});
   await act(async()=>{await vi.advanceTimersByTimeAsync(900000);});
-  expect(screen.getByText('Food Costing requires verified owner MFA.')).toBeTruthy();
+  expect(screen.getByText('Food Costing requires verified owner sign-in.')).toBeTruthy();
   expect(fetchImpl.mock.calls.length).toBe(count);
  }finally{vi.useRealTimers();}
 });

@@ -1,3 +1,4 @@
+import {ownerAssurance} from '../../security/owner-session.mjs';
 import {CandidatePeriodToolbar} from '../business/CandidatePeriodToolbar';
 import { useEffect,useRef,useState } from 'react';
 import { Area, AreaChart, Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
@@ -16,7 +17,7 @@ const pct = (value: number | null) => value === null ? 'Not comparable' : (value
 const muted = 'text-xs text-[#6B5142] dark:text-[#D4C2AD]';
 
 export function SupabaseSalesIntelligence({ token, access, scopeKey, fetchImpl, sharedRange }: Props) {
-  const allowed = access.ok === true && access.role === 'OWNER' && access.aal === 'aal2';
+  const allowed = access.ok === true && access.role === 'OWNER' && ownerAssurance(access);
   const [localPeriod,setLocalPeriod]=useState<ExecutivePeriod>('today');
   const local=useCandidateSalesRange({token,scopeKey,active:allowed&&!sharedRange,period:localPeriod,setPeriod:setLocalPeriod,fetchImpl});
   const {period,setPeriod,current,refresh}=sharedRange??local;
@@ -26,7 +27,7 @@ export function SupabaseSalesIntelligence({ token, access, scopeKey, fetchImpl, 
   const openDetail=(day:string)=>setDetail(previous=>({scope:scopeKey+':'+period,day,request:(previous?.request??0)+1}));
   const detailsRef=useRef<HTMLElement|null>(null);
   useEffect(()=>{if(detailDay)detailsRef.current?.focus();},[detailDay,activeDetail?.request]);
-  if (!allowed) return <p role="status">Sales Intelligence requires verified owner MFA.</p>;
+  if (!allowed) return <p role="status">Sales Intelligence requires verified owner sign-in.</p>;
   const exchange = current?.exchange;
   const sales = current && exchange && !exchange.disabled ? buildExecutiveSales(exchange.rows, period, current.now) : null;
   const hourly = current && exchange && !exchange.disabled ? buildHourlyTransactions(exchange.rows, period, current.now) : null;

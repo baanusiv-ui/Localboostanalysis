@@ -1,3 +1,4 @@
+import {ownerAssurance} from '../../security/owner-session.mjs';
 import {CandidatePeriodToolbar} from '../business/CandidatePeriodToolbar';
 import { useEffect, useState } from 'react';
 import { ResponsiveTableContainer } from '../ResponsiveTableContainer';
@@ -23,7 +24,7 @@ const dependencies = [
   ['AI/SWOT analysis', 'Verified intelligence document content and AI adapter'],
 ];
 export function SupabaseBusinessIntelligence({ token, access, scopeKey, onSales, onFoodCosting,sharedRange }: Props) {
-  const allowed = access.ok === true && access.role === 'OWNER' && access.aal === 'aal2';
+  const allowed = access.ok === true && access.role === 'OWNER' && ownerAssurance(access);
   const [localPeriod,setLocalPeriod]=useState<ExecutivePeriod>('7d');
   const local=useCandidateSalesRange({token,scopeKey,active:allowed&&!sharedRange,period:localPeriod,setPeriod:setLocalPeriod});
   const {period,setPeriod,current,refresh,revision}=sharedRange??local;
@@ -50,7 +51,7 @@ export function SupabaseBusinessIntelligence({ token, access, scopeKey, onSales,
       .catch(()=>{if(!abort.signal.aborted)setLoadedSources({key,token,sources:null});});
     return()=>abort.abort();
   },[allowed,key,token]);
-  if (!allowed) return <p role="status">Business Intelligence requires verified owner MFA.</p>;
+  if (!allowed) return <p role="status">Business Intelligence requires verified owner sign-in.</p>;
   const sources=loadedSources?.key===key&&loadedSources.token===token?loadedSources:null;
   const exchange=current?.exchange;
   const validExchange=exchange&&!exchange.disabled;

@@ -1,3 +1,4 @@
+import {ownerAssurance} from '../security/owner-session.mjs';
 import {registry,FOOD_COSTING} from '../services/section-names.mjs';
 export {FOOD_COSTING};
 export const COSTING_VIEWS=[['economics','Unit Economics'],['engineering','Menu Engineering'],['lab','New Menu Lab']] as const;
@@ -42,7 +43,7 @@ export const entryFor=(section:string)=>entries.find(item=>item.section===sectio
 export const CANDIDATE_SECTIONS=entries.map(item=>item.section);
 export function canOpen(section:string,access:{ok:boolean;role?:string;aal?:string}){
  const item=entryFor(section);
- return access.ok&&access.role==='OWNER'&&access.aal==='aal2'&&!!item?.roles.includes('owner')
+ return access.ok&&access.role==='OWNER'&&ownerAssurance(access)&&!!item?.roles.includes('owner')
   &&item.permissions.every(p=>p==='pbos:read'||p==='pbos:admin');
 }
 export const isCostingView=(v:unknown):v is CostingView=>COSTING_VIEWS.some(([id])=>id===v);

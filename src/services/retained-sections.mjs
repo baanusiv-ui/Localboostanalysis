@@ -1,8 +1,9 @@
+import {ownerAssurance} from '../security/owner-session.mjs';
 import {sections} from './section-names.mjs';
 export async function readSection(runtime,authorization,section){
  if(!Object.hasOwn(sections,section)||typeof section!=='string')throw Error('Unknown section');
  const a=await runtime.authorize({authorization,...runtime.scope});
- if(!a?.ok||a.aal!=='aal2'||a.role!=='OWNER'||a.organizationId!=='paanagam'||a.outletId!=='branch_valayapatty')throw Error('Access denied');
+ if(!a?.ok||!ownerAssurance(a)||a.role!=='OWNER'||a.organizationId!=='paanagam'||a.outletId!=='branch_valayapatty')throw Error('Access denied');
  const collections=sections[section];
  // Single statement ensures even empty results are audited. No arbitrary document
  // bodies, provider credentials, review text or customer identifiers reach the browser.

@@ -15,7 +15,7 @@ describe('ConnectionCentre', () => {
         onNavigate={vi.fn()}
       />
     );
-    expect(screen.getByRole('status').textContent).toContain('requires verified owner MFA (AAL2)');
+    expect(screen.getByRole('status').textContent).toContain('requires verified owner sign-in');
   });
 
   it('separates feature enablement from readiness and marks absence of imports without inferring configuration', async () => {

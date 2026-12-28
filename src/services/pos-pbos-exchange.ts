@@ -1,3 +1,4 @@
+import {ownerAssurance} from '../security/owner-session.mjs';
 // Read-only candidate consumer. Never treats missing or synthetic data as live sales.
 import {parsePosRehearsalSnapshot} from './pos-rehearsal-contract';
 import {validateCandidateEconomics} from '../lib/candidateEconomics';
@@ -14,7 +15,7 @@ const validDay=(day:string)=>/^\d{4}-\d{2}-\d{2}$/.test(day)&&Number.isFinite(Da
 const snapshotFields='organization_id,outlet_id,business_day::text as business_day,revision,contract,authoritative,production_export_allowed,currency,timezone,bills,refund_events,subtotal_paise,discount_paise,gross_collected_paise,refund_paise,net_collections_paise,net_tax_paise,net_revenue_paise,product_demand,raw_inventory,daily_movements,hourly_sales,published_at,to_jsonb(s)->\'economics\' as economics';
 function requireScope(scope:VerifiedScope){
  if(process.env.PAANAGAM_SUPABASE_CANDIDATE!=='1'||process.env.POS_PBOS_EXCHANGE_REHEARSAL!=='1')throw Error('Explicit isolated exchange mode required');
- if(scope?.ok!==true||scope.organizationId!=='paanagam'||scope.outletId!=='branch_valayapatty'||!['OWNER','MANAGER'].includes(scope.role)||scope.aal!=='aal2')throw Error('Verified PBOS owner or manager MFA required');
+ if(scope?.ok!==true||scope.organizationId!=='paanagam'||scope.outletId!=='branch_valayapatty'||!['OWNER','MANAGER'].includes(scope.role)||!ownerAssurance(scope))throw Error('Verified PBOS session required');
 }
 export async function readPosCandidateSnapshot(query:Query,scope:VerifiedScope,day:string){
  requireScope(scope);
@@ -45,7 +46,7 @@ export function candidateRangeDays(start:string,end:string):string[]{
 /** Read only latest revision per day; never expose inventory or manufacture zero rows. */
 export async function readPosCandidateRange(query:Query,scope:VerifiedScope,start:string,end:string){
  requireScope(scope);
- if(scope.role!=='OWNER')throw Error('Verified PBOS owner MFA required');
+ if(scope.role!=='OWNER')throw Error('Verified PBOS owner sign-in required');
  const days=candidateRangeDays(start,end);
  const r=await query('select distinct on (s.business_day) '+snapshotFields+' from pos_pbos_exchange.candidate_snapshots s where organization_id=$1 and outlet_id=$2 and business_day between $3::date and $4::date order by s.business_day,revision desc limit 62',[scope.organizationId,scope.outletId,start,end]);
  const byDay=new Map<string,Record<string,unknown>>();

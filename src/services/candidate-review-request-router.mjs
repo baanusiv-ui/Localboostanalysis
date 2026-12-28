@@ -1,3 +1,4 @@
+import {ownerAssurance} from '../security/owner-session.mjs';
 import express from 'express';
 import {growthWindows} from './growth-index-evidence.mjs';
 import {reviewLinkId,requestPeriodId,evaluateReviewLink,evaluateRequestPeriod} from './review-request-evidence.mjs';
@@ -18,7 +19,7 @@ export function createCandidateReviewRequestRouter({authorize,query,scope}){
  router.get('/',async(req,res)=>{
   try{
    const a=await authorize({authorization:req.get('authorization'),...scope});
-   if(!a?.ok||a.role!=='OWNER'||a.aal!=='aal2'||a.organizationId!==scope.organizationId||a.outletId!==scope.outletId)return res.status(a?.status===503?503:403).json({ok:false});
+   if(!a?.ok||a.role!=='OWNER'||!ownerAssurance(a)||a.organizationId!==scope.organizationId||a.outletId!==scope.outletId)return res.status(a?.status===503?503:403).json({ok:false});
    if(Object.keys(req.query).some(k=>k!=='end'))return res.status(400).json({ok:false});
    const now=Date.now();let window;try{window=growthWindows(req.query.end,now).current;}catch{return res.status(400).json({ok:false});}
    const [link,requests]=await Promise.all([exact(query,scope,reviewLinkId),exact(query,scope,requestPeriodId(window))]);

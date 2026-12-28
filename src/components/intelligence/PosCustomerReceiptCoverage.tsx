@@ -1,10 +1,11 @@
+import {ownerAssurance} from '../../security/owner-session.mjs';
 import {useState,useEffect} from 'react';
 import {parseReceiptCoverageSummary} from '../../services/pos-customer-receipt-coverage.mjs';
 import {cardClass,buttonSecondaryClass,KpiGrid,KpiCard} from '../ui/primitives';
 import type {CandidateAccess} from '../executive/SupabaseExecutiveDashboard';
 type Result=ReturnType<typeof parseReceiptCoverageSummary>;
 export function PosCustomerReceiptCoverage({token,access,scopeKey,fetchImpl=fetch}:{token:()=>Promise<string|null>;access:CandidateAccess;scopeKey:string;fetchImpl?:typeof fetch}){
- const allowed=access.ok&&access.role==='OWNER'&&access.aal==='aal2';
+ const allowed=access.ok&&access.role==='OWNER'&&ownerAssurance(access);
  const [day,setDay]=useState(''),[attempt,refresh]=useState(0);
  const [result,setResult]=useState<{key:string;summary:Result;failed:boolean;missingContract?:boolean}>();
  const key=JSON.stringify([scopeKey,day,attempt]);

@@ -35,7 +35,7 @@ describe('candidate Sales Intelligence',()=>{
   test('non-owner or no MFA makes no POS exchange requests',()=>{
     const calls:string[]=[];
     render(<SupabaseSalesIntelligence token={token} access={{ok:true,role:'OWNER',aal:'aal1'}} scopeKey="outlet:1" fetchImpl={fixture(calls)}/>);
-    expect(screen.getByText(/requires verified owner MFA/)).toBeTruthy();
+    expect(screen.getByText(/requires verified owner sign-in/)).toBeTruthy();
     expect(calls).toHaveLength(0);
   });
 });

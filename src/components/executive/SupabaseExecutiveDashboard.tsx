@@ -1,3 +1,4 @@
+import {ownerAssurance} from '../../security/owner-session.mjs';
 import {CandidatePeriodToolbar} from '../business/CandidatePeriodToolbar';
 import { useCallback, useEffect, useId, useMemo, useState } from 'react';
 import { ExecutiveOverview, type ExecutiveSource } from './ExecutiveOverview';
@@ -11,7 +12,7 @@ export interface CandidateAccess { ok: boolean; role?: string; aal?: string }
 
 export interface SupabaseExecutiveDashboardProps {
   getAccessToken: () => Promise<string | null>;
-  /** Verified candidate session (from /api/candidate/session). The dashboard renders nothing for anything but OWNER + aal2. */
+  /** Verified candidate session (from /api/candidate/session). The dashboard renders nothing for anyone except the verified owner. */
   access: CandidateAccess | null;
   /** Changes whenever the signed-in session or outlet scope changes; figures never survive a change. */
   scopeKey: string;
@@ -36,7 +37,7 @@ interface Loaded { token: SupabaseExecutiveDashboardProps['getAccessToken']; rev
 
 export function SupabaseExecutiveDashboard({ selectedPeriod, onPeriodChange, getAccessToken, access, scopeKey, onOpenSection, fetchImpl, briefing }: SupabaseExecutiveDashboardProps) {
   const groupId = useId();
-  const allowed = access?.ok === true && access.role === 'OWNER' && access.aal === 'aal2';
+  const allowed = access?.ok === true && access.role === 'OWNER' && ownerAssurance(access);
   const [localPeriod, setLocalPeriod] = useState<ExecutivePeriod>('7d');
   const period = selectedPeriod ?? localPeriod, setPeriod = onPeriodChange ?? setLocalPeriod;
   const [reload, setReload] = useState(0);
@@ -89,7 +90,7 @@ export function SupabaseExecutiveDashboard({ selectedPeriod, onPeriodChange, get
     if (allowed && target) onOpenSection(target);
   }, [allowed, onOpenSection]);
 
-  if (!allowed) return <p role="status">The Executive Dashboard requires a verified owner session with MFA.</p>;
+  if (!allowed) return <p role="status">The Executive Dashboard requires a verified owner session.</p>;
 
   if (briefing) {
     const ready = status === 'ready' && current;

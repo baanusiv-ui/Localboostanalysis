@@ -1,3 +1,4 @@
+import {ownerAssurance} from '../src/security/owner-session.mjs';
 import {prepareEnrollment} from './enrollment-eligibility.mjs';
 import {createHmac} from 'node:crypto';
 // Isolated runtime composition; no production server import, no automatic grants.
@@ -23,7 +24,7 @@ export function createOwnerOnlyAuthorization(authorize){
  return async request=>{
   const result=await authorize(request);
   if(!result.ok)return result;
-  if(result.role!=='OWNER'||result.aal!=='aal2'||result.organizationId!=='paanagam'||result.outletId!=='branch_valayapatty')return Object.freeze({ok:false,status:403});
+  if(result.role!=='OWNER'||!ownerAssurance(result)||result.organizationId!=='paanagam'||result.outletId!=='branch_valayapatty')return Object.freeze({ok:false,status:403});
   return result;
  };
 }
@@ -55,14 +56,17 @@ export async function createCandidateRuntime(env=process.env){
   const authClient=createClient(URL,publishable,{auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false}});
   const verifyClaims=createVerifiedAuthAdapter(authClient);
   const query=(sql,params)=>pool.query(sql,params);
-  const ownerLookup=async(uid,sid,exp)=>{
+  const lookupFor=aal=>async(uid,sid,exp)=>{
    const deadline=Math.min(exp,Math.floor(Date.now()/1000)+20);
-   const message=['v1','pbos','paanagam','branch_valayapatty','aal2',uid.toLowerCase(),sid.toLowerCase(),deadline].join(':');
+   const message=['v1','pbos','paanagam','branch_valayapatty',aal,uid.toLowerCase(),sid.toLowerCase(),deadline].join(':');
    const proof=createHmac('sha256',Buffer.from(key,'hex')).update(message).digest();
-   const result=await query('select pbos.verify_opening_owner($1,$2,$3,$4) as role',[uid,sid,deadline,proof]);
+   const sql=aal==='aal1'
+    ?'select pbos.verify_single_factor_owner($1,$2,$3,$4) as role'
+    :'select pbos.verify_opening_owner($1,$2,$3,$4) as role';
+   const result=await query(sql,[uid,sid,deadline,proof]);
    return result.rows[0]?.role;
   };
-  const authorize=createOwnerOnlyAuthorization(createSupabaseMembershipGuard({verifyClaims,query,ownerLookup}));
+  const authorize=createOwnerOnlyAuthorization(createSupabaseMembershipGuard({verifyClaims,query,ownerLookup:lookupFor('aal2'),singleFactorLookup:lookupFor('aal1')}));
   const googleProof=await preparePbosGoogleProofRuntime({env,query,verifyClaims,publishable,key});
   return {pool,query,verifyClaims,authorize,publishable,googleProof,canEnroll:await prepareEnrollment({query,verifyClaims,key}),scope:{organizationId:'paanagam',outletId:'branch_valayapatty'}};
  }catch(e){await pool.end();throw e;}

@@ -11,3 +11,7 @@ Deny by default. Authenticate and authorize server-side, enforce tenant/branch/o
 `security_spec.md` describes an older single-owner email gate; current Firestore rules include owner claims and organization/restaurant ownership functions. Existing POS/finance routes and services conflict with target boundary; document and test dependencies before any future retirement. Current production parity unverified.
 
 See [SECURITY_AUDIT.md](SECURITY_AUDIT.md) for required adversarial checks. No security certification is implied.
+
+## PBOS owner sign-in update
+
+The approved single-factor policy supersedes prior mandatory owner MFA for PBOS. A compromised owner password can now grant access to all PBOS owner features. Require the signed Supabase password or OAuth session, confirmed account and live scoped owner decision on every protected request. Never accept singleFactorVerified from request fields. The flag comes only from the separate PBOS owner lookup. The broker proof expires within 20 seconds and binds the actual assurance level. Authenticator enrollment and the existing AAL2 broker remain available. To withdraw AAL1 access, revoke execute on pbos.verify_single_factor_owner(uuid,uuid,bigint,bytea) from paanagam_pbos_runtime. Do not change POS grants.

@@ -17,7 +17,7 @@ test('candidate competitor coverage uses only scoped metadata, not invented comp
 test('unverified owner is denied without reading a source',()=>{
   const fetchImpl=vi.fn(async()=>response([]));
   render(<SupabaseCompetitorIntelligence token={token} access={{ok:true,role:'OWNER',aal:'aal1'}} scopeKey="outlet:1" fetchImpl={fetchImpl}/>);
-  expect(screen.getByText(/requires verified owner MFA/)).toBeTruthy();
+  expect(screen.getByText(/requires verified owner sign-in/)).toBeTruthy();
   expect(fetchImpl).not.toHaveBeenCalled();
 });
 test('wrong source is rejected and scope changes immediately hide previous data',async()=>{

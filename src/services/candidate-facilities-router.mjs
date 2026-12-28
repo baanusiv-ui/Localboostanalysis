@@ -1,3 +1,4 @@
+import {ownerAssurance} from '../security/owner-session.mjs';
 import express from 'express';
 import {validateFacilityEvent,kinds,uuid,correctionId} from './facility-validation.mjs';
 export {validateFacilityEvent};
@@ -7,7 +8,7 @@ export function createCandidateFacilitiesRouter({authorize,query,scope}){
  router.use((_req,res,next)=>{res.set('Cache-Control','no-store');next();});
  router.use(async(req,res,next)=>{
   try{const a=await authorize({authorization:req.get('authorization'),...scope});
-   if(!a?.ok||a.role!=='OWNER'||a.aal!=='aal2'||a.organizationId!==scope.organizationId||a.outletId!==scope.outletId||!uuid(a.userId))return res.status(a?.status===503?503:403).json({ok:false});
+   if(!a?.ok||a.role!=='OWNER'||!ownerAssurance(a)||a.organizationId!==scope.organizationId||a.outletId!==scope.outletId||!uuid(a.userId))return res.status(a?.status===503?503:403).json({ok:false});
    res.locals.actor=a.userId;next();
   }catch{return res.status(503).json({ok:false});}
  });

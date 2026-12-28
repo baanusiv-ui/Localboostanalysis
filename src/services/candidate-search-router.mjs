@@ -1,3 +1,4 @@
+import {ownerAssurance} from '../security/owner-session.mjs';
 import {months,brandPeriod} from './brand-observations.mjs';
 import {localSummary} from './local-observations.mjs';
 import express from 'express';
@@ -30,7 +31,7 @@ export function createCandidateSearchRouter({authorize,query,scope}){
  router.get('/',async(req,res)=>{
   try{
    const a=await authorize({authorization:req.get('authorization'),...scope});
-   if(!a?.ok||a.role!=='OWNER'||a.aal!=='aal2'||a.organizationId!==scope.organizationId||a.outletId!==scope.outletId)return res.status(a?.status===503?503:403).json({ok:false});
+   if(!a?.ok||a.role!=='OWNER'||!ownerAssurance(a)||a.organizationId!==scope.organizationId||a.outletId!==scope.outletId)return res.status(a?.status===503?503:403).json({ok:false});
    if(Object.keys(req.query).length)return res.status(400).json({ok:false});
    const result={};
    for(const [provider,spec] of Object.entries(specs)){
@@ -48,7 +49,7 @@ export function createCandidateSearchRouter({authorize,query,scope}){
  router.get('/brand-observations',async(req,res)=>{
   try{
    const a=await authorize({authorization:req.get('authorization'),...scope});
-   if(!a?.ok||a.role!=='OWNER'||a.aal!=='aal2'||a.organizationId!==scope.organizationId||a.outletId!==scope.outletId)return res.status(a?.status===503?503:403).json({ok:false});
+   if(!a?.ok||a.role!=='OWNER'||!ownerAssurance(a)||a.organizationId!==scope.organizationId||a.outletId!==scope.outletId)return res.status(a?.status===503?503:403).json({ok:false});
    const now=Date.now();
    let periods;
    try{
@@ -69,7 +70,7 @@ export function createCandidateSearchRouter({authorize,query,scope}){
  router.get('/local-observations',async(req,res)=>{
   try{
    const a=await authorize({authorization:req.get('authorization'),...scope});
-   if(!a?.ok||a.role!=='OWNER'||a.aal!=='aal2'||a.organizationId!==scope.organizationId||a.outletId!==scope.outletId)return res.status(a?.status===503?503:403).json({ok:false});
+   if(!a?.ok||a.role!=='OWNER'||!ownerAssurance(a)||a.organizationId!==scope.organizationId||a.outletId!==scope.outletId)return res.status(a?.status===503?503:403).json({ok:false});
    if(Object.keys(req.query).length)return res.status(400).json({ok:false});
    const r=await query(`select case when octet_length(body::text)<=262144 then body else null end as body
     from pbos.intelligence_documents where organization_id=$1 and outlet_id=$2 and collection='pbosSeoGeoReports'
@@ -82,7 +83,7 @@ export function createCandidateSearchRouter({authorize,query,scope}){
  router.get('/dimensions',async(req,res)=>{
   try{
    const a=await authorize({authorization:req.get('authorization'),...scope});
-   if(!a?.ok||a.role!=='OWNER'||a.aal!=='aal2'||a.organizationId!==scope.organizationId||a.outletId!==scope.outletId)return res.status(a?.status===503?503:403).json({ok:false});
+   if(!a?.ok||a.role!=='OWNER'||!ownerAssurance(a)||a.organizationId!==scope.organizationId||a.outletId!==scope.outletId)return res.status(a?.status===503?503:403).json({ok:false});
    if(Object.keys(req.query).length)return res.status(400).json({ok:false});
    const result={};
    for(const [kind,spec] of Object.entries(searchDimensionSpecs)){
@@ -101,7 +102,7 @@ export function createCandidateSearchRouter({authorize,query,scope}){
  router.get('/conversion-dimensions',async(req,res)=>{
   try{
    const a=await authorize({authorization:req.get('authorization'),...scope});
-   if(!a?.ok||a.role!=='OWNER'||a.aal!=='aal2'||a.organizationId!==scope.organizationId||a.outletId!==scope.outletId)return res.status(a?.status===503?503:403).json({ok:false});
+   if(!a?.ok||a.role!=='OWNER'||!ownerAssurance(a)||a.organizationId!==scope.organizationId||a.outletId!==scope.outletId)return res.status(a?.status===503?503:403).json({ok:false});
    if(Object.keys(req.query).length)return res.status(400).json({ok:false});
    const result={};
    for(const [kind,spec] of Object.entries(conversionSpecs)){

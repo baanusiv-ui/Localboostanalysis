@@ -1,3 +1,4 @@
+import {ownerAssurance} from '../security/owner-session.mjs';
 import express from 'express';
 import {check,ref,dateIST,finance,targets,forecast,acquisition,cohorts,contribution,recipes} from './approved-metrics.mjs';
 import {assets,licences,footfall,reputation,inbox,outlet,instagram,calendar} from './approved-operations.mjs';
@@ -77,7 +78,7 @@ export function approvedRouter({scope,authorize,query}){
  router.get('/:kind',async(req,res)=>{
   try{
    const a=await authorize({authorization:req.get('authorization'),...scope});
-   if(!a?.ok||a.role!=='OWNER'||a.aal!=='aal2'||a.organizationId!==scope.organizationId||a.outletId!==scope.outletId)return res.status(a?.status===503?503:403).json({ok:false});
+   if(!a?.ok||a.role!=='OWNER'||!ownerAssurance(a)||a.organizationId!==scope.organizationId||a.outletId!==scope.outletId)return res.status(a?.status===503?503:403).json({ok:false});
    const {kind}=req.params;
    if(Object.keys(req.query).length)return res.status(400).json({ok:false});
    if(kind==='status')return res.json({ok:true,reports:await reportStates(query,scope)});

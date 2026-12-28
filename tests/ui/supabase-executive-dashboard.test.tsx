@@ -55,7 +55,7 @@ describe('SupabaseExecutiveDashboard', () => {
     for (const access of [null, { ok: false }, { ok: true, role: 'OWNER', aal: 'aal1' }, { ok: true, role: 'MANAGER', aal: 'aal2' }] as Array<CandidateAccess | null>) {
       const calls: string[] = [];
       const { unmount } = render(dash({ access, fetchImpl: exchange(1, { calls }) }));
-      expect(screen.getByRole('status').textContent).toMatch(/verified owner session with MFA/);
+      expect(screen.getByRole('status').textContent).toMatch(/verified owner session/);
       await act(async () => { await Promise.resolve(); });
       expect(calls).toEqual([]);
       unmount();

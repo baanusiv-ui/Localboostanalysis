@@ -137,3 +137,16 @@ describe('CandidateAuth MFA verification integration', () => {
     expect((await screen.findByRole('status')).textContent).toContain('AAL2 verification incomplete.');
   });
 });
+
+it('opens the scoped owner workspace from a verified single-factor session without an authenticator challenge',async()=>{
+ const client=makeClient();
+ const session={ok:true,role:'OWNER',organizationId:'paanagam',outletId:'branch_valayapatty',aal:'aal1',singleFactorVerified:true,retained:false};
+ vi.stubGlobal('fetch',vi.fn(async(url)=>String(url).endsWith('/session')?Response.json(session):new Response('',{status:503})));
+ const view=render(<CandidateAuth client={client} googlePreview={false}/>);
+ try{
+  expect(await screen.findByText('Owner · Sign-in verified')).toBeTruthy();
+  expect(screen.queryByRole('button',{name:/Verify existing authenticator/i})).toBeNull();
+  expect(client.auth.mfa.listFactors).not.toHaveBeenCalled();
+  expect(client.auth.mfa.challengeAndVerify).not.toHaveBeenCalled();
+ }finally{view.unmount();vi.unstubAllGlobals();}
+});

@@ -19,7 +19,7 @@ test.each(covered)('%s reads only its existing scoped source coverage',async sec
 test('unverified owner does not request records',()=>{
   const fetchImpl=vi.fn(async()=>reply([]));
   render(<CandidateIntelligenceCoverage section="AI Advisor" token={token} access={{ok:true,role:'OWNER',aal:'aal1'}} scopeKey="outlet:1" fetchImpl={fetchImpl}/>);
-  expect(screen.getByText(/requires verified owner MFA/)).toBeTruthy();
+  expect(screen.getByText(/requires verified owner sign-in/)).toBeTruthy();
   expect(fetchImpl).not.toHaveBeenCalled();
 });
 test('scope change hides old data immediately and rejects an unexpected source',async()=>{

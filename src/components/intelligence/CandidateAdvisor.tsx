@@ -1,3 +1,4 @@
+import {ownerAssurance} from '../../security/owner-session.mjs';
 import {useEffect,useState} from 'react';
 import {growthWindows} from '../../services/growth-index-evidence.mjs';
 import {advisorDays,posAdvice,growthAdvice,declineThreshold,minimumPriorCount,type Advice} from '../../lib/candidateAdvisor';
@@ -7,7 +8,7 @@ import {buttonSecondaryClass,cardClass} from '../ui/primitives';
 import type {CandidateAccess} from '../executive/SupabaseExecutiveDashboard';
 
 export function CandidateAdvisor({access,scopeKey,token,onNavigate,fetchImpl=fetch}:{access:CandidateAccess;scopeKey:string;token:()=>Promise<string|null>;onNavigate:(s:string)=>void;fetchImpl?:typeof fetch}){
- const allowed=access.ok&&access.role==='OWNER'&&access.aal==='aal2';
+ const allowed=access.ok&&access.role==='OWNER'&&ownerAssurance(access);
  const [end,setEnd]=useState(()=>growthWindows().current.endDate),[revision,refresh]=useState(0),[loaded,setLoaded]=useState<{key:string;items:Advice[]}|null>(null);
  const key=JSON.stringify([scopeKey,end,revision]);
  let windows:ReturnType<typeof growthWindows>|null;try{windows=growthWindows(end);}catch{windows=null;}
@@ -26,7 +27,7 @@ export function CandidateAdvisor({access,scopeKey,token,onNavigate,fetchImpl=fet
   })();
   return()=>a.abort();
  },[allowed,key,revision,end,token,fetchImpl]);
- if(!allowed)return <p role="status">Verified owner MFA required.</p>;
+ if(!allowed)return <p role="status">Verified owner sign-in required.</p>;
  const current=loaded?.key===key?loaded:null;
  return <section className={cardClass+' p-4 space-y-3'} aria-label="Evidence-first owner advisor">
   <h3 className="font-semibold">Owner action review</h3>

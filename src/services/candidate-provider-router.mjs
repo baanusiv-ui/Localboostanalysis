@@ -1,3 +1,4 @@
+import {ownerAssurance} from '../security/owner-session.mjs';
 import express from 'express';
 import {readCandidateGbpRows} from './candidate-gbp-router.mjs';
 const account='1461618607026081',prefix='fb:1461618607026081:';
@@ -25,7 +26,7 @@ export function createCandidateProviderRouter({authorize,query,scope}){
  router.get('/',async(req,res)=>{
   try{
    const a=await authorize({authorization:req.get('authorization'),...scope});
-   if(!a?.ok||a.role!=='OWNER'||a.aal!=='aal2'||a.organizationId!==scope.organizationId||a.outletId!==scope.outletId)return res.status(a?.status===503?503:403).json({ok:false});
+   if(!a?.ok||a.role!=='OWNER'||!ownerAssurance(a)||a.organizationId!==scope.organizationId||a.outletId!==scope.outletId)return res.status(a?.status===503?503:403).json({ok:false});
    if(Object.keys(req.query).length)return res.status(400).json({ok:false});
    const [google,facebook]=await Promise.allSettled([readCandidateGbpRows(query,scope),readFacebook(query,scope)]);
    const g=google.status==='fulfilled'?google.value:null,f=facebook.status==='fulfilled'?facebook.value:null;

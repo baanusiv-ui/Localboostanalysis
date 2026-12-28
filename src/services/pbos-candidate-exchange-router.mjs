@@ -1,3 +1,4 @@
+import {ownerAssurance} from '../security/owner-session.mjs';
 import {coverageDay,parseReceiptCoverageSummary} from './pos-customer-receipt-coverage.mjs';
 // Isolated PBOS sales-intelligence endpoint. No browser-supplied tenant or role.
 import express from 'express';
@@ -19,7 +20,7 @@ export function createPbosCandidateExchangeRouter({authorize,query,scope,enabled
   try{if(Object.hasOwn(req.query,'day'))day=loyaltySelectedDay(req.query.day);}catch{return res.status(400).json({ok:false});}
   try{
    const a=await authorize({authorization:req.get('authorization'),organizationId:scope.organizationId,outletId:scope.outletId});
-   if(!a?.ok||a.organizationId!==scope.organizationId||a.outletId!==scope.outletId||a.role!=='OWNER'||a.aal!=='aal2')return res.status(a?.status===503?503:403).json({ok:false});
+   if(!a?.ok||a.organizationId!==scope.organizationId||a.outletId!==scope.outletId||a.role!=='OWNER'||!ownerAssurance(a))return res.status(a?.status===503?503:403).json({ok:false});
    const result=await optionalRead(`select to_char(business_day,'YYYY-MM-DD') as "businessDay",revision,members,redemptions,customers,returning_customers as "returningCustomers" from pos_pbos_exchange.loyalty_daily where organization_id=$1 and outlet_id=$2 and business_day<(now() at time zone 'Asia/Kolkata')::date and ($3::date is null or business_day=$3::date) order by business_day desc,revision desc limit 1`,[scope.organizationId,scope.outletId,day]);
    if(!result)return res.status(503).json({ok:false,state:'contract_missing'});
    const {rows}=result;
@@ -35,7 +36,7 @@ export function createPbosCandidateExchangeRouter({authorize,query,scope,enabled
   try{if(Object.hasOwn(req.query,'day'))day=coverageDay(req.query.day);}catch{return res.status(400).json({ok:false});}
   try{
    const a=await authorize({authorization:req.get('authorization'),organizationId:scope.organizationId,outletId:scope.outletId});
-   if(!a?.ok||a.organizationId!==scope.organizationId||a.outletId!==scope.outletId||a.role!=='OWNER'||a.aal!=='aal2')return res.status(a?.status===503?503:403).json({ok:false});
+   if(!a?.ok||a.organizationId!==scope.organizationId||a.outletId!==scope.outletId||a.role!=='OWNER'||!ownerAssurance(a))return res.status(a?.status===503?503:403).json({ok:false});
    // If the latest sales revision has no corresponding evidence, never substitute stale coverage.
    const result=await optionalRead(`with latest as (
     select organization_id,outlet_id,business_day,revision from pos_pbos_exchange.candidate_snapshots
@@ -56,7 +57,7 @@ export function createPbosCandidateExchangeRouter({authorize,query,scope,enabled
   try{
    if(!enabled())return res.status(503).json({ok:false,state:'disabled'});
    const a=await authorize({authorization:req.get('authorization'),organizationId:scope.organizationId,outletId:scope.outletId});
-   if(!a?.ok||a.organizationId!==scope.organizationId||a.outletId!==scope.outletId||a.role!=='OWNER'||a.aal!=='aal2')return res.status(a?.status===503?503:403).json({ok:false});
+   if(!a?.ok||a.organizationId!==scope.organizationId||a.outletId!==scope.outletId||a.role!=='OWNER'||!ownerAssurance(a))return res.status(a?.status===503?503:403).json({ok:false});
    const day=req.query.day;
    if(Object.keys(req.query).some(k=>k!=='day')||typeof day!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(day)||!Number.isFinite(Date.parse(day))||new Date(day+'T00:00:00Z').toISOString().slice(0,10)!==day)return res.status(400).json({ok:false});
    const r=await readPosCandidateSnapshot(query,a,day);
@@ -67,7 +68,7 @@ export function createPbosCandidateExchangeRouter({authorize,query,scope,enabled
   try{
    if(!enabled())return res.status(503).json({ok:false,state:'disabled'});
    const a=await authorize({authorization:req.get('authorization'),organizationId:scope.organizationId,outletId:scope.outletId});
-   if(!a?.ok||a.organizationId!==scope.organizationId||a.outletId!==scope.outletId||a.role!=='OWNER'||a.aal!=='aal2')return res.status(a?.status===503?503:403).json({ok:false});
+   if(!a?.ok||a.organizationId!==scope.organizationId||a.outletId!==scope.outletId||a.role!=='OWNER'||!ownerAssurance(a))return res.status(a?.status===503?503:403).json({ok:false});
    const {start,end}=req.query;
    if(Object.keys(req.query).length!==2||typeof start!=='string'||typeof end!=='string')return res.status(400).json({ok:false});
    try{candidateRangeDays(start,end);}catch{return res.status(400).json({ok:false});}
