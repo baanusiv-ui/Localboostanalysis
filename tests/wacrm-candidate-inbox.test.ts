@@ -37,6 +37,18 @@ test('Candidate-only inbound preview handles safe text and attachments without e
  assert.deepEqual(found.map(m=>[m.type,m.preview]),[['location','Attachment or event received'],['image','Photo'],['interactive','Menu']]);
  assert.doesNotMatch(JSON.stringify(sample),/private address|private-media-id|private-selection-id|12\.3|45\.6/);
 });
+test('Signed incoming opt-out, receipt request and complaint require human review; ordinary enquiries get unsent bilingual drafts',()=>{
+ const sample=projectCandidateInbox(binding,rows(pack([
+  msg('stop',undefined,'Please stop messaging me'),msg('bill',undefined,'Need my bill'),msg('complaint',undefined,'Wrong order'),msg('menu',undefined,'What is on the menu?')
+ ])));
+ const reviews=sample.conversations[0].messages.map(m=>m.review);
+ assert.deepEqual(reviews.map(r=>r.state),['consent_review','human_review','human_review','draft_only']);
+ assert.ok(reviews.every(r=>r.requiresHuman));
+ assert.equal(sample.sendEnabled,false);assert.equal(sample.consentVerified,false);
+ assert.equal(reviews[0].intent,'opt_out');
+ assert.equal(reviews[1].intent,'order');
+ assert.equal(reviews[2].intent,'complaint');
+});
 test('Candidate inbox read gate, exact scope and AAL2; never writes or sends',async()=>{
  const env={PBOS_WHATSAPP_INBOX_ENABLED:'1',PBOS_WHATSAPP_INBOX_READ_ENABLED:'1',WHATSAPP_WEBHOOK_VERIFY_TOKEN:randomBytes(16).toString('hex'),
   WHATSAPP_META_APP_SECRET:randomBytes(32).toString('hex'),WHATSAPP_PHONE_NUMBER_ID:binding.phoneNumberId,WHATSAPP_WABA_ID:binding.wabaId,PBOS_WHATSAPP_RESTAURANT_ID:String(binding.restaurantId)};

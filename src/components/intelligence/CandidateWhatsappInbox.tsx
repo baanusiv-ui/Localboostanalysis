@@ -1,12 +1,19 @@
 import {useEffect,useState} from 'react';
 import type {CandidateAccess} from '../executive/SupabaseExecutiveDashboard';
+import type {CandidateReplyReview} from '../../lib/whatsapp-approval-draft';
 import {buttonSecondaryClass,cardClass} from '../ui/primitives';
 
-type Message={eventId:string;receivedAt:string;type:string;preview:string};
+type Message={eventId:string;receivedAt:string;type:string;preview:string;review:CandidateReplyReview};
 type Conversation={key:string;contact:string;lastReceivedAt:string;sampleMessages:number;messages:Message[];marketingConsent:'not_verified'};
 type Sample={source:'PBOS_SIGNED_INBOX_LEDGER';scope:'latest_event_sample';sampledEvents:number;statusEvents:number;excluded:number;conversations:Conversation[];sendEnabled:false;consentVerified:false};
 const count=(v:unknown)=>typeof v==='number'&&Number.isSafeInteger(v)&&v>=0&&v<=100;
 const validDate=(value:unknown)=>typeof value==='string'&&Number.isFinite(Date.parse(value));
+const validReview=(v:unknown)=>{
+ if(!v||typeof v!=='object')return false;
+ const r=v as CandidateReplyReview;
+ return r.requiresHuman===true&&typeof r.intent==='string'&&r.intent.length<=50&&
+  (r.state==='consent_review'||r.state==='human_review'||(r.state==='draft_only'&&typeof r.replyTamil==='string'&&r.replyTamil.length<=500&&typeof r.replyEnglish==='string'&&r.replyEnglish.length<=500));
+};
 export function validInboxSample(v:unknown):v is Sample{
  if(!v||typeof v!=='object')return false;
  const x=v as Sample;
@@ -14,7 +21,7 @@ export function validInboxSample(v:unknown):v is Sample{
   count(x.sampledEvents)&&count(x.statusEvents)&&count(x.excluded)&&Array.isArray(x.conversations)&&x.conversations.length<=100&&
   x.conversations.every(c=>typeof c.key==='string'&&/^[a-f0-9]{64}$/.test(c.key)&&typeof c.contact==='string'&&/^Contact ••••\d{4}$/.test(c.contact)&&
    validDate(c.lastReceivedAt)&&count(c.sampleMessages)&&c.marketingConsent==='not_verified'&&Array.isArray(c.messages)&&c.messages.length===c.sampleMessages&&
-   c.messages.every(m=>typeof m.eventId==='string'&&/^[a-f0-9]{64}$/.test(m.eventId)&&validDate(m.receivedAt)&&typeof m.type==='string'&&typeof m.preview==='string'&&m.preview.length<=500))&&
+   c.messages.every(m=>typeof m.eventId==='string'&&/^[a-f0-9]{64}$/.test(m.eventId)&&validDate(m.receivedAt)&&typeof m.type==='string'&&typeof m.preview==='string'&&m.preview.length<=500&&validReview(m.review)))&&
   x.statusEvents+x.excluded+x.conversations.reduce((n,c)=>n+c.sampleMessages,0)===x.sampledEvents;
 }
 export function CandidateWhatsappInbox({token,access,scopeKey,fetchImpl=fetch}:{token:()=>Promise<string|null>;access:CandidateAccess;scopeKey:string;fetchImpl?:typeof fetch}){
@@ -44,7 +51,7 @@ export function CandidateWhatsappInbox({token,access,scopeKey,fetchImpl=fetch}:{
  const items=sample?.conversations.filter(c=>!q||c.contact.toLowerCase().includes(q)||c.messages.some(m=>m.preview.toLowerCase().includes(q)))??[];
  return <section aria-label="PBOS WhatsApp inbox evidence" className={cardClass+' p-4 space-y-3'}>
   <h3 className="font-semibold">Customer WhatsApp inbox</h3>
-  <p>Latest signed inbound evidence only. Contacts are masked; purchase consent is not marketing consent. No reply, chatbot or campaign send is enabled here.</p>
+  <p>Latest signed inbound evidence only. Contacts are masked; purchase consent is not marketing consent. Draft suggestions are review only. Consent, service window and sending are not verified; no chatbot or campaign send is enabled here.</p>
   <button type="button" className={buttonSecondaryClass} disabled={attempt>0&&!current} onClick={()=>setAttempt(n=>n+1)}>Check latest inbox</button>
   <p role="status">{!current?(attempt?'Checking inbox…':'Inbox not verified'):current.state==='disabled'?'Inbox review is not enabled':current.state==='binding_unavailable'?'Verified receiver binding needed':current.state==='unavailable'?'Inbox data unavailable':`Sample: ${sample!.sampledEvents} events · ${sample!.conversations.length} inbound conversations · ${sample!.statusEvents} unassigned status events · ${sample!.excluded} excluded`}</p>
   {sample&&<>
@@ -54,6 +61,8 @@ export function CandidateWhatsappInbox({token,access,scopeKey,fetchImpl=fetch}:{
     <summary>{c.contact} · {c.sampleMessages} sample message(s) · Consent not verified</summary>
     <ul className="space-y-2 mt-2">{c.messages.map(m=><li key={m.eventId} className="border-t py-2">
      <p className="text-xs">{new Date(m.receivedAt).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'})} · {m.type}</p><p className="whitespace-pre-wrap break-words">{m.preview||'No text preview'}</p>
+     <p className="text-xs font-medium">{m.review.state==='consent_review'?'Possible opt-out — review consent before any communication':m.review.state==='human_review'?'Human review required — '+m.review.intent:'Bilingual reply draft — not approved or saved'}</p>
+     {m.review.state==='draft_only'&&<div className="mt-1 text-sm space-y-1"><p lang="ta">{m.review.replyTamil}</p><p lang="en">{m.review.replyEnglish}</p></div>}
     </li>)}</ul>
    </details>)}
   </>}

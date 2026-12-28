@@ -1,9 +1,10 @@
 import {createHash} from 'node:crypto';
+import {candidateReplyReview,type CandidateReplyReview} from '../lib/whatsapp-approval-draft.ts';
 import {canonicalMetaContact} from '../lib/wacrm-contact-identity.ts';
 import {extractPbosWhatsappEvents,type PbosWhatsappBinding} from './pbos-whatsapp-inbox.ts';
 
 type LedgerRow={event_id:string;received_at:string|Date;body:unknown};
-type InboxMessage={eventId:string;receivedAt:string;type:string;preview:string};
+type InboxMessage={eventId:string;receivedAt:string;type:string;preview:string;review:CandidateReplyReview};
 type Conversation={key:string;contact:string;lastReceivedAt:string;sampleMessages:number;messages:InboxMessage[];marketingConsent:'not_verified'};
 const cap=100;
 export const PBOS_INBOX_SAMPLE_LIMIT=cap;
@@ -42,7 +43,8 @@ export function projectCandidateInbox(binding:PbosWhatsappBinding,rows:LedgerRow
    const phone=canonicalMetaContact(raw.from);
    if(!phone||value.contacts.some((c:any)=>canonicalMetaContact(raw.from,c.wa_id)!==phone))throw Error();
    const key=createHash('sha256').update(JSON.stringify([binding.organisationId,binding.restaurantId,binding.wabaId,binding.phoneNumberId,phone])).digest('hex');
-   const m={eventId:row.event_id,receivedAt,...inboundPreview(raw)};
+   const preview=inboundPreview(raw);
+   const m={eventId:row.event_id,receivedAt,...preview,review:candidateReplyReview(preview.preview,preview.type)};
    const c=conversations.get(key)??{key,contact:'Contact ••••'+phone.slice(-4),lastReceivedAt:receivedAt,sampleMessages:0,messages:[],marketingConsent:'not_verified' as const};
    c.sampleMessages++;c.messages.push(m);if(receivedAt>c.lastReceivedAt)c.lastReceivedAt=receivedAt;
    conversations.set(key,c);

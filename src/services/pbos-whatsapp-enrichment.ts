@@ -2,24 +2,8 @@ import {canonicalMetaContact} from '../lib/wacrm-contact-identity.ts';
 import { createHash } from 'node:crypto';
 import type { DocumentReference, Transaction } from 'firebase-admin/firestore';
 import type { ParsedWebhookInboundMessage, WhatsappAiSuggestion } from '../lib/whatsapp.ts';
-import { classifyWhatsappMessageHeuristics } from './whatsapp-service.ts';
 
-export function buildPbosApprovalDraft(body: string, messageType: string): WhatsappAiSuggestion {
-  const classification = classifyWhatsappMessageHeuristics(body);
-  const escalateToHuman = classification.escalateToHuman || messageType !== 'text';
-  return {
-    ...classification, escalateToHuman,
-    escalationReason: escalateToHuman ? classification.escalationReason || 'Media or non-text enquiry requires review.' : null,
-    replyTamil: escalateToHuman
-      ? 'வணக்கம். உங்கள் செய்திக்கு நன்றி. உங்கள் கோரிக்கையை எங்கள் குழு சரிபார்க்க வேண்டும்.'
-      : 'வணக்கம்! உங்கள் செய்திக்கு நன்றி. உங்கள் கேள்விக்கான விவரங்களைச் சரிபார்த்துப் பதிலளிக்கிறோம்.',
-    replyEnglish: escalateToHuman
-      ? 'Thank you for your message. Your request needs review by our team.'
-      : 'Thank you for contacting us. We will check the details of your enquiry before replying.',
-    source: 'deterministic_fallback', approvalStatus: 'pending_approval',
-    generatedAt: new Date().toISOString(), approvedAt: null,
-  };
-}
+export {buildPbosApprovalDraft} from '../lib/whatsapp-approval-draft.ts';
 
 function numericId(...parts: string[]): number {
   return Number.parseInt(createHash('sha256').update(JSON.stringify(parts)).digest('hex').slice(0, 13), 16) || 1;
