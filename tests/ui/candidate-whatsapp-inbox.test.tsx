@@ -3,7 +3,7 @@ import {expect,test,vi} from 'vitest';
 import {CandidateWhatsappInbox,validInboxSample} from '../../src/components/intelligence/CandidateWhatsappInbox';
 const props={token:async()=>'fixture',access:{ok:true,role:'OWNER' as const,aal:'aal2' as const},scopeKey:'test'};
 const sample={ok:true,state:'sample_available',source:'PBOS_SIGNED_INBOX_LEDGER',scope:'latest_event_sample',sampledEvents:2,statusEvents:1,excluded:0,sendEnabled:false,consentVerified:false,
- conversations:[{key:'a'.repeat(64),contact:'Contact ••••1234',lastReceivedAt:'2026-12-28T01:00:00Z',sampleMessages:1,marketingConsent:'not_verified',messages:[{eventId:'b'.repeat(64),receivedAt:'2026-12-28T01:00:00Z',type:'text',preview:'Enquiry',review:{state:'draft_only',intent:'enquiry',requiresHuman:true,replyTamil:'வணக்கம்',replyEnglish:'Thank you for contacting us.'}}]}]};
+ conversations:[{key:'a'.repeat(64),contact:'Contact ••••1234',lastReceivedAt:'2026-12-28T01:00:00Z',sampleMessages:1,marketingConsent:'not_verified',messages:[{eventId:'b'.repeat(64),receivedAt:'2026-12-28T01:00:00Z',type:'text',preview:'Enquiry',evidenceDigest:'c'.repeat(64),review:{state:'draft_only',intent:'enquiry',requiresHuman:true,replyTamil:'வணக்கம்',replyEnglish:'Thank you for contacting us.'}}]}]};
 test('owner explicitly loads scoped evidence, never exposes a send control',async()=>{
  const fetchImpl=vi.fn(async()=>new Response(JSON.stringify(sample)));
  try{
@@ -26,5 +26,25 @@ test('reject unverified data and suppress reader for weak sessions',()=>{
   expect(validInboxSample({...sample,sendEnabled:true})).toBe(false);
   expect(validInboxSample({...sample,conversations:[{...sample.conversations[0],messages:[{...sample.conversations[0].messages[0],review:{state:'approved_sent',requiresHuman:false}}]}]})).toBe(false);
   expect(validInboxSample({...sample,conversations:[{...sample.conversations[0],contact:'919876543210'}]})).toBe(false);
+ }finally{cleanup();}
+});
+
+test('separately gated review records the exact evidence only and reloads the durable audit without sending',async()=>{
+ const recorded={...sample,reviewEnabled:true,conversations:[{...sample.conversations[0],messages:[{...sample.conversations[0].messages[0],audit:{state:'recorded',recordedAt:'2026-12-28T01:03:00Z'}}]}]};
+ let saved=false;
+ const fetchImpl=vi.fn(async(url:string,options?:RequestInit)=>{
+  if(url.endsWith('/review')){
+   expect(options?.method).toBe('POST');expect(JSON.parse(String(options?.body))).toEqual({eventId:'b'.repeat(64),evidenceDigest:'c'.repeat(64),decision:'draft_reviewed'});
+   saved=true;return new Response(JSON.stringify({ok:true,state:'recorded',sendEnabled:false,consentVerified:false,recordedAt:'2026-12-28T01:03:00Z'}),{status:201});
+  }
+  return new Response(JSON.stringify(saved?recorded:{...sample,reviewEnabled:true}));
+ });
+ try{
+  render(<CandidateWhatsappInbox {...props} fetchImpl={fetchImpl as typeof fetch}/>);
+  await act(async()=>fireEvent.click(screen.getByRole('button',{name:'Check latest inbox'})));
+  await act(async()=>fireEvent.click(screen.getByRole('button',{name:'Record reviewed (no send)'})));
+  expect(screen.getByText(/Owner review recorded/)).toBeTruthy();
+  expect(screen.queryByRole('button',{name:'Record reviewed (no send)'})).toBeNull();
+  expect(fetchImpl.mock.calls.filter(([url])=>url.endsWith('/review')).length).toBe(1);
  }finally{cleanup();}
 });

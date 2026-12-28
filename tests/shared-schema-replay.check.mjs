@@ -267,6 +267,32 @@ test('replay shared migration ledger and verify real PostgreSQL authorization an
    finally{await c.query('reset role');}
   }
 
+  // Immutable inbox review evidence: only existing bound message events, no status/foreign or outbound privileges.
+  await c.query(readFileSync(new URL('whatsapp-inbox-review.sql',proposals),'utf8'));
+  const reviewId='a'.repeat(64),statusId='b'.repeat(64),foreignId='c'.repeat(64);
+  for(const [id,kind,organization,branch] of [[reviewId,'message',org,outlet],[statusId,'status',org,outlet],[foreignId,'message','other','foreign']]){
+   const body={id,kind,binding:{organisationId:'10',restaurantId:'20',phoneNumberId:'phone-1',wabaId:'waba-1'}};
+   await c.query('insert into pbos.whatsapp_inbox(organization_id,outlet_id,event_id,body) values($1,$2,$3,$4::jsonb)',[organization,branch,id,JSON.stringify(body)]);
+  }
+  const insertReview='insert into pbos.whatsapp_inbox_review(organization_id,outlet_id,event_id,evidence_digest,decision,actor) values($1,$2,$3,$4,$5,$6)';
+  await c.query('set role paanagam_pbos_runtime');
+  try{
+   const args=[org,outlet,reviewId,'d'.repeat(64),'draft_reviewed',owner];
+   await c.query(insertReview,args);
+   await assert.rejects(c.query(insertReview,args),{code:'23505'});
+   await assert.rejects(c.query(insertReview,[org,outlet,statusId,...args.slice(3)]),{code:'42501'});
+   await assert.rejects(c.query(insertReview,['other','foreign',foreignId,...args.slice(3)]),{code:'42501'});
+   await assert.rejects(c.query(insertReview,[org,outlet,'e'.repeat(64),...args.slice(3)]),{code:'42501'});
+   await assert.rejects(c.query("update pbos.whatsapp_inbox_review set decision='human_reviewed'"),{code:'42501'});
+   await assert.rejects(c.query('delete from pbos.whatsapp_inbox_review'),{code:'42501'});
+   assert.equal((await c.query('select event_id from pbos.whatsapp_inbox_review')).rowCount,1);
+  }finally{await c.query('reset role');}
+  for(const role of ['anon','authenticated','service_role','paanagam_pos_runtime']){
+   await c.query('set role '+role);
+   try{await assert.rejects(c.query('select event_id from pbos.whatsapp_inbox_review'),{code:'42501'});}
+   finally{await c.query('reset role');}
+  }
+
   // Separate POS aggregate extension must keep permissions disjoint and require an existing source revision.
   await c.query(readFileSync(new URL('pos-pbos-customer-receipt-coverage-candidate.sql',proposals),'utf8'));
   const coverageGrants=(await c.query("select has_column_privilege('paanagam_pos_runtime','pos_pbos_exchange.customer_receipt_coverage_daily','gross_verified_bills','INSERT') as writer,has_table_privilege('paanagam_pbos_runtime','pos_pbos_exchange.customer_receipt_coverage_daily','SELECT') as reader,has_column_privilege('paanagam_pbos_runtime','pos_pbos_exchange.customer_receipt_coverage_daily','gross_verified_bills','INSERT') as reader_write,has_table_privilege('anon','pos_pbos_exchange.customer_receipt_coverage_daily','SELECT') as anon_read")).rows[0];

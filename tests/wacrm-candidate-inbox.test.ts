@@ -49,6 +49,14 @@ test('Signed incoming opt-out, receipt request and complaint require human revie
  assert.equal(reviews[1].intent,'order');
  assert.equal(reviews[2].intent,'complaint');
 });
+test('Long signed messages cannot yield a draft from an incomplete preview; late opt-out is flagged',()=>{
+ const sample=projectCandidateInbox(binding,rows(pack([
+  msg('long',undefined,'Menu '+ 'a'.repeat(550)),
+  msg('late-stop',undefined,'Menu '+ 'a'.repeat(550)+' unsubscribe')
+ ])));
+ assert.deepEqual(sample.conversations[0].messages.map(m=>m.review.state),['human_review','consent_review']);
+ assert.ok(sample.conversations[0].messages.every(m=>m.preview.length<=500));
+});
 test('Candidate inbox read gate, exact scope and AAL2; never writes or sends',async()=>{
  const env={PBOS_WHATSAPP_INBOX_ENABLED:'1',PBOS_WHATSAPP_INBOX_READ_ENABLED:'1',WHATSAPP_WEBHOOK_VERIFY_TOKEN:randomBytes(16).toString('hex'),
   WHATSAPP_META_APP_SECRET:randomBytes(32).toString('hex'),WHATSAPP_PHONE_NUMBER_ID:binding.phoneNumberId,WHATSAPP_WABA_ID:binding.wabaId,PBOS_WHATSAPP_RESTAURANT_ID:String(binding.restaurantId)};
@@ -72,5 +80,48 @@ test('Candidate inbox read gate, exact scope and AAL2; never writes or sends',as
   assert.equal(response.headers.get('cache-control'),'no-store');
   const data=await response.json();assert.equal(data.state,'sample_available');assert.equal(data.conversations[0].sampleMessages,1);
   assert.equal(data.sendEnabled,false);assert.equal(sqlReads,2);
+ }finally{server.close();}
+});
+
+test('Owner review requires exact evidence, explicit gate, and AAL2; replay is immutable and no send or consent is changed',async()=>{
+ const env={PBOS_WHATSAPP_INBOX_ENABLED:'1',PBOS_WHATSAPP_INBOX_READ_ENABLED:'1',PBOS_WHATSAPP_REVIEW_ENABLED:'1',
+  WHATSAPP_WEBHOOK_VERIFY_TOKEN:randomBytes(16).toString('hex'),WHATSAPP_META_APP_SECRET:randomBytes(32).toString('hex'),
+  WHATSAPP_PHONE_NUMBER_ID:binding.phoneNumberId,WHATSAPP_WABA_ID:binding.wabaId,PBOS_WHATSAPP_RESTAURANT_ID:String(binding.restaurantId)};
+ const scope={organizationId:'paanagam',outletId:'branch_valayapatty'};
+ const actor='00000000-0000-4000-8000-000000000001',data=rows(pack([msg('review',undefined,'Do not contact me')]));
+ const message=projectCandidateInbox(binding,data).conversations[0].messages[0];
+ const request={eventId:message.eventId,evidenceDigest:message.evidenceDigest,decision:'opt_out_reviewed'};
+ const date='2026-12-28T01:01:00Z';
+ let role='OWNER',aal='aal1',userId=actor,saved:any[]|null=null,attempts=0;
+ const runtime={scope,authorize:async()=>({ok:true,...scope,role,aal,userId}),query:async(sql:string,args:unknown[])=>{
+  if(sql.includes('whatsapp_binding'))return {rows:[{organisationId:binding.organisationId}]};
+  if(sql.startsWith('insert')){
+   assert.match(sql,/insert into pbos\.whatsapp_inbox_review/);assert.deepEqual(args,[scope.organizationId,scope.outletId,request.eventId,request.evidenceDigest,request.decision,userId]);
+   attempts++;if(saved)return {rows:[]};saved=args;return {rows:[{recorded_at:date}]};
+  }
+  assert.match(sql,/^select/);
+  if(sql.includes('whatsapp_inbox_review')){
+   if(sql.includes('actor='))return {rows:JSON.stringify(saved)===JSON.stringify(args)?[{recorded_at:date}]:[]};
+   return {rows:saved?[{event_id:request.eventId,evidence_digest:request.evidenceDigest,decision:request.decision,recorded_at:date}]:[]};
+  }
+  return {rows:data};
+ }};
+ const app=express();app.use('/inbox',createPbosInboxReadRouter(runtime,env));app.use('/off',createPbosInboxReadRouter(runtime,{...env,PBOS_WHATSAPP_REVIEW_ENABLED:'0'}));
+ const server=app.listen(0,'127.0.0.1');await new Promise<void>(resolve=>server.once('listening',resolve));const addr=server.address();assert.ok(addr&&typeof addr!=='string');
+ const base='http://127.0.0.1:'+addr.port;
+ const post=(body:any,path='/inbox/review')=>fetch(base+path,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)});
+ try{
+  assert.equal((await post(request)).status,403);aal='aal2';role='MANAGER';assert.equal((await post(request)).status,403);role='OWNER';
+  assert.equal((await post(request,'/off/review')).status,403);
+  assert.equal((await post({...request,customerPhone:'not allowed'})).status,400);
+  assert.equal((await post({...request,evidenceDigest:'1'.repeat(64)})).status,409);
+  assert.equal((await post({...request,decision:'draft_reviewed'})).status,409);assert.equal(attempts,0);
+  const first=await post(request);assert.equal(first.status,201);assert.deepEqual(await first.json(),{ok:true,state:'recorded',sendEnabled:false,consentVerified:false,recordedAt:'2026-12-28T01:01:00.000Z'});
+  const replay=await post(request);assert.equal(replay.status,200);
+  userId='00000000-0000-4000-8000-000000000002';assert.equal((await post(request)).status,409);
+  const read=await(await fetch(base+'/inbox')).json();assert.equal(read.reviewEnabled,true);
+  assert.deepEqual(read.conversations[0].messages[0].audit,{state:'recorded',recordedAt:'2026-12-28T01:01:00.000Z'});
+  assert.equal(read.sendEnabled,false);assert.equal(read.consentVerified,false);
+  assert.doesNotMatch(JSON.stringify(read),/00000000-0000-4000-8000/);
  }finally{server.close();}
 });

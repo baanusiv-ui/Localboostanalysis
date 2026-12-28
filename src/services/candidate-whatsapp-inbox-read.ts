@@ -4,7 +4,15 @@ import {canonicalMetaContact} from '../lib/wacrm-contact-identity.ts';
 import {extractPbosWhatsappEvents,type PbosWhatsappBinding} from './pbos-whatsapp-inbox.ts';
 
 type LedgerRow={event_id:string;received_at:string|Date;body:unknown};
-type InboxMessage={eventId:string;receivedAt:string;type:string;preview:string;review:CandidateReplyReview};
+type InboxMessage={eventId:string;receivedAt:string;type:string;preview:string;review:CandidateReplyReview;evidenceDigest:string};
+export function reviewDecision(review:CandidateReplyReview){
+ return review.state==='draft_only'?'draft_reviewed':review.state==='consent_review'?'opt_out_reviewed':'human_reviewed';
+}
+export function reviewDigest(eventId:string,receivedAt:string,type:string,preview:string,review:CandidateReplyReview){
+ // Versioned digest binds the review to displayed evidence; no phone or
+ // message text is copied to the immutable audit relation.
+ return createHash('sha256').update(JSON.stringify(['PBOS_INBOX_REVIEW_V1',eventId,receivedAt,type,preview,review])).digest('hex');
+}
 type Conversation={key:string;contact:string;lastReceivedAt:string;sampleMessages:number;messages:InboxMessage[];marketingConsent:'not_verified'};
 const cap=100;
 export const PBOS_INBOX_SAMPLE_LIMIT=cap;
@@ -44,7 +52,13 @@ export function projectCandidateInbox(binding:PbosWhatsappBinding,rows:LedgerRow
    if(!phone||value.contacts.some((c:any)=>canonicalMetaContact(raw.from,c.wa_id)!==phone))throw Error();
    const key=createHash('sha256').update(JSON.stringify([binding.organisationId,binding.restaurantId,binding.wabaId,binding.phoneNumberId,phone])).digest('hex');
    const preview=inboundPreview(raw);
-   const m={eventId:row.event_id,receivedAt,...preview,review:candidateReplyReview(preview.preview,preview.type)};
+   const fullText=preview.type==='text'&&typeof raw.text?.body==='string'?raw.text.body:'';
+   // A truncated preview is not sufficient for an ordinary reply draft. Still
+   // detect possible opt-outs in the complete signed message and require human review.
+   const proposed=candidateReplyReview(fullText||preview.preview,preview.type);
+   const review:CandidateReplyReview=fullText.length>500&&proposed.state==='draft_only'
+    ?{state:'human_review',intent:proposed.intent,requiresHuman:true}:proposed;
+   const m={eventId:row.event_id,receivedAt,...preview,review,evidenceDigest:reviewDigest(row.event_id,receivedAt,preview.type,preview.preview,review)};
    const c=conversations.get(key)??{key,contact:'Contact ••••'+phone.slice(-4),lastReceivedAt:receivedAt,sampleMessages:0,messages:[],marketingConsent:'not_verified' as const};
    c.sampleMessages++;c.messages.push(m);if(receivedAt>c.lastReceivedAt)c.lastReceivedAt=receivedAt;
    conversations.set(key,c);
