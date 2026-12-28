@@ -68,3 +68,32 @@ test('candidate /loyalty endpoint enforces owner AAL2, exact scope, and returns 
   enabled=false;assert.equal((await fetch(url)).status,503);
  }finally{await new Promise(resolve=>server.close(resolve));}
 });
+
+test('POS purchase identity coverage uses dedicated hold, AAL2 and latest exact snapshot revision',async()=>{
+ let role='OWNER',aal='aal2',foreign=false,enabled=true,coverageEnabled=false,empty=false,reads=0;
+ const summary={businessDay:'2026-12-28',revision:2,grossVerifiedBills:5,receiptConsentedBills:2,unidentifiedBills:3,distinctConsentedContacts:1};
+ const app=express();
+ app.use('/exchange',createPbosCandidateExchangeRouter({
+  scope,enabled:()=>enabled,coverageEnabled:()=>coverageEnabled,
+  authorize:async()=>({ok:true,...scope,outletId:foreign?'other':scope.outletId,role,aal}),
+  query:async(sql:string,args:unknown[])=>{
+   reads++;assert.match(sql,/with latest as/);assert.match(sql,/candidate_snapshots[\s\S]*revision desc limit 1/);
+   assert.match(sql,/join pos_pbos_exchange\.customer_receipt_coverage_daily c using\(organization_id,outlet_id,business_day,revision\)/);
+   assert.deepEqual(args.slice(0,2),['paanagam','branch_valayapatty']);
+   return {rows:empty?[]:[summary]};
+  },
+ }));
+ const server=await new Promise<import("node:http").Server>(resolve=>{const s=app.listen(0,'127.0.0.1',()=>resolve(s));});
+ const addr=server.address();assert.ok(addr&&typeof addr!=='string');const url='http://127.0.0.1:'+addr.port+'/exchange/customer-coverage';
+ try{
+  assert.equal((await fetch(url)).status,503);assert.equal(reads,0);coverageEnabled=true;
+  aal='aal1';assert.equal((await fetch(url)).status,403);aal='aal2';
+  role='MANAGER';assert.equal((await fetch(url)).status,403);role='OWNER';
+  foreign=true;assert.equal((await fetch(url)).status,403);foreign=false;
+  assert.equal((await fetch(url+'?branch=other')).status,400);
+  assert.equal((await fetch(url,{method:'POST'})).status,405);assert.equal(reads,0);
+  assert.deepEqual(await(await fetch(url)).json(),{ok:true,source:'pos_pbos_exchange.customer_receipt_coverage_daily',requestedDay:null,summary,marketingConsentVerified:false});
+  empty=true;assert.equal((await(await fetch(url)).json()).summary,null);
+  enabled=false;assert.equal((await fetch(url)).status,503);
+ }finally{await new Promise<void>(resolve=>server.close(()=>resolve()));}
+});

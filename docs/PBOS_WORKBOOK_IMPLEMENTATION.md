@@ -481,3 +481,8 @@ The local denial matrix covered 40 router paths and 21 section names with five d
 - M6-11, M6-13 and M6-16. Keep SmartConnect private. No public ingestion route or polling was added. PBOS WhatsApp retains its independent callback parser and Supabase handling.
 
 No historical SQL migration was edited. Live owner access, provider credentials, private outlet connectivity, production POS feeds, approved writes and recovery drills remain external acceptance work.
+
+## WhatsApp reconciliation after the Supabase cutover
+
+- M5-09 through M5-11. Customer Intelligence exposes a bounded signed inbox sample, masked contact search, human review and bilingual drafts. Changes of scope clear the sample and abort pending requests. Review acknowledgement requires a separate gate and exact evidence. Sending remains disabled. POS receipt coverage is read-only and grants no marketing consent.
+- M5-13, M5-14 and M9-07. Fixture tests cover owner MFA, scope, stale reviews and consent boundaries. Hosted acceptance requires the approved binding, signed callback credentials, scoped SQL grants and review ledger. SQL files are proposals only.

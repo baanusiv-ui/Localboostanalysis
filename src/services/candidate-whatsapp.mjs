@@ -1,6 +1,7 @@
 import express from 'express';
 import {createHmac,timingSafeEqual} from 'node:crypto';
 import {isCrossAppSecretReuse,isObsoleteWhatsappAssetId,resolveWhatsappAppSecret} from '../config/metaWhatsappConfig.ts';
+import {projectCandidateInbox,PBOS_INBOX_SAMPLE_LIMIT,reviewDecision} from './candidate-whatsapp-inbox-read.ts';
 import {extractPbosWhatsappEvents} from './pbos-whatsapp-inbox.ts';
 
 const match=(actual,expected)=>{
@@ -52,6 +53,75 @@ export function createWhatsappReadinessRouter(runtime,env=process.env){
   }catch{return res.status(503).json({ok:false});}
  });
  router.use((_req,res)=>res.status(405).json({ok:false}));
+ return router;
+}
+
+// Owner evidence view and separate, append-only review gate. Never dispatches.
+export function createPbosInboxReadRouter(runtime,env=process.env){
+ const router=express.Router();
+ router.use((_req,res,next)=>{res.set('Cache-Control','no-store');next();});
+ router.get('/',async(req,res)=>{
+  try{
+   const a=await runtime.authorize({authorization:req.get('authorization'),...runtime.scope});
+   if(!a?.ok||a.role!=='OWNER'||a.aal!=='aal2'||a.organizationId!==runtime.scope.organizationId||a.outletId!==runtime.scope.outletId||runtime.scope.organizationId!=='paanagam'||runtime.scope.outletId!=='branch_valayapatty')return res.status(a?.status===503?503:403).json({ok:false});
+   if(Object.keys(req.query).length)return res.status(400).json({ok:false});
+   if(env.PBOS_WHATSAPP_INBOX_READ_ENABLED!=='1')return res.json({ok:true,state:'disabled',sendEnabled:false});
+   const config=callbackConfiguration(runtime,env);
+   if(!config.configured)return res.json({ok:true,state:'binding_unavailable',sendEnabled:false});
+   const binding=await config.binding();
+   const {rows}=await runtime.query(`select event_id,received_at,body from pbos.whatsapp_inbox
+    where organization_id=$1 and outlet_id=$2 and body#>>'{binding,organisationId}'=$3 and body#>>'{binding,restaurantId}'=$4
+      and body#>>'{binding,phoneNumberId}'=$5 and body#>>'{binding,wabaId}'=$6
+    order by received_at desc,event_id limit $7`,[...config.tenant,String(binding.organisationId),String(binding.restaurantId),binding.phoneNumberId,binding.wabaId,PBOS_INBOX_SAMPLE_LIMIT]);
+   const sample=projectCandidateInbox(binding,rows);
+   const reviewEnabled=env.PBOS_WHATSAPP_REVIEW_ENABLED==='1';
+   if(reviewEnabled){
+    const messages=sample.conversations.flatMap(c=>c.messages);
+    if(messages.length){
+     const audit=await runtime.query(`select event_id,evidence_digest,decision,recorded_at from pbos.whatsapp_inbox_review
+       where organization_id=$1 and outlet_id=$2 and event_id=any($3::text[])`,[...config.tenant,messages.map(m=>m.eventId)]);
+     for(const m of messages){
+      const saved=audit.rows.find(r=>r.event_id===m.eventId);
+      if(!saved)continue;
+      m.audit=saved.evidence_digest===m.evidenceDigest&&saved.decision===reviewDecision(m.review)
+       ?{state:'recorded',recordedAt:new Date(saved.recorded_at).toISOString()}: {state:'evidence_changed'};
+     }
+    }
+   }
+   return res.json({ok:true,state:'sample_available',...sample,reviewEnabled});
+  }catch{return res.status(503).json({ok:false,state:'unavailable',sendEnabled:false});}
+ });
+ router.post('/review',express.json({limit:'2kb',strict:true}),async(req,res)=>{
+  try{
+   const a=await runtime.authorize({authorization:req.get('authorization'),...runtime.scope});
+   if(!a?.ok||a.role!=='OWNER'||a.aal!=='aal2'||a.organizationId!==runtime.scope.organizationId||a.outletId!==runtime.scope.outletId||
+      runtime.scope.organizationId!=='paanagam'||runtime.scope.outletId!=='branch_valayapatty'||!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(a.userId??''))return res.status(a?.status===503?503:403).json({ok:false});
+   if(env.PBOS_WHATSAPP_INBOX_READ_ENABLED!=='1'||env.PBOS_WHATSAPP_REVIEW_ENABLED!=='1')return res.status(403).json({ok:false,state:'disabled'});
+   const b=req.body;
+   if(Object.keys(req.query).length||!b||Object.keys(b).sort().join(',')!=='decision,eventId,evidenceDigest'||
+      typeof b.eventId!=='string'||!/^[a-f0-9]{64}$/.test(b.eventId)||typeof b.evidenceDigest!=='string'||!/^[a-f0-9]{64}$/.test(b.evidenceDigest)||
+      !['draft_reviewed','human_reviewed','opt_out_reviewed'].includes(b.decision))return res.status(400).json({ok:false});
+   const config=callbackConfiguration(runtime,env);
+   if(!config.configured)return res.status(503).json({ok:false});
+   const binding=await config.binding();
+   const source=await runtime.query(`select event_id,received_at,body from pbos.whatsapp_inbox
+     where organization_id=$1 and outlet_id=$2 and event_id=$3`,[...config.tenant,b.eventId]);
+   if(source.rows.length!==1)return res.status(404).json({ok:false});
+   const sample=projectCandidateInbox(binding,source.rows);
+   const message=sample.conversations.flatMap(c=>c.messages)[0];
+   if(!message||message.eventId!==b.eventId||message.evidenceDigest!==b.evidenceDigest||reviewDecision(message.review)!==b.decision)return res.status(409).json({ok:false});
+   const args=[...config.tenant,b.eventId,b.evidenceDigest,b.decision,a.userId];
+   const inserted=await runtime.query(`insert into pbos.whatsapp_inbox_review(organization_id,outlet_id,event_id,evidence_digest,decision,actor)
+     values($1,$2,$3,$4,$5,$6::uuid) on conflict do nothing returning recorded_at`,args);
+   if(inserted.rows.length===1)return res.status(201).json({ok:true,state:'recorded',sendEnabled:false,consentVerified:false,recordedAt:new Date(inserted.rows[0].recorded_at).toISOString()});
+   const existing=await runtime.query(`select recorded_at from pbos.whatsapp_inbox_review where organization_id=$1 and outlet_id=$2
+     and event_id=$3 and evidence_digest=$4 and decision=$5 and actor=$6::uuid`,args);
+   if(existing.rows.length!==1)return res.status(409).json({ok:false});
+   return res.json({ok:true,state:'recorded',sendEnabled:false,consentVerified:false,recordedAt:new Date(existing.rows[0].recorded_at).toISOString()});
+  }catch{return res.status(503).json({ok:false});}
+ });
+ router.use((_req,res)=>res.status(405).json({ok:false}));
+ router.use((err,_req,res,_next)=>res.status(err?.status===413?413:400).json({ok:false}));
  return router;
 }
 

@@ -1,0 +1,100 @@
+import {useEffect,useState,useRef} from 'react';
+import type {CandidateAccess} from '../executive/SupabaseExecutiveDashboard';
+import type {CandidateReplyReview} from '../../lib/whatsapp-approval-draft';
+import {buttonSecondaryClass,cardClass} from '../ui/primitives';
+
+type Message={eventId:string;receivedAt:string;type:string;preview:string;review:CandidateReplyReview;evidenceDigest:string;audit?:{state:'recorded';recordedAt:string}|{state:'evidence_changed'}};
+type Conversation={key:string;contact:string;lastReceivedAt:string;sampleMessages:number;messages:Message[];marketingConsent:'not_verified'};
+type Sample={source:'PBOS_SIGNED_INBOX_LEDGER';scope:'latest_event_sample';sampledEvents:number;statusEvents:number;excluded:number;conversations:Conversation[];sendEnabled:false;consentVerified:false;reviewEnabled?:boolean};
+const count=(v:unknown)=>typeof v==='number'&&Number.isSafeInteger(v)&&v>=0&&v<=100;
+const validDate=(value:unknown)=>typeof value==='string'&&Number.isFinite(Date.parse(value));
+const validReview=(v:unknown)=>{
+ if(!v||typeof v!=='object')return false;
+ const r=v as CandidateReplyReview;
+ return r.requiresHuman===true&&typeof r.intent==='string'&&r.intent.length<=50&&
+  (r.state==='consent_review'||r.state==='human_review'||(r.state==='draft_only'&&typeof r.replyTamil==='string'&&r.replyTamil.length<=500&&typeof r.replyEnglish==='string'&&r.replyEnglish.length<=500));
+};
+export function validInboxSample(v:unknown):v is Sample{
+ if(!v||typeof v!=='object')return false;
+ const x=v as Sample;
+ return x.source==='PBOS_SIGNED_INBOX_LEDGER'&&x.scope==='latest_event_sample'&&x.sendEnabled===false&&x.consentVerified===false&&(x.reviewEnabled===undefined||typeof x.reviewEnabled==='boolean')&&
+  count(x.sampledEvents)&&count(x.statusEvents)&&count(x.excluded)&&Array.isArray(x.conversations)&&x.conversations.length<=100&&
+  x.conversations.every(c=>typeof c.key==='string'&&/^[a-f0-9]{64}$/.test(c.key)&&typeof c.contact==='string'&&/^Contact ••••\d{4}$/.test(c.contact)&&
+   validDate(c.lastReceivedAt)&&count(c.sampleMessages)&&c.marketingConsent==='not_verified'&&Array.isArray(c.messages)&&c.messages.length===c.sampleMessages&&
+   c.messages.every(m=>typeof m.eventId==='string'&&/^[a-f0-9]{64}$/.test(m.eventId)&&validDate(m.receivedAt)&&typeof m.type==='string'&&typeof m.preview==='string'&&m.preview.length<=500&&validReview(m.review)&&typeof m.evidenceDigest==='string'&&/^[a-f0-9]{64}$/.test(m.evidenceDigest)&&
+    (m.audit===undefined||m.audit.state==='evidence_changed'||(m.audit.state==='recorded'&&validDate(m.audit.recordedAt)))))&&
+  x.statusEvents+x.excluded+x.conversations.reduce((n,c)=>n+c.sampleMessages,0)===x.sampledEvents;
+}
+type InboxProps={token:()=>Promise<string|null>;access:CandidateAccess;scopeKey:string;fetchImpl?:typeof fetch};
+export function CandidateWhatsappInbox(props:InboxProps){
+ const {access}=props;
+ if(!access.ok||access.role!=='OWNER'||access.aal!=='aal2')return null;
+ return <ScopedInbox key={props.scopeKey} {...props}/>;
+}
+function ScopedInbox({token,scopeKey,fetchImpl=fetch}:InboxProps){
+ const pending=useRef<AbortController|null>(null);
+ useEffect(()=>()=>pending.current?.abort(),[]);
+ const [attempt,setAttempt]=useState(0);
+ const [result,setResult]=useState<{key:string;state:'disabled'|'binding_unavailable'|'unavailable'|'sample_available';sample?:Sample}>();
+ const [search,setSearch]=useState('');
+ const [saving,setSaving]=useState<string|null>(null);
+ const [saveResult,setSaveResult]=useState('');
+ const key=JSON.stringify([scopeKey,attempt]);
+ const current=result?.key===key?result:undefined;
+ useEffect(()=>{
+  if(!attempt)return;
+  const controller=new AbortController(),{signal}=controller;
+  void(async()=>{
+   const t=await token();if(!t||signal.aborted)throw Error();
+   const r=await fetchImpl('/api/candidate/whatsapp-inbox',{headers:{Authorization:'Bearer '+t},cache:'no-store',credentials:'omit',signal});
+   if(!r.ok)throw Error();const b=await r.json();
+   if(b?.ok!==true||b.sendEnabled!==false)throw Error();
+   if(b.state==='sample_available'&&validInboxSample(b)){if(!signal.aborted)setResult({key,state:'sample_available',sample:b});}
+   else if(['disabled','binding_unavailable'].includes(b.state)){if(!signal.aborted)setResult({key,state:b.state});}
+   else throw Error();
+  })().catch(()=>{if(!signal.aborted)setResult({key,state:'unavailable'});});
+  return()=>controller.abort();
+ },[attempt,key,token,fetchImpl]);
+
+ const sample=current?.sample;
+ async function recordReview(m:Message){
+  if(!sample?.reviewEnabled||m.audit||pending.current)return;
+  const controller=new AbortController();
+  const {signal}=controller;
+  pending.current=controller;
+  setSaving(m.eventId);setSaveResult('');
+  try{
+   const t=await token();if(signal.aborted)return;if(!t)throw Error();
+   const decision=m.review.state==='draft_only'?'draft_reviewed':m.review.state==='consent_review'?'opt_out_reviewed':'human_reviewed';
+   const r=await fetchImpl('/api/candidate/whatsapp-inbox/review',{signal,method:'POST',headers:{Authorization:'Bearer '+t,'Content-Type':'application/json'},cache:'no-store',credentials:'omit',body:JSON.stringify({eventId:m.eventId,evidenceDigest:m.evidenceDigest,decision})});
+   const b=await r.json();
+   if(signal.aborted)return;
+   if(!r.ok||b?.ok!==true||b.state!=='recorded'||b.sendEnabled!==false||b.consentVerified!==false||!validDate(b.recordedAt))throw Error();
+   setSaveResult('Review recorded. No consent change or message sent.');
+   setAttempt(n=>n+1);
+  }catch{if(!signal.aborted)setSaveResult('Review not confirmed. Refresh the inbox before retrying.');}
+  finally{pending.current=null;if(!signal.aborted)setSaving(null);}
+ }
+ const q=search.trim().toLowerCase();
+ const items=sample?.conversations.filter(c=>!q||c.contact.toLowerCase().includes(q)||c.messages.some(m=>m.preview.toLowerCase().includes(q)))??[];
+ return <section aria-label="PBOS WhatsApp inbox evidence" className={cardClass+' p-4 space-y-3'}>
+  <h3 className="font-semibold">Customer WhatsApp inbox</h3>
+  <p>Latest signed inbound evidence only. Contacts are masked; purchase consent is not marketing consent. Draft suggestions are review only. Consent, service window and sending are not verified; no chatbot or campaign send is enabled here.</p>
+  <button type="button" className={buttonSecondaryClass} disabled={Boolean(saving)||(attempt>0&&!current)} onClick={()=>setAttempt(n=>n+1)}>Check latest inbox</button>
+  <p role="status">{!current?(attempt?'Checking inbox…':'Inbox not verified'):current.state==='disabled'?'Inbox review is not enabled':current.state==='binding_unavailable'?'Verified receiver binding needed':current.state==='unavailable'?'Inbox data unavailable':`Sample: ${sample!.sampledEvents} events · ${sample!.conversations.length} inbound conversations · ${sample!.statusEvents} unassigned status events · ${sample!.excluded} excluded`}</p>
+  {saveResult&&<p role="status">{saveResult}</p>}
+  {sample&&<>
+   <label className="block text-sm">Search sample<input value={search} onChange={e=>setSearch(e.target.value)} className="block rounded border p-2 w-full" placeholder="Last four digits or message text"/></label>
+   {!items.length&&<p>No matching inbound conversations in this verified sample.</p>}
+   {items.map(c=><details key={c.key} className="rounded border p-3">
+    <summary>{c.contact} · {c.sampleMessages} sample message(s) · Consent not verified</summary>
+    <ul className="space-y-2 mt-2">{c.messages.map(m=><li key={m.eventId} className="border-t py-2">
+     <p className="text-xs">{new Date(m.receivedAt).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'})} · {m.type}</p><p className="whitespace-pre-wrap break-words">{m.preview||'No text preview'}</p>
+     <p className="text-xs font-medium">{m.review.state==='consent_review'?'Possible opt-out — review consent before any communication':m.review.state==='human_review'?'Human review required — '+m.review.intent:'Bilingual reply draft — not approved for sending'}</p>
+     {m.review.state==='draft_only'&&<div className="mt-1 text-sm space-y-1"><p lang="ta">{m.review.replyTamil}</p><p lang="en">{m.review.replyEnglish}</p></div>}
+     {m.audit?.state==='recorded'?<p className="text-xs">Owner review recorded · {new Date(m.audit.recordedAt).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'})} · No send or consent change</p>:m.audit?.state==='evidence_changed'?<p className="text-xs">Previously reviewed evidence changed. Review history preserved; no send allowed.</p>:sample.reviewEnabled&&<button type="button" className={buttonSecondaryClass} disabled={Boolean(saving)} onClick={()=>void recordReview(m)}>{saving===m.eventId?'Recording…':'Record reviewed (no send)'}</button>}
+    </li>)}</ul>
+   </details>)}
+  </>}
+ </section>;
+}

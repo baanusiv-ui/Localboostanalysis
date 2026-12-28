@@ -3,7 +3,7 @@ import express from 'express';
 import {resolve} from 'node:path';
 import {createCandidateRuntime} from './server.mjs';
 import {createPbosCandidateExchangeRouter} from '../src/services/pbos-candidate-exchange-router.mjs';
-import {callbackPaths,createPbosCallback,createWhatsappReadinessRouter,whatsappConfigurationState} from '../src/services/candidate-whatsapp.mjs';
+import {callbackPaths,createPbosCallback,createWhatsappReadinessRouter,createPbosInboxReadRouter,whatsappConfigurationState} from '../src/services/candidate-whatsapp.mjs';
 
 const runtime=await createCandidateRuntime();
 const app=express();
@@ -53,6 +53,7 @@ if(process.env.PBOS_RETAINED_CANDIDATE==='1'){
   app.use(callbackPaths,createPbosCallback(runtime));
  }
  app.use('/api/candidate/whatsapp-readiness',createWhatsappReadinessRouter(runtime));
+ app.use('/api/candidate/whatsapp-inbox',createPbosInboxReadRouter(runtime));
  const {readSection}=await import('../src/services/retained-sections.mjs');
  const {createCandidateGbpRouter}=await import('../src/services/candidate-gbp-router.mjs');
  app.use('/api/candidate/gbp-performance',createCandidateGbpRouter(runtime));
