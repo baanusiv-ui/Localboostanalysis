@@ -1,3 +1,4 @@
+import {canonicalMetaContact} from '../lib/wacrm-contact-identity.ts';
 import { createHash } from 'node:crypto';
 import type { DocumentReference, Transaction } from 'firebase-admin/firestore';
 import type { ParsedWebhookInboundMessage, WhatsappAiSuggestion } from '../lib/whatsapp.ts';
@@ -29,8 +30,8 @@ function numericId(...parts: string[]): number {
 export async function stagePbosInboundCrm(tx: Transaction, restaurant: DocumentReference,
   input: { ownerUid: string; restaurantId: number; eventId: string; inbound: ParsedWebhookInboundMessage; draft: WhatsappAiSuggestion }): Promise<number | null> {
   const { ownerUid, restaurantId, eventId, inbound, draft } = input;
-  const phone = inbound.customerPhone;
-  if (!/^\d{7,15}$/.test(phone)) return null;
+  const phone=canonicalMetaContact(inbound.customerPhone,inbound.waId);
+  if(!phone)return null;
   const customers = restaurant.collection('customers');
   const found = await tx.get(customers.where('normalizedPhone', '==', phone).limit(2));
   if (found.size > 1) return null;

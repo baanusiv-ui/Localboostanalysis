@@ -1,0 +1,53 @@
+import {randomBytes} from 'node:crypto';
+import assert from 'node:assert/strict';
+import {test} from 'node:test';
+import express from 'express';
+import {canonicalMetaContact} from '../src/lib/wacrm-contact-identity.ts';
+import {projectCandidateInbox} from '../src/services/candidate-whatsapp-inbox-read.ts';
+import {extractPbosWhatsappEvents} from '../src/services/pbos-whatsapp-inbox.ts';
+import {createPbosInboxReadRouter} from '../src/services/candidate-whatsapp.mjs';
+
+const binding={organisationId:12,restaurantId:7,phoneNumberId:'111222333',wabaId:'444555666'};
+const pack=(messages:any[]=[],statuses:any[]=[])=>({object:'whatsapp_business_account',entry:[{id:binding.wabaId,changes:[{field:'messages',value:{metadata:{phone_number_id:binding.phoneNumberId},messages,statuses}}]}]});
+const msg=(id:string,from='919876543210',body='Hello')=>({id:'wamid.'+id,from,timestamp:'1800000000',type:'text',text:{body}});
+const rows=(envelope:any)=>extractPbosWhatsappEvents(binding,envelope).map(body=>({event_id:body.id,body,received_at:'2026-12-28T01:00:00Z'}));
+test('Exact WACRM-adapted Meta identity never fuzzy-merges national numbers or mismatched identifiers',()=>{
+ assert.equal(canonicalMetaContact('919876543210','+919876543210'),'919876543210');
+ for(const [a,b] of [['919876543210','9190876543210'],['0123456789','0123456789'],['abc919876543210','919876543210'],['1234567','1234567']])assert.equal(canonicalMetaContact(a,b),null);
+});
+test('Scoped inbox sample groups only verified exact inbound identities, excludes probes and never discloses full number or claims consent',()=>{
+ const inbound=rows(pack([msg('one'),msg('two'),msg('other','919812345678'),msg('probe_1'),msg('bad','abc919876543210')],[{id:'wamid.status',recipient_id:'919876543210',status:'read'}]));
+ const foreign={...inbound[0],body:{...inbound[0].body,binding:{...binding,restaurantId:99}}};
+ const result=projectCandidateInbox(binding,[...inbound,foreign]);
+ assert.equal(result.conversations.length,2);
+ assert.deepEqual(result.conversations.map(c=>c.sampleMessages).sort(),[1,2]);
+ assert.equal(result.statusEvents,1);
+ assert.equal(result.excluded,3);
+ assert.equal(result.sendEnabled,false);assert.equal(result.consentVerified,false);
+ assert.doesNotMatch(JSON.stringify(result),/919876543210|919812345678|wamid\.status/);
+});
+test('Candidate inbox read gate, exact scope and AAL2; never writes or sends',async()=>{
+ const env={PBOS_WHATSAPP_INBOX_ENABLED:'1',PBOS_WHATSAPP_INBOX_READ_ENABLED:'1',WHATSAPP_WEBHOOK_VERIFY_TOKEN:randomBytes(16).toString('hex'),
+  WHATSAPP_META_APP_SECRET:randomBytes(32).toString('hex'),WHATSAPP_PHONE_NUMBER_ID:binding.phoneNumberId,WHATSAPP_WABA_ID:binding.wabaId,PBOS_WHATSAPP_RESTAURANT_ID:String(binding.restaurantId)};
+ const scope={organizationId:'paanagam',outletId:'branch_valayapatty'};
+ let role='OWNER',aal='aal1',outletId=scope.outletId,sqlReads=0;
+ const runtime={scope,authorize:async()=>({ok:true,...scope,outletId,role,aal}),query:async(sql:string,args:unknown[])=>{
+  sqlReads++;assert.match(sql,/^select/i);if(sql.includes('whatsapp_binding'))return {rows:[{organisationId:binding.organisationId}]};
+  assert.match(sql,/from pbos\.whatsapp_inbox/);assert.deepEqual(args,[scope.organizationId,scope.outletId,'12','7',binding.phoneNumberId,binding.wabaId,100]);
+  return {rows:rows(pack([msg('test')]))};
+ }};
+ const app=express();app.use('/inbox',createPbosInboxReadRouter(runtime,env));app.use('/disabled',createPbosInboxReadRouter(runtime,{...env,PBOS_WHATSAPP_INBOX_READ_ENABLED:'0'}));
+ const server=app.listen(0,'127.0.0.1');await new Promise<void>(resolve=>server.once('listening',resolve));const address=server.address();assert.ok(address&&typeof address!=='string');const url='http://127.0.0.1:'+address.port;
+ try{
+  assert.equal((await fetch(url+'/inbox')).status,403);aal='aal2';role='MANAGER';assert.equal((await fetch(url+'/inbox')).status,403);role='OWNER';
+  outletId='foreign';assert.equal((await fetch(url+'/inbox')).status,403);outletId=scope.outletId;
+  assert.equal((await fetch(url+'/inbox?outlet=foreign')).status,400);
+  assert.equal((await fetch(url+'/inbox',{method:'POST'})).status,405);
+  assert.deepEqual(await(await fetch(url+'/disabled')).json(),{ok:true,state:'disabled',sendEnabled:false});
+  assert.equal(sqlReads,0);
+  const response=await fetch(url+'/inbox');assert.equal(response.status,200);
+  assert.equal(response.headers.get('cache-control'),'no-store');
+  const data=await response.json();assert.equal(data.state,'sample_available');assert.equal(data.conversations[0].sampleMessages,1);
+  assert.equal(data.sendEnabled,false);assert.equal(sqlReads,2);
+ }finally{server.close();}
+});

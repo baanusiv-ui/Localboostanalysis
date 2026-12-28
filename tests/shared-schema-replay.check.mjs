@@ -246,6 +246,27 @@ test('replay shared migration ledger and verify real PostgreSQL authorization an
    finally{await c.query('reset role');}
   }
 
+  // Separate WACRM-adapted owner inbox read proposal retains existing append-only scope.
+  await c.query(readFileSync(new URL('whatsapp-inbox-read.sql',proposals),'utf8'));
+  await c.query("insert into pbos.whatsapp_inbox(organization_id,outlet_id,event_id,body) values('other','foreign','evt-private-other',$1::jsonb)",[JSON.stringify({id:'evt-private-other',binding:{organisationId:'10',restaurantId:'20',phoneNumberId:'phone-1',wabaId:'waba-1'}})]);
+  await c.query('set role paanagam_pbos_runtime');
+  try{
+   const own=(await c.query('select event_id from pbos.whatsapp_inbox order by event_id')).rows;
+   assert.deepEqual(own.map(r=>r.event_id),['evt-ok-1','evt-race-1']);
+   await assert.rejects(c.query("update pbos.whatsapp_inbox set body='{}'::jsonb"),{code:'42501'});
+   await assert.rejects(c.query('delete from pbos.whatsapp_inbox'),{code:'42501'});
+  }finally{await c.query('reset role');}
+  await c.query("update pbos.whatsapp_binding set enabled=false where organization_id=$1 and outlet_id=$2",[org,outlet]);
+  await c.query('set role paanagam_pbos_runtime');
+  try{assert.equal((await c.query('select event_id from pbos.whatsapp_inbox')).rowCount,0);}
+  finally{await c.query('reset role');}
+  await c.query("update pbos.whatsapp_binding set enabled=true where organization_id=$1 and outlet_id=$2",[org,outlet]);
+  for(const role of ['anon','authenticated','service_role','paanagam_pos_runtime']){
+   await c.query('set role '+role);
+   try{await assert.rejects(c.query('select event_id,body from pbos.whatsapp_inbox'),{code:'42501'});}
+   finally{await c.query('reset role');}
+  }
+
   // 2. Loyalty summary: POS writes valid past-day; future/cross-outlet/duplicate rejected; latest revision selected.
   await c.query("insert into pos_pbos_exchange.loyalty_daily(organization_id,outlet_id,business_day,revision,members,redemptions,customers,returning_customers) values('other','foreign',(now() at time zone 'Asia/Kolkata')::date - 1,1,9,9,9,9)");
   await c.query('set role paanagam_pos_runtime');

@@ -1,6 +1,7 @@
 import express from 'express';
 import {createHmac,timingSafeEqual} from 'node:crypto';
 import {isCrossAppSecretReuse,isObsoleteWhatsappAssetId,resolveWhatsappAppSecret} from '../config/metaWhatsappConfig.ts';
+import {projectCandidateInbox,PBOS_INBOX_SAMPLE_LIMIT} from './candidate-whatsapp-inbox-read.ts';
 import {extractPbosWhatsappEvents} from './pbos-whatsapp-inbox.ts';
 
 const match=(actual,expected)=>{
@@ -50,6 +51,30 @@ export function createWhatsappReadinessRouter(runtime,env=process.env){
    if(config.configured){try{await config.binding();state='binding_verified';}catch{state='binding_unavailable';}}
    return res.json({ok:true,state,deliveryVerified:false});
   }catch{return res.status(503).json({ok:false});}
+ });
+ router.use((_req,res)=>res.status(405).json({ok:false}));
+ return router;
+}
+
+// Read-only owner view, gated separately from callback ingestion and sending.
+export function createPbosInboxReadRouter(runtime,env=process.env){
+ const router=express.Router();
+ router.use((_req,res,next)=>{res.set('Cache-Control','no-store');next();});
+ router.get('/',async(req,res)=>{
+  try{
+   const a=await runtime.authorize({authorization:req.get('authorization'),...runtime.scope});
+   if(!a?.ok||a.role!=='OWNER'||a.aal!=='aal2'||a.organizationId!==runtime.scope.organizationId||a.outletId!==runtime.scope.outletId||runtime.scope.organizationId!=='paanagam'||runtime.scope.outletId!=='branch_valayapatty')return res.status(a?.status===503?503:403).json({ok:false});
+   if(Object.keys(req.query).length)return res.status(400).json({ok:false});
+   if(env.PBOS_WHATSAPP_INBOX_READ_ENABLED!=='1')return res.json({ok:true,state:'disabled',sendEnabled:false});
+   const config=callbackConfiguration(runtime,env);
+   if(!config.configured)return res.json({ok:true,state:'binding_unavailable',sendEnabled:false});
+   const binding=await config.binding();
+   const {rows}=await runtime.query(`select event_id,received_at,body from pbos.whatsapp_inbox
+    where organization_id=$1 and outlet_id=$2 and body#>>'{binding,organisationId}'=$3 and body#>>'{binding,restaurantId}'=$4
+      and body#>>'{binding,phoneNumberId}'=$5 and body#>>'{binding,wabaId}'=$6
+    order by received_at desc,event_id limit $7`,[...config.tenant,String(binding.organisationId),String(binding.restaurantId),binding.phoneNumberId,binding.wabaId,PBOS_INBOX_SAMPLE_LIMIT]);
+   return res.json({ok:true,state:'sample_available',...projectCandidateInbox(binding,rows)});
+  }catch{return res.status(503).json({ok:false,state:'unavailable',sendEnabled:false});}
  });
  router.use((_req,res)=>res.status(405).json({ok:false}));
  return router;

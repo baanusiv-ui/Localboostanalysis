@@ -3,6 +3,7 @@ import React,{useEffect,useState} from 'react';
 import {LocalObservations} from './intelligence/LocalObservations';
 import {CandidateReportsWorkspace,CandidateAutomationEvidence} from './executive/CandidateReportsWorkspace';
 import {LoyaltySummary} from './intelligence/LoyaltySummary';
+import {CandidateWhatsappInbox} from './intelligence/CandidateWhatsappInbox';
 import {CandidateWhatsappReadiness} from './intelligence/CandidateWhatsappReadiness';
 import {StorefrontAvailability} from './intelligence/StorefrontAvailability';
 import {SupabaseSalesIntelligence} from './sales/SupabaseSalesIntelligence';
@@ -73,7 +74,7 @@ export function RetainedSections({token,access,scopeKey}:{token:()=>Promise<stri
  :id==='local'?<><CandidateGbpPerformance key={scopeKey} token={token} access={access} scopeKey={scopeKey}/><CandidateCitationEvidence key={'citations:'+scopeKey} token={token} access={access} scopeKey={scopeKey}/></>
  :id==='settings'?<ConnectionCentre selectedView={isAdminView(route.view)?route.view:'connections'} onViewChange={view=>navigate(section,view)} key={'cc:'+scopeKey} token={token} access={access} scopeKey={scopeKey} onNavigate={navigate}/>
  :id==='reports'?<CandidateReportsWorkspace {...nested} key={scopeKey} access={access} token={token} scopeKey={scopeKey} onNavigate={navigate}/>
- :id==='customers'?<><LoyaltySummary key={scopeKey} token={token}/><CandidateWhatsappReadiness key={'whatsapp:'+scopeKey} token={token} access={access} scopeKey={scopeKey}/></>
+ :id==='customers'?<><LoyaltySummary key={scopeKey} token={token}/><CandidateWhatsappReadiness key={'whatsapp:'+scopeKey} token={token} access={access} scopeKey={scopeKey}/><CandidateWhatsappInbox key={'inbox:'+scopeKey} token={token} access={access} scopeKey={scopeKey}/></>
  :id==='website'?<StorefrontAvailability key={scopeKey} token={token}/>
  :id==='conversion'?<CandidateSearchEvidence key={'conversion:'+scopeKey} conversion token={token} access={access} scopeKey={scopeKey} onSettings={()=>navigate('Settings & Connections')}/>
  :<p role="status">This section has no verified candidate source.</p>}
