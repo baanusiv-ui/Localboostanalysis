@@ -50,7 +50,7 @@ export function RetainedSections({token,access,scopeKey}:{token:()=>Promise<stri
  }};
  const shared=useCandidateSalesRange({token,scopeKey,active:allowed&&(id==='business'||id==='sales'),period:businessPeriod,setPeriod:periodProps.onPeriodChange});
  const group=NAV_GROUPS.find(g=>g.id===groupFor(section));
- if(!allowed)return <p role="status">Verified owner MFA required.</p>;
+ if(!allowed)return <p role="status">Verified owner sign-in required.</p>;
  return <div className="candidate-workspace">
  <CandidateNavigation section={section} view={route.view} onNavigate={navigate}/>
  <div key={scopeKey} className="candidate-content" id="candidate-content">

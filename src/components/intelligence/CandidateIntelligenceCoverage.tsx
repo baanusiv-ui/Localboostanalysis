@@ -1,3 +1,4 @@
+import {ownerAssurance} from '../../security/owner-session.mjs';
 import {StorefrontAvailability} from './StorefrontAvailability';
 import {CandidateSearchEvidence} from './CandidateSearchEvidence';
 import {LoyaltySummary} from './LoyaltySummary';
@@ -43,7 +44,7 @@ const sourceLabel=(name:string)=>name.replace(/^pbos/,'').replace(/([a-z])([A-Z]
 const formatDate=(value:string|null)=>value?new Date(value).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'}):'Not available';
 
 export function CandidateIntelligenceCoverage({section,token,access,scopeKey,fetchImpl,onNavigate}:Props){
-  const allowed=access?.ok===true&&access.role==='OWNER'&&access.aal==='aal2';
+  const allowed=access?.ok===true&&access.role==='OWNER'&&ownerAssurance(access);
   const [revision,refresh]=useState(0);
   const [loaded,setLoaded]=useState<Loaded|null>(null);
   const key=JSON.stringify([section,scopeKey,revision]);
@@ -65,7 +66,7 @@ export function CandidateIntelligenceCoverage({section,token,access,scopeKey,fet
     })().catch(()=>{if(!controller.signal.aborted)setLoaded({key,rows:null});});
     return ()=>controller.abort();
   },[allowed,key,section,expected,token,fetchImpl]);
-  if(!allowed)return <p role="status">{section} requires verified owner MFA.</p>;
+  if(!allowed)return <p role="status">{section} requires verified owner sign-in.</p>;
   const current=loaded?.key===key?loaded:null;
   const rows=current?.rows;
   const reported=rows?.filter(r=>r.records>0).length;

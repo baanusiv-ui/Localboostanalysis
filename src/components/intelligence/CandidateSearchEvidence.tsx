@@ -1,3 +1,4 @@
+import {ownerAssurance} from '../../security/owner-session.mjs';
 import {SEARCH_VIEWS as tabs,type NestedNavigation} from '../../lib/candidateNavigation';
 import {BrandObservations} from '../intelligence/BrandObservations';
 import {useEffect,useState} from 'react';
@@ -35,7 +36,7 @@ export function parseSearchReport(v:unknown):Report{
 }
 const dateLabel=(p:Period)=>p.startDate+' – '+p.endDate+' · Imported '+new Date(p.retrievedAt).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'})+' IST';
 export function CandidateSearchEvidence({selectedView,onViewChange,token,access,scopeKey,onSettings,fetchImpl,website=false,conversion=false}:NestedNavigation&{website?:boolean;conversion?:boolean;token:()=>Promise<string|null>;access:CandidateAccess|null;scopeKey:string;onSettings:()=>void;fetchImpl?:typeof fetch}){
- const allowed=access?.ok===true&&access.role==='OWNER'&&access.aal==='aal2';
+ const allowed=access?.ok===true&&access.role==='OWNER'&&ownerAssurance(access);
  const [localTab,setLocalTab]=useState<Tab>('SEO');
  const tab=tabs.find(t=>t===selectedView)??localTab,setTab=onViewChange??setLocalTab;
  const [rev,refresh]=useState(0),[loaded,setLoaded]=useState<{key:string;report:Report|null}|null>(null);
@@ -52,7 +53,7 @@ export function CandidateSearchEvidence({selectedView,onViewChange,token,access,
   })().catch(()=>{if(!abort.signal.aborted)setLoaded({key,report:null});});
   return()=>abort.abort();
  },[allowed,key,token,fetchImpl]);
- if(!allowed)return <p role="status">Search Intelligence requires verified owner MFA.</p>;
+ if(!allowed)return <p role="status">Search Intelligence requires verified owner sign-in.</p>;
  const current=loaded?.key===key?loaded:null,s=current?.report?.searchconsole,g=current?.report?.googleanalytics4,config=strategies[tab];
  if(conversion)return <section className={cardClass+' p-4 space-y-3'} aria-label="Conversion Intelligence">
   <h3 className="font-semibold">GA4 conversion evidence</h3><p>Traffic denominators are not purchases. Conversion rate and cost per acquisition require verified events and attribution.</p>

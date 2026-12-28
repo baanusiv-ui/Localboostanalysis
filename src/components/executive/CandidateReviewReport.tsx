@@ -1,3 +1,4 @@
+import {ownerAssurance} from '../../security/owner-session.mjs';
 import {useState,useEffect} from 'react';
 import {growthWindows} from '../../services/growth-index-evidence.mjs';
 import {parseReviewEvidence,type ReviewEvidenceReport} from '../intelligence/CandidateReviewEvidence';
@@ -5,7 +6,7 @@ import {buttonSecondaryClass,cardClass} from '../ui/primitives';
 import type {CandidateAccess} from './SupabaseExecutiveDashboard';
 
 export function CandidateReviewReport({access,token,scopeKey,fetchImpl=fetch,onNavigate}:{access:CandidateAccess;token:()=>Promise<string|null>;scopeKey:string;fetchImpl?:typeof fetch;onNavigate:(s:string)=>void}){
- const allowed=access.ok&&access.role==='OWNER'&&access.aal==='aal2';
+ const allowed=access.ok&&access.role==='OWNER'&&ownerAssurance(access);
  const [end,setEnd]=useState(()=>growthWindows().current.endDate),[revision,refresh]=useState(0),[loaded,setLoaded]=useState<{key:string;report:ReviewEvidenceReport|null}|null>(null);
  const key=JSON.stringify([scopeKey,end,revision]);
  let windows:ReturnType<typeof growthWindows>|null;try{windows=growthWindows(end);}catch{windows=null;}
@@ -19,7 +20,7 @@ export function CandidateReviewReport({access,token,scopeKey,fetchImpl=fetch,onN
   })().catch(()=>{if(!signal.aborted)setLoaded({key,report:null});});
   return()=>a.abort();
  },[allowed,key,revision,end,token,fetchImpl]);
- if(!allowed)return <p role="status">Verified owner MFA required.</p>;
+ if(!allowed)return <p role="status">Verified owner sign-in required.</p>;
  const current=loaded?.key===key?loaded:null,report=current?.report;
  const rows=report&&windows?(['current','previous'] as const).map(k=>({period:k,...windows[k],...report[k]})):[];
  const csv=['period,start_ist,end_ist,source,coverage,observed_at_utc,new_verified_reviews,replied_as_of,response_rate_pct,avg_rating,median_first_reply_minutes,unanswered_as_of,one_two_star_reviews',...rows.map(r=>[r.period,r.startDate,r.endDate,'Google Business Profile via Windsor.ai',r.state,r.observedAt?new Date(r.observedAt).toISOString():'',r.newReviews??'',r.repliedAsOf??'',r.responseRate??'',r.averageRating??'',r.medianFirstReplyMinutes??'',r.state==='reported'?r.newReviews-r.repliedAsOf:'',r.ratingCounts?r.ratingCounts[0]+r.ratingCounts[1]:''].join(','))].join('\r\n');

@@ -1,3 +1,4 @@
+import {ownerAssurance} from '../../security/owner-session.mjs';
 import {useEffect,useState} from 'react';
 import {citationProviders,citationFields,summarizeCitations} from '../../services/citation-evidence.mjs';
 import {buttonSecondaryClass,cardClass} from '../ui/primitives';
@@ -20,7 +21,7 @@ function parse(value:unknown):Row[]{
  return calculated;
 }
 export function CandidateCitationEvidence({token,access,scopeKey,fetchImpl=fetch}:{token:()=>Promise<string|null>;access:CandidateAccess;scopeKey:string;fetchImpl?:typeof fetch}){
- const allowed=access.ok&&access.role==='OWNER'&&access.aal==='aal2';
+ const allowed=access.ok&&access.role==='OWNER'&&ownerAssurance(access);
  const [revision,refresh]=useState(0),[loaded,setLoaded]=useState<{key:string;rows:Row[]|null}|null>(null);
  const key=JSON.stringify([scopeKey,revision]);
  useEffect(()=>{

@@ -1,3 +1,4 @@
+import {ownerAssurance} from '../../security/owner-session.mjs';
 import {ADMIN_VIEWS,type AdminView} from '../../lib/candidateNavigation';
 import { useEffect, useState } from 'react';
 import type { CandidateAccess } from '../executive/SupabaseExecutiveDashboard';
@@ -112,7 +113,7 @@ export function ConnectionCentre({
   onNavigate: (section: string) => void;
   fetchImpl?: typeof fetch;
 }) {
-  const allowed = access?.ok === true && access.role === 'OWNER' && access.aal === 'aal2';
+  const allowed = access?.ok === true && access.role === 'OWNER' && ownerAssurance(access);
   const [localView,setLocalView]=useState<AdminView>('connections');
   const view=selectedView??localView,setView=onViewChange??setLocalView;
   const [rev, refresh] = useState(0);
@@ -195,7 +196,7 @@ export function ConnectionCentre({
     return () => abort.abort();
   }, [allowed, key, token, fetchImpl]);
 
-  if (!allowed) return <p role="status">Unified Connection Centre requires verified owner MFA (AAL2).</p>;
+  if (!allowed) return <p role="status">Unified Connection Centre requires verified owner sign-in.</p>;
 
   const current = state?.key === key ? state : null;
   const r = current?.readiness;
@@ -383,7 +384,7 @@ export function ConnectionCentre({
       evidence: 'Verified hourly counts only. No camera ports or credentials exposed.',
       targetSection: 'CCTV & SmartConnect',
     },
-    {id:'google-login',name:'Google owner login',category:'Infrastructure & Hardware',mode:'Candidate login configuration',status:!r?'Unavailable':r.dependencies.googleLogin==='ready'?'Unverified':'Disabled',freshness:'Configuration only',evidence:'Preview configuration is not proof of Google login, consent, callback or session binding. Owner AAL2 remains enforced.'},
+    {id:'google-login',name:'Google owner login',category:'Infrastructure & Hardware',mode:'Candidate login configuration',status:!r?'Unavailable':r.dependencies.googleLogin==='ready'?'Unverified':'Disabled',freshness:'Configuration only',evidence:'Preview configuration is not proof of Google login, consent, callback or session binding. Verified owner access required.'},
     {id:'citations',name:'Apple Maps / Bing / Justdial citations',category:'Google & Meta',mode:'Manual observation evidence',status:'Unverified',freshness:'Checked in Local Intelligence',evidence:'Inspect stored named directory observations; no live provider token, listing absence, or NAP claim.',targetSection:'Local Intelligence'},
     {id:'maps-rank',name:'Geographic Maps rank',category:'Google & Meta',mode:'Manual observation evidence',status:'Unverified',freshness:'Checked in Local Intelligence',evidence:'Compare reviewed observations for matching search points only. GBP impressions are not rankings.',targetSection:'Local Intelligence'},
     {id:'backlinks',name:'Local backlinks & authority',category:'Google & Meta',mode:'Manual observation evidence',status:'Unverified',freshness:'Checked in Local Intelligence',evidence:'Reviewed referring hosts only. Authority scoring unavailable.',targetSection:'Local Intelligence'},
@@ -399,7 +400,7 @@ export function ConnectionCentre({
   return (
     <div className="space-y-4 min-w-0">
       <nav aria-label="Administration views" className="flex flex-wrap gap-2">{ADMIN_VIEWS.map(([v,label])=><button key={v} type="button" className={buttonSecondaryClass} aria-pressed={view===v} onClick={()=>setView(v)}>{label}</button>)}</nav>
-      {view==='security'?<section className={cardClass+' p-4 space-y-2'}><h3>Security and access</h3><p>Current candidate session: verified OWNER AAL2. Google preview configuration does not verify Google sign-in; session binding, logout/revocation and broker rollout require authenticated acceptance. No policy changes here.</p><p>POS authority and production authentication remain separate.</p></section>:view==='preferences'?<section className={cardClass+' p-4 space-y-2'}><h3>Outlet preferences</h3><p>Reporting uses IST and INR. Approved outlet profile and editable PBOS preferences require a scoped contract. No POS settings are editable here.</p></section>:view==='backup'?<FacilitiesBackup key={scopeKey} token={token} fetchImpl={fetchImpl}/>:<>
+      {view==='security'?<section className={cardClass+' p-4 space-y-2'}><h3>Security and access</h3><p>Current candidate session: verified OWNER {access?.aal?.toUpperCase()}. Google preview configuration does not verify Google sign-in; session binding, logout/revocation and broker rollout require authenticated acceptance. No policy changes here.</p><p>POS authority and production authentication remain separate.</p></section>:view==='preferences'?<section className={cardClass+' p-4 space-y-2'}><h3>Outlet preferences</h3><p>Reporting uses IST and INR. Approved outlet profile and editable PBOS preferences require a scoped contract. No POS settings are editable here.</p></section>:view==='backup'?<FacilitiesBackup key={scopeKey} token={token} fetchImpl={fetchImpl}/>:<>
       <section aria-label="Unified Connection Centre" className={cardClass + ' p-4 space-y-4 min-w-0'}>
         <header className="flex flex-wrap items-start justify-between gap-3">
           <div className="space-y-1">

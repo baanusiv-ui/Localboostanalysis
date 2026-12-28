@@ -1,3 +1,4 @@
+import {ownerAssurance} from '../security/owner-session.mjs';
 import express from 'express';
 import {createHmac,timingSafeEqual} from 'node:crypto';
 import {PAANAGAM_WHATSAPP_CONFIG,isCrossAppSecretReuse,isObsoleteWhatsappAssetId,resolveWhatsappAppSecret} from '../config/metaWhatsappConfig.ts';
@@ -53,7 +54,7 @@ export function createWhatsappReadinessRouter(runtime,env=process.env){
  router.get('/',async(req,res)=>{
   try{
    const a=await runtime.authorize({authorization:req.get('authorization'),...runtime.scope});
-   if(!a?.ok||a.role!=='OWNER'||a.aal!=='aal2'||a.organizationId!==runtime.scope.organizationId||a.outletId!==runtime.scope.outletId||runtime.scope.organizationId!=='paanagam'||runtime.scope.outletId!=='branch_valayapatty')return res.status(a?.status===503?503:403).json({ok:false});
+   if(!a?.ok||a.role!=='OWNER'||!ownerAssurance(a)||a.organizationId!==runtime.scope.organizationId||a.outletId!==runtime.scope.outletId||runtime.scope.organizationId!=='paanagam'||runtime.scope.outletId!=='branch_valayapatty')return res.status(a?.status===503?503:403).json({ok:false});
    if(Object.keys(req.query).length)return res.status(400).json({ok:false});
    const config=callbackConfiguration(runtime,env);
    let state=env.PBOS_WHATSAPP_INBOX_ENABLED!=='1'?'disabled':!config.configured?'unavailable':'binding_unavailable';
@@ -72,7 +73,7 @@ export function createPbosInboxReadRouter(runtime,env=process.env){
  router.get('/',async(req,res)=>{
   try{
    const a=await runtime.authorize({authorization:req.get('authorization'),...runtime.scope});
-   if(!a?.ok||a.role!=='OWNER'||a.aal!=='aal2'||a.organizationId!==runtime.scope.organizationId||a.outletId!==runtime.scope.outletId||runtime.scope.organizationId!=='paanagam'||runtime.scope.outletId!=='branch_valayapatty')return res.status(a?.status===503?503:403).json({ok:false});
+   if(!a?.ok||a.role!=='OWNER'||!ownerAssurance(a)||a.organizationId!==runtime.scope.organizationId||a.outletId!==runtime.scope.outletId||runtime.scope.organizationId!=='paanagam'||runtime.scope.outletId!=='branch_valayapatty')return res.status(a?.status===503?503:403).json({ok:false});
    if(Object.keys(req.query).length)return res.status(400).json({ok:false});
    if(env.PBOS_WHATSAPP_INBOX_READ_ENABLED!=='1')return res.json({ok:true,state:'disabled',sendEnabled:false});
    const config=callbackConfiguration(runtime,env);
@@ -103,7 +104,7 @@ export function createPbosInboxReadRouter(runtime,env=process.env){
  router.post('/review',express.json({limit:'2kb',strict:true}),async(req,res)=>{
   try{
    const a=await runtime.authorize({authorization:req.get('authorization'),...runtime.scope});
-   if(!a?.ok||a.role!=='OWNER'||a.aal!=='aal2'||a.organizationId!==runtime.scope.organizationId||a.outletId!==runtime.scope.outletId||
+   if(!a?.ok||a.role!=='OWNER'||!ownerAssurance(a)||a.organizationId!==runtime.scope.organizationId||a.outletId!==runtime.scope.outletId||
       runtime.scope.organizationId!=='paanagam'||runtime.scope.outletId!=='branch_valayapatty'||!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(a.userId??''))return res.status(a?.status===503?503:403).json({ok:false});
    if(env.PBOS_WHATSAPP_INBOX_READ_ENABLED!=='1'||env.PBOS_WHATSAPP_REVIEW_ENABLED!=='1')return res.status(403).json({ok:false,state:'disabled'});
    const b=req.body;

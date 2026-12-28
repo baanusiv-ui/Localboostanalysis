@@ -1,3 +1,4 @@
+import {ownerAssurance} from '../../security/owner-session.mjs';
 import { useEffect, useState } from 'react';
 import type { CandidateAccess } from '../executive/SupabaseExecutiveDashboard';
 import { KpiCard, KpiGrid, StateBlock, cardClass, buttonSecondaryClass } from '../ui/primitives';
@@ -19,7 +20,7 @@ function parseCoverage(value: unknown): Coverage {
   return { records: row.records, latest };
 }
 export function SupabaseCompetitorIntelligence({ token, access, scopeKey, fetchImpl }: Props) {
-  const allowed = access?.ok === true && access.role === 'OWNER' && access.aal === 'aal2';
+  const allowed = access?.ok === true && access.role === 'OWNER' && ownerAssurance(access);
   const [revision, refresh] = useState(0);
   const [result, setResult] = useState<Result | null>(null);
   const key = JSON.stringify([scopeKey, revision]);
@@ -39,7 +40,7 @@ export function SupabaseCompetitorIntelligence({ token, access, scopeKey, fetchI
     })().catch(() => { if (!controller.signal.aborted) setResult({ key, coverage: null, failed: true }); });
     return () => controller.abort();
   }, [allowed, key, token, fetchImpl]);
-  if (!allowed) return <p role="status">Competitor Intelligence requires verified owner MFA.</p>;
+  if (!allowed) return <p role="status">Competitor Intelligence requires verified owner sign-in.</p>;
   const current = result?.key === key ? result : null;
   const coverage = current?.coverage;
   return <section aria-label="Competitor Intelligence" className="min-w-0 space-y-4">

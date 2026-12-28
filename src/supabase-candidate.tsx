@@ -1,3 +1,4 @@
+import {ownerAssurance} from './security/owner-session.mjs';
 import {authorizeSetup,discoverTotp,startSetup} from '../supabase-runtime/factor-setup.mjs';
 import {RetainedSections} from './components/RetainedSections';
 import {GoogleProofRehearsal} from './components/GoogleProofRehearsal';
@@ -68,7 +69,7 @@ export function CandidateAuth({client,googlePreview,googleProofRehearsal=false}:
      signal:AbortSignal.timeout(12000),headers:{Authorization:'Bearer '+value.access_token}});
     const v=await r.json() as Access;
     if(!current())return;
-    const granted=r.ok&&v.ok===true&&v.role==='OWNER'&&v.aal==='aal2'&&v.organizationId==='paanagam'&&v.outletId==='branch_valayapatty';
+    const granted=r.ok&&v.ok===true&&v.role==='OWNER'&&ownerAssurance(v)&&v.organizationId==='paanagam'&&v.outletId==='branch_valayapatty';
     setAccess(granted?v:null);
     setRetry(!granted);
     if(granted){clearMfa();setMessage('');}
@@ -130,19 +131,19 @@ export function CandidateAuth({client,googlePreview,googleProofRehearsal=false}:
    // Ignore late SDK refresh events until a new explicit login.
   }
  });
- const verified=access?.ok===true&&access.aal==='aal2'&&access.role==='OWNER';
+ const verified=access?.ok===true&&ownerAssurance(access)&&access.role==='OWNER';
  return <main className={(verified?'candidate-shell':'candidate-login')+(appearance==='dark'?' dark':'')}>
- <header className="candidate-header"><div className="candidate-brand"><span className="candidate-mark" aria-hidden="true">பா</span><div><p className="candidate-eyebrow">PAANAGAM · VALAYAPATTY</p><h1>Paanagam Intelligence</h1><p className="notice">Isolated candidate · Read-only business data</p></div></div>{signed&&<div className="candidate-account"><span className={verified?'candidate-verified':'candidate-pending'}>{verified?'Owner · MFA verified':'Verification required'}</span><button type="button" className="candidate-theme-toggle" aria-pressed={appearance==='dark'} aria-label="Dark appearance" onClick={()=>setAppearance(v=>v==='dark'?'light':'dark')}>{appearance==='dark'?'☀ Light':'☾ Dark'}</button><button className="candidate-signout" type="button" disabled={busy} onClick={signout}>Sign out</button></div>}{!signed&&<button type="button" className="candidate-theme-toggle" aria-pressed={appearance==='dark'} aria-label="Dark appearance" onClick={()=>setAppearance(v=>v==='dark'?'light':'dark')}>{appearance==='dark'?'☀ Light':'☾ Dark'}</button>}</header>
+ <header className="candidate-header"><div className="candidate-brand"><span className="candidate-mark" aria-hidden="true">பா</span><div><p className="candidate-eyebrow">PAANAGAM · VALAYAPATTY</p><h1>Paanagam Intelligence</h1><p className="notice">Isolated candidate · Read-only business data</p></div></div>{signed&&<div className="candidate-account"><span className={verified?'candidate-verified':'candidate-pending'}>{verified?(access?.aal==='aal2'?'Owner · MFA verified':'Owner · Sign-in verified'):'Verification required'}</span><button type="button" className="candidate-theme-toggle" aria-pressed={appearance==='dark'} aria-label="Dark appearance" onClick={()=>setAppearance(v=>v==='dark'?'light':'dark')}>{appearance==='dark'?'☀ Light':'☾ Dark'}</button><button className="candidate-signout" type="button" disabled={busy} onClick={signout}>Sign out</button></div>}{!signed&&<button type="button" className="candidate-theme-toggle" aria-pressed={appearance==='dark'} aria-label="Dark appearance" onClick={()=>setAppearance(v=>v==='dark'?'light':'dark')}>{appearance==='dark'?'☀ Light':'☾ Dark'}</button>}</header>
  <div className="candidate-body">
  {!signed?<>{googleProofRehearsal&&<GoogleProofRehearsal client={client} disabled={busy} onComplete={()=>{logout.current=false;setSigned(true);setRevision(x=>x+1);}}/>}{googlePreview&&<><button className="candidate-primary" type="button" disabled={busy} onClick={googleLogin}>Continue with Google (preview)</button><p className="notice">Use your approved owner Google account. Existing authenticator verification remains required during transition.</p></>}<form onSubmit={login}><label>Email<input required autoComplete="username" type="email" value={email} onChange={e=>setEmail(e.target.value)}/></label><label>Password<input required autoComplete="current-password" type="password" value={password} onChange={e=>setPassword(e.target.value)}/></label><button className="candidate-primary" disabled={busy}>Sign in</button></form><p>Owner-only opening mode. Email/password and authenticator required.</p></>:
- <>{!verified&&!factor&&<button className="candidate-primary" type="button" disabled={busy} onClick={beginMfa}>Verify existing authenticator</button>}
+ <>{!verified&&retry&&!factor&&<button className="candidate-primary" type="button" disabled={busy} onClick={beginMfa}>Verify existing authenticator</button>}
  {!verified&&retry&&<button type="button" disabled={busy} onClick={()=>{invalidate();setMessage('');setRevision(x=>x+1);}}>Recheck owner session</button>}
  {!verified&&setup&&<div><p>{pending.length?'Use the code from your pending setup. If you lost the QR, start a new setup. Existing factors are preserved.':'Owner eligibility is checked before setup.'}</p>
  {pending.length>1&&<label>Pending setup<select value={factor} onChange={e=>{setCode('');setFactor(e.target.value);}}>{pending.map((id,i)=><option value={id} key={id}>Setup {i+1}</option>)}</select></label>}
  <button type="button" disabled={busy} onClick={enroll}>{pending.length?'Start a new setup':'Set up authenticator'}</button></div>}
  {!verified&&qr&&<div><p>Scan this private QR in your authenticator, then enter its code.</p><img width="220" height="220" alt="Private authenticator setup QR" src={qr}/></div>}
  {!verified&&factor&&<form onSubmit={verifyMfa}><label>Six-digit authenticator code<input required inputMode="numeric" pattern="[0-9]{6}" maxLength={6} value={code} onChange={e=>setCode(e.target.value)}/></label><button className="candidate-primary" disabled={busy}>Verify MFA</button></form>}
- {!verified&&<p className="notice">Verify your authenticator to continue. Only the approved owner can sign in.</p>}
+ {!verified&&<p className="notice">{retry?'Owner access could not be verified. Recheck your session or sign out.':'Checking owner access…'}</p>}
  {verified&&access&&(access.retained?<RetainedSections key={revision} token={token} access={access} scopeKey={'paanagam:branch_valayapatty:'+revision}/>:<><SupabaseExecutiveDashboard key={revision} getAccessToken={token} access={access} scopeKey={'paanagam:branch_valayapatty:'+revision} onOpenSection={()=>{}}/><PosExchangeCandidatePanel key={revision} getAccessToken={token}/></>)}
  {access?.ok&&!access.retained&&<p>Other intelligence modules remain disabled until granular IAM and data repositories are integrated.</p>}
  </>}

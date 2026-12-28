@@ -1,3 +1,4 @@
+import {ownerAssurance} from '../security/owner-session.mjs';
 import express from 'express';
 const location='locations/10795263805288867929';
 const prefix='gbp:10795263805288867929:';
@@ -36,7 +37,7 @@ export function createCandidateGbpRouter({authorize,query,scope}){
  router.get('/',async(req,res)=>{
   try{
    const a=await authorize({authorization:req.get('authorization'),...scope});
-   if(!a?.ok||a.role!=='OWNER'||a.aal!=='aal2'||a.organizationId!==scope.organizationId||a.outletId!==scope.outletId)return res.status(a?.status===503?503:403).json({ok:false});
+   if(!a?.ok||a.role!=='OWNER'||!ownerAssurance(a)||a.organizationId!==scope.organizationId||a.outletId!==scope.outletId)return res.status(a?.status===503?503:403).json({ok:false});
    if(Object.keys(req.query).length)return res.status(400).json({ok:false});
    const rows=await readCandidateGbpRows(query,scope);
    return res.json({ok:true,source:'Google Business Profile via Windsor.ai',syncMode:'manual_import',rows});

@@ -1,3 +1,4 @@
+import {ownerAssurance} from '../../security/owner-session.mjs';
 import {ContentDraft} from './ContentDraft';
 import {useEffect,useState} from 'react';
 import {FacilitiesBackup} from './FacilitiesBackup';
@@ -21,7 +22,7 @@ export function parseProviderEvidence(v:unknown):Evidence{
 const stateLabel=(v:SourceState)=>v==='imported'?'Stored evidence available':v==='no_import'?'No imported evidence':'Evidence unavailable';
 const timeLabel=(v:string|null)=>v?new Date(v).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'})+' IST':'Not available';
 export function CandidateProviderEvidence({mode,token,access,scopeKey,onNavigate,fetchImpl}:{mode:'social'|'connections';token:()=>Promise<string|null>;access:CandidateAccess|null;scopeKey:string;onNavigate:(name:string)=>void;fetchImpl?:typeof fetch}){
- const allowed=access?.ok===true&&access.role==='OWNER'&&access.aal==='aal2';
+ const allowed=access?.ok===true&&access.role==='OWNER'&&ownerAssurance(access);
  const [rev,refresh]=useState(0),[loaded,setLoaded]=useState<{key:string;data:Evidence|null}|null>(null);
  const key=JSON.stringify([scopeKey,rev]);
  useEffect(()=>{
@@ -29,7 +30,7 @@ export function CandidateProviderEvidence({mode,token,access,scopeKey,onNavigate
   void(async()=>{const t=await token();if(!t||abort.signal.aborted)throw Error('Session required');const r=await (fetchImpl??fetch)('/api/candidate/provider-evidence',{headers:{Authorization:'Bearer '+t},cache:'no-store',credentials:'omit',signal:abort.signal});if(!r.ok)throw Error('Unavailable');const data=parseProviderEvidence(await r.json());if(!abort.signal.aborted)setLoaded({key,data});})().catch(()=>{if(!abort.signal.aborted)setLoaded({key,data:null});});
   return()=>abort.abort();
  },[allowed,key,token,fetchImpl]);
- if(!allowed)return <p role="status">Provider evidence requires verified owner MFA.</p>;
+ if(!allowed)return <p role="status">Provider evidence requires verified owner sign-in.</p>;
  const current=loaded?.key===key?loaded:null,data=current?.data,fb=data?.facebook.report;
  return <section aria-label={mode==='social'?'Meta social intelligence':'Google and Meta connections'} className="space-y-4 min-w-0">
  {mode==='social'&&<ContentDraft key={scopeKey}/>}

@@ -1,3 +1,4 @@
+import {ownerAssurance} from '../../security/owner-session.mjs';
 import {useEffect,useState} from 'react';
 import QRCode from 'qrcode';
 import {growthWindows} from '../../services/growth-index-evidence.mjs';
@@ -33,7 +34,7 @@ export async function buildReviewQr(uri:string){
  return 'data:image/svg+xml;charset=utf-8,'+encodeURIComponent(svg);
 }
 export function CandidateReviewRequestEvidence({access,scopeKey,token,fetchImpl=fetch,qrImpl=buildReviewQr}:{access:CandidateAccess;scopeKey:string;token:()=>Promise<string|null>;fetchImpl?:typeof fetch;qrImpl?:typeof buildReviewQr}){
- const allowed=access.ok&&access.role==='OWNER'&&access.aal==='aal2';
+ const allowed=access.ok&&access.role==='OWNER'&&ownerAssurance(access);
  const [end,setEnd]=useState(()=>growthWindows().current.endDate),[revision,refresh]=useState(0),[loaded,setLoaded]=useState<{key:string;report:Report|null}|null>(null);
  const [qr,setQr]=useState<{key:string;data:string|null}|null>(null),[qrAttempt,setQrAttempt]=useState(0);
  const key=JSON.stringify([scopeKey,end,revision]);

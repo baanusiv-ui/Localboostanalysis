@@ -21,5 +21,5 @@ test('advisor explicitly reads two scoped GET sources, prioritizes measured prom
 });
 test('lower assurance does not read anything',()=>{
  const f=vi.fn();render(<CandidateAdvisor access={{...owner,aal:'aal1'}} token={token} scopeKey="one" onNavigate={()=>{}} fetchImpl={f}/>);
- expect(screen.getByText('Verified owner MFA required.')).toBeTruthy();expect(f).not.toHaveBeenCalled();
+ expect(screen.getByText('Verified owner sign-in required.')).toBeTruthy();expect(f).not.toHaveBeenCalled();
 });

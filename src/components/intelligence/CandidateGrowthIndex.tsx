@@ -1,3 +1,4 @@
+import {ownerAssurance} from '../../security/owner-session.mjs';
 import {useEffect,useState} from 'react';
 import {growthWindows,summarizeGrowthIndex,growthPillars,indexVersion} from '../../services/growth-index-evidence.mjs';
 import {buttonSecondaryClass,cardClass} from '../ui/primitives';
@@ -26,7 +27,7 @@ export function parseGrowthIndex(v:unknown,end:string):GrowthIndexReport{
  return {...expected,...calculated};
 }
 export function CandidateGrowthIndex({access,scopeKey,token,onNavigate,fetchImpl=fetch}:{access:CandidateAccess;scopeKey:string;token:()=>Promise<string|null>;onNavigate:(s:string)=>void;fetchImpl?:typeof fetch}){
- const allowed=access.ok&&access.role==='OWNER'&&access.aal==='aal2';
+ const allowed=access.ok&&access.role==='OWNER'&&ownerAssurance(access);
  const [end,setEnd]=useState(()=>growthWindows().current.endDate),[revision,refresh]=useState(0),[loaded,setLoaded]=useState<{key:string;report:GrowthIndexReport|null}|null>(null);
  const key=JSON.stringify([scopeKey,end,revision]);
  let windows:ReturnType<typeof growthWindows>|null;try{windows=growthWindows(end);}catch{windows=null;}
@@ -40,7 +41,7 @@ export function CandidateGrowthIndex({access,scopeKey,token,onNavigate,fetchImpl
   })().catch(()=>{if(!signal.aborted)setLoaded({key,report:null});});
   return()=>a.abort();
  },[allowed,key,revision,end,token,fetchImpl]);
- if(!allowed)return <p role="status">Verified owner MFA required.</p>;
+ if(!allowed)return <p role="status">Verified owner sign-in required.</p>;
  const current=loaded?.key===key?loaded:null,report=current?.report;
  return <section className={cardClass+' p-4 space-y-3 min-w-0'} aria-label="Digital Growth Index">
   <h3 className="font-semibold">Digital Growth Index · evidence and momentum</h3>

@@ -1,3 +1,4 @@
+import {ownerAssurance} from '../../security/owner-session.mjs';
 import {LocalObservations} from './LocalObservations';
 import {useEffect,useState} from 'react';
 import type {CandidateAccess} from '../executive/SupabaseExecutiveDashboard';
@@ -18,7 +19,7 @@ function parse(data:unknown):Row[]{
  }).sort((a,b)=>a.day.localeCompare(b.day));
 }
 export function CandidateGbpPerformance({token,access,scopeKey}:{token:()=>Promise<string|null>;access:CandidateAccess|null;scopeKey:string}){
- const allowed=access?.ok===true&&access.role==='OWNER'&&access.aal==='aal2';
+ const allowed=access?.ok===true&&access.role==='OWNER'&&ownerAssurance(access);
  const [rev,refresh]=useState(0),[loaded,setLoaded]=useState<{key:string;rows:Row[]|null}|null>(null);
  const [from,setFrom]=useState(''),[to,setTo]=useState('');
  const key=JSON.stringify([scopeKey,rev]);

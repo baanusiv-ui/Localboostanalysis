@@ -44,7 +44,7 @@ app.get('/api/candidate/session',async(req,res)=>{
  try{
   const r=await runtime.authorize({authorization:req.get('authorization'),...runtime.scope});
   if(!r.ok)return res.status(r.status).json({ok:false});
-  return res.json({ok:true,role:r.role,aal:r.aal,organizationId:r.organizationId,outletId:r.outletId,retained:process.env.PBOS_RETAINED_CANDIDATE==='1'});
+  return res.json({ok:true,role:r.role,aal:r.aal,singleFactorVerified:r.singleFactorVerified===true,organizationId:r.organizationId,outletId:r.outletId,retained:process.env.PBOS_RETAINED_CANDIDATE==='1'});
  }catch{return res.status(503).json({ok:false});}
 });
 

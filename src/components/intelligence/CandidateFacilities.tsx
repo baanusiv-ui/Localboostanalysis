@@ -1,3 +1,4 @@
+import {ownerAssurance} from '../../security/owner-session.mjs';
 import {correctionId,uuid} from '../../services/facility-validation.mjs';
 import {EnergyIntelligence} from './EnergyIntelligence';
 import {istMinuteToUtc,normalizeDowntimeInterval,summarizeDowntime} from '../../services/facility-downtime.mjs';
@@ -34,7 +35,7 @@ export function parseFacilityRows(value:unknown,kind:FacilityKind):FacilityEvent
  });
 }
 export function CandidateFacilities({kind,token,access,scopeKey,fetchImpl=fetch}:{kind:FacilityKind;token:()=>Promise<string|null>;access:CandidateAccess|null;scopeKey:string;fetchImpl?:typeof fetch}){
- const allowed=access?.ok===true&&access.role==='OWNER'&&access.aal==='aal2';
+ const allowed=access?.ok===true&&access.role==='OWNER'&&ownerAssurance(access);
  const [rev,refresh]=useState(0),[loaded,setLoaded]=useState<Loaded|null>(null);
  const [category,setCategory]=useState(categories[kind][0]),[title,setTitle]=useState(''),[zone,setZone]=useState(''),[status,setStatus]=useState<Status>('OPEN'),[due,setDue]=useState(''),[notes,setNotes]=useState(''),[kwh,setKwh]=useState('');
  const [downtime,setDowntime]=useState(''),[severity,setSeverity]=useState<Breakdown['severity']>('MEDIUM'),[cause,setCause]=useState(''),[action,setAction]=useState('');
@@ -49,7 +50,7 @@ export function CandidateFacilities({kind,token,access,scopeKey,fetchImpl=fetch}
   void(async()=>{const bearer=await token();if(!bearer||abort.signal.aborted)throw Error('Session unavailable');const res=await fetchImpl('/api/candidate/facilities?kind='+kind,{headers:{Authorization:'Bearer '+bearer},cache:'no-store',credentials:'omit',signal:abort.signal});if(!res.ok)throw Error('Source unavailable');const rows=parseFacilityRows(await res.json(),kind);if(!abort.signal.aborted)setLoaded({token,key,rows});})().catch(()=>{if(!abort.signal.aborted)setLoaded({token,key,rows:null});});
   return()=>abort.abort();
  },[allowed,key,kind,token,fetchImpl]);
- if(!allowed)return <p role="status">{titles[kind]} requires verified owner MFA.</p>;
+ if(!allowed)return <p role="status">{titles[kind]} requires verified owner sign-in.</p>;
  const current=loaded?.key===key&&loaded.token===token?loaded:null;
  const history=current?.rows;
  const replaced=new Set(history?.map(r=>r.corrects));

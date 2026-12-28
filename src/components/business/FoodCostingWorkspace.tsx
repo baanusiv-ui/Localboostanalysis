@@ -1,3 +1,4 @@
+import {ownerAssurance} from '../../security/owner-session.mjs';
 import {CandidatePeriodToolbar} from '../business/CandidatePeriodToolbar';
 import {useEffect,useState} from 'react';
 import type {CandidateAccess} from '../executive/SupabaseExecutiveDashboard';
@@ -8,7 +9,7 @@ import type {CostingView} from '../../lib/candidateNavigation';
 import './business-intelligence.css';
 
 export function FoodCostingWorkspace({selectedPeriod,onPeriodChange,token,access,scopeKey,fetchImpl,active=true,view,onViewChange} :{selectedPeriod?:ExecutivePeriod;onPeriodChange?:(p:ExecutivePeriod)=>void;token:()=>Promise<string|null>;access:CandidateAccess;scopeKey:string;fetchImpl?:typeof fetch;active?:boolean;view?:CostingView;onViewChange?:(view:CostingView)=>void}){
- const allowed=access.ok===true&&access.role==='OWNER'&&access.aal==='aal2';
+ const allowed=access.ok===true&&access.role==='OWNER'&&ownerAssurance(access);
  const [localPeriod,setLocalPeriod]=useState<ExecutivePeriod>('7d');
  const period=selectedPeriod??localPeriod,setPeriod=onPeriodChange??setLocalPeriod;
  const {current,refresh}=useCandidateSalesRange({token,scopeKey,active:allowed&&active,period,setPeriod,fetchImpl});
@@ -30,7 +31,7 @@ export function FoodCostingWorkspace({selectedPeriod,onPeriodChange,token,access
    document.removeEventListener('visibilitychange',check);
   };
  },[allowed,active,current,exchange?.disabled,refresh]);
- if(!allowed)return <p role="status">Food Costing requires verified owner MFA.</p>;
+ if(!allowed)return <p role="status">Food Costing requires verified owner sign-in.</p>;
  return <section className="bi-module" aria-label="Food Costing and Menu Engineering">
   <header><h2>Food Costing &amp; Menu Engineering</h2><p>POS is the authoritative source of stock, recipes and recorded FIFO costs. PBOS provides read-only analysis and owner-entered costing plans. IST · INR.</p></header>
   <CandidatePeriodToolbar label="Food costing period" period={period} setPeriod={setPeriod} busy={!current} refresh={refresh} refreshLabel="Refresh POS evidence" />

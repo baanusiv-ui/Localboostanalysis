@@ -1,3 +1,4 @@
+import {ownerAssurance} from '../../security/owner-session.mjs';
 import {useEffect,useState} from 'react';
 import {growthWindows} from '../../services/growth-index-evidence.mjs';
 import {compareReviews,unknownReview} from '../../services/review-cohort-evidence.mjs';
@@ -38,7 +39,7 @@ function CohortCard({label,cohort}:{label:string;cohort:Cohort}){
   <p>Median first reply delay: {cohort.medianFirstReplyMinutes===null?'Not verified':cohort.medianFirstReplyMinutes+' minutes'}</p><p className="text-xs">Observed {cohort.observedAt}</p></>}</div>;
 }
 export function CandidateReviewEvidence({token,access,scopeKey,fetchImpl=fetch}:{token:()=>Promise<string|null>;access:CandidateAccess;scopeKey:string;fetchImpl?:typeof fetch}){
- const allowed=access.ok&&access.role==='OWNER'&&access.aal==='aal2';
+ const allowed=access.ok&&access.role==='OWNER'&&ownerAssurance(access);
  const [end,setEnd]=useState(()=>growthWindows().current.endDate),[revision,refresh]=useState(0),[loaded,setLoaded]=useState<{key:string;report:ReviewEvidenceReport|null}|null>(null);
  const key=JSON.stringify([scopeKey,end,revision]);
  let windows:ReturnType<typeof growthWindows>|null;try{windows=growthWindows(end);}catch{windows=null;}

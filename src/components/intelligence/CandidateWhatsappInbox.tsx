@@ -1,3 +1,4 @@
+import {ownerAssurance} from '../../security/owner-session.mjs';
 import {useEffect,useState,useRef} from 'react';
 import type {CandidateAccess} from '../executive/SupabaseExecutiveDashboard';
 import type {CandidateReplyReview} from '../../lib/whatsapp-approval-draft';
@@ -28,7 +29,7 @@ export function validInboxSample(v:unknown):v is Sample{
 type InboxProps={token:()=>Promise<string|null>;access:CandidateAccess;scopeKey:string;fetchImpl?:typeof fetch};
 export function CandidateWhatsappInbox(props:InboxProps){
  const {access}=props;
- if(!access.ok||access.role!=='OWNER'||access.aal!=='aal2')return null;
+ if(!access.ok||access.role!=='OWNER'||!ownerAssurance(access))return null;
  return <ScopedInbox key={props.scopeKey} {...props}/>;
 }
 function ScopedInbox({token,scopeKey,fetchImpl=fetch}:InboxProps){

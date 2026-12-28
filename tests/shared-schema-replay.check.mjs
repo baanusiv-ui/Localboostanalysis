@@ -82,6 +82,7 @@ test('replay shared migration ledger and verify real PostgreSQL authorization an
    await assert.rejects(c.query('delete from pbos.intelligence_documents'),{code:'42501'});
   }finally{await c.query('reset role');}
   assert.equal((await c.query('select count(*)::int as n from pbos.section_access')).rows[0].n,Object.keys(sections).length);
+  await c.query(readFileSync(new URL('../operations-proposals/pbos-single-factor-owner.sql',fixtureUrl),'utf8'));
   const keys={pos:randomBytes(32),pbos:randomBytes(32)};
   const checkBroker=async(app,expected)=>{
    const other=app==='pos'?'pbos':'pos';
@@ -128,6 +129,21 @@ test('replay shared migration ledger and verify real PostgreSQL authorization an
   for(const app of ['pos','pbos']){assert.equal(await resolve(app),null);await checkBroker(app,null);}
   await c.query("update auth.mfa_factors set status='verified' where user_id=$1",[owner]);
   await c.query("update auth.sessions set aal='aal1' where id=$1",[session]);
+  const singleProof=createHmac('sha256',keys.pbos).update(['v1','pbos',org,outlet,'aal1',owner,session,deadline].join(':')).digest();
+  const single=async(mac=singleProof)=>(await c.query('select pbos.verify_single_factor_owner($1,$2,$3,$4) as role',[owner,session,deadline,mac])).rows[0].role;
+  await c.query('set role paanagam_pbos_runtime');
+  try{
+   assert.equal(await single(),'OWNER');
+   assert.equal(await single(randomBytes(32)),null);
+  }finally{await c.query('reset role');}
+  await c.query('set role paanagam_pos_runtime');
+  try{await assert.rejects(single(),{code:'42501'});}finally{await c.query('reset role');}
+  await c.query("update auth.sessions set not_after=now()-interval '1 second' where id=$1",[session]);
+  assert.equal(await single(),null);
+  await c.query('update auth.sessions set not_after=null where id=$1',[session]);
+  await c.query("update auth.users set banned_until=now()+interval '1 hour' where id=$1",[owner]);
+  assert.equal(await single(),null);
+  await c.query('update auth.users set banned_until=null where id=$1',[owner]);
   for(const app of ['pos','pbos']){assert.equal(await resolve(app),null);await checkBroker(app,null);}
   await c.query("update auth.sessions set aal='aal2',not_after=now()-interval '1 second' where id=$1",[session]);
   for(const app of ['pos','pbos']){assert.equal(await resolve(app),null);await checkBroker(app,null);}

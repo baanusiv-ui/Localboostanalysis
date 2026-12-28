@@ -1,3 +1,4 @@
+import {ownerAssurance} from '../../security/owner-session.mjs';
 import { useEffect, useState } from 'react';
 import type {CandidateAccess} from '../executive/SupabaseExecutiveDashboard';
 import {buttonSecondaryClass,cardClass} from '../ui/primitives';
@@ -10,7 +11,7 @@ const states={
 } as const;
 
 export function CandidateWhatsappReadiness({token,access,scopeKey,fetchImpl=fetch}:{token:()=>Promise<string|null>;access:CandidateAccess;scopeKey:string;fetchImpl?:typeof fetch}){
- const allowed=access.ok&&access.role==='OWNER'&&access.aal==='aal2';
+ const allowed=access.ok&&access.role==='OWNER'&&ownerAssurance(access);
  const [attempt,refresh]=useState(0);
  const [result,setResult]=useState<{key:string;state:keyof typeof states|null}>();
  const key=JSON.stringify([scopeKey,attempt]);

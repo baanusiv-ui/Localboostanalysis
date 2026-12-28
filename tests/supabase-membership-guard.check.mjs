@@ -61,3 +61,19 @@ test('opening broker receives only verified identity at the fixed AAL2 scope',as
  assert.equal((await run({},{outletId:'foreign'})).ok,false);
  assert.deepEqual(calls,[[claims.sub,claims.session_id,claims.exp]]);
 });
+
+test('single factor requires verified login AMR and a separate live owner decision',async()=>{
+ const fixed={...request,organizationId:'paanagam',outletId:'branch_valayapatty'};
+ const run=(method,patch={},role='OWNER')=>createSupabaseMembershipGuard({
+  verifyClaims:async()=>({data:{claims:{...claims,aal:'aal1',is_anonymous:false,amr:[{method}],...patch}}}),
+  now:()=>1000,query:async()=>assert.fail(),ownerLookup:async()=>assert.fail(),
+  singleFactorLookup:async(...args)=>{assert.deepEqual(args,[uid,sid,2000]);return role;}
+ })(fixed);
+ for(const method of ['password','oauth']){
+  const result=await run(method);
+  assert.equal(result.aal,'aal1');assert.equal(result.singleFactorVerified,true);
+ }
+ for(const method of ['recovery','otp','anonymous','magiclink',undefined])assert.equal((await run(method)).ok,false);
+ for(const patch of [{is_anonymous:true},{amr:[]},{amr:[{method:'password'},{method:'recovery'}]}])assert.equal((await run('password',patch)).ok,false);
+ assert.equal((await run('password',{},'VIEWER')).ok,false);
+});
