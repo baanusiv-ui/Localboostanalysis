@@ -2,7 +2,7 @@ services:
   - type: web
     name: paanagam-pbos-supabase-candidate
     runtime: node
-    branch: migration/supabase-foundation
+    branch: main
     plan: free
     region: singapore
     autoDeployTrigger: off

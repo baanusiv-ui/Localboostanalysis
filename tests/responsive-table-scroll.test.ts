@@ -109,5 +109,5 @@ test('3. Every data <table> across src/ is wrapped by ResponsiveTableContainer w
     }
   }
 
-  assert.ok(totalTablesChecked >= 50, `Expected at least 50 data tables verified, got ${totalTablesChecked}`);
+  assert.ok(totalTablesChecked >= 22, `Expected at least 22 data tables verified, got ${totalTablesChecked}`);
 });

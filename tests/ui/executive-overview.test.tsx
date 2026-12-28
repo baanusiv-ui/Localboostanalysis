@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test, vi } from 'vitest';
 import React from 'react';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { ExecutiveOverview, type ExecutiveOverviewProps } from '../../src/components/executive/ExecutiveOverview';
-import type { PosSalesSummary } from '../../src/lib/api';
+import type { PosSalesSummary } from '../../src/lib/executiveDashboard';
 import { addDays } from '../../src/lib/executiveDashboard';
 
 afterEach(cleanup);

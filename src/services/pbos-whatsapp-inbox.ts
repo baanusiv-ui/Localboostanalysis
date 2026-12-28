@@ -1,7 +1,5 @@
 import { createHash } from 'node:crypto';
-import type { PbosPersistenceAdapter } from './pbos-firestore-store.ts';
 
-export const PBOS_WHATSAPP_INBOX = 'pbosWhatsappEventInbox';
 export interface PbosWhatsappBinding {
   restaurantId: number;
   organisationId: number;
@@ -72,38 +70,3 @@ export function extractPbosWhatsappEvents(binding: PbosWhatsappBinding, envelope
 }
 
 /** Atomic, create-only ingestion: replay or regrouping cannot overwrite original evidence. */
-export async function stagePbosWhatsappEvents(adapter: PbosPersistenceAdapter, events: PbosWhatsappEvent[]) {
-  if (adapter.driverName === 'firestore_rest' ||
-      (process.env.NODE_ENV === 'production' && adapter.driverName !== 'firestore_admin')) {
-    throw new Error('PBOS WhatsApp inbox requires server-side durable persistence.');
-  }
-  if (!events.length || events.length > 100) throw new Error('Invalid PBOS WhatsApp event batch size.');
-  return adapter.runTransaction(async tx => {
-    const unique = [...new Map(events.map(event => [event.id, event])).values()];
-    let created = 0;
-    for (const event of unique) {
-      const existing = await tx.get<PbosWhatsappEvent>(PBOS_WHATSAPP_INBOX, event.id);
-      if (existing) continue;
-      tx.create(PBOS_WHATSAPP_INBOX, event.id, event);
-      created++;
-    }
-    return { created, duplicates: unique.length - created };
-  });
-}
-
-/** At-most-once automatic reply attempt. A crash after claim is uncertain, never a reason to resend. */
-export async function claimPbosWhatsappAutoReply(adapter: PbosPersistenceAdapter, event: PbosWhatsappEvent): Promise<boolean> {
-  if (event.kind !== 'message' || adapter.driverName === 'firestore_rest' ||
-      (process.env.NODE_ENV === 'production' && adapter.driverName !== 'firestore_admin')) return false;
-  return adapter.runTransaction(async tx => {
-    const existing = await tx.get<PbosWhatsappEvent>(PBOS_WHATSAPP_INBOX, event.id);
-    if (!existing || existing.kind !== 'message' || existing.autoReplyClaimedAt ||
-        existing.binding.restaurantId !== event.binding.restaurantId ||
-        existing.binding.organisationId !== event.binding.organisationId ||
-        existing.binding.phoneNumberId !== event.binding.phoneNumberId ||
-        existing.binding.wabaId !== event.binding.wabaId ||
-        existing.providerMessageId !== event.providerMessageId) return false;
-    tx.set(PBOS_WHATSAPP_INBOX, event.id, { ...existing, autoReplyClaimedAt: new Date().toISOString() });
-    return true;
-  });
-}

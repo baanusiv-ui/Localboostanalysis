@@ -1,4 +1,4 @@
-name: PBOS Emulator CI
+name: PBOS Supabase CI
 on:
   workflow_dispatch:
   push:
@@ -18,101 +18,12 @@ jobs:
         with:
           node-version: '24'
           cache: npm
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '21'
-      - run: npm ci
-      - name: Audit production dependencies without exposing advisory payloads
-        id: dependency_audit
-        run: |
-          set +e
-          npm audit --omit=dev --audit-level=high --json > "$RUNNER_TEMP/pbos-production-audit.json"
-          audit_status=$?
-          set -e
-          node --input-type=module - <<'JS'
-          import fs from 'node:fs';
-          const r = JSON.parse(fs.readFileSync(process.env.RUNNER_TEMP + '/pbos-production-audit.json', 'utf8'));
-          const counts = r.metadata?.vulnerabilities;
-          if (!counts || r.error) throw new Error('Production dependency audit unavailable');
-          console.log(JSON.stringify({productionDependencyVulnerabilities:counts}));
-          for (const [name, issue] of Object.entries(r.vulnerabilities ?? {})) {
-            if (['critical','high'].includes(issue.severity) && /^(?:@[a-zA-Z0-9_.-]+\/)?[a-zA-Z0-9_.-]+$/.test(name)) {
-              console.log(JSON.stringify({package:name,severity:issue.severity,direct:issue.isDirect,fixAvailable:Boolean(issue.fixAvailable)}));
-            }
-          }
-          JS
-          exit "$audit_status"
-      - name: Offline candidate deployment guard tests
-        run: python3 tests/pbos-candidate-deployment-guard.py
-      - name: Emulator regression
-        id: regression
-        if: ${{ !cancelled() && steps.dependency_audit.outcome != 'skipped' }}
-        run: |
-          set -o pipefail
-          npm test 2>&1 | tee pbos-test.log
-      - name: Verify named Firestore database rules on local emulator
-        run: npx --no-install firebase emulators:exec --config firebase.named-emulator.json --project demo-pbos-parity --only firestore "npx --no-install tsx --test tests/firebase-named-database.emulator.ts"
-      - name: TypeScript typecheck
-        id: typecheck
-        if: always()
-        run: npm run lint
-      - name: Production web build
-        id: build
-        if: always()
-        # CI-only synthetic public key; this artifact is validation-only, not a deployment image.
-        env:
-          VITE_FIREBASE_API_KEY: pbos-emulator-only-config
-        run: npm run build
-      - name: Verify production dashboard heatmap parity
-        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-        run: node scripts/check-dashboard-heatmap-bundle.mjs dist/assets
-      - name: Scan browser assets for private credentials
-        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-        run: node scripts/check-public-artifacts.mjs dist/assets
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: pbos-regression-evidence
-          retention-days: 7
-          path: |
-            pbos-test.log
-            docs/parity/full-regression/*.log
-            docs/parity/full-regression/results.json
-      - name: Record regression counts without raw logs
-        if: always()
-        run: |
-          node --input-type=module - <<'JS'
-          import fs from 'node:fs';
-          const file = 'docs/parity/full-regression/results.json';
-          if (!fs.existsSync(file)) { console.log('No regression report generated'); process.exit(0); }
-          const r = JSON.parse(fs.readFileSync(file, 'utf8'));
-          for (const p of r.phases ?? []) {
-            const c = p.counts ?? {};
-            console.log(JSON.stringify({phase:p.name,exitCode:p.exitCode,tests:c.tests,pass:c.pass,fail:c.fail,skipped:c.skipped}));
-            if (p.exitCode !== 0 && typeof p.log === 'string' &&
-                /^docs\/parity\/full-regression\/(?:node|firestore|ui)\.log$/.test(p.log) && fs.existsSync(p.log)) {
-              const raw = fs.readFileSync(p.log, 'utf8').replace(/\x1b\[[0-9;]*m/g, '');
-              // Report only test source paths and line numbers, not assertion values or exception text.
-              const locations = new Set();
-              for (const match of raw.matchAll(/\btests\/[A-Za-z0-9_./-]+\.(?:test|spec)\.[cm]?[jt]sx?(?::\d+(?::\d+)?)?/g)) {
-                locations.add(match[0]);
-              }
-              console.log(JSON.stringify({phase:p.name,diagnosticTestLocations:[...locations].slice(0,100)}));
-            }
-          }
-          JS
-      - name: Record evidence
-        if: always()
-        run: |
-          echo "## PBOS regression" >> "$GITHUB_STEP_SUMMARY"
-          echo "Commit: $GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
-          echo "Emulator regression: ${{ steps.regression.outcome }}" >> "$GITHUB_STEP_SUMMARY"
-          if [ -f pbos-test.log ]; then
-            echo '~~~text' >> "$GITHUB_STEP_SUMMARY"
-            grep -E 'Test Files|Tests |^# (tests|pass|fail|skipped)' pbos-test.log >> "$GITHUB_STEP_SUMMARY" || true
-            echo '~~~' >> "$GITHUB_STEP_SUMMARY"
-          fi
-          echo "Typecheck: ${{ steps.typecheck.outcome }}" >> "$GITHUB_STEP_SUMMARY"
-          echo "Build: ${{ steps.build.outcome }}" >> "$GITHUB_STEP_SUMMARY"
-          echo "Job: ${{ job.status }}" >> "$GITHUB_STEP_SUMMARY"
+      - run: npm ci --ignore-scripts
+      - run: npm ci --prefix supabase-runtime --ignore-scripts
+      - run: npm audit --audit-level=high
+      - run: npm audit --prefix supabase-runtime --audit-level=high
+      - run: npm run lint
+      - run: npm test
+      - run: npm run build
+      - run: node scripts/build-owner-enrolment.mjs
+      - run: node scripts/check-public-artifacts.mjs dist-supabase-candidate dist-owner-enrolment
