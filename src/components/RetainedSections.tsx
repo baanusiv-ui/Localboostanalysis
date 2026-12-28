@@ -9,8 +9,7 @@ import {SupabaseSalesIntelligence} from './sales/SupabaseSalesIntelligence';
 import {SupabaseExecutiveDashboard,type CandidateAccess} from './executive/SupabaseExecutiveDashboard';
 import {FoodCostingWorkspace} from './business/FoodCostingWorkspace';
 import {SupabaseBusinessIntelligence} from './business/SupabaseBusinessIntelligence';
-import {sections} from '../services/section-names.mjs';
-import {FOOD_COSTING,normalizeRoute,readCandidateRoute,candidateRouteQuery,groupFor,NAV_GROUPS,type CandidateRoute,type CostingView,isBusinessPeriod} from '../lib/candidateNavigation';
+import {isCostingView,isAdminView,type CandidateView,entryFor,canOpen,FOOD_COSTING,normalizeRoute,readCandidateRoute,candidateRouteQuery,groupFor,NAV_GROUPS,type CandidateRoute,type CostingView,isBusinessPeriod} from '../lib/candidateNavigation';
 import {CandidateNavigation,CandidateWorkspaceTabs} from './CandidateNavigation';
 import {CandidateSearchEvidence} from './intelligence/CandidateSearchEvidence';
 import {CandidateProviderEvidence} from './intelligence/CandidateProviderEvidence';
@@ -27,9 +26,9 @@ import {ConnectionCentre} from './settings/ConnectionCentre';
 export function RetainedSections({token,access,scopeKey}:{token:()=>Promise<string|null>;access:CandidateAccess;scopeKey:string}){
  const [route,select]=useState<CandidateRoute>(()=>readCandidateRoute(window.location.search));
  const section=route.section;
- const [lastCostingView,setLastCostingView]=useState<CostingView>(route.view??'economics');
+ const [lastCostingView,setLastCostingView]=useState<CostingView>(isCostingView(route.view)?route.view:'economics');
  const [costingVisited,setCostingVisited]=useState(section===FOOD_COSTING);
- const apply=(next:CandidateRoute)=>{select(next);if(next.section===FOOD_COSTING){setLastCostingView(next.view??'economics');setCostingVisited(true);}};
+ const apply=(next:CandidateRoute)=>{select(next);if(next.section===FOOD_COSTING){setLastCostingView(isCostingView(next.view)?next.view:'economics');setCostingVisited(true);}};
  useEffect(()=>{const pop=()=>apply(readCandidateRoute(window.location.search));window.addEventListener('popstate',pop);return()=>window.removeEventListener('popstate',pop);},[]);
  const go=(next:CandidateRoute)=>{
   const query=candidateRouteQuery(next);
@@ -37,39 +36,48 @@ export function RetainedSections({token,access,scopeKey}:{token:()=>Promise<stri
   apply(next);
  };
  const businessPeriod=route.period??'7d';
- const navigate=(name:string,view?:CostingView)=>{
-  if(!Object.hasOwn(sections,name))return;
-  go(normalizeRoute(name,name===FOOD_COSTING?view??lastCostingView:undefined,groupFor(section)==='business'?route.period:undefined));
+ const navigate=(name:string,view?:CandidateView)=>{
+  if(!canOpen(name,access))return;
+  go(normalizeRoute(name,name===FOOD_COSTING?view??lastCostingView:view,route.period));
  };
- const allowed=access.ok&&access.role==='OWNER'&&access.aal==='aal2';
- const shared=useCandidateSalesRange({token,scopeKey,active:allowed&&(section==='Business Intelligence'||section==='Sales Intelligence'),period:businessPeriod,setPeriod:period=>{if(isBusinessPeriod(period))go(normalizeRoute(section,undefined,period));}});
+ const id=entryFor(section)?.id;
+ const allowed=canOpen(section,access);
+ const nested={selectedView:route.view,onViewChange:(view:CandidateView)=>navigate(section,view)};
+ const periodProps={selectedPeriod:businessPeriod,onPeriodChange:(period:unknown)=>{
+  if(isBusinessPeriod(period))go(normalizeRoute(section,route.view,period));
+ }};
+ const shared=useCandidateSalesRange({token,scopeKey,active:allowed&&(id==='business'||id==='sales'),period:businessPeriod,setPeriod:periodProps.onPeriodChange});
  const group=NAV_GROUPS.find(g=>g.id===groupFor(section));
- if(!access.ok||access.role!=='OWNER'||access.aal!=='aal2')return <p role="status">Verified owner MFA required.</p>;
+ if(!allowed)return <p role="status">Verified owner MFA required.</p>;
  return <div className="candidate-workspace">
  <CandidateNavigation section={section} view={route.view} onNavigate={navigate}/>
- <div className="candidate-content" id="candidate-content">
+ <div key={scopeKey} className="candidate-content" id="candidate-content">
  <div className="candidate-page-heading"><h2>{group?.label??section}</h2><span className="candidate-mode">Candidate · Not live financial reporting</span></div>
  <CandidateWorkspaceTabs section={section} onNavigate={navigate}/>
- {section==='Executive Dashboard'?<SupabaseExecutiveDashboard key={scopeKey} getAccessToken={token} access={access} scopeKey={scopeKey} onOpenSection={navigate}/>
- :section==='AI Advisor'?<CandidateAdvisor key={'advisor-'+scopeKey} token={token} access={access} scopeKey={scopeKey} onNavigate={navigate}/>
- :section==='Business Intelligence'?<SupabaseBusinessIntelligence key={scopeKey} token={token} access={access} scopeKey={scopeKey} sharedRange={shared} onSales={()=>navigate('Sales Intelligence')} onFoodCosting={()=>navigate(FOOD_COSTING)}/>
+ {id==='home'?<SupabaseExecutiveDashboard {...periodProps} key={scopeKey} getAccessToken={token} access={access} scopeKey={scopeKey} onOpenSection={navigate}/>
+ :id==='advisor'?<CandidateAdvisor key={'advisor-'+scopeKey} token={token} access={access} scopeKey={scopeKey} onNavigate={navigate}/>
+ :id==='business'?<SupabaseBusinessIntelligence key={scopeKey} token={token} access={access} scopeKey={scopeKey} sharedRange={shared} onSales={()=>navigate('Sales Intelligence')} onFoodCosting={()=>navigate(FOOD_COSTING)}/>
  :section===FOOD_COSTING?null
- :section==='Sales Intelligence'?<SupabaseSalesIntelligence key={scopeKey} token={token} access={access} scopeKey={scopeKey} sharedRange={shared}/>
- :section==='Growth Overview'?<CandidateGrowthIndex key={scopeKey} token={token} access={access} scopeKey={scopeKey} onNavigate={navigate}/>
- :section==='Reputation & Sentiment'?<><CandidateReviewEvidence key={scopeKey} token={token} access={access} scopeKey={scopeKey}/><CandidateReviewRequestEvidence key={'review-requests:'+scopeKey} token={token} access={access} scopeKey={scopeKey}/></>
- :section==='Automation Centre'?<CandidateAutomationEvidence key={scopeKey} access={access} onNavigate={navigate}/>
- :section==='Competitor Intelligence'?(access.ok&&access.role==='OWNER'&&access.aal==='aal2'?<LocalObservations key={'competitor:'+scopeKey} token={token} comparison/>:<p role="status">Verified owner MFA required.</p>)
- :section==='Search Intelligence'?<CandidateSearchEvidence key={scopeKey} token={token} access={access} scopeKey={scopeKey} onSettings={()=>navigate('Settings & Connections')}/> 
- :section==='Social & Content Intelligence'?<CandidateProviderEvidence key={scopeKey} mode="social" token={token} access={access} scopeKey={scopeKey} onNavigate={navigate}/>
- :section==='Equipment Intelligence'||section==='Staff & Housekeeping'||section==='Compliance & Inspections'?<CandidateFacilities key={JSON.stringify([scopeKey,section])} kind={section==='Equipment Intelligence'?'equipment':section==='Staff & Housekeeping'?'housekeeping':'compliance'} token={token} access={access} scopeKey={scopeKey}/>
- :section==='Local Intelligence'?<><CandidateGbpPerformance key={scopeKey} token={token} access={access} scopeKey={scopeKey}/><CandidateCitationEvidence key={'citations:'+scopeKey} token={token} access={access} scopeKey={scopeKey}/></>
- :section==='Settings & Connections'?<ConnectionCentre key={'cc:'+scopeKey} token={token} access={access} scopeKey={scopeKey} onNavigate={navigate}/>
- :section==='Reports & Alerts'?<CandidateReportsWorkspace key={scopeKey} access={access} token={token} scopeKey={scopeKey} onNavigate={navigate}/>
- :section==='Customers & Loyalty'?<><LoyaltySummary key={scopeKey} token={token}/><CandidateWhatsappReadiness key={'whatsapp:'+scopeKey} token={token} access={access} scopeKey={scopeKey}/></>
- :section==='Website Management'?<StorefrontAvailability key={scopeKey} token={token}/>
- :section==='Conversion Intelligence'?<CandidateSearchEvidence key={'conversion:'+scopeKey} conversion token={token} access={access} scopeKey={scopeKey} onSettings={()=>navigate('Settings & Connections')}/>
+ :id==='sales'?<SupabaseSalesIntelligence key={scopeKey} token={token} access={access} scopeKey={scopeKey} sharedRange={shared}/>
+ :id==='growth'?<CandidateGrowthIndex key={scopeKey} token={token} access={access} scopeKey={scopeKey} onNavigate={navigate}/>
+ :id==='reputation'?<><CandidateReviewEvidence key={scopeKey} token={token} access={access} scopeKey={scopeKey}/><CandidateReviewRequestEvidence key={'review-requests:'+scopeKey} token={token} access={access} scopeKey={scopeKey}/></>
+ :id==='automation'?<CandidateAutomationEvidence {...nested} key={scopeKey} access={access} onNavigate={navigate}/>
+ :id==='competitors'?<LocalObservations key={'competitor:'+scopeKey} token={token} comparison/>
+ :id==='search'?<CandidateSearchEvidence {...nested} key={scopeKey} token={token} access={access} scopeKey={scopeKey} onSettings={()=>navigate('Settings & Connections')}/>
+ :id==='social'?<CandidateProviderEvidence key={scopeKey} mode="social" token={token} access={access} scopeKey={scopeKey} onNavigate={navigate}/>
+ :id==='smartconnect'?<section aria-label="CCTV & SmartConnect">
+   <h3>CCTV &amp; SmartConnect</h3>
+   <p>Private connection status is recorded at snapshot time. Read approved aggregate counts only. Live video and camera controls are unavailable here.</p>
+ </section>
+ :id==='equipment'||id==='housekeeping'||id==='compliance'?<CandidateFacilities key={JSON.stringify([scopeKey,section])} kind={id} token={token} access={access} scopeKey={scopeKey}/>
+ :id==='local'?<><CandidateGbpPerformance key={scopeKey} token={token} access={access} scopeKey={scopeKey}/><CandidateCitationEvidence key={'citations:'+scopeKey} token={token} access={access} scopeKey={scopeKey}/></>
+ :id==='settings'?<ConnectionCentre selectedView={isAdminView(route.view)?route.view:'connections'} onViewChange={view=>navigate(section,view)} key={'cc:'+scopeKey} token={token} access={access} scopeKey={scopeKey} onNavigate={navigate}/>
+ :id==='reports'?<CandidateReportsWorkspace {...nested} key={scopeKey} access={access} token={token} scopeKey={scopeKey} onNavigate={navigate}/>
+ :id==='customers'?<><LoyaltySummary key={scopeKey} token={token}/><CandidateWhatsappReadiness key={'whatsapp:'+scopeKey} token={token} access={access} scopeKey={scopeKey}/></>
+ :id==='website'?<StorefrontAvailability key={scopeKey} token={token}/>
+ :id==='conversion'?<CandidateSearchEvidence key={'conversion:'+scopeKey} conversion token={token} access={access} scopeKey={scopeKey} onSettings={()=>navigate('Settings & Connections')}/>
  :<p role="status">This section has no verified candidate source.</p>}
- {costingVisited&&<div key={'costing:'+scopeKey} hidden={section!==FOOD_COSTING}><FoodCostingWorkspace token={token} access={access} scopeKey={scopeKey} active={section===FOOD_COSTING} view={lastCostingView} onViewChange={view=>navigate(FOOD_COSTING,view)}/></div>}
- <ApprovedEvidence key={JSON.stringify([section,scopeKey])} section={section} token={token}/>
+ {costingVisited&&<div key={'costing:'+scopeKey} hidden={section!==FOOD_COSTING}><FoodCostingWorkspace {...periodProps} token={token} access={access} scopeKey={scopeKey} active={section===FOOD_COSTING} view={lastCostingView} onViewChange={view=>navigate(FOOD_COSTING,view)}/></div>}
+ <ApprovedEvidence view={route.view} key={JSON.stringify([section,scopeKey])} section={section} token={token}/>
  </div></div>;
 }

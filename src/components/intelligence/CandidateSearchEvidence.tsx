@@ -1,3 +1,4 @@
+import {SEARCH_VIEWS as tabs,type NestedNavigation} from '../../lib/candidateNavigation';
 import {BrandObservations} from '../intelligence/BrandObservations';
 import {useEffect,useState} from 'react';
 import {SearchReadinessEvidence} from './SearchReadinessEvidence';
@@ -9,7 +10,7 @@ type Period={startDate:string;endDate:string;retrievedAt:string};
 type Search=Period&{clicks:number;impressions:number;position:number|null};
 type Analytics=Period&{sessions:number;pageViews:number};
 type Report={searchconsole:Search|null;googleanalytics4:Analytics|null};
-const tabs=['SEO','AEO','GEO','AIO'] as const;
+
 type Tab=typeof tabs[number];
 const strategies={
  SEO:{title:'Search engine optimization',description:'Google organic search and website analytics. Source totals may use different reporting periods.',metrics:[]},
@@ -33,9 +34,11 @@ export function parseSearchReport(v:unknown):Report{
  return {searchconsole:s?{...period(s),clicks:s.clicks,impressions:s.impressions,position:s.position}:null,googleanalytics4:g?{...period(g),sessions:g.sessions,pageViews:g.pageViews}:null};
 }
 const dateLabel=(p:Period)=>p.startDate+' – '+p.endDate+' · Imported '+new Date(p.retrievedAt).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'})+' IST';
-export function CandidateSearchEvidence({token,access,scopeKey,onSettings,fetchImpl,website=false,conversion=false}:{website?:boolean;conversion?:boolean;token:()=>Promise<string|null>;access:CandidateAccess|null;scopeKey:string;onSettings:()=>void;fetchImpl?:typeof fetch}){
+export function CandidateSearchEvidence({selectedView,onViewChange,token,access,scopeKey,onSettings,fetchImpl,website=false,conversion=false}:NestedNavigation&{website?:boolean;conversion?:boolean;token:()=>Promise<string|null>;access:CandidateAccess|null;scopeKey:string;onSettings:()=>void;fetchImpl?:typeof fetch}){
  const allowed=access?.ok===true&&access.role==='OWNER'&&access.aal==='aal2';
- const [tab,setTab]=useState<Tab>('SEO'),[rev,refresh]=useState(0),[loaded,setLoaded]=useState<{key:string;report:Report|null}|null>(null);
+ const [localTab,setLocalTab]=useState<Tab>('SEO');
+ const tab=tabs.find(t=>t===selectedView)??localTab,setTab=onViewChange??setLocalTab;
+ const [rev,refresh]=useState(0),[loaded,setLoaded]=useState<{key:string;report:Report|null}|null>(null);
  const key=JSON.stringify([scopeKey,rev]);
  useEffect(()=>{
   if(!allowed){setLoaded(null);return;}

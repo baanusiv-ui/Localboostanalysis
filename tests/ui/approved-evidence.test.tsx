@@ -32,3 +32,35 @@ test('lookup refuses mismatched response and stale values',async()=>{
  await read();expect(screen.getByText(/Snapshot is stale/)).toBeTruthy();
  body.state='missing';await read();expect(screen.getByText(/No approved snapshot/)).toBeTruthy();
 });
+
+test('SmartConnect shows only fresh hourly counts and expires while open',async()=>{
+ vi.useFakeTimers();
+ try{
+  vi.stubGlobal('fetch',request({kind:'footfall',state:'reported',source:'smartconnect',observedAt:new Date().toISOString(),approvalRef:'ref',
+   lines:['IN 1 · OUT 0','Camera health unavailable'],hourly:[{hour:'00',entries:1,exits:0}]}));
+  render(<ApprovedEvidence section="CCTV & SmartConnect" token={token}/>);
+  await act(async()=>fireEvent.click(screen.getByRole('button',{name:'Hourly occupancy'})));
+  expect(screen.getByText('00:00')).toBeTruthy();
+  act(()=>vi.advanceTimersByTime(300001));
+  expect(screen.queryByText('00:00')).toBeNull();
+  expect(screen.getByText(/Snapshot is stale/)).toBeTruthy();
+ }finally{vi.useRealTimers();}
+});
+
+test('one workflow snapshot separates schedules, history, recovery and review events',async()=>{
+ const f=request({kind:'workflows',state:'reported',source:'pbos',observedAt:new Date().toISOString(),approvalRef:'a',
+  scheduleCount:1,runCount:2,failures:[1],lines:['Disabled schedule','Successful run','Failed run','Pending event']});
+ vi.stubGlobal('fetch',f);
+ const props={token,section:'Automation Centre'};
+ const {rerender}=render(<ApprovedEvidence {...props} view="schedules"/>);
+ await act(async()=>fireEvent.click(screen.getByText('Schedule and run records')));
+ expect(screen.getByText('Disabled schedule')).toBeTruthy();
+ rerender(<ApprovedEvidence {...props} view="history"/>);
+ expect(screen.getByText('Successful run')).toBeTruthy();
+ rerender(<ApprovedEvidence {...props} view="recovery"/>);
+ expect(screen.queryByText('Successful run')).toBeNull();
+ expect(screen.getByText('Failed run')).toBeTruthy();
+ rerender(<ApprovedEvidence {...props} view="workflows"/>);
+ expect(screen.getByText('Pending event')).toBeTruthy();
+ expect(f).toHaveBeenCalledTimes(1);
+});

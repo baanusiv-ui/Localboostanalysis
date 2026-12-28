@@ -74,3 +74,29 @@ test('disposable archive replay validates every row and refuses duplicate keys',
  await assert.rejects(verifyFacilities(await archive([row,row]),pass));
  await assert.rejects(verifyFacilities(await archive([{...row,body:{...row.body,extra:true}}]),pass));
 });
+
+import {correctionId} from '../src/services/facility-validation.mjs';
+test('facility corrections have one scoped successor and preserve idempotent retries',async()=>{
+ const app=express();
+ let stored='';
+ app.use(createCandidateFacilitiesRouter({scope,authorize:async()=>({...scope,ok:true,role:'OWNER',aal:'aal2',userId:actor}),query:async(sql:string,args:unknown[])=>{
+  assert.deepEqual(args.slice(0,2),Object.values(scope));
+  if(sql.startsWith('insert')){
+   assert.match(sql,/kind=\$5 and event_id=\$7/);
+   if(stored||args[6]!==event.eventId)return {rows:[]};
+   stored=String(args[5]);return {rows:[{}]};
+  }
+  return {rows:args[5]===stored?[{}]:[]};
+ }}));
+ const server=await new Promise<import('node:http').Server>(resolve=>{const s=app.listen(0,'127.0.0.1',()=>resolve(s));});
+ try{
+  const addr=server.address();assert.ok(addr&&typeof addr!=='string');
+  const post=(body:unknown)=>fetch('http://127.0.0.1:'+addr.port,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)});
+  const revision={...event,eventId:await correctionId(event.eventId),corrects:event.eventId,kwh:5};
+  assert.equal((await post({...revision,eventId:actor})).status,400);
+  assert.equal((await post({...revision,corrects:actor,eventId:await correctionId(actor)})).status,409);
+  assert.equal((await post(revision)).status,201);
+  assert.equal((await post(revision)).status,200);
+  assert.equal((await post({...revision,kwh:10})).status,409);
+ }finally{server.close();}
+});

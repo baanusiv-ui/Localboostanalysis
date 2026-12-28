@@ -299,3 +299,175 @@ Changed source includes package.json, package-lock.json, bun.lock, scripts/dev-e
 Local evidence includes 54 passing backend checks, 6 existing MFA and 9 new UI passes, TypeScript, candidate and standalone builds, both isolation graphs and zero npm audit findings. See [PR checks](https://github.com/baanusiv-ui/Localboostanalysis/pull/162/checks) for final revision regression, production build and security results. No deployment, hosted acceptance, credential changes or workbook edits.
 
 PR #162 review follow-up (M9-05/06/07) adds supabase-runtime/owner-setup-host.mjs and updates docs/OWNER_ENROLMENT.md. A separate same-origin server exposes setup without business routes. A startup privilege probe gates setup independently of verified-owner access. All six focused backend cases passed, including the two additional host and missing-prerequisite checks. Revision a79530c3a86b6519d83f7c182d236ab481cbba3d passed [1,075 regression checks](https://github.com/baanusiv-ui/Localboostanalysis/actions/runs/52122918921) before this follow-up. The new host is unlaunched and the database prerequisite remains deferred.
+
+## Nine-workspace restructure after PR #162
+
+Protected main `b52bd9b1ece1178d443eb2723d17e8242db91dab`, existing branch `claude/pbos-executive-dashboard`. The [master tracker](https://docs.google.com/spreadsheets/d/11PaV0A25eILjcrkGLOT-l8jSEx3pX2IP-BRQkmyvaOc/edit) was read across M1–M9. The 147 rows below describe only this change set. A source mapping means partial work. An unchanged row retains the previous evidence and any outstanding blockers. No spreadsheet status was changed.
+
+### Implementation boundaries
+
+- **Navigation and layout** — `src/services/section-names.mjs` supplies the active collection allowlist and workspace definitions. `src/lib/candidateNavigation.ts` resolves permitted destinations and nested views. `CandidateNavigation`, `RetainedSections`, `CandidateSearchEvidence`, `ConnectionCentre`, `CandidateReportsWorkspace` and `supabase-candidate.css` use the existing candidate shell. Mobile navigation applies through 800 CSS pixels. Growth Overview belongs to Digital Growth. Server authorization still requires the existing authenticated, scoped owner session.
+- **Shared POS window and stale reads** — `CandidatePeriodToolbar` wraps the existing DateRangeControl in Executive, Business, Sales and Food Costing. Business and Sales share one range. Food Costing reuses the range hook. Executive polling checks scope, revision, token provider and period. Snapshot, cohort, weekly and manual date contracts retain their own windows. No POS writes or changes to inventory, approved prices or ×3 pricing.
+- **Snapshot ownership and expiry** — `ApprovedEvidence` reads on demand from the existing approved route. The registry assigns each of 19 kinds to one destination. The dashboard retains the closed-profit snapshot. Only Business owns targets and forecasts. Reading a stored record does not connect an upstream system.
+- **Private footfall projection** — `approved-router.mjs` returns only validated hourly counts alongside sanitized summary lines. The CCTV tab uses ChartCard, a table and meters. After five minutes the counts expire. No device URL, camera credentials, video, private network configuration or device write is added.
+- **Append-only observation corrections** — `CandidateFacilities`, `facility-validation.mjs` and `candidate-facilities-router.mjs` use the existing scoped event table. An edit appends a new observation referencing the original. The same parent yields the same successor ID. Identical retries succeed, concurrent different corrections conflict, and foreign or absent parents cannot be corrected. Current summaries exclude superseded rows within the latest 100 returned events. History is bounded and retains prior versions. No schema was applied. Deploy compatible readers before relying on corrected totals.
+- **Read-only automation views** — The approved workflow projection separates schedule previews, runs, failed-run review and internal events. No scheduler, automatic retries, provider writes or dispatch was enabled.
+- **Local regression only** — Navigation and history, approved evidence UI and router, facilities UI and router tests cover the changes. Remaining acceptance requires owner MFA, real tenant isolation, complete live contracts, private SmartConnect freshness, authorized correction and encrypted restore rehearsals, POS reconciliation and device checks. Legacy Firebase remains isolated.
+
+### Row-level index
+
+| ID | Tracker task | Source coverage in this revision |
+| --- | --- | --- |
+| M1-01 | Executive homepage | Navigation and layout |
+| M1-02 | Responsive visibility | Navigation and layout |
+| M1-03 | Date periods | Shared POS window and stale reads |
+| M1-04 | Sales reconciliation | Unchanged |
+| M1-05 | Range API and refresh | Shared POS window and stale reads |
+| M1-06 | Product demand | Unchanged |
+| M1-07 | BOM/FIFO and gross profit | Unchanged |
+| M1-08 | Expenses and net profit | Snapshot ownership and expiry |
+| M1-09 | Customer loyalty | Unchanged |
+| M1-10 | Google Business Profile | Unchanged |
+| M1-11 | Facebook and Instagram | Unchanged |
+| M1-12 | Search and conversion | Unchanged |
+| M1-13 | Website availability | Unchanged |
+| M1-14 | Equipment and energy | Unchanged |
+| M1-15 | Actual footfall | Snapshot ownership and expiry |
+| M1-16 | Reputation and WhatsApp | Snapshot ownership and expiry |
+| M1-17 | Alerts and actions | Unchanged |
+| M1-18 | Health score and AI | Unchanged |
+| M1-19 | KPI drill-downs | Navigation and layout |
+| M1-20 | Freshness and errors | Shared POS window and stale reads |
+| M1-21 | Authority and access | Unchanged |
+| M1-22 | Regression tests | Local regression only |
+| M1-23 | Live acceptance | Unchanged |
+| M1-24 | Main and deploy | Unchanged |
+| M2-01 | Workspace layout | Navigation and layout |
+| M2-02 | Routes and filters | Navigation and layout · Shared POS window and stale reads |
+| M2-03 | Reconcile POS sales | Unchanged |
+| M2-04 | Daily and hourly analysis | Unchanged |
+| M2-05 | Range queries | Shared POS window and stale reads |
+| M2-06 | Profit and expense analysis | Unchanged |
+| M2-07 | Product and category mix | Unchanged |
+| M2-08 | Anomaly and comparison logic | Unchanged |
+| M2-09 | Competitor register | Unchanged |
+| M2-10 | Comparison engine | Unchanged |
+| M2-11 | Market actions | Unchanged |
+| M2-12 | Targets and progress | Snapshot ownership and expiry |
+| M2-13 | Growth attribution | Unchanged |
+| M2-14 | Forecasting | Snapshot ownership and expiry |
+| M2-15 | Drill-down and export | Shared POS window and stale reads |
+| M2-16 | Module acceptance | Local regression only |
+| M3-01 | Three distinct views | Navigation and layout |
+| M3-02 | Ingredient master & price | Unchanged |
+| M3-03 | Recipe/BOM versions | Snapshot ownership and expiry |
+| M3-04 | Semi-finished products | Unchanged |
+| M3-05 | FIFO vs current food cost | Unchanged |
+| M3-06 | Suggested price ×3 | Unchanged |
+| M3-07 | Yield and wastage | Unchanged |
+| M3-08 | Actual product contribution | Snapshot ownership and expiry |
+| M3-09 | Demand and menu matrix | Shared POS window and stale reads |
+| M3-10 | Menu action proposals | Unchanged |
+| M3-11 | Draft workflow | Unchanged |
+| M3-12 | Recipe import & validation | Unchanged |
+| M3-13 | Approval and handoff | Snapshot ownership and expiry |
+| M3-14 | Scenario and access tests | Local regression only |
+| M3-15 | Module acceptance | Local regression only |
+| M4-01 | Unique workspaces | Navigation and layout |
+| M4-02 | Provider provenance | Unchanged |
+| M4-03 | Search Console performance | Unchanged |
+| M4-04 | Technical SEO audit | Unchanged |
+| M4-05 | Answer engine readiness | Unchanged |
+| M4-06 | Generative and AI visibility | Unchanged |
+| M4-07 | GBP performance | Unchanged |
+| M4-08 | Maps/listing quality | Unchanged |
+| M4-09 | Facebook analytics | Unchanged |
+| M4-10 | Instagram integration | Snapshot ownership and expiry |
+| M4-11 | Content Studio | Unchanged |
+| M4-12 | Calendar and publication | Snapshot ownership and expiry |
+| M4-13 | GA4 traffic and funnel | Unchanged |
+| M4-14 | Attribution and CAC | Snapshot ownership and expiry |
+| M4-15 | Availability and menu sync | Unchanged |
+| M4-16 | Performance and content changes | Unchanged |
+| M4-17 | Connection and error handling | Snapshot ownership and expiry |
+| M4-18 | Module acceptance | Local regression only |
+| M4-19 | Geographic Google Maps ranking tracker | Unchanged |
+| M4-20 | Local backlinks and authority | Unchanged |
+| M4-21 | Evidence-based Digital Growth Index | Navigation and layout |
+| M5-01 | Customer workspace | Navigation and layout |
+| M5-02 | POS summary wiring | Unchanged |
+| M5-03 | Retention analysis | Snapshot ownership and expiry |
+| M5-04 | Rewards performance | Unchanged |
+| M5-05 | Customer segmentation | Unchanged |
+| M5-06 | Review data ingestion | Unchanged |
+| M5-07 | Sentiment and themes | Snapshot ownership and expiry |
+| M5-08 | Reply workflow | Unchanged |
+| M5-09 | Independent PBOS inbox | Unchanged |
+| M5-10 | Conversation workflow | Snapshot ownership and expiry |
+| M5-11 | Consent and retention | Unchanged |
+| M5-12 | Drill-down and alerts | Unchanged |
+| M5-13 | Customer regressions | Local regression only |
+| M5-14 | Module acceptance | Local regression only |
+| M5-15 | Google review QR and request tracking | Unchanged |
+| M6-01 | Operations workspace | Navigation and layout |
+| M6-02 | Asset register | Snapshot ownership and expiry |
+| M6-03 | Preventive maintenance | Unchanged |
+| M6-04 | Breakdown and downtime | Append-only observation corrections |
+| M6-05 | Meter entry and analysis | Append-only observation corrections |
+| M6-06 | Operating efficiency | Unchanged |
+| M6-07 | Opening/closing duties | Append-only observation corrections |
+| M6-08 | Corrective actions | Append-only observation corrections |
+| M6-09 | Licence and inspections | Snapshot ownership and expiry · Append-only observation corrections |
+| M6-10 | Document access | Unchanged |
+| M6-11 | SmartConnect recovery | Private footfall projection |
+| M6-12 | Secure private connectivity | Private footfall projection |
+| M6-13 | Footfall and occupancy | Private footfall projection |
+| M6-14 | Entry/edit/history | Append-only observation corrections |
+| M6-15 | Operations KPIs and alerts | Append-only observation corrections |
+| M6-16 | Module acceptance | Local regression only |
+| M7-01 | Independent advisor | Navigation and layout |
+| M7-02 | Verified context | Unchanged |
+| M7-03 | Rule-based baseline | Unchanged |
+| M7-04 | Approved model integration | Unchanged |
+| M7-05 | Structured response | Unchanged |
+| M7-06 | Business recommendations | Unchanged |
+| M7-07 | Forecast and scenario advice | Unchanged |
+| M7-08 | Action plan lifecycle | Snapshot ownership and expiry |
+| M7-09 | Approval boundary | Unchanged |
+| M7-10 | Prompt and output security | Unchanged |
+| M7-11 | Feedback and quality | Unchanged |
+| M7-12 | Module acceptance | Local regression only |
+| M8-01 | Distinct workflow and reporting views | Navigation and layout · Read-only automation views |
+| M8-02 | Weekly POS report | Unchanged |
+| M8-03 | Report library | Unchanged |
+| M8-04 | Scheduled delivery | Unchanged |
+| M8-05 | Unified alert queue | Read-only automation views |
+| M8-06 | Alert lifecycle | Snapshot ownership and expiry · Read-only automation views |
+| M8-07 | Workflow registry | Read-only automation views |
+| M8-08 | Scheduler and trigger engine | Read-only automation views |
+| M8-09 | Run history and retries | Read-only automation views |
+| M8-10 | Approval and mutation gates | Unchanged |
+| M8-11 | Existing monitor reconciliation | Unchanged |
+| M8-12 | Failure and recovery | Read-only automation views |
+| M8-13 | Module acceptance | Local regression only |
+| M9-01 | One administration centre | Navigation and layout |
+| M9-02 | Connection matrix | Unchanged |
+| M9-03 | Diagnostics and actions | Unchanged |
+| M9-04 | Google-only policy composition | Unchanged |
+| M9-05 | Google broker release | Unchanged |
+| M9-06 | Frontend authentication | Unchanged |
+| M9-07 | Owner RBAC and scope | Navigation and layout |
+| M9-08 | Session and credential lifecycle | Unchanged |
+| M9-09 | Outlet settings | Snapshot ownership and expiry |
+| M9-10 | Encrypted backup | Unchanged |
+| M9-11 | Isolated restore | Unchanged |
+| M9-12 | Access and change history | Append-only observation corrections |
+| M9-13 | AI Studio/Render consistency | Unchanged |
+| M9-14 | Historical PR reconciliation | Unchanged |
+| M9-15 | Full system regression | Local regression only |
+
+### Local verification boundaries
+
+For M1-02/22, M6-11/13/16 and M9-07/15 the offline Chromium fixture mounted the retained components with a synthetic owner and intercepted requests. At 360×800, 768×1024, 1024×768 and 1440×900 the navigation matrix exercised nine workspace buttons, 21 destinations, 17 nested views, browser history and 19 unavailable snapshot actions per size. An additional desktop smoke pass clicked 210 eligible button instances. Fifteen button instances were disabled, lacked visible text or were no longer visible. These checks do not cover every control or authenticated success path. A source regression caught the missing responsive table wrapper in hourly traffic. After wrapping the table, the populated 24-hour fixture rendered 48 meters at all four sizes without page overflow.
+
+The local denial matrix covered 40 router paths and 21 section names with five denied identities each (305 checks, zero database queries). It does not certify hosted authentication, every backend route or successful provider responses. The cloud browser occupies port 8085. Full regression uses a disposable copy with local emulator references changed to 18085, including the startup guard. No repository emulator configuration or hosted resource was changed.

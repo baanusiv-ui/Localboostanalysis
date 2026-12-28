@@ -1,3 +1,4 @@
+import {ADMIN_VIEWS,type AdminView} from '../../lib/candidateNavigation';
 import { useEffect, useState } from 'react';
 import type { CandidateAccess } from '../executive/SupabaseExecutiveDashboard';
 import { parseSearchReport } from '../intelligence/CandidateSearchEvidence';
@@ -81,6 +82,7 @@ function isValidReadiness(v: unknown): v is ReadinessResponse {
 }
 
 export function ConnectionCentre({
+  selectedView,onViewChange,
   token,
   access,
   scopeKey,
@@ -90,11 +92,14 @@ export function ConnectionCentre({
   token: () => Promise<string | null>;
   access: CandidateAccess | null;
   scopeKey: string;
+  selectedView?: AdminView;
+  onViewChange?: (view:AdminView)=>void;
   onNavigate: (section: string) => void;
   fetchImpl?: typeof fetch;
 }) {
   const allowed = access?.ok === true && access.role === 'OWNER' && access.aal === 'aal2';
-  const [view,setView]=useState<'connections'|'security'|'preferences'|'backup'>('connections');
+  const [localView,setLocalView]=useState<AdminView>('connections');
+  const view=selectedView??localView,setView=onViewChange??setLocalView;
   const [rev, refresh] = useState(0);
   const [query,setQuery]=useState('');
   const [statusFilter,setStatusFilter]=useState('');
@@ -362,7 +367,7 @@ export function ConnectionCentre({
 
   return (
     <div className="space-y-4 min-w-0">
-      <nav aria-label="Administration views" className="flex flex-wrap gap-2">{(['connections','security','preferences','backup'] as const).map(v=><button key={v} type="button" className={buttonSecondaryClass} aria-pressed={view===v} onClick={()=>setView(v)}>{({connections:'Connections',security:'Security',preferences:'Preferences',backup:'Backup & access history'})[v]}</button>)}</nav>
+      <nav aria-label="Administration views" className="flex flex-wrap gap-2">{ADMIN_VIEWS.map(([v,label])=><button key={v} type="button" className={buttonSecondaryClass} aria-pressed={view===v} onClick={()=>setView(v)}>{label}</button>)}</nav>
       {view==='security'?<section className={cardClass+' p-4 space-y-2'}><h3>Security and access</h3><p>Current candidate session: verified OWNER AAL2. Google preview configuration does not verify Google sign-in; session binding, logout/revocation and broker rollout require authenticated acceptance. No policy changes here.</p><p>POS authority and production authentication remain separate.</p></section>:view==='preferences'?<section className={cardClass+' p-4 space-y-2'}><h3>Outlet preferences</h3><p>Reporting uses IST and INR. Approved outlet profile and editable PBOS preferences require a scoped contract. No POS settings are editable here.</p></section>:view==='backup'?<FacilitiesBackup key={scopeKey} token={token} fetchImpl={fetchImpl}/>:<>
       <section aria-label="Unified Connection Centre" className={cardClass + ' p-4 space-y-4 min-w-0'}>
         <header className="flex flex-wrap items-start justify-between gap-3">

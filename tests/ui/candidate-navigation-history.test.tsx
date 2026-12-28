@@ -61,8 +61,7 @@ test('Business workspace preserves explicit period and shares one scoped POS req
  fireEvent.click(tabs.getByRole('button',{name:'Competitor Intelligence'}));
  expect(window.location.search).toBe('?pbos=competitors&period=30d');
  expect(screen.queryByRole('link',{name:'Download current period daily CSV'})).toBeNull();
- fireEvent.click(tabs.getByRole('button',{name:'Growth Overview'}));
- expect(window.location.search).toBe('?pbos=growth&period=30d');
+
  fireEvent.click(tabs.getByRole('button',{name:'Business Intelligence'}));
  await screen.findByRole('link',{name:'Download current period daily CSV'});
  expect(calls).toHaveLength(4);
@@ -95,4 +94,30 @@ test('Reports and Automation retained routes show distinct evidence without back
  expect(window.location.search).toBe('?pbos=automation');
  expect(screen.getByRole('region',{name:'Automation evidence'})).toBeTruthy();
  expect(screen.queryByRole('region',{name:'Reports and alerts workspace'})).toBeNull();expect(f).not.toHaveBeenCalled();
+});
+
+test('private camera tab reads only approved counts and cancels on exit',async()=>{
+ window.history.replaceState(null,'','?pbos=smartconnect');
+ const fetcher=vi.fn(()=>new Promise<Response>(()=>{}));
+ vi.stubGlobal('fetch',fetcher);
+ render(<RetainedSections token={async()=>'fixture'} access={{ok:true,role:'OWNER',aal:'aal2'}} scopeKey="fixture"/>);
+ expect(screen.getByRole('region',{name:'CCTV & SmartConnect'})).toBeTruthy();
+ expect(fetcher).not.toHaveBeenCalled();
+ await act(async()=>fireEvent.click(screen.getByRole('button',{name:'Hourly occupancy'})));
+ expect(fetcher).toHaveBeenCalledWith('/api/candidate/approved-evidence/footfall',expect.objectContaining({credentials:'omit'}));
+ const signal=(fetcher.mock.calls[0] as unknown as [string,RequestInit])[1].signal;
+ fireEvent.click(screen.getByRole('button',{name:'AI Advisor'}));
+ expect(signal?.aborted).toBe(true);
+});
+
+test('administration deep links restore the selected view on popstate',async()=>{
+ window.history.replaceState(null,'','?pbos=settings&view=security');
+ vi.stubGlobal('fetch',vi.fn(async()=>new Response('{}',{status:503})));
+ render(<RetainedSections token={async()=>'fixture'} access={{ok:true,role:'OWNER',aal:'aal2'}} scopeKey="fixture"/>);
+ const tabs=within(screen.getByRole('navigation',{name:'Administration views'}));
+ expect(tabs.getByText('Security').getAttribute('aria-pressed')).toBe('true');
+ fireEvent.click(tabs.getByText('Preferences'));
+ expect(window.location.search).toBe('?pbos=settings&view=preferences');
+ await act(async()=>{window.history.replaceState(null,'','?pbos=settings&view=backup');window.dispatchEvent(new PopStateEvent('popstate'));});
+ expect(tabs.getByText('Backup & access history').getAttribute('aria-pressed')).toBe('true');
 });

@@ -148,3 +148,25 @@ test('observation review prompt drills into the exact recorded event without inf
  expect(screen.getByText('Clean tables')).toBeTruthy();
  expect(fetchImpl).toHaveBeenCalledTimes(1);
 });
+
+test('correction retains audit rows, refreshes and counts only the successor',async()=>{
+ const original={kind:'equipment',eventId:'10000000-0000-4000-8000-000000000001',category:'Inspection',title:'Door',zone:'Kitchen',status:'OPEN',notes:'',dueDate:null,kwh:null,recordedAt:new Date().toISOString()};
+ const rows=[original];
+ const fetchImpl=async(_:unknown,init?:RequestInit)=>{
+  if(init?.method==='POST'){
+   const body=JSON.parse(String(init.body));
+   expect(body.corrects).toBe(original.eventId);
+   expect(body.eventId).not.toBe(original.eventId);
+   rows.unshift({...body,recordedAt:new Date().toISOString()});
+   return new Response(JSON.stringify({ok:true,eventId:body.eventId}));
+  }
+  return new Response(JSON.stringify({ok:true,source:'owner_manual',rows}));
+ };
+ render(<CandidateFacilities kind="equipment" access={access} scopeKey="fixture" token={token} fetchImpl={fetchImpl}/>);
+ fireEvent.click(await screen.findByText('Edit observation'));
+ fireEvent.change(screen.getByLabelText('Item / task'),{target:{value:'Main door'}});
+ fireEvent.click(screen.getByText('Save correction'));
+ expect(await screen.findByText('Main door')).toBeTruthy();
+ expect(screen.getByText(/Superseded/)).toBeTruthy();
+ expect(screen.getByText('Showing 1 of 1 observations')).toBeTruthy();
+});
