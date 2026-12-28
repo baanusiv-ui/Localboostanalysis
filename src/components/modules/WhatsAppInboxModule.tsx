@@ -683,6 +683,7 @@ export function WhatsAppInboxView({
         body: JSON.stringify(payload),
       });
 
+      if(res.sent!==true||res.deliveryMode!=='meta_cloud_api')throw Error('WhatsApp send not confirmed. Review existing message status before retrying.');
       if (!opts.approvedSuggestionMessageId) {
         setMessageText('');
         setMediaUrl('');
@@ -693,7 +694,7 @@ export function WhatsAppInboxView({
         type: 'ok',
         text:
           res.warning ||
-          `Sent via Meta Cloud API to +${activeConversation.customerPhone}${res.message?.wamid ? ` (${res.message.wamid})` : ''}.`,
+          `Meta accepted the message (delivery not yet verified) to +${activeConversation.customerPhone}${res.message?.wamid ? ` (${res.message.wamid})` : ''}.`,
       });
     } catch (err: any) {
       setNotice({

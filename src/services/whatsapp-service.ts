@@ -1460,9 +1460,13 @@ export async function dispatchWhatsappOutboundMessage(
   if (params.idempotencyKey && store.outboundIdempotency[params.idempotencyKey]) {
     const existingId = store.outboundIdempotency[params.idempotencyKey];
     const existingMsg = store.messages.find((m) => m.id === existingId);
+    if (existingMsg && (existingMsg.ownerUid!==params.ownerUid||existingMsg.customerPhone!==normPhone||existingMsg.direction!=='outbound')) {
+      const err:any=new Error('Idempotency key is already bound to another outbound identity.');
+      err.statusCode=409;err.code='OUTBOUND_IDENTITY_CONFLICT';throw err;
+    }
     if (existingMsg && (!params.requireReceiptSafety || existingMsg.deliveryMode === 'meta_cloud_api')) {
       return {
-        sent: true,
+        sent: existingMsg.deliveryMode==='meta_cloud_api' && ['sent','delivered','read'].includes(existingMsg.status),
         deduplicated: true,
         deliveryMode: existingMsg.deliveryMode,
         message: existingMsg,
@@ -1548,7 +1552,9 @@ export async function dispatchWhatsappOutboundMessage(
     const fetcher = params.fetchImpl || fetch;
     const apiVersion = resolveWhatsappGraphApiVersion(process.env);
     const url = `https://graph.facebook.com/${apiVersion}/${encodeURIComponent(effectivePhoneId)}/messages`;
-    const maxAttempts = params.requireReceiptSafety ? 1 : 3;
+    // Meta may have accepted before a timeout or 5xx. Never retry an outbound
+    // POST automatically; an unresolved outcome requires operator reconciliation.
+    const maxAttempts = 1;
     let lastHttpStatus: number | null = null;
     let lastErrorText = '';
     let lastMetaCode: number | null = null;
@@ -1563,7 +1569,8 @@ export async function dispatchWhatsappOutboundMessage(
             'Content-Type': 'application/json',
           },
           body: JSON.stringify(graphPayload),
-          signal: params.requireReceiptSafety ? AbortSignal.timeout(12_000) : undefined,
+          signal: AbortSignal.timeout(12_000),
+          redirect: 'error',
         });
         lastHttpStatus = res.status;
         const json: any = await res.json().catch(() => ({}));
@@ -1577,16 +1584,10 @@ export async function dispatchWhatsappOutboundMessage(
         lastMetaCode = typeof json?.error?.code === 'number' ? json.error.code : null;
         lastErrorText = String(json?.error?.message || `Meta Graph API HTTP ${res.status}`);
 
-        const retryable = res.status === 429 || res.status >= 500;
-        if (!retryable || attempt === maxAttempts) {
-          break;
-        }
-        await new Promise((r) => setTimeout(r, 250 * Math.pow(2, attempt - 1)));
+        break; // explicit or ambiguous rejection: no blind retry
       } catch (netErr: any) {
         lastErrorText = netErr?.message || 'Network failure contacting Meta Graph API';
-        if (attempt < maxAttempts) {
-          await new Promise((r) => setTimeout(r, 250 * Math.pow(2, attempt - 1)));
-        }
+        break; // timeout or interrupted transport is not proof of non-acceptance
       }
     }
 
@@ -1611,7 +1612,13 @@ export async function dispatchWhatsappOutboundMessage(
           : `Meta WhatsApp Cloud API rejected outbound message (${redactedErr}).`
       );
       err.statusCode = isAuthErr ? 502 : lastHttpStatus && lastHttpStatus >= 400 ? lastHttpStatus : 502;
-      err.code = isAuthErr ? 'META_CLOUD_API_AUTH_ERROR' : 'META_CLOUD_API_ERROR';
+      const uncertain = lastHttpStatus === null || lastHttpStatus === 408 || lastHttpStatus >= 500 ||
+        (lastHttpStatus >= 200 && lastHttpStatus < 300);
+      err.code = uncertain ? 'META_CLOUD_API_UNCERTAIN' : isAuthErr ? 'META_CLOUD_API_AUTH_ERROR' : 'META_CLOUD_API_ERROR';
+      if (uncertain) {
+        err.statusCode = 409;
+        err.message = 'WhatsApp delivery acceptance is uncertain. Reconcile provider evidence before attempting another send.';
+      }
       err.providerStatus = lastHttpStatus;
       throw err;
     }

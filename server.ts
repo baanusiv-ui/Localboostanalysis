@@ -12374,11 +12374,11 @@ app.put(
   }
 );
 
-// Send WhatsApp message (authenticated, owner/manager — supports text, image, video, document, audio, interactive buttons/list, template)
+// Send WhatsApp message (authenticated, explicit owner confirmation — supports text, image, video, document, audio, interactive buttons/list, template)
 app.post(
   '/api/v1/restaurants/:restaurantId/whatsapp/send',
   requireAuth,
-  requireRole(['owner', 'manager']),
+  requireRole(['owner']),
   async (req: AuthRequest, res) => {
     try {
       const restaurantId = Number(req.params.restaurantId);
@@ -12387,10 +12387,14 @@ app.post(
       const restaurant = await verifyRestaurantTenant(restaurantId, req.organisationId!, token);
       if (!restaurant) return res.status(404).json({ error: 'Restaurant not found.' });
 
-      if (req.body?.confirmOwnerSend === false) {
+      if (req.body?.confirmOwnerSend !== true) {
         return res.status(400).json({
           error: 'Explicit owner approval is required before dispatching outbound WhatsApp replies.',
         });
+      }
+
+      if (req.body?.bypass24HourWindowCheck === true) {
+        return res.status(400).json({ error: 'The WhatsApp service window cannot be bypassed.' });
       }
 
       const phoneCheck = validateE164Digits(req.body?.recipientPhone);
@@ -12459,7 +12463,7 @@ app.post(
         listSections: Array.isArray(req.body?.listSections) ? req.body.listSections : undefined,
         isPromotional: req.body?.isPromotional === true,
         forceSandbox: false,
-        bypass24HourWindowCheck: req.body?.bypass24HourWindowCheck === true,
+        bypass24HourWindowCheck: false,
         idempotencyKey: req.body?.idempotencyKey ? String(req.body.idempotencyKey) : undefined,
         approvedSuggestionMessageId: req.body?.approvedSuggestionMessageId
           ? Number(req.body.approvedSuggestionMessageId)

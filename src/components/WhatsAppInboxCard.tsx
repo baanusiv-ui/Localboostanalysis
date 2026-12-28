@@ -319,11 +319,12 @@ export function WhatsAppInboxCard({
           confirmOwnerSend: true,
         }),
       });
+      if(sendRes.sent!==true||sendRes.deliveryMode!=='meta_cloud_api')throw Error('WhatsApp send not confirmed. Review existing message status before retrying.');
       setReplyText('');
       await fetchMessages(true);
       setStatusNotice({
         type: 'ok',
-        text: `WhatsApp message dispatched via Meta Cloud API to +${phone}${sendRes?.message?.wamid ? ` (${sendRes.message.wamid})` : ''}.`,
+        text: `Meta accepted the WhatsApp message (delivery not yet verified) to +${phone}${sendRes?.message?.wamid ? ` (${sendRes.message.wamid})` : ''}.`,
       });
     } catch (err: any) {
       setStatusNotice({
