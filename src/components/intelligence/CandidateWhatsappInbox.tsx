@@ -106,6 +106,7 @@ function ScopedInbox({token,scopeKey,fetchImpl=fetch}:InboxProps){
  return <section aria-label="PBOS WhatsApp inbox evidence" className={cardClass+' p-4 space-y-3'}>
   <h3 className="font-semibold">Customer WhatsApp inbox</h3>
   <p>Contacts are masked. Recording a review sends nothing. Only eligible customer service replies can be approved here. Marketing is disabled.</p>
+  <p className="text-sm">For service replies, the customer can send <strong>PBOS REPLY YES</strong> as a separate WhatsApp message before their enquiry. Permission lasts up to 24 hours. Send STOP to revoke it.</p>
   <button type="button" className={buttonSecondaryClass} disabled={Boolean(saving)||(attempt>0&&!current)} onClick={()=>setAttempt(n=>n+1)}>Check latest inbox</button>
   <p role="status">{!current?(attempt?'Checking inbox…':'Inbox not verified'):current.state==='disabled'?'Inbox review is not enabled':current.state==='binding_unavailable'?'Verified receiver binding needed':current.state==='unavailable'?'Inbox data unavailable':`Sample: ${sample!.sampledEvents} events · ${sample!.conversations.length} inbound conversations · ${sample!.statusEvents} unassigned status events · ${sample!.excluded} excluded`}</p>
   {saveResult&&<p role="status">{saveResult}</p>}
