@@ -125,3 +125,72 @@ test('Owner review requires exact evidence, explicit gate, and AAL2; replay is i
   assert.doesNotMatch(JSON.stringify(read),/00000000-0000-4000-8000/);
  }finally{server.close();}
 });
+
+test('shared reply rechecks the signed event, preferences and unique owner claim before one direct Meta request',async()=>{
+ const env={PBOS_WHATSAPP_INBOX_ENABLED:'1',PBOS_WHATSAPP_INBOX_READ_ENABLED:'1',PBOS_WHATSAPP_REVIEW_ENABLED:'1',
+  PBOS_WHATSAPP_REPLY_ENABLED:'1',PBOS_WHATSAPP_SOURCE:'shared',PBOS_WHATSAPP_RELAY_KEY_HEX:randomBytes(32).toString('hex'),
+  PBOS_WHATSAPP_ACCESS_TOKEN:randomBytes(32).toString('hex'),WHATSAPP_META_APP_SECRET:randomBytes(32).toString('hex'),
+  WHATSAPP_PHONE_NUMBER_ID:binding.phoneNumberId,WHATSAPP_WABA_ID:binding.wabaId,PBOS_WHATSAPP_RESTAURANT_ID:String(binding.restaurantId)};
+ const scope={organizationId:'paanagam',outletId:'branch_valayapatty'};
+ const userId='00000000-0000-4000-8000-000000000001';
+ const raw={...msg('reply'),timestamp:String(Math.floor(Date.now()/1000)-30)};
+ const data=rows(pack([raw])).map(r=>({...r,body:{...r.body,ownership:'pbos_customer_v1'}}));
+ const m=projectCandidateInbox(binding,data).conversations[0].messages[0];
+ const input={eventId:m.eventId,evidenceDigest:m.evidenceDigest,text:'Thank you'};
+ const preference={...binding,recipient:raw.from,source:'verified_existing_preference',purpose:'customer_reply',
+  evidenceId:'c'.repeat(64),version:1,state:'granted',observedAt:Date.now()-1000,expiresAt:null};
+ let role='MANAGER',claimed=false,outcome='',timeout=false;
+ const preferences:typeof preference[]=[];
+ const runtime={scope,authorize:async()=>({ok:true,...scope,role,aal:'aal1',singleFactorVerified:true,userId}),
+  query:async(sql:string,args:unknown[])=>{
+   assert.deepEqual(args.slice(0,2),Object.values(scope));
+   if(sql.includes('whatsapp_binding'))return {rows:[{organisationId:binding.organisationId}]};
+   if(sql.startsWith('insert')){
+    assert.match(sql,/on conflict do nothing/);
+    assert.equal(args[3],userId);
+    if(claimed)return {rows:[]};
+    claimed=true;return {rows:[{}]};
+   }
+   if(sql.startsWith('update')){outcome=String(args[3]);return {rows:[{}]};}
+   if(sql.includes('whatsapp_reply_preferences'))return {rows:[{event_id:m.eventId,preferences}]};
+   if(sql.includes('whatsapp_dispatch'))return {rows:[]};
+   if(sql.includes('whatsapp_inbox_review'))return {rows:[{event_id:m.eventId,actor:userId,decision:'draft_reviewed',evidence_digest:m.evidenceDigest,recorded_at:new Date()}]};
+   return {rows:data};
+  }};
+ const calls:any[]=[];
+ const transport:typeof fetch=async(url,options)=>{
+  calls.push({url,options});
+  if(timeout)throw Error();
+  return Response.json({messages:[{id:'wamid.accepted'}]});
+ };
+ const app=express();app.use('/inbox',createPbosInboxReadRouter(runtime,env,transport));
+ const server=app.listen(0,'127.0.0.1');await new Promise<void>(resolve=>server.once('listening',resolve));
+ const addr=server.address();assert.ok(addr&&typeof addr!=='string');
+ const url='http://127.0.0.1:'+addr.port+'/inbox';
+ const post=(body:unknown=input)=>fetch(url+'/reply',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)});
+ try{
+  assert.equal((await post()).status,403);role='OWNER';
+  env.PBOS_WHATSAPP_REPLY_ENABLED='0';assert.equal((await post()).status,403);env.PBOS_WHATSAPP_REPLY_ENABLED='1';
+  assert.equal((await post({...input,to:raw.from})).status,400);
+  assert.equal((await post({...input,text:' '})).status,400);
+  assert.equal((await post()).status,409);
+  preferences.push({...preference,state:'revoked'});assert.equal((await post()).status,409);
+  preferences[0]=preference;
+  assert.equal((await post({...input,evidenceDigest:'0'.repeat(64)})).status,409);
+  const item=data[0].body.payload.entry[0].changes[0].value.messages[0];
+  item.timestamp='1000000000';assert.equal((await post()).status,409);
+  item.timestamp=String(Math.floor(Date.now()/1000)-10);
+  assert.equal(calls.length,0);
+  const sample=await (await fetch(url)).json();
+  assert.equal(sample.conversations[0].messages[0].replyState,'available');
+  assert.ok(!JSON.stringify(sample).includes(userId));
+  assert.deepEqual((await Promise.all([post(),post()])).map(r=>r.status).sort(),[200,409]);
+  assert.equal(calls.length,1);assert.equal(outcome,'accepted');
+  assert.equal(calls[0].url,'https://graph.facebook.com/v27.0/'+binding.phoneNumberId+'/messages');
+  const sent=JSON.parse(calls[0].options.body);
+  assert.equal(sent.to,raw.from);assert.equal(sent.context.message_id,raw.id);assert.equal(sent.text.body,input.text);
+  claimed=false;timeout=true;
+  assert.equal((await post()).status,502);assert.equal(outcome,'unknown');
+  assert.equal((await post()).status,409);assert.equal(calls.length,2);
+ }finally{server.close();}
+});

@@ -1,3 +1,4 @@
+import {annotateReplies,dispatch,repliesConfigured} from './whatsapp-dispatch.mjs';
 import {ownerAssurance} from '../security/owner-session.mjs';
 import express from 'express';
 import {createHmac,timingSafeEqual} from 'node:crypto';
@@ -67,7 +68,7 @@ export function createWhatsappReadinessRouter(runtime,env=process.env){
 }
 
 // Owner evidence view and separate, append-only review gate. Never dispatches.
-export function createPbosInboxReadRouter(runtime,env=process.env){
+export function createPbosInboxReadRouter(runtime,env=process.env,transport=fetch){
  const router=express.Router();
  router.use((_req,res,next)=>{res.set('Cache-Control','no-store');next();});
  router.get('/',async(req,res)=>{
@@ -88,18 +89,42 @@ export function createPbosInboxReadRouter(runtime,env=process.env){
    if(reviewEnabled){
     const messages=sample.conversations.flatMap(c=>c.messages);
     if(messages.length){
-     const audit=await runtime.query(`select event_id,evidence_digest,decision,recorded_at from pbos.whatsapp_inbox_review
+     const audit=await runtime.query(`select event_id,evidence_digest,decision,recorded_at,actor from pbos.whatsapp_inbox_review
        where organization_id=$1 and outlet_id=$2 and event_id=any($3::text[])`,[...config.tenant,messages.map(m=>m.eventId)]);
      for(const m of messages){
       const saved=audit.rows.find(r=>r.event_id===m.eventId);
       if(!saved)continue;
+      m.reviewActor=saved.actor;
       m.audit=saved.evidence_digest===m.evidenceDigest&&saved.decision===reviewDecision(m.review)
        ?{state:'recorded',recordedAt:new Date(saved.recorded_at).toISOString()}: {state:'evidence_changed'};
      }
+     if(repliesConfigured(env)){
+      try{await annotateReplies(runtime,config.tenant,rows,messages,a.userId);}
+      catch{for(const m of messages)m.replyState='blocked';}
+     }
+     for(const m of messages)delete m.reviewActor;
     }
    }
    return res.json({ok:true,state:'sample_available',...sample,reviewEnabled});
   }catch{return res.status(503).json({ok:false,state:'unavailable',sendEnabled:false});}
+ });
+ router.post('/reply',express.json({limit:'8kb',strict:true}),async(req,res)=>{
+  try{
+   const a=await runtime.authorize({authorization:req.get('authorization'),...runtime.scope});
+   if(!a?.ok||a.role!=='OWNER'||!ownerAssurance(a)||a.organizationId!==runtime.scope.organizationId||a.outletId!==runtime.scope.outletId||
+      runtime.scope.organizationId!=='paanagam'||runtime.scope.outletId!=='branch_valayapatty'||!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(a.userId??''))return res.status(a?.status===503?503:403).json({ok:false});
+   if(env.PBOS_WHATSAPP_INBOX_READ_ENABLED!=='1'||env.PBOS_WHATSAPP_REVIEW_ENABLED!=='1')return res.status(403).json({ok:false,state:'disabled'});
+   if(!repliesConfigured(env))return res.status(403).json({ok:false,state:'disabled'});
+   const b=req.body;
+   if(Object.keys(req.query).length||!b||Object.keys(b).sort().join(',')!=='eventId,evidenceDigest,text'||
+      ![b.eventId,b.evidenceDigest].every(v=>typeof v==='string'&&/^[a-f0-9]{64}$/.test(v))||
+      typeof b.text!=='string'||!b.text.trim()||b.text.length>1000||/[\x00-\x08\x0b-\x1f\x7f]/.test(b.text))
+    return res.status(400).json({ok:false});
+   const config=callbackConfiguration(runtime,env);
+   if(!config.configured)return res.status(503).json({ok:false});
+   const state=await dispatch(runtime,config,await config.binding(),a.userId,{...b,text:b.text.trim()},env.PBOS_WHATSAPP_ACCESS_TOKEN,transport);
+   return res.status(state==='accepted'?200:state==='blocked'?409:502).json({ok:state==='accepted',state});
+  }catch{return res.status(503).json({ok:false,state:'unknown'});}
  });
  router.post('/review',express.json({limit:'2kb',strict:true}),async(req,res)=>{
   try{

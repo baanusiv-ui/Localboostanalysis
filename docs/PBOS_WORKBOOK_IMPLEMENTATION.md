@@ -501,3 +501,8 @@ No historical SQL migration was edited. Live owner access, provider credentials,
 
 - M9-04 through M9-08. The owner approved verified single-factor sign-in for PBOS, superseding the earlier mandatory MFA requirement. Password and OAuth login sessions require Supabase signature and online account verification, an eligible authentication method, an unexpired session and a separate PBOS database decision bound to that owner, session and outlet. This includes access to customer information and backups. Existing AAL2 sessions use the original broker. The application never upgrades an AAL1 claim.
 - The shared owner policy applies to the active API, navigation and workspaces. A bare AAL1 claim is insufficient. Existing authenticator enrollment remains optional. POS and private device authentication are unchanged. The database prerequisite is supabase/operations-proposals/pbos-single-factor-owner.sql. Live browser sign-in and revocation checks require the corresponding application release.
+
+## Direct WhatsApp customer service replies
+
+- M5-09, M5-10, M5-11 and M5-13. Customer Intelligence supports composing, editing and explicitly approving a single reply to an eligible reviewed enquiry. A signed inbound timestamp bounds the service window. A review alone grants no sending or marketing permission.
+- M9-02 and M9-07. Server credentials, verified owner and binding checks, customer preferences and one durable claim per event gate direct Meta transport. Acceptance by Meta does not establish delivery. Timeout, rejection and uncertain outcomes remain locked. See docs/integrations/wacrm-reuse.md and supabase/operations-proposals/whatsapp-dispatch.sql for release prerequisites.

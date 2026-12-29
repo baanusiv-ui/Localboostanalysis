@@ -56,3 +56,11 @@ Use independent random 32-byte PBOS_WHATSAPP_RELAY_KEY_HEX material on both serv
 PBOS excludes campaign traffic and status events. Unresolved replies, partial or conflicting evidence and duplicate inbound IDs reject the batch before any write. Correct the evidence and retry with a fresh signature. The existing event ID prevents duplicate inserts. Only verified customer events enter shared inbox views and owner review. POS receipt enquiries can reach human review without changing POS state.
 
 The hosted database migration 20261228074004 enforces three calendar months of runtime read access. Physical deletion still requires maintenance. Keep the receiver disabled pending approved binding, secret provisioning, a verified source of ownership evidence, retention maintenance and live acceptance.
+
+## Direct customer replies in the Supabase runtime
+
+This supersedes the historical read-only description above. The existing inbox remains readable with outbound disabled. An owner records a review and then separately previews and confirms a service reply. POST /api/candidate/whatsapp-inbox/reply accepts only eventId, evidenceDigest and text (1–1000 characters). No destination, binding, credentials or consent are accepted from a browser. The server uses the same reviewed signed event, excludes incomplete text and opt-outs, and closes the window 30 seconds early. The signed event must still be current for that customer.
+
+Require the existing shared receiver, read and review gates, PBOS_WHATSAPP_ACCESS_TOKEN in the server secret store and PBOS_WHATSAPP_REPLY_ENABLED=1. Missing verified preferences must block sending. Keep the switch off until the scoped source is ready. Disable the switch to stop outbound without changing inbound.
+
+The whatsapp-dispatch.sql migration creates a scoped audit record with a unique event claim before the direct Graph request. Parent review deletion cascades to this metadata. Pending and unknown outcomes must be reconciled manually. No automatic retry is safe. An accepted provider ID is not a delivery receipt. No marketing, template, campaign or POS paths are enabled by this change.
