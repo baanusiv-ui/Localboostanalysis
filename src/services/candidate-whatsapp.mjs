@@ -178,14 +178,28 @@ function sharedEnquiries(bound,payload,proof){
      !['claimed','excluded'].includes(row.campaignInbound))throw Error();
   evidence.set(row.id,row);
  }
+ const revokeOnly=records.length>0&&records.every(r=>r.preference==='revoked');
  const enquiries=[];
  for(const event of events){
   if(event.kind!=='message')continue;
   const raw=event.payload.entry[0].changes[0].value.messages[0];
   const row=evidence.get(event.providerMessageId);
+  if(!row&&revokeOnly)continue;
   if(!row||raw.id!==event.providerMessageId||typeof raw.type!=='string'||!raw.type.trim()||
      (raw.context!==undefined&&(typeof raw.context?.id!=='string'||!raw.context.id.trim()))||
      (!raw.context&&row.matches.length))throw Error();
+  if(row.preference!==undefined){
+   const text=raw.text?.body;
+   const grant=row.preference==='granted'&&!raw.context&&!raw.referral&&/^PBOS REPLY YES$/i.test(text?.trim());
+   const revoke=row.preference==='revoked'&&/^(?:stop|unsubscribe|opt[ -]?out|cancel|நிறுத்து|வேண்டாம்|बंद|रोकें)(?:[.!\s]|$)/iu.test(text?.trim());
+   if(raw.type!=='text'||typeof text!=='string'||(!grant&&!revoke)||row.matches.length||
+      row.campaignInbound!=='excluded'||!/^[1-9]\d{7,14}$/.test(raw.from)||!/^\d{10}$/.test(raw.timestamp)||
+      Number(raw.timestamp)>Math.floor(Date.now()/1000)+300)throw Error();
+   // Store only the signed decision, identity and scope. Never present it as an enquiry.
+   enquiries.push({id:event.id,kind:'message',binding:bound,ownership:'pbos_preference_v1',
+    preference:row.preference,recipient:raw.from,signedAt:raw.timestamp});
+   continue;
+  }
   const [decision]=planSharedWhatsappRoutes(bound,event.payload,()=>row);
   if(decision.destination==='review')throw Error();
   if(decision.destination==='pbos_customer')enquiries.push({...event,ownership:'pbos_customer_v1',routingReason:decision.reason});

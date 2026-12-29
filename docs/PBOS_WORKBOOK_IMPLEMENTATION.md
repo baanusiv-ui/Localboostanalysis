@@ -506,3 +506,7 @@ No historical SQL migration was edited. Live owner access, provider credentials,
 
 - M5-09, M5-10, M5-11 and M5-13. Customer Intelligence supports composing, editing and explicitly approving a single reply to an eligible reviewed enquiry. A signed inbound timestamp bounds the service window. A review alone grants no sending or marketing permission.
 - M9-02 and M9-07. Server credentials, verified owner and binding checks, customer preferences and one durable claim per event gate direct Meta transport. Acceptance by Meta does not establish delivery. Timeout, rejection and uncertain outcomes remain locked. See docs/integrations/wacrm-reuse.md and supabase/operations-proposals/whatsapp-dispatch.sql for release prerequisites.
+
+### Valayapatty reply activation
+
+M5-09, M5-10, M5-11, M5-13, M9-02 and M9-07 cover explicit signed reply permission, opt-out priority, a scoped preference view over the existing inbox, the customer instructions and relay authentication tests. The paired website change is baanusiv-ui/Paanagam-website-v2 PR #53. Live acceptance requires a real opt-in followed by a separate enquiry, owner approval and confirmation of delivery.

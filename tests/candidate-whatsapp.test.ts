@@ -89,7 +89,11 @@ test('shared WACRM ingress requires independent ownership and Meta signatures be
   if(sql.startsWith('select'))return {rows:bound?[{organisationId:12}]:[]};
   if(!online)throw Error();
   assert.match(sql,/on conflict do nothing/);
-  for(const event of JSON.parse(String(args[2])))saved.add(event.providerMessageId);
+  for(const event of JSON.parse(String(args[2]))){
+   if(event.ownership==='pbos_preference_v1'){
+    assert.equal(event.payload,undefined);saved.add(event.preference);
+   }else saved.add(event.providerMessageId);
+  }
   return {rows:[]};
  }};
  const app=express();app.use('/relay',createPbosCallback(runtime,env));
@@ -134,5 +138,11 @@ test('shared WACRM ingress requires independent ownership and Meta signatures be
    recipient:message.from,messageId:reply.context.id,owner:'pos_receipt'};
   assert.equal(await post([{...row,id:'wamid.reply',matches:[match]}],[{...reply,id:'wamid.reply'}]),200);
   assert.ok(saved.has('wamid.reply'));
+  const grant={...message,timestamp:String(now),text:{body:'PBOS REPLY YES'}};
+  assert.equal(await post([{...row,preference:'granted'}],[message]),403);
+  assert.equal(await post([{...row,preference:'granted'}],[{...grant,context:reply.context}]),403);
+  assert.equal(await post([{...row,preference:'granted'}],[grant]),200);
+  assert.equal(await post([{...row,preference:'revoked'}],[{...grant,context:reply.context,text:{body:'STOP'}}]),200);
+  assert.ok(saved.has('granted')&&saved.has('revoked'));
  }finally{server.close();}
 });

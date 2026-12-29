@@ -64,3 +64,9 @@ This supersedes the historical read-only description above. The existing inbox r
 Require the existing shared receiver, read and review gates, PBOS_WHATSAPP_ACCESS_TOKEN in the server secret store and PBOS_WHATSAPP_REPLY_ENABLED=1. Missing verified preferences must block sending. Keep the switch off until the scoped source is ready. Disable the switch to stop outbound without changing inbound.
 
 The whatsapp-dispatch.sql migration creates a scoped audit record with a unique event claim before the direct Graph request. Parent review deletion cascades to this metadata. Pending and unknown outcomes must be reconciled manually. No automatic retry is safe. An accepted provider ID is not a delivery receipt. No marketing, template, campaign or POS paths are enabled by this change.
+
+## Valayapatty service permission
+
+The customer sends PBOS REPLY YES as a standalone text, then sends a separate enquiry in a later second. This allows owner-approved customer service replies for up to 24 hours. START, registration, a purchase and past enquiries grant nothing. STOP revokes permission. A fresh grant applies only to later enquiries. The 30-second safety margin also applies to permission expiry.
+
+The existing authenticated relay signs the preference disposition. PBOS verifies the original Meta signature, relay MAC, binding and exact command. The restricted inbox stores preference events without the message envelope. The security-invoker view in whatsapp-reply-preferences.sql resolves the latest signed decision per binding and sender. Revocation wins timestamp ties. The view uses the existing inbox retention policy. The website remains the campaign authority and no marketing grant is created.
