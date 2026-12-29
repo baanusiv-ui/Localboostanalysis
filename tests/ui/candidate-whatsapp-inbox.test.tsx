@@ -68,3 +68,28 @@ test('scope change cancels a pending review and clears private inbox data',async
   expect(screen.getByText('Inbox not verified')).toBeTruthy();
  }finally{cleanup();}
 });
+
+test('a reviewed reply requires preview and explicit approval and sends no recipient override',async()=>{
+ const c=sample.conversations[0],m=c.messages[0];
+ let sent=false;
+ const fetchImpl=vi.fn(async(url:RequestInfo|URL,options?:RequestInit)=>{
+  if(String(url).endsWith('/reply')){
+   expect(JSON.parse(String(options?.body))).toEqual({eventId:m.eventId,evidenceDigest:m.evidenceDigest,text:'Hello'});
+   sent=true;
+   return Response.json({ok:true,state:'accepted'});
+  }
+  return Response.json({...sample,reviewEnabled:true,conversations:[{...c,messages:[{...m,
+   audit:{state:'recorded',recordedAt:m.receivedAt},replyState:sent?'accepted':'available'}]}]});
+ });
+ try{
+  render(<CandidateWhatsappInbox {...props} fetchImpl={fetchImpl}/>);
+  await act(async()=>fireEvent.click(screen.getByText('Check latest inbox')));
+  fireEvent.change(screen.getByLabelText(/Service reply/),{target:{value:'Hello'}});
+  fireEvent.click(screen.getByText('Review reply'));
+  expect(sent).toBe(false);
+  await act(async()=>fireEvent.click(screen.getByText('Approve and send')));
+  expect(sent).toBe(true);
+  expect(screen.getByText(/Meta accepted your reply/)).toBeTruthy();
+  expect(screen.queryByText('Approve and send')).toBeNull();
+ }finally{cleanup();}
+});

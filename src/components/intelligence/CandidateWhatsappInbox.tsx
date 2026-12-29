@@ -4,7 +4,7 @@ import type {CandidateAccess} from '../executive/SupabaseExecutiveDashboard';
 import type {CandidateReplyReview} from '../../lib/whatsapp-approval-draft';
 import {buttonSecondaryClass,cardClass} from '../ui/primitives';
 
-type Message={eventId:string;receivedAt:string;type:string;preview:string;review:CandidateReplyReview;evidenceDigest:string;audit?:{state:'recorded';recordedAt:string}|{state:'evidence_changed'}};
+type Message={replyState?:'available'|'blocked'|'accepted'|'pending'|'unknown'|'rejected';eventId:string;receivedAt:string;type:string;preview:string;review:CandidateReplyReview;evidenceDigest:string;audit?:{state:'recorded';recordedAt:string}|{state:'evidence_changed'}};
 type Conversation={key:string;contact:string;lastReceivedAt:string;sampleMessages:number;messages:Message[];marketingConsent:'not_verified'};
 type Sample={source:'PBOS_SIGNED_INBOX_LEDGER';scope:'latest_event_sample';sampledEvents:number;statusEvents:number;excluded:number;conversations:Conversation[];sendEnabled:false;consentVerified:false;reviewEnabled?:boolean};
 const count=(v:unknown)=>typeof v==='number'&&Number.isSafeInteger(v)&&v>=0&&v<=100;
@@ -22,7 +22,7 @@ export function validInboxSample(v:unknown):v is Sample{
   count(x.sampledEvents)&&count(x.statusEvents)&&count(x.excluded)&&Array.isArray(x.conversations)&&x.conversations.length<=100&&
   x.conversations.every(c=>typeof c.key==='string'&&/^[a-f0-9]{64}$/.test(c.key)&&typeof c.contact==='string'&&/^Contact ••••\d{4}$/.test(c.contact)&&
    validDate(c.lastReceivedAt)&&count(c.sampleMessages)&&c.marketingConsent==='not_verified'&&Array.isArray(c.messages)&&c.messages.length===c.sampleMessages&&
-   c.messages.every(m=>typeof m.eventId==='string'&&/^[a-f0-9]{64}$/.test(m.eventId)&&validDate(m.receivedAt)&&typeof m.type==='string'&&typeof m.preview==='string'&&m.preview.length<=500&&validReview(m.review)&&typeof m.evidenceDigest==='string'&&/^[a-f0-9]{64}$/.test(m.evidenceDigest)&&
+   c.messages.every(m=>typeof m.eventId==='string'&&/^[a-f0-9]{64}$/.test(m.eventId)&&validDate(m.receivedAt)&&typeof m.type==='string'&&typeof m.preview==='string'&&m.preview.length<=500&&validReview(m.review)&&(m.replyState===undefined||['available','blocked','accepted','pending','unknown','rejected'].includes(m.replyState))&&typeof m.evidenceDigest==='string'&&/^[a-f0-9]{64}$/.test(m.evidenceDigest)&&
     (m.audit===undefined||m.audit.state==='evidence_changed'||(m.audit.state==='recorded'&&validDate(m.audit.recordedAt)))))&&
   x.statusEvents+x.excluded+x.conversations.reduce((n,c)=>n+c.sampleMessages,0)===x.sampledEvents;
 }
@@ -76,11 +76,36 @@ function ScopedInbox({token,scopeKey,fetchImpl=fetch}:InboxProps){
   }catch{if(!signal.aborted)setSaveResult('Review not confirmed. Refresh the inbox before retrying.');}
   finally{pending.current=null;if(!signal.aborted)setSaving(null);}
  }
+ async function sendReply(m:Message,text:string){
+  if(pending.current||m.replyState!=='available'||!text.trim())return;
+  const controller=new AbortController();
+  pending.current=controller;
+  const {signal}=controller;
+  setSaving(m.eventId);setSaveResult('');
+  try{
+   const t=await token();
+   if(signal.aborted)return;
+   if(!t)throw Error();
+   const response=await fetchImpl('/api/candidate/whatsapp-inbox/reply',{
+    method:'POST',signal,cache:'no-store',credentials:'omit',
+    headers:{Authorization:'Bearer '+t,'Content-Type':'application/json'},
+    body:JSON.stringify({eventId:m.eventId,evidenceDigest:m.evidenceDigest,text:text.trim()})
+   });
+   const data=await response.json();
+   if(!signal.aborted)setSaveResult(response.ok&&data.ok&&data.state==='accepted'?'Meta accepted your reply. Delivery is unconfirmed.':
+    data.state==='blocked'?'Reply blocked. Check the review, permission and service window.':
+    data.state==='rejected'?'Meta declined the reply.':'Send outcome unknown. Do not resend.');
+  }catch{if(!signal.aborted)setSaveResult('Send outcome unknown. Do not resend.');}
+  finally{
+   pending.current=null;
+   if(!signal.aborted){setSaving(null);setAttempt(n=>n+1);}
+  }
+ }
  const q=search.trim().toLowerCase();
  const items=sample?.conversations.filter(c=>!q||c.contact.toLowerCase().includes(q)||c.messages.some(m=>m.preview.toLowerCase().includes(q)))??[];
  return <section aria-label="PBOS WhatsApp inbox evidence" className={cardClass+' p-4 space-y-3'}>
   <h3 className="font-semibold">Customer WhatsApp inbox</h3>
-  <p>Latest signed inbound evidence only. Contacts are masked; purchase consent is not marketing consent. Draft suggestions are review only. Consent, service window and sending are not verified; no chatbot or campaign send is enabled here.</p>
+  <p>Contacts are masked. Recording a review sends nothing. Only eligible customer service replies can be approved here. Marketing is disabled.</p>
   <button type="button" className={buttonSecondaryClass} disabled={Boolean(saving)||(attempt>0&&!current)} onClick={()=>setAttempt(n=>n+1)}>Check latest inbox</button>
   <p role="status">{!current?(attempt?'Checking inbox…':'Inbox not verified'):current.state==='disabled'?'Inbox review is not enabled':current.state==='binding_unavailable'?'Verified receiver binding needed':current.state==='unavailable'?'Inbox data unavailable':`Sample: ${sample!.sampledEvents} events · ${sample!.conversations.length} inbound conversations · ${sample!.statusEvents} unassigned status events · ${sample!.excluded} excluded`}</p>
   {saveResult&&<p role="status">{saveResult}</p>}
@@ -93,9 +118,30 @@ function ScopedInbox({token,scopeKey,fetchImpl=fetch}:InboxProps){
      <p className="text-xs">{new Date(m.receivedAt).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'})} · {m.type}</p><p className="whitespace-pre-wrap break-words">{m.preview||'No text preview'}</p>
      <p className="text-xs font-medium">{m.review.state==='consent_review'?'Possible opt-out — review consent before any communication':m.review.state==='human_review'?'Human review required — '+m.review.intent:'Bilingual reply draft — not approved for sending'}</p>
      {m.review.state==='draft_only'&&<div className="mt-1 text-sm space-y-1"><p lang="ta">{m.review.replyTamil}</p><p lang="en">{m.review.replyEnglish}</p></div>}
-     {m.audit?.state==='recorded'?<p className="text-xs">Owner review recorded · {new Date(m.audit.recordedAt).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'})} · No send or consent change</p>:m.audit?.state==='evidence_changed'?<p className="text-xs">Previously reviewed evidence changed. Review history preserved; no send allowed.</p>:sample.reviewEnabled&&<button type="button" className={buttonSecondaryClass} disabled={Boolean(saving)} onClick={()=>void recordReview(m)}>{saving===m.eventId?'Recording…':'Record reviewed (no send)'}</button>}
+     {m.audit?.state==='recorded'?<p className="text-xs">Owner review recorded · {new Date(m.audit.recordedAt).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'})}</p>:m.audit?.state==='evidence_changed'?<p className="text-xs">Previously reviewed evidence changed. Review history preserved; no send allowed.</p>:sample.reviewEnabled&&<button type="button" className={buttonSecondaryClass} disabled={Boolean(saving)} onClick={()=>void recordReview(m)}>{saving===m.eventId?'Recording…':'Record reviewed (no send)'}</button>}
+     {m.replyState==='available'&&m.audit?.state==='recorded'&&m.review.state!=='consent_review'&&sample.reviewEnabled&&
+      <ReplyForm disabled={Boolean(saving)} contact={c.contact} send={text=>void sendReply(m,text)}/>}
+     {m.replyState&&m.replyState!=='available'&&<p role="status">{{
+      accepted:'Accepted by Meta · delivery unconfirmed',pending:'Dispatch pending · do not resend',
+      rejected:'Rejected by Meta',unknown:'Outcome unknown · do not resend',blocked:'Reply unavailable'
+     }[m.replyState]}</p>}
     </li>)}</ul>
    </details>)}
   </>}
  </section>;
+}
+
+function ReplyForm({disabled,contact,send}:{disabled:boolean;contact:string;send:(text:string)=>void}){
+ const [text,setText]=useState('');
+ const [confirm,setConfirm]=useState(false);
+ return <div className="mt-3 space-y-2">
+  <label>Service reply to {contact}
+   <textarea className="block w-full rounded border p-2" maxLength={1000} rows={3} value={text}
+    disabled={disabled||confirm} onChange={e=>setText(e.target.value)}/>
+  </label>
+  {confirm?<><p>Send this reply once to {contact}?</p>
+   <button type="button" disabled={disabled} className={buttonSecondaryClass} onClick={()=>setConfirm(false)}>Edit</button>
+   <button type="button" disabled={disabled} className={buttonSecondaryClass} onClick={()=>send(text)}>Approve and send</button></>:
+   <button type="button" disabled={disabled||!text.trim()} className={buttonSecondaryClass} onClick={()=>setConfirm(true)}>Review reply</button>}
+ </div>;
 }
