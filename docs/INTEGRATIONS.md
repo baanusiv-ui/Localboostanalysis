@@ -58,3 +58,7 @@ Not shown because the data does not exist in the current payload (never estimate
 
 ### Executive Dashboard — missing Supabase data adapters (2026-12-18)
 The Supabase candidate only exposes the read-only POS daily exchange (`/api/candidate/pos-exchange/daily`) and per-collection record counts. Still needed before the dashboard can show these (none are estimated; each renders Not connected / not available): Google Business Profile profile and history; Instagram/Facebook reach and engagement; WhatsApp conversation counts; reviews, ratings and sentiment; campaign and scheduled-post counts; AI Advisor recommendations; an alerts feed; campaign-to-sale attribution; unique customers; camera/door-counter footfall; a POS range read (30/90-day periods currently cost one request per day, so 90 days is not offered); a POS connection record; zero-order rows for closed days.
+
+### Owner WhatsApp workspace (Supabase Customers)
+Use Check latest inbox. Filters count conversations in the signed sample and retain the full sampled thread. Review the relevant message first. Only eligible replies show the editor. Draft with AI needs an already available browser LanguageModel and uses a fixed topic only. Tamil and English templates and manual typing work without it. Review reply previews the text. Approve and send invokes the existing service endpoint. Never retry unknown outcomes.
+POS coverage and storefront availability are aggregate checks. Website registrations use separate admin authentication. Never join on masked digits.

@@ -75,7 +75,16 @@ export function RetainedSections({token,access,scopeKey}:{token:()=>Promise<stri
  :id==='local'?<><CandidateGbpPerformance key={scopeKey} token={token} access={access} scopeKey={scopeKey}/><CandidateCitationEvidence key={'citations:'+scopeKey} token={token} access={access} scopeKey={scopeKey}/></>
  :id==='settings'?<ConnectionCentre selectedView={isAdminView(route.view)?route.view:'connections'} onViewChange={view=>navigate(section,view)} key={'cc:'+scopeKey} token={token} access={access} scopeKey={scopeKey} onNavigate={navigate}/>
  :id==='reports'?<CandidateReportsWorkspace {...nested} key={scopeKey} access={access} token={token} scopeKey={scopeKey} onNavigate={navigate}/>
- :id==='customers'?<><LoyaltySummary key={scopeKey} token={token}/><PosCustomerReceiptCoverage key={'coverage:'+scopeKey} token={token} access={access} scopeKey={scopeKey}/><CandidateWhatsappReadiness key={'whatsapp:'+scopeKey} token={token} access={access} scopeKey={scopeKey}/><CandidateWhatsappInbox key={'inbox:'+scopeKey} token={token} access={access} scopeKey={scopeKey}/></>
+ :id==='customers'?<>
+   <CandidateWhatsappInbox key={'inbox:'+scopeKey} token={token} access={access} scopeKey={scopeKey}/>
+   <details className="rounded-xl border p-4"><summary className="cursor-pointer font-semibold">POS receipts & website menu</summary>
+    <p>Outlet totals and website availability only. Masked contacts are not linked to individual purchases.</p>
+    <PosCustomerReceiptCoverage key={'coverage:'+scopeKey} token={token} access={access} scopeKey={scopeKey}/>
+    <StorefrontAvailability key={'web:'+scopeKey} token={token}/>
+   </details>
+   <CandidateWhatsappReadiness key={'whatsapp:'+scopeKey} token={token} access={access} scopeKey={scopeKey}/>
+   <LoyaltySummary key={scopeKey} token={token}/>
+  </>
  :id==='website'?<>
    <StorefrontAvailability key={scopeKey} token={token}/>
    <section aria-label="Website campaign">
