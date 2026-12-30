@@ -66,7 +66,17 @@ export async function createCandidateRuntime(env=process.env){
    const result=await query(sql,[uid,sid,deadline,proof]);
    return result.rows[0]?.role;
   };
-  const authorize=createOwnerOnlyAuthorization(createSupabaseMembershipGuard({verifyClaims,query,ownerLookup:lookupFor('aal2'),singleFactorLookup:lookupFor('aal1')}));
+  const verifyOwnerGoogle=async token=>{
+   const result=await verifyClaims(token);
+   const c=result.data?.claims;
+   const providers=c?.app_metadata?.providers;
+   if(!Array.isArray(providers)||!providers.includes('google')||
+      !providers.every(provider=>['email','google'].includes(provider))||!Array.isArray(c.amr)||
+      !c.amr.some(entry=>entry?.method==='oauth')||
+      !c.amr.every(entry=>['oauth','totp'].includes(entry?.method)))return {error:true};
+   return result;
+  };
+  const authorize=createOwnerOnlyAuthorization(createSupabaseMembershipGuard({verifyClaims:verifyOwnerGoogle,query,ownerLookup:lookupFor('aal2'),singleFactorLookup:lookupFor('aal1')}));
   const googleProof=await preparePbosGoogleProofRuntime({env,query,verifyClaims,publishable,key});
   return {pool,query,verifyClaims,authorize,publishable,googleProof,canEnroll:await prepareEnrollment({query,verifyClaims,key}),scope:{organizationId:'paanagam',outletId:'branch_valayapatty'}};
  }catch(e){await pool.end();throw e;}
