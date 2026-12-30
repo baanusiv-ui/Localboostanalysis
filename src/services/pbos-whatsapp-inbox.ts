@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
 
 export interface PbosWhatsappBinding {
   restaurantId: number;
@@ -59,7 +60,14 @@ export function extractPbosWhatsappEvents(binding: PbosWhatsappBinding, envelope
           const payload = { object: 'whatsapp_business_account', entry: [{ id: binding.wabaId,
             changes: [{ field: 'messages', value: eventValue }] }] };
           if (Buffer.byteLength(JSON.stringify(payload), 'utf8') > 250_000) throw new Error('PBOS event exceeds inbox size limit.');
-          if (!output.has(id)) output.set(id, { id, binding: { ...binding }, kind, providerMessageId, status,
+          // Exact retry/regrouping is safe, but two different signed messages
+          // claiming one provider identity must not silently select the first.
+          // Ignore mutable contact profile metadata when comparing raw messages.
+          const prior = output.get(id);
+          if (kind === 'message' && prior && !isDeepStrictEqual(
+            prior.payload.entry[0].changes[0].value.messages[0], item
+          )) throw new Error('Conflicting PBOS provider message identity.');
+          if (!prior) output.set(id, { id, binding: { ...binding }, kind, providerMessageId, status,
             payload, receivedAt: new Date().toISOString(), state: 'pending' });
         }
       }
