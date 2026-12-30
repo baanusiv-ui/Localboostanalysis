@@ -102,7 +102,7 @@ function ScopedInbox({token,scopeKey,fetchImpl=fetch}:InboxProps){
   }
  }
  const [queue,setQueue]=useState('All');
- const matches=(m:Message,k:string)=>k==='All'||(k==='Ready to reply'
+ const matches=(m:Message,k:string)=>k==='All'||(k==='Eligible'
   ?sample?.reviewEnabled&&m.audit?.state==='recorded'&&m.replyState==='available'&&m.review.state!=='consent_review'
   :!m.audit&&(k==='Opt-outs'?m.review.state==='consent_review':k==='Owner review'?m.review.state==='human_review':m.review.state==='draft_only'));
  const q=search.trim().toLowerCase();
@@ -116,12 +116,12 @@ function ScopedInbox({token,scopeKey,fetchImpl=fetch}:InboxProps){
   </header>
   <p>Contacts are masked. Recording a review sends nothing. Only eligible customer service replies can be approved here. Marketing is disabled.</p>
   <p className="text-sm">For service replies, the customer can send <strong>PBOS REPLY YES</strong> as a separate WhatsApp message before their enquiry. Permission lasts up to 24 hours. Send STOP to revoke it.</p>
-  <button type="button" className={buttonSecondaryClass} disabled={Boolean(saving)||(attempt>0&&!current)} onClick={()=>setAttempt(n=>n+1)}>Check latest inbox</button>
+  <button type="button" className={buttonSecondaryClass} disabled={Boolean(saving)||(attempt>0&&!current)} onClick={()=>{setQueue('All');setAttempt(n=>n+1);}}>Check latest inbox</button>
   <p role="status">{!current?(attempt?'Checking inbox…':'Inbox not verified'):current.state==='disabled'?'Inbox review is not enabled':current.state==='binding_unavailable'?'Verified receiver binding needed':current.state==='unavailable'?'Inbox data unavailable':`Sample: ${sample!.sampledEvents} events · ${sample!.conversations.length} inbound conversations · ${sample!.statusEvents} unassigned status events · ${sample!.excluded} excluded`}</p>
   {saveResult&&<p role="status">{saveResult}</p>}
   {sample&&<>
    <div role="group" aria-label="Filter conversations" className="flex flex-wrap gap-2">
-    {['All','Owner review','Drafts','Ready to reply','Opt-outs'].map(k=>
+    {['All','Owner review','Drafts',...(sample.reviewEnabled?['Eligible']:[]),'Opt-outs'].map(k=>
      <button key={k} type="button" aria-pressed={queue===k} disabled={!!saving}
       className={'rounded-full border px-3 py-2 text-sm '+(queue===k?'bg-emerald-900 text-white':'')}
       onClick={()=>setQueue(k)}>{k} · {sample.conversations.filter(c=>c.messages.some(m=>matches(m,k))).length}</button>)}
