@@ -11,6 +11,15 @@ const binding={organisationId:12,restaurantId:7,phoneNumberId:'111222333',wabaId
 const pack=(messages:any[]=[],statuses:any[]=[])=>({object:'whatsapp_business_account',entry:[{id:binding.wabaId,changes:[{field:'messages',value:{metadata:{phone_number_id:binding.phoneNumberId},messages,statuses}}]}]});
 const msg=(id:string,from='919876543210',body='Hello')=>({id:'wamid.'+id,from,timestamp:'1800000000',type:'text',text:{body}});
 const rows=(envelope:any)=>extractPbosWhatsappEvents(binding,envelope).map(body=>({event_id:body.id,body,received_at:'2026-12-28T01:00:00Z'}));
+test('Duplicate provider message identity must carry the exact same signed message',()=>{
+ const original=msg('dup');
+ // A regrouped repeat stays one event; changed text or recipient is ambiguous.
+ const repeated=pack([original,{...original,text:{...original.text}}]);
+ assert.equal(extractPbosWhatsappEvents(binding,repeated).length,1);
+ for(const conflict of [{...original,from:'919812345678'},{...original,text:{body:'Different'}},{...original,timestamp:'1800000001'}]){
+  assert.throws(()=>extractPbosWhatsappEvents(binding,pack([original,conflict])),/Conflicting PBOS provider message identity/);
+ }
+});
 test('Exact WACRM-adapted Meta identity never fuzzy-merges national numbers or mismatched identifiers',()=>{
  assert.equal(canonicalMetaContact('919876543210','+919876543210'),'919876543210');
  for(const [a,b] of [['919876543210','9190876543210'],['0123456789','0123456789'],['abc919876543210','919876543210'],['1234567','1234567']])assert.equal(canonicalMetaContact(a,b),null);
