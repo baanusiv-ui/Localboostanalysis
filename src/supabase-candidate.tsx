@@ -1,7 +1,5 @@
 import {ownerAssurance} from './security/owner-session.mjs';
-import {authorizeSetup,discoverTotp,startSetup} from '../supabase-runtime/factor-setup.mjs';
 import {RetainedSections} from './components/RetainedSections';
-import {GoogleProofRehearsal} from './components/GoogleProofRehearsal';
 import {candidateRouteQuery,readCandidateRoute} from './lib/candidateNavigation';
 import React,{useCallback,useEffect,useState,useRef} from 'react';
 import {createRoot} from 'react-dom/client';
@@ -14,16 +12,14 @@ import './supabase-candidate.css';
 type Client=ReturnType<typeof createCandidateBrowserClient>;
 type Access={organizationId?:string;outletId?:string;retained?:boolean;ok:boolean;role?:string;aal?:string};
 const verifiedError='Authentication or verification failed. Check your credentials or contact the administrator.';
-export function CandidateAuth({client,googlePreview,googleProofRehearsal=false}:{client:Client;googlePreview:boolean;googleProofRehearsal?:boolean}){
- const [signed,setSigned]=useState(false),[revision,setRevision]=useState(0),[email,setEmail]=useState(''),[password,setPassword]=useState(''),[message,setMessage]=useState('Checking session…'),[busy,setBusy]=useState(false),[access,setAccess]=useState<Access|null>(null),[factor,setFactor]=useState(''),[code,setCode]=useState('');
+export function CandidateAuth({client,googlePreview,}:{client:Client;googlePreview:boolean;googleProofRehearsal?:boolean}){
+ const [signed,setSigned]=useState(false),[revision,setRevision]=useState(0) ,[message,setMessage]=useState('Checking session…'),[busy,setBusy]=useState(false),[access,setAccess]=useState<Access|null>(null);
  const [appearance,setAppearance]=useState<'dark'|'light'>('dark');
- const [qr,setQr]=useState(''),[pending,setPending]=useState<string[]>([]),[setup,setSetup]=useState(false);
  const [retry,setRetry]=useState(false);
- const generation=useRef(0),verifying=useRef(false),logout=useRef(false);
- const clearMfa=useCallback(()=>{setQr('');setCode('');setFactor('');setPending([]);setSetup(false);},[]);
+ const generation=useRef(0),logout=useRef(false);
  const invalidate=useCallback(()=>{
-  generation.current++;setAccess(null);setRetry(false);clearMfa();
- },[clearMfa]);
+  generation.current++;setAccess(null);setRetry(false);
+ },[]);
  const token=useCallback(async()=>{
   const r=await client.auth.getSession();
   return r.error||logout.current?null:r.data.session?.access_token??null;
@@ -34,7 +30,7 @@ export function CandidateAuth({client,googlePreview,googleProofRehearsal=false}:
    if(!active||logout.current)return;
    invalidate();setSigned(Boolean(session));
    if(!session){setMessage(event==='SIGNED_OUT'?'Signed out.':'');return;}
-   if(!verifying.current){setMessage('');setRevision(x=>x+1);}
+   {setMessage('');setRevision(x=>x+1);}
   });
   void(async()=>{
    try{
@@ -47,10 +43,10 @@ export function CandidateAuth({client,googlePreview,googleProofRehearsal=false}:
   return()=>{active=false;generation.current++;subscription.unsubscribe();};
  },[client,googlePreview,invalidate]);
  useEffect(()=>{
-  if(!signed||verifying.current||logout.current)return;
+  if(!signed||logout.current)return;
   const id=generation.current;
   let alive=true,checking=false,timer:ReturnType<typeof setTimeout>|undefined;
-  const current=()=>alive&&id===generation.current&&!verifying.current&&!logout.current;
+  const current=()=>alive&&id===generation.current&&!logout.current;
   async function check(){
    if(!current()||checking)return;
    checking=true;
@@ -72,7 +68,7 @@ export function CandidateAuth({client,googlePreview,googleProofRehearsal=false}:
     const granted=r.ok&&v.ok===true&&v.role==='OWNER'&&ownerAssurance(v)&&v.organizationId==='paanagam'&&v.outletId==='branch_valayapatty';
     setAccess(granted?v:null);
     setRetry(!granted);
-    if(granted){clearMfa();setMessage('');}
+    if(granted){setMessage('');}
    }catch{if(current()){setAccess(null);setRetry(true);}}
    finally{checking=false;}
   }
@@ -80,49 +76,11 @@ export function CandidateAuth({client,googlePreview,googleProofRehearsal=false}:
   const interval=setInterval(check,60000);
   window.addEventListener('focus',check);
   return()=>{alive=false;clearTimeout(timer);clearInterval(interval);window.removeEventListener('focus',check);};
- },[signed,revision,client,clearMfa,invalidate]);
- const action=async(fn:()=>Promise<void>)=>{if(busy)return;setBusy(true);setMessage('');try{await fn();}catch(err){const msg=err instanceof Error&&err.message?err.message:'';setMessage(msg==='Owner setup unavailable.'||msg==='Session expired. Please sign in again.'||msg==='No verified TOTP authenticator found for this account.'||msg==='Invalid code'||msg==='Session refresh failed.'||msg==='AAL2 verification incomplete.'?msg:verifiedError);}finally{setBusy(false);}};
- const login=(e:React.FormEvent)=>{e.preventDefault();void action(async()=>{logout.current=false;const r=await client.auth.signInWithPassword({email:email.trim(),password});setPassword('');if(r.error)throw r.error;});};
- const googleLogin=()=>void action(async()=>{logout.current=false;if(!googlePreview)throw Error('Google preview disabled');await beginGoogleSignIn(client,window.location.origin);});
- const beginMfa=()=>void action(async()=>{
-  clearMfa();
-  const id=generation.current;
-  if(!await token())throw Error('Session expired. Please sign in again.');
-  const r=await client.auth.mfa.listFactors();if(r.error)throw r.error;
-  if(id!==generation.current)return;
-  const factors=discoverTotp(r.data);
-  if(factors.verified.length){setFactor(factors.verified[0].id);return;}
-  setSetup(true);
-  if(!factors.pending.length)throw Error('No verified TOTP authenticator found for this account.');
-  await authorizeSetup(client);
-  if(id!==generation.current)return;
-  setPending(factors.pending.map(f=>f.id));setFactor(factors.pending[0].id);
- });
- const enroll=()=>void action(async()=>{
-  const id=generation.current;
-  const result=await startSetup(client);
-  if(id!==generation.current)return;
-  clearMfa();setFactor(result.id);setQr(result.qr??'');
- });
- const verifyMfa=(e:React.FormEvent)=>{e.preventDefault();void action(async()=>{
-  if(!factor||!/^\d{6}$/.test(code))throw Error('Invalid code');
-  const before=await client.auth.getSession();
-  if(before.error||!before.data?.session)throw Error('Session expired. Please sign in again.');
-  verifying.current=true;generation.current++;setAccess(null);setCode('');
-  try{
-   const r=await client.auth.mfa.challengeAndVerify({factorId:factor,code});if(r.error)throw r.error;
-   clearMfa();
-   const ref=await client.auth.refreshSession();
-   const renewed=ref.data?.session;
-   if(ref.error||!renewed?.access_token||renewed.user?.id!==before.data.session.user?.id)throw Error('Session refresh failed.');
-   const aal=await client.auth.mfa.getAuthenticatorAssuranceLevel(renewed.access_token);
-   if(aal.error||aal.data?.currentLevel!=='aal2')throw Error('AAL2 verification incomplete.');
-   setRevision(x=>x+1);
-  }catch(error){setRetry(true);throw error;}
-  finally{verifying.current=false;}
- });};
+ },[signed,revision,client,invalidate]);
+ const action=async(fn:()=>Promise<void>)=>{if(busy)return;setBusy(true);setMessage('');try{await fn();}catch{setMessage(verifiedError);}finally{setBusy(false);}};
+ const googleLogin=()=>void action(async()=>{logout.current=false;if(!googlePreview)throw Error('Google disabled');await beginGoogleSignIn(client,window.location.origin);});
  const signout=()=>void action(async()=>{
-  logout.current=true;invalidate();setSigned(false);setPassword('');
+  logout.current=true;invalidate();setSigned(false);
   try{
    const r=await client.auth.signOut({scope:'local'});if(r.error)throw r.error;
    setMessage('Signed out.');
@@ -133,17 +91,12 @@ export function CandidateAuth({client,googlePreview,googleProofRehearsal=false}:
  });
  const verified=access?.ok===true&&ownerAssurance(access)&&access.role==='OWNER';
  return <main className={(verified?'candidate-shell':'candidate-login')+(appearance==='dark'?' dark':'')}>
- <header className="candidate-header"><div className="candidate-brand"><span className="candidate-mark" aria-hidden="true">பா</span><div><p className="candidate-eyebrow">PAANAGAM · VALAYAPATTY</p><h1>Paanagam Intelligence</h1><p className="notice">Isolated candidate · Read-only business data</p></div></div>{signed&&<div className="candidate-account"><span className={verified?'candidate-verified':'candidate-pending'}>{verified?(access?.aal==='aal2'?'Owner · MFA verified':'Owner · Sign-in verified'):'Verification required'}</span><button type="button" className="candidate-theme-toggle" aria-pressed={appearance==='dark'} aria-label="Dark appearance" onClick={()=>setAppearance(v=>v==='dark'?'light':'dark')}>{appearance==='dark'?'☀ Light':'☾ Dark'}</button><button className="candidate-signout" type="button" disabled={busy} onClick={signout}>Sign out</button></div>}{!signed&&<button type="button" className="candidate-theme-toggle" aria-pressed={appearance==='dark'} aria-label="Dark appearance" onClick={()=>setAppearance(v=>v==='dark'?'light':'dark')}>{appearance==='dark'?'☀ Light':'☾ Dark'}</button>}</header>
+ <header className="candidate-header"><div className="candidate-brand"><span className="candidate-mark" aria-hidden="true">பா</span><div><p className="candidate-eyebrow">PAANAGAM · VALAYAPATTY</p><h1>Paanagam Intelligence</h1><p className="notice">Isolated candidate · Read-only business data</p></div></div>{signed&&<div className="candidate-account"><span className={verified?'candidate-verified':'candidate-pending'}>{verified?'Owner · Google verified':'Verification required'}</span><button type="button" className="candidate-theme-toggle" aria-pressed={appearance==='dark'} aria-label="Dark appearance" onClick={()=>setAppearance(v=>v==='dark'?'light':'dark')}>{appearance==='dark'?'☀ Light':'☾ Dark'}</button><button className="candidate-signout" type="button" disabled={busy} onClick={signout}>Sign out</button></div>}{!signed&&<button type="button" className="candidate-theme-toggle" aria-pressed={appearance==='dark'} aria-label="Dark appearance" onClick={()=>setAppearance(v=>v==='dark'?'light':'dark')}>{appearance==='dark'?'☀ Light':'☾ Dark'}</button>}</header>
  <div className="candidate-body">
- {!signed?<>{googleProofRehearsal&&<GoogleProofRehearsal client={client} disabled={busy} onComplete={()=>{logout.current=false;setSigned(true);setRevision(x=>x+1);}}/>}{googlePreview&&<><button className="candidate-primary" type="button" disabled={busy} onClick={googleLogin}>Continue with Google (preview)</button><p className="notice">Use your approved owner Google account. Existing authenticator verification remains required during transition.</p></>}<form onSubmit={login}><label>Email<input required autoComplete="username" type="email" value={email} onChange={e=>setEmail(e.target.value)}/></label><label>Password<input required autoComplete="current-password" type="password" value={password} onChange={e=>setPassword(e.target.value)}/></label><button className="candidate-primary" disabled={busy}>Sign in</button></form><p>Owner-only opening mode. Email/password and authenticator required.</p></>:
- <>{!verified&&retry&&!factor&&<button className="candidate-primary" type="button" disabled={busy} onClick={beginMfa}>Verify existing authenticator</button>}
+ {!signed?<>{googlePreview?<><button className="candidate-primary" type="button" disabled={busy} onClick={googleLogin}>Continue with Google</button><p className="notice">Use your approved owner Google account.</p></>:<p>Google sign-in is unavailable.</p>}</>:
+ <>
  {!verified&&retry&&<button type="button" disabled={busy} onClick={()=>{invalidate();setMessage('');setRevision(x=>x+1);}}>Recheck owner session</button>}
- {!verified&&setup&&<div><p>{pending.length?'Use the code from your pending setup. If you lost the QR, start a new setup. Existing factors are preserved.':'Owner eligibility is checked before setup.'}</p>
- {pending.length>1&&<label>Pending setup<select value={factor} onChange={e=>{setCode('');setFactor(e.target.value);}}>{pending.map((id,i)=><option value={id} key={id}>Setup {i+1}</option>)}</select></label>}
- <button type="button" disabled={busy} onClick={enroll}>{pending.length?'Start a new setup':'Set up authenticator'}</button></div>}
- {!verified&&qr&&<div><p>Scan this private QR in your authenticator, then enter its code.</p><img width="220" height="220" alt="Private authenticator setup QR" src={qr}/></div>}
- {!verified&&factor&&<form onSubmit={verifyMfa}><label>Six-digit authenticator code<input required inputMode="numeric" pattern="[0-9]{6}" maxLength={6} value={code} onChange={e=>setCode(e.target.value)}/></label><button className="candidate-primary" disabled={busy}>Verify MFA</button></form>}
- {!verified&&<p className="notice">{retry?'Owner access could not be verified. Recheck your session or sign out.':'Checking owner access…'}</p>}
+ {!verified&&<p className="notice">{retry?'Owner access could not be verified. Sign out and continue with your approved Google account.':'Checking owner access…'}</p>}
  {verified&&access&&(access.retained?<RetainedSections key={revision} token={token} access={access} scopeKey={'paanagam:branch_valayapatty:'+revision}/>:<><SupabaseExecutiveDashboard key={revision} getAccessToken={token} access={access} scopeKey={'paanagam:branch_valayapatty:'+revision} onOpenSection={()=>{}}/><PosExchangeCandidatePanel key={revision} getAccessToken={token}/></>)}
  {access?.ok&&!access.retained&&<p>Other intelligence modules remain disabled until granular IAM and data repositories are integrated.</p>}
  </>}

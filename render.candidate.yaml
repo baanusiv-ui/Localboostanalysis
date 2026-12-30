@@ -16,6 +16,8 @@ services:
         value: "1"
       - key: POS_PBOS_EXCHANGE_REHEARSAL
         value: "1"
+      - key: PBOS_GOOGLE_LOGIN_PREVIEW
+        value: "1"
       - key: PBOS_RETAINED_CANDIDATE
         value: "1"
       - key: SUPABASE_PUBLISHABLE_KEY
