@@ -35,7 +35,21 @@ const UNADAPTED: ExecutiveSource[] = [
 
 interface Loaded { token: SupabaseExecutiveDashboardProps['getAccessToken']; revision:number; scopeKey: string; period: ExecutivePeriod; data: ExchangeLoad; now: number }
 
-export function SupabaseExecutiveDashboard({ selectedPeriod, onPeriodChange, getAccessToken, access, scopeKey, onOpenSection, fetchImpl, briefing }: SupabaseExecutiveDashboardProps) {
+import {DesktopDashboard} from './DesktopDashboard';
+
+export function SupabaseExecutiveDashboard(props:SupabaseExecutiveDashboardProps){
+  const [desktop,setDesktop]=useState(()=>typeof window!=='undefined'&&window.matchMedia?.('(min-width: 1152px)')?.matches===true);
+  if(props.briefing)return <DetailedDashboard {...props}/>;
+  const {access}=props;
+  if(!access?.ok||access.role!=='OWNER'||!ownerAssurance(access))return <p role="status">The Executive Dashboard requires a verified owner session.</p>;
+  if(desktop)return <DesktopDashboard key={props.scopeKey} {...props} details={()=>setDesktop(false)}/>;
+  return <>
+    <button className="hidden lg:inline-block" type="button" onClick={()=>setDesktop(true)}>PC dashboard</button>
+    <DetailedDashboard {...props}/>
+  </>;
+}
+
+function DetailedDashboard({ selectedPeriod, onPeriodChange, getAccessToken, access, scopeKey, onOpenSection, fetchImpl, briefing }: SupabaseExecutiveDashboardProps) {
   const groupId = useId();
   const allowed = access?.ok === true && access.role === 'OWNER' && ownerAssurance(access);
   const [localPeriod, setLocalPeriod] = useState<ExecutivePeriod>('7d');
@@ -163,3 +177,4 @@ export function SupabaseExecutiveDashboard({ selectedPeriod, onPeriodChange, get
     </section>
   );
 }
+
