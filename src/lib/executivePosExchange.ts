@@ -4,6 +4,7 @@
  * No Firebase, no writes. Missing days stay missing (never zero).
  */
 import {validateCandidateEconomics,type CandidateEconomics} from './candidateEconomics.ts';
+import {validateCandidateFinancials,type CandidateFinancialsByDay} from './candidateFinancials.ts';
 import { validatedDemand, type DemandRow } from './unitEconomics.ts';
 import { EXECUTIVE_PERIODS, addDays, isValidDateKey, istDateKey, periodWindow, type ExecutivePeriod, type PosSalesSummary } from './executiveDashboard.ts';
 
@@ -37,6 +38,7 @@ export interface ExchangeReply {
     hourlySales?: HourRow[] | null;
     productDemand?: unknown;
     economics?: unknown;
+    financials?: unknown;
   } | null;
 }
 
@@ -87,6 +89,8 @@ export interface ExchangeLoad {
   disabled: boolean;
   /** Gross posted units before refunds; absent is not zero or net sales. */
   economicsByDay?: {day:string;revision:number;publishedAt:string;economics:CandidateEconomics}[];
+  /** Optional post-refund ledger financials; absent stays null (never zero). */
+  financialsByDay?: CandidateFinancialsByDay[];
   productDemandByDay?: {day:string;revision:number;publishedAt:string;rows:DemandRow[]}[];
 }
 
@@ -99,7 +103,7 @@ export async function loadExchangeSales(opts: {
   const doFetch = opts.fetchImpl ?? fetch;
   const token = await opts.getToken();
   if (!token) throw new Error('Authorized PBOS session required');
-  const out: ExchangeLoad = { rows: [], missingDays: [], failedDays: [], disabled: false, productDemandByDay: [], economicsByDay: [] };
+  const out: ExchangeLoad = { rows: [], missingDays: [], failedDays: [], disabled: false, productDemandByDay: [], economicsByDay: [], financialsByDay: [] };
   const days = [...opts.days].sort();
   if (!days.length || days.length > MAX_EXCHANGE_DAYS || days.some((day,i) => !isValidDateKey(day) || (i>0 && day!==addDays(days[i-1],1)))) throw new RangeError('Invalid contiguous exchange range');
   const start=days[0], end=days[days.length-1];
@@ -125,10 +129,13 @@ export async function loadExchangeSales(opts: {
         if(!row)throw Error('Invalid candidate snapshot');
         const demand=validatedDemand(reply.snapshot?.productDemand);
         const economics=validateCandidateEconomics(reply.snapshot?.economics,demand??[],reply.snapshot?.totals?.grossCollectedPaise);
+        const financials=validateCandidateFinancials(reply.snapshot?.financials);
         if(economics&&demand===null)throw Error('Missing product demand');
         out.rows.push(row);
         if(economics&&typeof reply.publishedAt==='string'&&typeof reply.revision==='number')
           out.economicsByDay!.push({day,revision:reply.revision,publishedAt:reply.publishedAt,economics});
+        if(financials&&typeof reply.publishedAt==='string'&&typeof reply.revision==='number')
+          out.financialsByDay!.push({day,revision:reply.revision,publishedAt:reply.publishedAt,financials});
         if(demand!==null&&typeof reply.publishedAt==='string'&&typeof reply.revision==='number')
           out.productDemandByDay!.push({day,revision:reply.revision,publishedAt:reply.publishedAt,rows:demand});
       }catch{out.failedDays.push(day);}

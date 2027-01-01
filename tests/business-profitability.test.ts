@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { analyzeProfitability } from '../src/lib/businessProfitability.ts';
-import { decomposeRevenueDrivers } from '../src/lib/businessIntelligence.ts';
+import { aggregatePeriodCosts, analyzeBusinessPeriod, decomposeRevenueDrivers } from '../src/lib/businessIntelligence.ts';
+import { validateCandidateFinancials, type CandidateFinancialsByDay } from '../src/lib/candidateFinancials.ts';
 import { buildExecutiveSales, type PosSalesSummary } from '../src/lib/executiveDashboard.ts';
 
 test('analyzeProfitability computes exact integer-paise profit and margins for complete fresh inputs', () => {
@@ -85,4 +86,79 @@ test('decomposeRevenueDrivers splits net change cleanly and returns null when no
 
   const missingPrior = buildExecutiveSales([row('2027-01-02', 1500, 12)], 'yesterday', now);
   assert.equal(decomposeRevenueDrivers(missingPrior), null);
+});
+
+test('validateCandidateFinancials enforces exact post-refund ledger schema and prevents extra fields', () => {
+  assert.equal(validateCandidateFinancials(null), null);
+  assert.equal(validateCandidateFinancials(undefined), null);
+  const valid = validateCandidateFinancials({
+    netCogsPaise: 30000,
+    operatingExpensesPaise: 15000,
+    wastageCostPaise: 2500,
+    reportingComplete: true,
+    sourceFresh: true,
+    basis: 'post_refund_ledger_only',
+  });
+  assert.deepEqual(valid, {
+    netCogsPaise: 30000,
+    operatingExpensesPaise: 15000,
+    wastageCostPaise: 2500,
+    reportingComplete: true,
+    sourceFresh: true,
+    basis: 'post_refund_ledger_only',
+  });
+
+  // Wrong basis (e.g. gross purchases) rejected
+  assert.throws(() => validateCandidateFinancials({
+    netCogsPaise: 30000, operatingExpensesPaise: 15000, wastageCostPaise: 2500,
+    reportingComplete: true, sourceFresh: true, basis: 'gross_purchases',
+  }));
+  // Extra fields (e.g. capitalTransferPaise) rejected
+  assert.throws(() => validateCandidateFinancials({
+    netCogsPaise: 30000, operatingExpensesPaise: 15000, wastageCostPaise: 2500,
+    reportingComplete: true, sourceFresh: true, basis: 'post_refund_ledger_only',
+    capitalTransferPaise: 50000,
+  }));
+  // Negative cost rejected
+  assert.throws(() => validateCandidateFinancials({
+    netCogsPaise: -1, operatingExpensesPaise: 0, wastageCostPaise: 0,
+    reportingComplete: true, sourceFresh: true, basis: 'post_refund_ledger_only',
+  }));
+});
+
+test('analyzeBusinessPeriod wires verified POS financials, handles operating losses, and fails closed on stale/incomplete days', () => {
+  const now = Date.parse('2027-01-03T12:00:00+05:30');
+  const row = (periodDate: string, netSales: number, orderCount: number): PosSalesSummary => ({
+    id: 1, restaurantId: 1, periodDate, periodType: 'daily',
+    grossSales: netSales, netSales, orderCount, avgOrderValue: netSales / orderCount,
+    dedupeKey: `pos_candidate_exchange:${periodDate}:r1`,
+    sourceProvider: 'pos_candidate_exchange',
+    syncedAt: '2027-01-03T06:00:00Z',
+  });
+  const fin = (day: string, netCogsPaise: number, operatingExpensesPaise: number, wastageCostPaise: number, reportingComplete = true, sourceFresh = true): CandidateFinancialsByDay => ({
+    day, revision: 1, publishedAt: '2027-01-03T06:00:00Z',
+    financials: { netCogsPaise, operatingExpensesPaise, wastageCostPaise, reportingComplete, sourceFresh, basis: 'post_refund_ledger_only' },
+  });
+
+  // Profitable day: revenue 1000.00 (100000p), COGS 350.00 (35000p), opex 250.00 (25000p), wastage 60.00 (6000p separate)
+  const profit = analyzeBusinessPeriod([row('2027-01-02', 1000, 10)], 'yesterday', now, true, [fin('2027-01-02', 35000, 25000, 6000)]);
+  assert.equal(profit.profitability.grossProfitPaise, 65000);
+  assert.equal(profit.profitability.operatingProfitPaise, 40000);
+  assert.equal(profit.profitability.grossMarginPct, 65);
+  assert.equal(profit.profitability.operatingMarginPct, 40);
+  assert.equal(profit.costs.wastageCostPaise, 6000); // reported separately, never double-counted
+
+  // Operating loss: revenue 1000.00, COGS 600.00, opex 700.00 -> gross +400, operating -300 (-30%)
+  const loss = analyzeBusinessPeriod([row('2027-01-02', 1000, 10)], 'yesterday', now, true, [fin('2027-01-02', 60000, 70000, 0)]);
+  assert.equal(loss.profitability.grossProfitPaise, 40000);
+  assert.equal(loss.profitability.operatingProfitPaise, -30000);
+  assert.equal(loss.profitability.operatingMarginPct, -30);
+
+  // Incomplete or stale -> fail closed
+  const incomplete = aggregatePeriodCosts(['2027-01-02'], [fin('2027-01-02', 35000, 25000, 0, false, true)]);
+  assert.equal(incomplete.netCogsPaise, null);
+  assert.equal(incomplete.operatingExpensesPaise, null);
+  const stale = analyzeBusinessPeriod([row('2027-01-02', 1000, 10)], 'yesterday', now, false, [fin('2027-01-02', 35000, 25000, 0, true, true)]);
+  assert.equal(stale.profitability.grossProfitPaise, null);
+  assert.equal(stale.profitability.operatingProfitPaise, null);
 });

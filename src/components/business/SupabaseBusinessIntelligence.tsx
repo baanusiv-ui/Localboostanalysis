@@ -57,7 +57,7 @@ export function SupabaseBusinessIntelligence({ token, access, scopeKey, onSales,
   const validExchange=exchange&&!exchange.disabled;
   const pos=current&&exchange&&!exchange.disabled?posSourceState(exchange.rows,false,current.now):null;
   const fresh=Boolean(pos?.state==='verified'&&exchange&&!exchange.failedDays.length);
-  const analysis=current&&validExchange?analyzeBusinessPeriod(exchange.rows,period,current.now,fresh):null;
+  const analysis=current&&validExchange?analyzeBusinessPeriod(exchange.rows,period,current.now,fresh,exchange.financialsByDay):null;
   const sales = analysis?.sales;
   return <section className="bi-module" aria-label="Business Intelligence">
     <header><h2>Business Intelligence</h2><p>Candidate insights · IST · INR · Read-only, not for live financial reporting.</p></header>
@@ -91,7 +91,12 @@ export function SupabaseBusinessIntelligence({ token, access, scopeKey, onSales,
               <div className="bi-kpi"><span>Operating profit</span><strong>{analysis.profitability.operatingProfitPaise === null ? 'Unavailable' : INR(analysis.profitability.operatingProfitPaise / 100)}</strong></div>
               <div className="bi-kpi"><span>Operating margin</span><strong>{analysis.profitability.operatingMarginPct === null ? 'Unavailable' : analysis.profitability.operatingMarginPct.toFixed(1) + '%'}</strong></div>
             </div>
-            <p className="notice">Coverage: {sales.current.daysWithData}/{sales.current.days} day(s) reported · Source timestamp: {pos?.lastSyncAt ? formatIstDateTime(pos.lastSyncAt) + ' IST' : 'Unavailable'} · Post-refund COGS &amp; operating expenses: awaiting approved POS projection.</p>
+            <div className="bi-grid">
+              <div className="bi-kpi"><span>Post-refund COGS</span><strong>{analysis.costs.netCogsPaise === null ? 'Unavailable' : INR(analysis.costs.netCogsPaise / 100)}</strong></div>
+              <div className="bi-kpi"><span>Operating expenses</span><strong>{analysis.costs.operatingExpensesPaise === null ? 'Unavailable' : INR(analysis.costs.operatingExpensesPaise / 100)}</strong></div>
+              <div className="bi-kpi"><span>Wastage (separate)</span><strong>{analysis.costs.wastageCostPaise === null ? 'Unavailable' : INR(analysis.costs.wastageCostPaise / 100)}</strong></div>
+            </div>
+            <p className="notice">Sales coverage: {sales.current.daysWithData}/{sales.current.days} day(s) · Cost coverage: {analysis.costs.daysCovered}/{sales.current.days} day(s) · Source timestamp: {pos?.lastSyncAt ? formatIstDateTime(pos.lastSyncAt) + ' IST' : 'Unavailable'}{analysis.costs.complete && analysis.costs.fresh ? ' · Basis: post-refund ledger (excludes purchases, capital & transfers).' : ' · Post-refund COGS & operating expenses: awaiting approved POS projection.'}</p>
           </section>
           {analysis.drivers && <section aria-label="Revenue driver decomposition"><h3>Revenue driver decomposition</h3>
             <p>Observed arithmetic split of net revenue change vs. the prior completed period. Investigate underlying causes before acting (facts, not causal hypotheses).</p>
