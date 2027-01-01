@@ -88,15 +88,15 @@ export function SupabaseBusinessIntelligence({ token, access, scopeKey, onSales,
             <div className="bi-grid">
               <div className="bi-kpi"><span>Gross profit</span><strong>{analysis.profitability.grossProfitPaise === null ? 'Unavailable' : INR(analysis.profitability.grossProfitPaise / 100)}</strong></div>
               <div className="bi-kpi"><span>Gross margin</span><strong>{analysis.profitability.grossMarginPct === null ? 'Unavailable' : analysis.profitability.grossMarginPct.toFixed(1) + '%'}</strong></div>
-              <div className="bi-kpi"><span>Operating profit</span><strong>{analysis.profitability.operatingProfitPaise === null ? 'Unavailable' : INR(analysis.profitability.operatingProfitPaise / 100)}</strong></div>
-              <div className="bi-kpi"><span>Operating margin</span><strong>{analysis.profitability.operatingMarginPct === null ? 'Unavailable' : analysis.profitability.operatingMarginPct.toFixed(1) + '%'}</strong></div>
+              <div className="bi-kpi"><span>Operating profit (before depreciation)</span><strong>{analysis.profitability.operatingProfitPaise === null ? 'Unavailable' : INR(analysis.profitability.operatingProfitPaise / 100)}</strong></div>
+              <div className="bi-kpi"><span>Operating margin (before depreciation)</span><strong>{analysis.profitability.operatingMarginPct === null ? 'Unavailable' : analysis.profitability.operatingMarginPct.toFixed(1) + '%'}</strong></div>
             </div>
             <div className="bi-grid">
-              <div className="bi-kpi"><span>Post-refund COGS</span><strong>{analysis.costs.netCogsPaise === null ? 'Unavailable' : INR(analysis.costs.netCogsPaise / 100)}</strong></div>
-              <div className="bi-kpi"><span>Operating expenses</span><strong>{analysis.costs.operatingExpensesPaise === null ? 'Unavailable' : INR(analysis.costs.operatingExpensesPaise / 100)}</strong></div>
-              <div className="bi-kpi"><span>Wastage (separate)</span><strong>{analysis.costs.wastageCostPaise === null ? 'Unavailable' : INR(analysis.costs.wastageCostPaise / 100)}</strong></div>
+              <div className="bi-kpi"><span>Post-refund COGS (5000)</span><strong>{analysis.costs.netCogsPaise === null ? 'Unavailable' : INR(analysis.costs.netCogsPaise / 100)}</strong></div>
+              <div className="bi-kpi"><span>Operating expenses (6xxx excl. 6600)</span><strong>{analysis.costs.operatingExpensesPaise === null ? 'Unavailable' : INR(analysis.costs.operatingExpensesPaise / 100)}</strong></div>
+              <div className="bi-kpi"><span>Return wastage (5100, deducted once)</span><strong>{analysis.costs.wastageCostPaise === null ? 'Unavailable' : INR(analysis.costs.wastageCostPaise / 100)}</strong></div>
             </div>
-            <p className="notice">Sales coverage: {sales.current.daysWithData}/{sales.current.days} day(s) · Cost coverage: {analysis.costs.daysCovered}/{sales.current.days} day(s) · Source timestamp: {pos?.lastSyncAt ? formatIstDateTime(pos.lastSyncAt) + ' IST' : 'Unavailable'}{analysis.costs.complete && analysis.costs.fresh ? ' · Basis: post-refund ledger (excludes purchases, capital & transfers).' : ' · Post-refund COGS & operating expenses: awaiting approved POS projection.'}</p>
+            <p className="notice">Depreciation (account 6600) is excluded; operating profit above is before depreciation and is not final net profit. Sales coverage: {sales.current.daysWithData}/{sales.current.days} day(s) · Cost coverage: {analysis.costs.daysCovered}/{sales.current.days} day(s) · Source timestamp: {pos?.lastSyncAt ? formatIstDateTime(pos.lastSyncAt) + ' IST' : 'Unavailable'}{analysis.costs.complete && analysis.costs.fresh ? ' · Basis: post-refund ledger (excludes purchases, capital & transfers).' : ' · Post-refund COGS & operating expenses: awaiting approved POS projection.'}</p>
           </section>
           {analysis.drivers && <section aria-label="Revenue driver decomposition"><h3>Revenue driver decomposition</h3>
             <p>Observed arithmetic split of net revenue change vs. the prior completed period. Investigate underlying causes before acting (facts, not causal hypotheses).</p>
