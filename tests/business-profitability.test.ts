@@ -140,13 +140,14 @@ test('analyzeBusinessPeriod wires verified POS financials, handles operating los
     financials: { netCogsPaise, operatingExpensesPaise, wastageCostPaise, reportingComplete, sourceFresh, basis: 'post_refund_ledger_only' },
   });
 
-  // Profitable day: revenue 1000.00 (100000p), COGS 350.00 (35000p), opex 250.00 (25000p), wastage 60.00 (6000p separate)
+  // Profitable day: revenue 1000.00 (100000p), COGS 350.00 (35000p), wastage 60.00 (6000p), opex 250.00 (25000p)
+  // Gross = 100000 - 35000 = 65000 (65%); Operating = 65000 - 6000 - 25000 = 34000 (34%) — wastage deducted EXACTLY ONCE
   const profit = analyzeBusinessPeriod([row('2027-01-02', 1000, 10)], 'yesterday', now, true, [fin('2027-01-02', 35000, 25000, 6000)]);
   assert.equal(profit.profitability.grossProfitPaise, 65000);
-  assert.equal(profit.profitability.operatingProfitPaise, 40000);
+  assert.equal(profit.profitability.operatingProfitPaise, 34000);
   assert.equal(profit.profitability.grossMarginPct, 65);
-  assert.equal(profit.profitability.operatingMarginPct, 40);
-  assert.equal(profit.costs.wastageCostPaise, 6000); // reported separately, never double-counted
+  assert.equal(profit.profitability.operatingMarginPct, 34);
+  assert.equal(profit.costs.wastageCostPaise, 6000);
 
   // Operating loss: revenue 1000.00, COGS 600.00, opex 700.00 -> gross +400, operating -300 (-30%)
   const loss = analyzeBusinessPeriod([row('2027-01-02', 1000, 10)], 'yesterday', now, true, [fin('2027-01-02', 60000, 70000, 0)]);

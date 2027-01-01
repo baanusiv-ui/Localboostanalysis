@@ -103,6 +103,7 @@ export function analyzeBusinessPeriod(
     netRevenuePaise: current.netSales !== null ? Math.round(current.netSales * 100) : null,
     netCogsPaise: costs.netCogsPaise,
     operatingExpensesPaise: costs.operatingExpensesPaise,
+    wastageCostPaise: costs.wastageCostPaise,
     complete: current.complete && !current.provisional && costs.complete,
     fresh: comparisonsTrusted && costs.fresh,
   });
