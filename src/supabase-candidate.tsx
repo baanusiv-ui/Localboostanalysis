@@ -14,7 +14,7 @@ type Access={organizationId?:string;outletId?:string;retained?:boolean;ok:boolea
 const verifiedError='Authentication or verification failed. Check your credentials or contact the administrator.';
 export function CandidateAuth({client,googlePreview,}:{client:Client;googlePreview:boolean;googleProofRehearsal?:boolean}){
  const [signed,setSigned]=useState(false),[revision,setRevision]=useState(0) ,[message,setMessage]=useState('Checking session…'),[busy,setBusy]=useState(false),[access,setAccess]=useState<Access|null>(null);
- const [appearance,setAppearance]=useState<'dark'|'light'>('dark');
+ const [appearance,setAppearance]=useState<'dark'|'light'>('light');
  const [retry,setRetry]=useState(false);
  const generation=useRef(0),logout=useRef(false);
  const invalidate=useCallback(()=>{
