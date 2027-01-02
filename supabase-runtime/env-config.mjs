@@ -81,7 +81,17 @@ export function resolveSupabaseConfig(env = process.env) {
 
 export function isValidPublishableKey(key, mode = 'production') {
   if (typeof key !== 'string' || key.length === 0) return false;
+  if (key.startsWith('sb_secret_')) return false;
   if (PROD_KEY_RE.test(key)) return true;
-  if (mode === 'staging' && LOCAL_STAGING_KEY_RE.test(key)) return true;
+  if (mode === 'staging' && LOCAL_STAGING_KEY_RE.test(key)) {
+    // Reject privileged service_role JWTs even in staging mode.
+    try {
+      const payload = JSON.parse(Buffer.from(key.split('.')[1], 'base64url').toString('utf8'));
+      if (payload?.role === 'service_role') return false;
+    } catch {
+      return false;
+    }
+    return true;
+  }
   return false;
 }

@@ -8,12 +8,15 @@ import {preparePbosGoogleProofRuntime} from './google-proof-runtime.mjs';
 import {createSupabaseMembershipGuard} from '../src/security/supabase-membership-guard.mjs';
 import {resolveSupabaseConfig,isValidPublishableKey} from './env-config.mjs';
 const expectedRole='paanagam_pbos_runtime';
-const STAGING_LOOPBACK_HOSTS=new Set(['127.0.0.1','localhost','::1']);
+const STAGING_DB_HOST='127.0.0.1';
+const STAGING_DB_PORT=54322;
+const STAGING_DB_NAME='postgres';
+const STAGING_DB_ROLE='pbos_staging_runtime';
 /**
  * Validates the target PostgreSQL connection string strictly by runtime mode.
  * - Production mode: preserves exact Supabase host, pooler, role, port 5432, /postgres, and mandatory TLS.
- * - Staging mode: forbids production host/role/database, requires explicit non-empty staging credentials,
- *   and allows plaintext TCP only on loopback when PBOS_STAGING_ALLOW_LOOPBACK_NO_TLS==='1'.
+ * - Staging mode: strictly allows ONLY 127.0.0.1:54322/postgres with dedicated role pbos_staging_runtime;
+ *   rejects encoded username bypasses, remote hosts, production roles/hosts, and mixed configs.
  * @param {string} uri
  * @param {Record<string, string | undefined>} env
  * @param {'production' | 'staging'} mode
@@ -24,23 +27,28 @@ export function validateDatabaseTarget(uri,env={},mode='production'){
   throw Error('Invalid database target');
  }
  if(mode==='staging'){
-  if(target.hostname.includes('dmazzhiyljwxwthkzsuv')||target.username.includes('dmazzhiyljwxwthkzsuv')||target.username===expectedRole){
-   throw Error('Production database host or role forbidden in staging mode');
+  let decodedUser;
+  try{decodedUser=decodeURIComponent(target.username);}catch{throw Error('Invalid staging database username');}
+  if(target.hostname!==STAGING_DB_HOST||
+     decodedUser!==STAGING_DB_ROLE||
+     target.username!==STAGING_DB_ROLE||
+     target.pathname!=='/'+STAGING_DB_NAME){
+   throw Error('Unapproved staging database target');
   }
-  const dbName=target.pathname.replace(/^\//,'');
-  if(!dbName||dbName==='postgres'||dbName.includes('/'))throw Error('Explicit isolated staging database name required');
   const port=target.port?Number(target.port):5432;
-  if(!Number.isInteger(port)||port<1||port>65535)throw Error('Invalid staging database port');
-  const isLoopback=STAGING_LOOPBACK_HOSTS.has(target.hostname);
-  const allowNoTls=isLoopback&&env.PBOS_STAGING_ALLOW_LOOPBACK_NO_TLS==='1';
+  if(port!==STAGING_DB_PORT)throw Error('Invalid staging database port');
+  if(typeof env.PBOS_SUPABASE_DATABASE_URL==='string'&&env.PBOS_SUPABASE_DATABASE_URL.includes('dmazzhiyljwxwthkzsuv')){
+   throw Error('Mixed staging and production database configuration forbidden');
+  }
+  const allowNoTls=env.PBOS_STAGING_ALLOW_LOOPBACK_NO_TLS==='1';
   if(!allowNoTls&&!env.SUPABASE_DATABASE_CA)throw Error('Verified TLS CA required for staging database');
   return Object.freeze({
-   host:target.hostname,
-   user:decodeURIComponent(target.username),
+   host:STAGING_DB_HOST,
+   user:STAGING_DB_ROLE,
    password:decodeURIComponent(target.password),
-   port,
-   database:dbName,
-   ssl:allowNoTls?false:{ca:env.SUPABASE_DATABASE_CA,rejectUnauthorized:true,servername:target.hostname},
+   port:STAGING_DB_PORT,
+   database:STAGING_DB_NAME,
+   ssl:allowNoTls?false:{ca:env.SUPABASE_DATABASE_CA,rejectUnauthorized:true,servername:STAGING_DB_HOST},
   });
  }
  const direct=target.hostname==='db.dmazzhiyljwxwthkzsuv.supabase.co';
@@ -121,7 +129,7 @@ export async function createCandidateRuntime(env=process.env){
       !c.amr.every(entry=>['oauth','totp'].includes(entry?.method)))return {error:true};
    return result;
   };
-  const authorize=createOwnerOnlyAuthorization(createSupabaseMembershipGuard({verifyClaims:verifyOwnerGoogle,query,ownerLookup:lookupFor('aal2'),singleFactorLookup:lookupFor('aal1')}));
+  const authorize=createOwnerOnlyAuthorization(createSupabaseMembershipGuard({verifyClaims:verifyOwnerGoogle,query,ownerLookup:lookupFor('aal2'),singleFactorLookup:lookupFor('aal1'),expectedIssuer:resolved.authIssuer}));
   const googleProof=await preparePbosGoogleProofRuntime({env,query,verifyClaims,publishable,key});
   return {pool,query,verifyClaims,authorize,publishable,supabaseUrl:URL,authIssuer:resolved.authIssuer,mode:resolved.mode,googleProof,canEnroll:await prepareEnrollment({query,verifyClaims,key}),scope:{organizationId:'paanagam',outletId:'branch_valayapatty'}};
  }catch(e){await pool.end();throw e;}

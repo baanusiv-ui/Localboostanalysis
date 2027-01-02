@@ -8,6 +8,7 @@ import {
 } from '../supabase-runtime/env-config.mjs';
 import { createPbosGoogleOptionalAuthorization } from '../supabase-runtime/google-owner-authorization.mjs';
 import { validateDatabaseTarget } from '../supabase-runtime/server.mjs';
+import { createSupabaseMembershipGuard } from '../src/security/supabase-membership-guard.mjs';
 
 test('production defaults remain unchanged when PBOS_STAGING_MODE is not 1', () => {
   const cfg = resolveSupabaseConfig({});
@@ -85,13 +86,20 @@ test('staging mode fails closed on missing config, prod URLs, prod DB hosts and 
   );
 });
 
-test('local staging JWT key allowed only in staging mode; production validation unchanged', () => {
+test('local staging JWT key allowed only in staging mode; privileged keys rejected', () => {
   const prodKey = ['sb', 'publishable', 'testfixture'].join('_');
-  const localJwtLike = ['syntheticHeader', 'syntheticPayload', 'syntheticSig'].join('.');
+  const secretKey = ['sb', 'secret', 'testfixture'].join('_');
+  const anonPayload = Buffer.from(JSON.stringify({ role: 'anon' })).toString('base64url');
+  const servicePayload = Buffer.from(JSON.stringify({ role: 'service_role' })).toString('base64url');
+  const localAnonJwt = ['hdr', anonPayload, 'sig'].join('.');
+  const localServiceJwt = ['hdr', servicePayload, 'sig'].join('.');
   assert.equal(isValidPublishableKey(prodKey, 'production'), true);
   assert.equal(isValidPublishableKey(prodKey, 'staging'), true);
-  assert.equal(isValidPublishableKey(localJwtLike, 'production'), false);
-  assert.equal(isValidPublishableKey(localJwtLike, 'staging'), true);
+  assert.equal(isValidPublishableKey(secretKey, 'production'), false);
+  assert.equal(isValidPublishableKey(secretKey, 'staging'), false);
+  assert.equal(isValidPublishableKey(localAnonJwt, 'production'), false);
+  assert.equal(isValidPublishableKey(localAnonJwt, 'staging'), true);
+  assert.equal(isValidPublishableKey(localServiceJwt, 'staging'), false);
   assert.equal(isValidPublishableKey('', 'staging'), false);
 });
 
@@ -145,39 +153,60 @@ test('google-owner-authorization enforces expected staging issuer and rejects cr
   assert.equal(validStaging.role, 'OWNER');
 });
 
-test('validateDatabaseTarget enforces strict staging and production database separation', () => {
-  const stagingUri = 'postgresql://pbos_staging_reader:localpw@127.0.0.1:5433/pbos_staging';
+test('validateDatabaseTarget enforces exact approved staging target and production separation', () => {
+  const stagingUri = 'postgresql://pbos_staging_runtime:localpw@127.0.0.1:54322/postgres';
   const prodUri = 'postgresql://paanagam_pbos_runtime:pw@db.dmazzhiyljwxwthkzsuv.supabase.co:5432/postgres';
 
-  // Staging accepts isolated loopback DB with dedicated role when explicit loopback no-TLS flag is set
+  // Exact approved staging target accepted with explicit loopback no-TLS flag
   const stg = validateDatabaseTarget(stagingUri, { PBOS_STAGING_ALLOW_LOOPBACK_NO_TLS: '1' }, 'staging');
   assert.equal(stg.host, '127.0.0.1');
-  assert.equal(stg.port, 5433);
-  assert.equal(stg.database, 'pbos_staging');
-  assert.equal(stg.user, 'pbos_staging_reader');
+  assert.equal(stg.port, 54322);
+  assert.equal(stg.database, 'postgres');
+  assert.equal(stg.user, 'pbos_staging_runtime');
   assert.equal(stg.ssl, false);
 
   // Staging rejects plaintext loopback without explicit flag
   assert.throws(() => validateDatabaseTarget(stagingUri, {}, 'staging'));
 
-  // Staging rejects production host, production role, or default /postgres DB
+  // Staging rejects unapproved hosts, ports, DBs, roles, encoded username bypasses, and mixed configs
   assert.throws(() => validateDatabaseTarget(prodUri, { PBOS_STAGING_ALLOW_LOOPBACK_NO_TLS: '1' }, 'staging'));
   assert.throws(() =>
     validateDatabaseTarget(
-      'postgresql://paanagam_pbos_runtime:pw@127.0.0.1:5433/pbos_staging',
+      'postgresql://%70bos_staging_runtime:pw@127.0.0.1:54322/postgres',
       { PBOS_STAGING_ALLOW_LOOPBACK_NO_TLS: '1' },
       'staging'
     )
   );
   assert.throws(() =>
     validateDatabaseTarget(
-      'postgresql://pbos_staging_reader:pw@127.0.0.1:5433/postgres',
+      'postgresql://paanagam_pbos_runtime:pw@127.0.0.1:54322/postgres',
       { PBOS_STAGING_ALLOW_LOOPBACK_NO_TLS: '1' },
+      'staging'
+    )
+  );
+  assert.throws(() =>
+    validateDatabaseTarget(
+      'postgresql://pbos_staging_runtime:pw@127.0.0.1:5433/postgres',
+      { PBOS_STAGING_ALLOW_LOOPBACK_NO_TLS: '1' },
+      'staging'
+    )
+  );
+  assert.throws(() =>
+    validateDatabaseTarget(
+      'postgresql://pbos_staging_runtime:pw@127.0.0.1:54322/pbos_staging',
+      { PBOS_STAGING_ALLOW_LOOPBACK_NO_TLS: '1' },
+      'staging'
+    )
+  );
+  assert.throws(() =>
+    validateDatabaseTarget(
+      stagingUri,
+      { PBOS_STAGING_ALLOW_LOOPBACK_NO_TLS: '1', PBOS_SUPABASE_DATABASE_URL: prodUri },
       'staging'
     )
   );
 
-  // Production rejects staging loopback DB and requires verified TLS CA
+  // Production rejects staging target and requires verified TLS CA
   assert.throws(() => validateDatabaseTarget(stagingUri, { SUPABASE_DATABASE_CA: 'ca-pem' }, 'production'));
   assert.throws(() => validateDatabaseTarget(prodUri, {}, 'production'));
 
@@ -192,4 +221,47 @@ test('validateDatabaseTarget enforces strict staging and production database sep
     rejectUnauthorized: true,
     servername: 'db.dmazzhiyljwxwthkzsuv.supabase.co',
   });
+});
+
+test('membership guard enforces explicit staging issuer and rejects production issuer token', async () => {
+  const stagingIssuer = 'http://127.0.0.1:54321/auth/v1';
+  const uid = '11111111-1111-4111-8111-111111111111';
+  const sid = '22222222-2222-4222-8222-222222222222';
+  const nowSec = 1_800_000_000;
+  const guard = createSupabaseMembershipGuard({
+    expectedIssuer: stagingIssuer,
+    now: () => nowSec,
+    query: async () => ({ rows: [] }),
+    ownerLookup: async () => 'OWNER',
+    singleFactorLookup: async () => null,
+    verifyClaims: async (tok: string) => ({
+      data: {
+        claims: {
+          iss: tok.startsWith('stg.') ? stagingIssuer : PRODUCTION_AUTH_ISSUER,
+          role: 'authenticated',
+          aud: 'authenticated',
+          is_anonymous: false,
+          aal: 'aal2',
+          sub: uid,
+          session_id: sid,
+          exp: nowSec + 300,
+        },
+      },
+    }),
+  });
+
+  const deniedProd = await guard({
+    organizationId: 'paanagam',
+    outletId: 'branch_valayapatty',
+    authorization: 'Bearer prod.payload.sig',
+  });
+  assert.equal(deniedProd.ok, false);
+
+  const allowedStg = await guard({
+    organizationId: 'paanagam',
+    outletId: 'branch_valayapatty',
+    authorization: 'Bearer stg.payload.sig',
+  });
+  assert.equal(allowedStg.ok, true);
+  assert.equal(allowedStg.role, 'OWNER');
 });
