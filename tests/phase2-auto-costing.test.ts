@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { recordedProductEconomics } from '../src/lib/unitEconomics.ts';
+import { recordedProductEconomics, calculateRecipeVarianceAndBreakEven } from '../src/lib/unitEconomics.ts';
 
 test('recordedProductEconomics computes FIFO unit cost, 3x suggested price, contribution, food cost % and break-even', () => {
   // 10 filter coffees sold for ₹400.00 (40000p), FIFO cost ₹120.00 (12000p) -> ₹40 price, ₹12 cost, ₹36 suggested (3x), ₹28 contribution, 30% food cost
@@ -40,4 +40,37 @@ test('recordedProductEconomics fails closed on partial/missing FIFO costing and 
   );
   assert.equal(lossItem.contributionPerUnitPaise, -500);
   assert.equal(lossItem.breakEvenUnits, null);
+});
+
+test('calculateRecipeVarianceAndBreakEven computes variance, full variable cost, refund-adjusted margin, 3x price and break-even', () => {
+  const res = calculateRecipeVarianceAndBreakEven({
+    recipeCostPerUnitPaise: 1000, // ₹10 recipe cost
+    fifoCostPerUnitPaise: 1200, // ₹12 actual FIFO -> +₹2 (+20%) variance
+    packagingPaise: 200,
+    energyPaise: 100,
+    waterPaise: 50,
+    otherVariablePaise: 50, // total overhead ₹4 -> full variable cost ₹16
+    refundAdjustedNetRevenuePaise: 36000, // 9 net units @ ₹40
+    refundAdjustedUnits: 9,
+    fixedCostPaise: 120000, // ₹1,200 fixed / ₹24 contribution = 50 units
+  });
+  assert.equal(res.costVariancePaise, 200);
+  assert.equal(res.costVariancePct, 20);
+  assert.equal(res.variableOverheadPaise, 400);
+  assert.equal(res.fullVariableCostPerUnitPaise, 1600);
+  assert.equal(res.suggestedPricePaise, 3600); // 1200 * 3
+  assert.equal(res.avgNetPricePaise, 4000);
+  assert.equal(res.refundAdjustedContributionPerUnitPaise, 2400);
+  assert.equal(res.breakEvenUnits, 50);
+
+  // Missing overhead -> fullVariableCost, contribution & breakEven stay null
+  const missingOverhead = calculateRecipeVarianceAndBreakEven({
+    recipeCostPerUnitPaise: 1000, fifoCostPerUnitPaise: 1200,
+    packagingPaise: 200, energyPaise: null, waterPaise: 50, otherVariablePaise: 50,
+    refundAdjustedNetRevenuePaise: 36000, refundAdjustedUnits: 9, fixedCostPaise: 120000,
+  });
+  assert.equal(missingOverhead.variableOverheadPaise, null);
+  assert.equal(missingOverhead.fullVariableCostPerUnitPaise, null);
+  assert.equal(missingOverhead.refundAdjustedContributionPerUnitPaise, null);
+  assert.equal(missingOverhead.breakEvenUnits, null);
 });

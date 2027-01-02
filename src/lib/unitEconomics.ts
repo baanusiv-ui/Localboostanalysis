@@ -83,6 +83,71 @@ export function recordedProductEconomics(
    :null;
  return {productId:item.productId,avgSellingPricePaise,fifoCostPerUnitPaise,suggestedPricePaise,contributionPerUnitPaise,foodCostPct,breakEvenUnits};
 }
+
+/** Phase 2 recipe-vs-FIFO variance, full variable cost, and refund-adjusted break-even.
+ * Never fabricates missing variable overheads or selling prices; preserves food-cost x3 rule.
+ */
+export function calculateRecipeVarianceAndBreakEven(input: {
+  recipeCostPerUnitPaise: number | null;
+  fifoCostPerUnitPaise: number | null;
+  packagingPaise: number | null;
+  energyPaise: number | null;
+  waterPaise: number | null;
+  otherVariablePaise: number | null;
+  refundAdjustedNetRevenuePaise: number | null;
+  refundAdjustedUnits: number | null;
+  fixedCostPaise: number | null;
+}) {
+  const nonNegInt = (v: number | null): v is number =>
+    v !== null && Number.isFinite(v) && v >= 0;
+  const { recipeCostPerUnitPaise: recipe, fifoCostPerUnitPaise: fifo } = input;
+  const costVariancePaise =
+    nonNegInt(recipe) && nonNegInt(fifo) ? fifo - recipe : null;
+  const costVariancePct =
+    costVariancePaise !== null && nonNegInt(recipe) && recipe > 0
+      ? (costVariancePaise / recipe) * 100
+      : null;
+
+  const overheads = [input.packagingPaise, input.energyPaise, input.waterPaise, input.otherVariablePaise];
+  const variableOverheadPaise = overheads.every(nonNegInt)
+    ? overheads.reduce<number>((sum, n) => sum + (n ?? 0), 0)
+    : null;
+  const baseFoodCost = nonNegInt(fifo) ? fifo : nonNegInt(recipe) ? recipe : null;
+  const fullVariableCostPerUnitPaise =
+    baseFoodCost !== null && variableOverheadPaise !== null
+      ? baseFoodCost + variableOverheadPaise
+      : null;
+  const suggestedPricePaise =
+    baseFoodCost !== null && baseFoodCost > 0 ? Math.ceil(baseFoodCost * 3) : null;
+
+  const avgNetPricePaise =
+    nonNegInt(input.refundAdjustedNetRevenuePaise) &&
+    nonNegInt(input.refundAdjustedUnits) &&
+    input.refundAdjustedUnits > 0
+      ? input.refundAdjustedNetRevenuePaise / input.refundAdjustedUnits
+      : null;
+  const refundAdjustedContributionPerUnitPaise =
+    avgNetPricePaise !== null && fullVariableCostPerUnitPaise !== null
+      ? avgNetPricePaise - fullVariableCostPerUnitPaise
+      : null;
+  const breakEvenUnits =
+    nonNegInt(input.fixedCostPaise) &&
+    refundAdjustedContributionPerUnitPaise !== null &&
+    refundAdjustedContributionPerUnitPaise > 0
+      ? Math.ceil(input.fixedCostPaise / refundAdjustedContributionPerUnitPaise)
+      : null;
+
+  return {
+    costVariancePaise,
+    costVariancePct,
+    variableOverheadPaise,
+    fullVariableCostPerUnitPaise,
+    suggestedPricePaise,
+    avgNetPricePaise,
+    refundAdjustedContributionPerUnitPaise,
+    breakEvenUnits,
+  };
+}
 export type RecipeCostLine={name:string;amount:string;unit:IngredientUnit;purchaseAmount:string;purchaseCost:string;purchaseUnit?:IngredientUnit|''};
 const milliQuantity=(value:string):bigint|null=>{
  const v=value.trim();
