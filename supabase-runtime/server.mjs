@@ -6,7 +6,7 @@ import {createClient} from '@supabase/supabase-js';
 import pg from 'pg';
 import {preparePbosGoogleProofRuntime} from './google-proof-runtime.mjs';
 import {createSupabaseMembershipGuard} from '../src/security/supabase-membership-guard.mjs';
-const URL='https://dmazzhiyljwxwthkzsuv.supabase.co';
+import {resolveSupabaseConfig,isValidPublishableKey} from './env-config.mjs';
 const expectedRole='paanagam_pbos_runtime';
 export function createVerifiedAuthAdapter(client){
  return async token=>{
@@ -30,9 +30,11 @@ export function createOwnerOnlyAuthorization(authorize){
 }
 export async function createCandidateRuntime(env=process.env){
  if(env.PAANAGAM_SUPABASE_CANDIDATE!=='1')throw Error('Explicit candidate mode required');
+ const resolved=resolveSupabaseConfig(env);
+ const URL=resolved.supabaseUrl;
  const publishable=env.SUPABASE_PUBLISHABLE_KEY;
- if(typeof publishable!=='string'||!/^sb_publishable_[A-Za-z0-9_-]+$/.test(publishable))throw Error('Missing publishable key');
- const uri=env.PBOS_SUPABASE_DATABASE_URL;
+ if(!isValidPublishableKey(publishable,resolved.mode))throw Error('Missing publishable key');
+ const uri=resolved.mode==='staging'?resolved.databaseUrl:env.PBOS_SUPABASE_DATABASE_URL;
  if(!uri||!env.SUPABASE_DATABASE_CA)throw Error('Dedicated database URL and verified TLS CA required');
  const key=env.PBOS_OWNER_BROKER_KEY_HEX;
  if(!/^[a-f0-9]{64}$/.test(key??''))throw Error('Missing dedicated broker key');
@@ -78,6 +80,6 @@ export async function createCandidateRuntime(env=process.env){
   };
   const authorize=createOwnerOnlyAuthorization(createSupabaseMembershipGuard({verifyClaims:verifyOwnerGoogle,query,ownerLookup:lookupFor('aal2'),singleFactorLookup:lookupFor('aal1')}));
   const googleProof=await preparePbosGoogleProofRuntime({env,query,verifyClaims,publishable,key});
-  return {pool,query,verifyClaims,authorize,publishable,googleProof,canEnroll:await prepareEnrollment({query,verifyClaims,key}),scope:{organizationId:'paanagam',outletId:'branch_valayapatty'}};
+  return {pool,query,verifyClaims,authorize,publishable,supabaseUrl:URL,authIssuer:resolved.authIssuer,mode:resolved.mode,googleProof,canEnroll:await prepareEnrollment({query,verifyClaims,key}),scope:{organizationId:'paanagam',outletId:'branch_valayapatty'}};
  }catch(e){await pool.end();throw e;}
 }
