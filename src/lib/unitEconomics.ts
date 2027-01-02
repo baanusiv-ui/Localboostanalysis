@@ -148,6 +148,47 @@ export function calculateRecipeVarianceAndBreakEven(input: {
     breakEvenUnits,
   };
 }
+
+/** Café-level weighted break-even using verified fixed costs and actual sales mix.
+ * Fails closed (null) if any item lacks contribution/units, total units <= 0,
+ * fixed cost is missing/negative, or weighted contribution <= 0.
+ */
+export function calculateWeightedCafeBreakEven(
+  items: readonly { units: number; contributionPerUnitPaise: number | null }[],
+  fixedCostPaise: number | null
+) {
+  if (
+    !items.length ||
+    fixedCostPaise === null ||
+    !Number.isFinite(fixedCostPaise) ||
+    fixedCostPaise < 0
+  ) {
+    return { totalUnits: 0, weightedContributionPaise: null, breakEvenUnits: null };
+  }
+  let totalUnits = 0;
+  let totalContribution = 0;
+  for (const item of items) {
+    if (
+      !Number.isSafeInteger(item.units) ||
+      item.units < 0 ||
+      item.contributionPerUnitPaise === null ||
+      !Number.isFinite(item.contributionPerUnitPaise)
+    ) {
+      return { totalUnits: 0, weightedContributionPaise: null, breakEvenUnits: null };
+    }
+    totalUnits += item.units;
+    totalContribution += item.units * item.contributionPerUnitPaise;
+  }
+  if (totalUnits <= 0) {
+    return { totalUnits: 0, weightedContributionPaise: null, breakEvenUnits: null };
+  }
+  const weightedContributionPaise = totalContribution / totalUnits;
+  const breakEvenUnits =
+    weightedContributionPaise > 0
+      ? Math.ceil(fixedCostPaise / weightedContributionPaise)
+      : null;
+  return { totalUnits, weightedContributionPaise, breakEvenUnits };
+}
 export type RecipeCostLine={name:string;amount:string;unit:IngredientUnit;purchaseAmount:string;purchaseCost:string;purchaseUnit?:IngredientUnit|''};
 const milliQuantity=(value:string):bigint|null=>{
  const v=value.trim();

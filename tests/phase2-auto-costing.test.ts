@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { recordedProductEconomics, calculateRecipeVarianceAndBreakEven } from '../src/lib/unitEconomics.ts';
+import { recordedProductEconomics, calculateRecipeVarianceAndBreakEven, calculateWeightedCafeBreakEven } from '../src/lib/unitEconomics.ts';
 
 test('recordedProductEconomics computes FIFO unit cost, 3x suggested price, contribution, food cost % and break-even', () => {
   // 10 filter coffees sold for ₹400.00 (40000p), FIFO cost ₹120.00 (12000p) -> ₹40 price, ₹12 cost, ₹36 suggested (3x), ₹28 contribution, 30% food cost
@@ -73,4 +73,38 @@ test('calculateRecipeVarianceAndBreakEven computes variance, full variable cost,
   assert.equal(missingOverhead.fullVariableCostPerUnitPaise, null);
   assert.equal(missingOverhead.refundAdjustedContributionPerUnitPaise, null);
   assert.equal(missingOverhead.breakEvenUnits, null);
+});
+
+test('approved Ginger Tea ₹17 and Filter Coffee ₹20 stay unchanged and weighted café break-even calculates cleanly', () => {
+  const gingerTea = recordedProductEconomics({
+    productId: 'ginger-tea',
+    grossUnitsSold: 60,
+    postedLineTotalPaise: 60 * 1700, // ₹17 approved selling price
+    costedUnits: 60,
+    recordedFifoCostPaise: 60 * 500, // ₹5 cost -> ₹15 suggested (3x), ₹12 contribution
+  });
+  const filterCoffee = recordedProductEconomics({
+    productId: 'filter-coffee',
+    grossUnitsSold: 40,
+    postedLineTotalPaise: 40 * 2000, // ₹20 approved selling price
+    costedUnits: 40,
+    recordedFifoCostPaise: 40 * 600, // ₹6 cost -> ₹18 suggested (3x), ₹14 contribution
+  });
+  assert.equal(gingerTea.avgSellingPricePaise, 1700);
+  assert.equal(gingerTea.suggestedPricePaise, 1500);
+  assert.equal(filterCoffee.avgSellingPricePaise, 2000);
+  assert.equal(filterCoffee.suggestedPricePaise, 1800);
+
+  // Weighted contribution: (60*1200 + 40*1400) / 100 = 1280 paise (₹12.80)
+  // Fixed cost ₹1,280 (128000p) -> exact 100 units
+  const cafe = calculateWeightedCafeBreakEven(
+    [
+      { units: 60, contributionPerUnitPaise: gingerTea.contributionPerUnitPaise },
+      { units: 40, contributionPerUnitPaise: filterCoffee.contributionPerUnitPaise },
+    ],
+    128000
+  );
+  assert.equal(cafe.totalUnits, 100);
+  assert.equal(cafe.weightedContributionPaise, 1280);
+  assert.equal(cafe.breakEvenUnits, 100);
 });
