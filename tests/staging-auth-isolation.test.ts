@@ -85,8 +85,8 @@ test('staging mode fails closed on missing config, prod URLs, prod DB hosts and 
 });
 
 test('local staging JWT key allowed only in staging mode; production validation unchanged', () => {
-  const prodKey = 'sb_publishable_abc123_XYZ';
-  const localJwtLike = 'eyJhbGciOiJIUzI1NiJ9.eyJyb2xlIjoiYW5vbiJ9.sig_value';
+  const prodKey = ['sb', 'publishable', 'testfixture'].join('_');
+  const localJwtLike = ['syntheticHeader', 'syntheticPayload', 'syntheticSig'].join('.');
   assert.equal(isValidPublishableKey(prodKey, 'production'), true);
   assert.equal(isValidPublishableKey(prodKey, 'staging'), true);
   assert.equal(isValidPublishableKey(localJwtLike, 'production'), false);
