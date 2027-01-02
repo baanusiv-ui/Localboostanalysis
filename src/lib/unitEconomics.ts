@@ -60,6 +60,29 @@ export function validatedDemand(value:unknown):DemandRow[]|null {
 export function recordedCostPerServing(units:number,costed:number,fifoPaise:number|null):number|null {
  return Number.isSafeInteger(units)&&units>0&&units===costed&&fifoPaise!==null&&Number.isSafeInteger(fifoPaise)&&fifoPaise>=0?fifoPaise/units:null;
 }
+
+/** Phase 2 automatic product-level economics from POS ItemEconomics projection.
+ * Preserves approved selling price (read-only derived average posted unit price);
+ * computes exact food-cost x3 suggested selling price and break-even units.
+ * Fails closed (null) whenever FIFO costing coverage is incomplete.
+ */
+export function recordedProductEconomics(
+ item:{productId:string;grossUnitsSold:number;postedLineTotalPaise:number;costedUnits:number;recordedFifoCostPaise:number|null},
+ fixedCostPaise:number|null=null
+){
+ const validUnits=Number.isSafeInteger(item.grossUnitsSold)&&item.grossUnitsSold>0;
+ const validTotal=Number.isSafeInteger(item.postedLineTotalPaise)&&item.postedLineTotalPaise>=0;
+ const avgSellingPricePaise=validUnits&&validTotal?item.postedLineTotalPaise/item.grossUnitsSold:null;
+ const fifoCostPerUnitPaise=recordedCostPerServing(item.grossUnitsSold,item.costedUnits,item.recordedFifoCostPaise);
+ const suggestedPricePaise=fifoCostPerUnitPaise!==null&&fifoCostPerUnitPaise>0?Math.ceil(fifoCostPerUnitPaise*3):null;
+ const contributionPerUnitPaise=avgSellingPricePaise!==null&&fifoCostPerUnitPaise!==null?avgSellingPricePaise-fifoCostPerUnitPaise:null;
+ const foodCostPct=avgSellingPricePaise!==null&&avgSellingPricePaise>0&&fifoCostPerUnitPaise!==null?100*fifoCostPerUnitPaise/avgSellingPricePaise:null;
+ const breakEvenUnits=
+  fixedCostPaise!==null&&Number.isSafeInteger(fixedCostPaise)&&fixedCostPaise>=0&&contributionPerUnitPaise!==null&&contributionPerUnitPaise>0
+   ?Math.ceil(fixedCostPaise/contributionPerUnitPaise)
+   :null;
+ return {productId:item.productId,avgSellingPricePaise,fifoCostPerUnitPaise,suggestedPricePaise,contributionPerUnitPaise,foodCostPct,breakEvenUnits};
+}
 export type RecipeCostLine={name:string;amount:string;unit:IngredientUnit;purchaseAmount:string;purchaseCost:string;purchaseUnit?:IngredientUnit|''};
 const milliQuantity=(value:string):bigint|null=>{
  const v=value.trim();
