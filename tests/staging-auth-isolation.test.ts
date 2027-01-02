@@ -9,6 +9,7 @@ import {
 import { createPbosGoogleOptionalAuthorization } from '../supabase-runtime/google-owner-authorization.mjs';
 import { validateDatabaseTarget } from '../supabase-runtime/server.mjs';
 import { createSupabaseMembershipGuard } from '../src/security/supabase-membership-guard.mjs';
+import { parseCandidateClientConfig } from '../supabase-runtime/browser.mjs';
 
 test('production defaults remain unchanged when PBOS_STAGING_MODE is not 1', () => {
   const cfg = resolveSupabaseConfig({});
@@ -264,4 +265,78 @@ test('membership guard enforces explicit staging issuer and rejects production i
   });
   assert.equal(allowedStg.ok, true);
   assert.equal(allowedStg.role, 'OWNER');
+});
+
+test('parseCandidateClientConfig fails closed on missing mode/url, prod fallback in staging, and privileged keys', () => {
+  const pubKey = ['sb', 'publishable', 'testfixture'].join('_');
+  const secKey = ['sb', 'secret', 'testfixture'].join('_');
+  const servicePayload = Buffer.from(JSON.stringify({ role: 'service_role' })).toString('base64url');
+  const serviceJwt = ['hdr', servicePayload, 'sig'].join('.');
+
+  // Valid production config accepted
+  const prod = parseCandidateClientConfig({
+    mode: 'production',
+    supabaseUrl: PRODUCTION_SUPABASE_URL,
+    publishableKey: pubKey,
+    googleLoginPreview: true,
+    googleProofRehearsal: false,
+  });
+  assert.equal(prod.mode, 'production');
+  assert.equal(prod.supabaseUrl, PRODUCTION_SUPABASE_URL);
+
+  // Valid local staging config accepted
+  const stg = parseCandidateClientConfig({
+    mode: 'staging',
+    supabaseUrl: 'http://127.0.0.1:54321/',
+    publishableKey: pubKey,
+    googleLoginPreview: false,
+  });
+  assert.equal(stg.mode, 'staging');
+  assert.equal(stg.supabaseUrl, 'http://127.0.0.1:54321');
+
+  // Missing mode or missing supabaseUrl rejected (never silently falls back to production)
+  assert.throws(() => parseCandidateClientConfig({ supabaseUrl: 'http://127.0.0.1:54321', publishableKey: pubKey }));
+  assert.throws(() => parseCandidateClientConfig({ mode: 'staging', publishableKey: pubKey }));
+
+  // Staging pointing to production URL rejected
+  assert.throws(() =>
+    parseCandidateClientConfig({
+      mode: 'staging',
+      supabaseUrl: PRODUCTION_SUPABASE_URL,
+      publishableKey: pubKey,
+    })
+  );
+
+  // Production pointing to staging URL rejected
+  assert.throws(() =>
+    parseCandidateClientConfig({
+      mode: 'production',
+      supabaseUrl: 'http://127.0.0.1:54321',
+      publishableKey: pubKey,
+    })
+  );
+
+  // Privileged fields and secret/service_role keys rejected
+  assert.throws(() =>
+    parseCandidateClientConfig({
+      mode: 'staging',
+      supabaseUrl: 'http://127.0.0.1:54321',
+      publishableKey: pubKey,
+      serviceRoleKey: 'should-fail',
+    })
+  );
+  assert.throws(() =>
+    parseCandidateClientConfig({
+      mode: 'staging',
+      supabaseUrl: 'http://127.0.0.1:54321',
+      publishableKey: secKey,
+    })
+  );
+  assert.throws(() =>
+    parseCandidateClientConfig({
+      mode: 'staging',
+      supabaseUrl: 'http://127.0.0.1:54321',
+      publishableKey: serviceJwt,
+    })
+  );
 });

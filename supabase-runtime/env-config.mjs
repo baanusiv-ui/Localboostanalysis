@@ -84,9 +84,12 @@ export function isValidPublishableKey(key, mode = 'production') {
   if (key.startsWith('sb_secret_')) return false;
   if (PROD_KEY_RE.test(key)) return true;
   if (mode === 'staging' && LOCAL_STAGING_KEY_RE.test(key)) {
-    // Reject privileged service_role JWTs even in staging mode.
+    // Reject privileged service_role JWTs even in staging mode (browser-safe base64url decode).
     try {
-      const payload = JSON.parse(Buffer.from(key.split('.')[1], 'base64url').toString('utf8'));
+      const b64 = key.split('.')[1].replace(/-/g, '+').replace(/_/g, '/');
+      const padded = b64 + '='.repeat((4 - (b64.length % 4)) % 4);
+      const raw = typeof atob === 'function' ? atob(padded) : Buffer.from(padded, 'base64').toString('utf8');
+      const payload = JSON.parse(raw);
       if (payload?.role === 'service_role') return false;
     } catch {
       return false;
