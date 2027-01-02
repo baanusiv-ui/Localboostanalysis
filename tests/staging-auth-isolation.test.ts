@@ -7,6 +7,7 @@ import {
   isValidPublishableKey,
 } from '../supabase-runtime/env-config.mjs';
 import { createPbosGoogleOptionalAuthorization } from '../supabase-runtime/google-owner-authorization.mjs';
+import { validateDatabaseTarget } from '../supabase-runtime/server.mjs';
 
 test('production defaults remain unchanged when PBOS_STAGING_MODE is not 1', () => {
   const cfg = resolveSupabaseConfig({});
@@ -142,4 +143,53 @@ test('google-owner-authorization enforces expected staging issuer and rejects cr
   });
   assert.equal(validStaging.ok, true);
   assert.equal(validStaging.role, 'OWNER');
+});
+
+test('validateDatabaseTarget enforces strict staging and production database separation', () => {
+  const stagingUri = 'postgresql://pbos_staging_reader:localpw@127.0.0.1:5433/pbos_staging';
+  const prodUri = 'postgresql://paanagam_pbos_runtime:pw@db.dmazzhiyljwxwthkzsuv.supabase.co:5432/postgres';
+
+  // Staging accepts isolated loopback DB with dedicated role when explicit loopback no-TLS flag is set
+  const stg = validateDatabaseTarget(stagingUri, { PBOS_STAGING_ALLOW_LOOPBACK_NO_TLS: '1' }, 'staging');
+  assert.equal(stg.host, '127.0.0.1');
+  assert.equal(stg.port, 5433);
+  assert.equal(stg.database, 'pbos_staging');
+  assert.equal(stg.user, 'pbos_staging_reader');
+  assert.equal(stg.ssl, false);
+
+  // Staging rejects plaintext loopback without explicit flag
+  assert.throws(() => validateDatabaseTarget(stagingUri, {}, 'staging'));
+
+  // Staging rejects production host, production role, or default /postgres DB
+  assert.throws(() => validateDatabaseTarget(prodUri, { PBOS_STAGING_ALLOW_LOOPBACK_NO_TLS: '1' }, 'staging'));
+  assert.throws(() =>
+    validateDatabaseTarget(
+      'postgresql://paanagam_pbos_runtime:pw@127.0.0.1:5433/pbos_staging',
+      { PBOS_STAGING_ALLOW_LOOPBACK_NO_TLS: '1' },
+      'staging'
+    )
+  );
+  assert.throws(() =>
+    validateDatabaseTarget(
+      'postgresql://pbos_staging_reader:pw@127.0.0.1:5433/postgres',
+      { PBOS_STAGING_ALLOW_LOOPBACK_NO_TLS: '1' },
+      'staging'
+    )
+  );
+
+  // Production rejects staging loopback DB and requires verified TLS CA
+  assert.throws(() => validateDatabaseTarget(stagingUri, { SUPABASE_DATABASE_CA: 'ca-pem' }, 'production'));
+  assert.throws(() => validateDatabaseTarget(prodUri, {}, 'production'));
+
+  // Production accepts exact production Supabase target with verified TLS CA
+  const prod = validateDatabaseTarget(prodUri, { SUPABASE_DATABASE_CA: 'ca-pem' }, 'production');
+  assert.equal(prod.host, 'db.dmazzhiyljwxwthkzsuv.supabase.co');
+  assert.equal(prod.port, 5432);
+  assert.equal(prod.database, 'postgres');
+  assert.equal(prod.user, 'paanagam_pbos_runtime');
+  assert.deepEqual(prod.ssl, {
+    ca: 'ca-pem',
+    rejectUnauthorized: true,
+    servername: 'db.dmazzhiyljwxwthkzsuv.supabase.co',
+  });
 });
