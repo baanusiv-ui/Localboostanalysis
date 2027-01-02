@@ -2,6 +2,7 @@ import {ownerAssurance} from '../security/owner-session.mjs';
 // Read-only candidate consumer. Never treats missing or synthetic data as live sales.
 import {parsePosRehearsalSnapshot} from './pos-rehearsal-contract';
 import {validateCandidateEconomics} from '../lib/candidateEconomics';
+import {validateCandidateFinancials} from '../lib/candidateFinancials';
 import {validateCandidateHours} from './pos-candidate-hours';
 type Query=(sql:string,args:unknown[])=>Promise<{rows:Record<string,unknown>[]}>;
 type VerifiedScope={ok:boolean;organizationId:string;outletId:string;role:string;aal:string};
@@ -12,7 +13,7 @@ const amount=(v:unknown)=>{
  return n;
 };
 const validDay=(day:string)=>/^\d{4}-\d{2}-\d{2}$/.test(day)&&Number.isFinite(Date.parse(day))&&new Date(day+'T00:00:00Z').toISOString().slice(0,10)===day;
-const snapshotFields='organization_id,outlet_id,business_day::text as business_day,revision,contract,authoritative,production_export_allowed,currency,timezone,bills,refund_events,subtotal_paise,discount_paise,gross_collected_paise,refund_paise,net_collections_paise,net_tax_paise,net_revenue_paise,product_demand,raw_inventory,daily_movements,hourly_sales,published_at,to_jsonb(s)->\'economics\' as economics';
+const snapshotFields='organization_id,outlet_id,business_day::text as business_day,revision,contract,authoritative,production_export_allowed,currency,timezone,bills,refund_events,subtotal_paise,discount_paise,gross_collected_paise,refund_paise,net_collections_paise,net_tax_paise,net_revenue_paise,product_demand,raw_inventory,daily_movements,hourly_sales,published_at,to_jsonb(s)->\'economics\' as economics,to_jsonb(s)->\'financials\' as financials';
 function requireScope(scope:VerifiedScope){
  if(process.env.PAANAGAM_SUPABASE_CANDIDATE!=='1'||process.env.POS_PBOS_EXCHANGE_REHEARSAL!=='1')throw Error('Explicit isolated exchange mode required');
  if(scope?.ok!==true||scope.organizationId!=='paanagam'||scope.outletId!=='branch_valayapatty'||!['OWNER','MANAGER'].includes(scope.role)||!ownerAssurance(scope))throw Error('Verified PBOS session required');
@@ -33,7 +34,7 @@ function parseRow(row:Record<string,unknown>,scope:VerifiedScope,day:string){
  const published=row.published_at;
  const timestamp=published instanceof Date?published.getTime():typeof published==='string'?Date.parse(published):NaN;
  const publishedAt=Number.isFinite(timestamp)?new Date(timestamp).toISOString():null;
- return {state:'candidate' as const,publishedAt,revision,authoritative:false as const,snapshot:{...snapshot,economics:validateCandidateEconomics(row.economics,snapshot.productDemand,totals.grossCollectedPaise),hourlySales:validateCandidateHours(row.hourly_sales,totals),forecastReadiness:{ready:false as const,reason:'AUTHORITATIVE_CLOSED_DAY_HISTORY_REQUIRED',productionRecommendationAllowed:false as const}}};
+ return {state:'candidate' as const,publishedAt,revision,authoritative:false as const,snapshot:{...snapshot,economics:validateCandidateEconomics(row.economics,snapshot.productDemand,totals.grossCollectedPaise),financials:validateCandidateFinancials(row.financials),hourlySales:validateCandidateHours(row.hourly_sales,totals),forecastReadiness:{ready:false as const,reason:'AUTHORITATIVE_CLOSED_DAY_HISTORY_REQUIRED',productionRecommendationAllowed:false as const}}};
 }
 
 export const MAX_CANDIDATE_RANGE_DAYS=62;
@@ -59,8 +60,8 @@ export async function readPosCandidateRange(query:Query,scope:VerifiedScope,star
   if(!row)return {ok:true,day,state:'missing',authoritative:false,snapshot:null};
   try{
    const parsed=parseRow(row,scope,day);
-   const {totals,productDemand,economics,hourlySales}=parsed.snapshot;
-   const reply={ok:true,day,state:'candidate',authoritative:false,revision:parsed.revision,publishedAt:parsed.publishedAt,snapshot:{totals,productDemand,economics,hourlySales}};
+   const {totals,productDemand,economics,financials,hourlySales}=parsed.snapshot;
+   const reply={ok:true,day,state:'candidate',authoritative:false,revision:parsed.revision,publishedAt:parsed.publishedAt,snapshot:{totals,productDemand,economics,financials,hourlySales}};
    // Bound the browser projection, and distinguish oversized/invalid data from absence.
    if(Buffer.byteLength(JSON.stringify(reply))>256_000)throw Error('Range day projection exceeds limit');
    return reply;

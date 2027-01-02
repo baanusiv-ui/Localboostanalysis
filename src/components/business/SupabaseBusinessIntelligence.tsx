@@ -57,7 +57,7 @@ export function SupabaseBusinessIntelligence({ token, access, scopeKey, onSales,
   const validExchange=exchange&&!exchange.disabled;
   const pos=current&&exchange&&!exchange.disabled?posSourceState(exchange.rows,false,current.now):null;
   const fresh=Boolean(pos?.state==='verified'&&exchange&&!exchange.failedDays.length);
-  const analysis=current&&validExchange?analyzeBusinessPeriod(exchange.rows,period,current.now,fresh):null;
+  const analysis=current&&validExchange?analyzeBusinessPeriod(exchange.rows,period,current.now,fresh,exchange.financialsByDay):null;
   const sales = analysis?.sales;
   return <section className="bi-module" aria-label="Business Intelligence">
     <header><h2>Business Intelligence</h2><p>Candidate insights · IST · INR · Read-only, not for live financial reporting.</p></header>
@@ -83,6 +83,30 @@ export function SupabaseBusinessIntelligence({ token, access, scopeKey, onSales,
             </ResponsiveTableContainer>
           </section>
           <CandidateSalesCsvLink sales={sales} exchange={exchange} now={current.now}/>
+          <section aria-label="Profitability and cost coverage"><h3>Profitability &amp; cost coverage</h3>
+            <p>Actual gross and operating profit require complete, fresh, same-period post-refund COGS and operating expense projections from POS. Missing cost inputs are never shown as zero.</p>
+            <div className="bi-grid">
+              <div className="bi-kpi"><span>Gross profit</span><strong>{analysis.profitability.grossProfitPaise === null ? 'Unavailable' : INR(analysis.profitability.grossProfitPaise / 100)}</strong></div>
+              <div className="bi-kpi"><span>Gross margin</span><strong>{analysis.profitability.grossMarginPct === null ? 'Unavailable' : analysis.profitability.grossMarginPct.toFixed(1) + '%'}</strong></div>
+              <div className="bi-kpi"><span>Operating profit (before depreciation)</span><strong>{analysis.profitability.operatingProfitPaise === null ? 'Unavailable' : INR(analysis.profitability.operatingProfitPaise / 100)}</strong></div>
+              <div className="bi-kpi"><span>Operating margin (before depreciation)</span><strong>{analysis.profitability.operatingMarginPct === null ? 'Unavailable' : analysis.profitability.operatingMarginPct.toFixed(1) + '%'}</strong></div>
+            </div>
+            <div className="bi-grid">
+              <div className="bi-kpi"><span>Post-refund COGS (5000)</span><strong>{analysis.costs.netCogsPaise === null ? 'Unavailable' : INR(analysis.costs.netCogsPaise / 100)}</strong></div>
+              <div className="bi-kpi"><span>Operating expenses (6xxx excl. 6600)</span><strong>{analysis.costs.operatingExpensesPaise === null ? 'Unavailable' : INR(analysis.costs.operatingExpensesPaise / 100)}</strong></div>
+              <div className="bi-kpi"><span>Return wastage (5100, deducted once)</span><strong>{analysis.costs.wastageCostPaise === null ? 'Unavailable' : INR(analysis.costs.wastageCostPaise / 100)}</strong></div>
+            </div>
+            <p className="notice">Depreciation (account 6600) is excluded; operating profit above is before depreciation and is not final net profit. Sales coverage: {sales.current.daysWithData}/{sales.current.days} day(s) · Cost coverage: {analysis.costs.daysCovered}/{sales.current.days} day(s) · Source timestamp: {pos?.lastSyncAt ? formatIstDateTime(pos.lastSyncAt) + ' IST' : 'Unavailable'}{analysis.costs.complete && analysis.costs.fresh ? ' · Basis: post-refund ledger (excludes purchases, capital & transfers).' : ' · Post-refund COGS & operating expenses: awaiting approved POS projection.'}</p>
+          </section>
+          {analysis.drivers && <section aria-label="Revenue driver decomposition"><h3>Revenue driver decomposition</h3>
+            <p>Observed arithmetic split of net revenue change vs. the prior completed period. Investigate underlying causes before acting (facts, not causal hypotheses).</p>
+            <ResponsiveTableContainer ariaLabel="Revenue driver decomposition">
+              <table><caption>Volume vs. average bill contribution (INR)</caption><thead><tr><th scope="col">Component</th><th scope="col">Impact (INR)</th></tr></thead>
+              <tbody><tr><th scope="row">Bill volume effect</th><td>{INR(analysis.drivers.volumeEffectInr)}</td></tr>
+              <tr><th scope="row">Average bill effect</th><td>{INR(analysis.drivers.avgBillEffectInr)}</td></tr>
+              <tr><th scope="row">Net revenue change</th><td>{INR(analysis.drivers.netChangeInr)}</td></tr></tbody></table>
+            </ResponsiveTableContainer>
+          </section>}
           <section><h3>Performance signals</h3><p>Best reported day in a complete period: {analysis.best ? analysis.best.date + ' · ' + INR(analysis.best.netSales) : 'Not available'}</p>
           {analysis.baseline === null ? <p>Deviation analysis requires a complete positive prior-period baseline.</p> : <p>{analysis.deviations.length} day(s) differ by at least 30% from prior daily average ({INR(analysis.baseline)}). This is a rule-based signal, not statistical significance.</p>}
           {analysis.deviations.length > 0 && <ul>{analysis.deviations.map(d => <li key={d.date}>{d.date}: {pct(d.change)}</li>)}</ul>}
