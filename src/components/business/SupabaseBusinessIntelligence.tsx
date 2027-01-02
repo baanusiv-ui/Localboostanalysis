@@ -4,6 +4,8 @@ import { useEffect, useState } from 'react';
 import { ResponsiveTableContainer } from '../ResponsiveTableContainer';
 import type { CandidateAccess } from '../executive/SupabaseExecutiveDashboard';
 import { analyzeBusinessPeriod } from '../../lib/businessIntelligence';
+import { computeRepeatVisitMetrics, computeFootfallConversionMetrics } from '../../lib/customerIntelligence';
+import { forecastNextPeriodRevenue, backtestRevenueForecast } from '../../lib/forecastingAndTargets';
 import { formatInr, formatIstDateTime, posSourceState, type ExecutivePeriod } from '../../lib/executiveDashboard';
 import { parseSyncTimestamp } from '../../lib/dataState';
 import {useCandidateSalesRange,type CandidateSalesRange} from './useCandidateSalesRange';
@@ -111,6 +113,48 @@ export function SupabaseBusinessIntelligence({ token, access, scopeKey, onSales,
           {analysis.baseline === null ? <p>Deviation analysis requires a complete positive prior-period baseline.</p> : <p>{analysis.deviations.length} day(s) differ by at least 30% from prior daily average ({INR(analysis.baseline)}). This is a rule-based signal, not statistical significance.</p>}
           {analysis.deviations.length > 0 && <ul>{analysis.deviations.map(d => <li key={d.date}>{d.date}: {pct(d.change)}</li>)}</ul>}
           <button type="button" onClick={onSales}>Open Sales Intelligence</button></section>
+          <section aria-label="Customer and footfall conversion"><h3>Customer &amp; footfall conversion</h3>
+            <p>Privacy-safe aggregates only (no names, phone numbers or customer IDs). Unverified feeds stay Unavailable — never zero.</p>
+            {(() => {
+              const repeat = computeRepeatVisitMetrics(null);
+              const conv = computeFootfallConversionMetrics({
+                grossVerifiedBills: sales.current.orders,
+                receiptConsentedBills: null,
+                unidentifiedBills: null,
+                distinctConsentedContacts: null,
+                visitorFootfall: null,
+              });
+              return (
+                <div className="bi-grid">
+                  <div className="bi-kpi"><span>Repeat visit rate</span><strong>{repeat.repeatVisitRatePct === null ? 'Unavailable' : repeat.repeatVisitRatePct.toFixed(1) + '%'}</strong></div>
+                  <div className="bi-kpi"><span>Loyalty redemption rate</span><strong>{repeat.redemptionRatePct === null ? 'Unavailable' : repeat.redemptionRatePct.toFixed(1) + '%'}</strong></div>
+                  <div className="bi-kpi"><span>Identified bill share</span><strong>{conv.identifiedBillSharePct === null ? 'Unavailable' : conv.identifiedBillSharePct.toFixed(1) + '%'}</strong></div>
+                  <div className="bi-kpi"><span>Visitor-to-bill conversion</span><strong>{conv.visitorToBillConversionPct === null ? 'Unavailable' : conv.visitorToBillConversionPct.toFixed(1) + '%'}</strong></div>
+                </div>
+              );
+            })()}
+          </section>
+          <section aria-label="Revenue forecast and targets"><h3>Revenue forecast &amp; backtest</h3>
+            {(() => {
+              const history = sales.series.map((d) => ({
+                date: d.date,
+                netRevenuePaise: d.netSales !== null ? Math.round(d.netSales * 100) : null,
+              }));
+              const fc = forecastNextPeriodRevenue(history);
+              const bt = backtestRevenueForecast(history);
+              if (!fc.ready) {
+                return <p className="notice">Forecast suppressed — {fc.daysUsed}/{fc.minDaysRequired} closed day(s) available. Predictions are withheld until sufficient verified history exists.</p>;
+              }
+              return (
+                <div className="bi-grid">
+                  <div className="bi-kpi"><span>Daily forecast (95% CI)</span><strong>{INR(fc.dailyMeanPaise / 100)} ({INR(fc.dailyLower95Paise / 100)}–{INR(fc.dailyUpper95Paise / 100)})</strong></div>
+                  <div className="bi-kpi"><span>7-day forecast</span><strong>{INR(fc.weeklyForecastPaise / 100)}</strong></div>
+                  <div className="bi-kpi"><span>30-day forecast</span><strong>{INR(fc.monthlyForecastPaise / 100)}</strong></div>
+                  <div className="bi-kpi"><span>Backtest MAPE</span><strong>{bt === null ? 'Unavailable' : bt.mapePct.toFixed(1) + '% (' + bt.observations + 'd)'}</strong></div>
+                </div>
+              );
+            })()}
+          </section>
           <section><h3>Owner actions · rule-based</h3><ul>{analysis.actions.map(a => <li key={a}>{a}</li>)}</ul></section>
         </>}
       </>}
