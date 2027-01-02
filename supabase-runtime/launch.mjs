@@ -13,12 +13,13 @@ app.use((_req,res,next)=>{
  const scriptSrc=gsi?"'self' https://accounts.google.com/gsi/client":"'self'";
  const styleSrc=runtime.googleProof?"'self' 'unsafe-inline' https://accounts.google.com/gsi/style":"'self' 'unsafe-inline'";
  const frameSrc=gsi?"https://accounts.google.com/gsi/":"'none'";
- const connectSrc=gsi?"'self' https://dmazzhiyljwxwthkzsuv.supabase.co https://accounts.google.com/gsi/":"'self' https://dmazzhiyljwxwthkzsuv.supabase.co";
+ const authOrigin=runtime.supabaseUrl??'https://dmazzhiyljwxwthkzsuv.supabase.co';
+ const connectSrc=gsi?`'self' ${authOrigin} https://accounts.google.com/gsi/`:`'self' ${authOrigin}`;
  res.set({'Cache-Control':'no-store','Referrer-Policy':'no-referrer','X-Content-Type-Options':'nosniff','X-Frame-Options':'DENY','Content-Security-Policy':`default-src 'self'; script-src ${scriptSrc}; style-src ${styleSrc}; img-src 'self' data:; connect-src ${connectSrc}; frame-src ${frameSrc}; base-uri 'none'; frame-ancestors 'none'; form-action 'self'`});
  if(runtime.googleProof)res.set('Cross-Origin-Opener-Policy','same-origin-allow-popups');
  next();
 });
-app.get('/api/candidate/config',(_req,res)=>res.json({publishableKey:runtime.publishable,googleLoginPreview:process.env.PBOS_GOOGLE_LOGIN_PREVIEW==='1',googleProofRehearsal:Boolean(runtime.googleProof)}));
+app.get('/api/candidate/config',(_req,res)=>res.json({publishableKey:runtime.publishable,supabaseUrl:runtime.supabaseUrl,mode:runtime.mode??'production',googleLoginPreview:process.env.PBOS_GOOGLE_LOGIN_PREVIEW==='1',googleProofRehearsal:Boolean(runtime.googleProof)}));
 app.get('/api/candidate/readiness',async(_req,res)=>{
  let dbOk=false;
  try{await runtime.pool.query('SELECT 1');dbOk=true;}catch{dbOk=false;}
@@ -49,7 +50,7 @@ app.get('/api/candidate/session',async(req,res)=>{
 });
 
 if(process.env.PBOS_RETAINED_CANDIDATE==='1'){
- if(process.env.PBOS_WHATSAPP_INBOX_ENABLED==='1'){
+ if(runtime.mode!=='staging'&&process.env.PBOS_WHATSAPP_INBOX_ENABLED==='1'){
   app.use(callbackPaths,createPbosCallback(runtime));
  }
  app.use('/api/candidate/whatsapp-readiness',createWhatsappReadinessRouter(runtime));

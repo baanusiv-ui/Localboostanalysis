@@ -58,7 +58,7 @@ export function RetainedSections({token,access,scopeKey}:{token:()=>Promise<stri
  <CandidateWorkspaceTabs section={section} onNavigate={navigate}/>
  {id==='home'?<SupabaseExecutiveDashboard {...periodProps} key={scopeKey} getAccessToken={token} access={access} scopeKey={scopeKey} onOpenSection={navigate}/>
  :id==='advisor'?<CandidateAdvisor key={'advisor-'+scopeKey} token={token} access={access} scopeKey={scopeKey} onNavigate={navigate}/>
- :id==='business'?<SupabaseBusinessIntelligence key={scopeKey} token={token} access={access} scopeKey={scopeKey} sharedRange={shared} onSales={()=>navigate('Sales Intelligence')} onFoodCosting={()=>navigate(FOOD_COSTING)}/>
+ :id==='business'?<SupabaseBusinessIntelligence key={scopeKey} token={token} access={access} scopeKey={scopeKey} sharedRange={shared} onSales={()=>navigate('Sales Intelligence')} onFoodCosting={()=>navigate(FOOD_COSTING)} onNavigate={navigate}/>
  :section===FOOD_COSTING?null
  :id==='sales'?<SupabaseSalesIntelligence key={scopeKey} token={token} access={access} scopeKey={scopeKey} sharedRange={shared}/>
  :id==='growth'?<CandidateGrowthIndex key={scopeKey} token={token} access={access} scopeKey={scopeKey} onNavigate={navigate}/>

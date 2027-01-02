@@ -3,7 +3,7 @@ import {RetainedSections} from './components/RetainedSections';
 import {candidateRouteQuery,readCandidateRoute} from './lib/candidateNavigation';
 import React,{useCallback,useEffect,useState,useRef} from 'react';
 import {createRoot} from 'react-dom/client';
-import {createCandidateBrowserClient} from '../supabase-runtime/browser.mjs';
+import {createCandidateBrowserClient,parseCandidateClientConfig} from '../supabase-runtime/browser.mjs';
 import {beginGoogleSignIn,completeGoogleCallback} from '../supabase-runtime/google-login.mjs';
 
 import {SupabaseExecutiveDashboard} from './components/executive/SupabaseExecutiveDashboard';
@@ -85,7 +85,9 @@ export function CandidateAuth({client,googlePreview,}:{client:Client;googlePrevi
    const r=await client.auth.signOut({scope:'local'});if(r.error)throw r.error;
    setMessage('Signed out.');
   }finally{
-   for(const suffix of ['','-code-verifier','-user'])sessionStorage.removeItem('paanagam-pbos-candidate-auth'+suffix);
+   for(const prefix of ['paanagam-pbos-candidate-auth','paanagam-pbos-staging-auth']){
+    for(const suffix of ['','-code-verifier','-user'])sessionStorage.removeItem(prefix+suffix);
+   }
    // Ignore late SDK refresh events until a new explicit login.
   }
  });
@@ -97,7 +99,7 @@ export function CandidateAuth({client,googlePreview,}:{client:Client;googlePrevi
  <>
  {!verified&&retry&&<button type="button" disabled={busy} onClick={()=>{invalidate();setMessage('');setRevision(x=>x+1);}}>Recheck owner session</button>}
  {!verified&&<p className="notice">{retry?'Owner access could not be verified. Sign out and continue with your approved Google account.':'Checking owner access…'}</p>}
- {verified&&access&&(access.retained?<RetainedSections key={revision} token={token} access={access} scopeKey={'paanagam:branch_valayapatty:'+revision}/>:<><SupabaseExecutiveDashboard key={revision} getAccessToken={token} access={access} scopeKey={'paanagam:branch_valayapatty:'+revision} onOpenSection={()=>{}}/><PosExchangeCandidatePanel key={revision} getAccessToken={token}/></>)}
+ {verified&&access&&(access.retained?<RetainedSections key={'retained-'+revision} token={token} access={access} scopeKey={'paanagam:branch_valayapatty:'+revision}/>:<><SupabaseExecutiveDashboard key={'exec-'+revision} getAccessToken={token} access={access} scopeKey={'paanagam:branch_valayapatty:'+revision} onOpenSection={()=>{}}/><PosExchangeCandidatePanel key={'pos-'+revision} getAccessToken={token}/></>)}
  {access?.ok&&!access.retained&&<p>Other intelligence modules remain disabled until granular IAM and data repositories are integrated.</p>}
  </>}
  {message&&<p className="candidate-message" role="status">{message}</p>}
@@ -109,10 +111,10 @@ if(rootEl){
  void(async()=>{
   try{
    const response=await fetch('/api/candidate/config',{redirect:'error',cache:'no-store',credentials:'omit'});
-   const cfg=await response.json();
    if(!response.ok)throw Error('Configuration unavailable');
-   const client=createCandidateBrowserClient(cfg.publishableKey,sessionStorage);
-   root.render(<CandidateAuth client={client} googlePreview={cfg.googleLoginPreview===true} googleProofRehearsal={cfg.googleProofRehearsal===true}/>);
+   const cfg=parseCandidateClientConfig(await response.json());
+   const client=createCandidateBrowserClient(cfg.publishableKey,sessionStorage,{supabaseUrl:cfg.supabaseUrl,stagingMode:cfg.mode==='staging'});
+   root.render(<CandidateAuth client={client} googlePreview={cfg.googleLoginPreview} googleProofRehearsal={cfg.googleProofRehearsal}/>);
   }catch{root.render(<main><h1>Paanagam Intelligence</h1><p>Candidate authentication service is unavailable.</p></main>);}
  })();
 }

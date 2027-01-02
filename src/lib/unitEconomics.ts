@@ -60,6 +60,135 @@ export function validatedDemand(value:unknown):DemandRow[]|null {
 export function recordedCostPerServing(units:number,costed:number,fifoPaise:number|null):number|null {
  return Number.isSafeInteger(units)&&units>0&&units===costed&&fifoPaise!==null&&Number.isSafeInteger(fifoPaise)&&fifoPaise>=0?fifoPaise/units:null;
 }
+
+/** Phase 2 automatic product-level economics from POS ItemEconomics projection.
+ * Preserves approved selling price (read-only derived average posted unit price);
+ * computes exact food-cost x3 suggested selling price and break-even units.
+ * Fails closed (null) whenever FIFO costing coverage is incomplete.
+ */
+export function recordedProductEconomics(
+ item:{productId:string;grossUnitsSold:number;postedLineTotalPaise:number;costedUnits:number;recordedFifoCostPaise:number|null},
+ fixedCostPaise:number|null=null
+){
+ const validUnits=Number.isSafeInteger(item.grossUnitsSold)&&item.grossUnitsSold>0;
+ const validTotal=Number.isSafeInteger(item.postedLineTotalPaise)&&item.postedLineTotalPaise>=0;
+ const avgSellingPricePaise=validUnits&&validTotal?item.postedLineTotalPaise/item.grossUnitsSold:null;
+ const fifoCostPerUnitPaise=recordedCostPerServing(item.grossUnitsSold,item.costedUnits,item.recordedFifoCostPaise);
+ const suggestedPricePaise=fifoCostPerUnitPaise!==null&&fifoCostPerUnitPaise>0?Math.ceil(fifoCostPerUnitPaise*3):null;
+ const contributionPerUnitPaise=avgSellingPricePaise!==null&&fifoCostPerUnitPaise!==null?avgSellingPricePaise-fifoCostPerUnitPaise:null;
+ const foodCostPct=avgSellingPricePaise!==null&&avgSellingPricePaise>0&&fifoCostPerUnitPaise!==null?100*fifoCostPerUnitPaise/avgSellingPricePaise:null;
+ const breakEvenUnits=
+  fixedCostPaise!==null&&Number.isSafeInteger(fixedCostPaise)&&fixedCostPaise>=0&&contributionPerUnitPaise!==null&&contributionPerUnitPaise>0
+   ?Math.ceil(fixedCostPaise/contributionPerUnitPaise)
+   :null;
+ return {productId:item.productId,avgSellingPricePaise,fifoCostPerUnitPaise,suggestedPricePaise,contributionPerUnitPaise,foodCostPct,breakEvenUnits};
+}
+
+/** Phase 2 recipe-vs-FIFO variance, full variable cost, and refund-adjusted break-even.
+ * Never fabricates missing variable overheads or selling prices; preserves food-cost x3 rule.
+ */
+export function calculateRecipeVarianceAndBreakEven(input: {
+  recipeCostPerUnitPaise: number | null;
+  fifoCostPerUnitPaise: number | null;
+  packagingPaise: number | null;
+  energyPaise: number | null;
+  waterPaise: number | null;
+  otherVariablePaise: number | null;
+  refundAdjustedNetRevenuePaise: number | null;
+  refundAdjustedUnits: number | null;
+  fixedCostPaise: number | null;
+}) {
+  const nonNegInt = (v: number | null): v is number =>
+    v !== null && Number.isFinite(v) && v >= 0;
+  const { recipeCostPerUnitPaise: recipe, fifoCostPerUnitPaise: fifo } = input;
+  const costVariancePaise =
+    nonNegInt(recipe) && nonNegInt(fifo) ? fifo - recipe : null;
+  const costVariancePct =
+    costVariancePaise !== null && nonNegInt(recipe) && recipe > 0
+      ? (costVariancePaise / recipe) * 100
+      : null;
+
+  const overheads = [input.packagingPaise, input.energyPaise, input.waterPaise, input.otherVariablePaise];
+  const variableOverheadPaise = overheads.every(nonNegInt)
+    ? overheads.reduce<number>((sum, n) => sum + (n ?? 0), 0)
+    : null;
+  const baseFoodCost = nonNegInt(fifo) ? fifo : nonNegInt(recipe) ? recipe : null;
+  const fullVariableCostPerUnitPaise =
+    baseFoodCost !== null && variableOverheadPaise !== null
+      ? baseFoodCost + variableOverheadPaise
+      : null;
+  const suggestedPricePaise =
+    baseFoodCost !== null && baseFoodCost > 0 ? Math.ceil(baseFoodCost * 3) : null;
+
+  const avgNetPricePaise =
+    nonNegInt(input.refundAdjustedNetRevenuePaise) &&
+    nonNegInt(input.refundAdjustedUnits) &&
+    input.refundAdjustedUnits > 0
+      ? input.refundAdjustedNetRevenuePaise / input.refundAdjustedUnits
+      : null;
+  const refundAdjustedContributionPerUnitPaise =
+    avgNetPricePaise !== null && fullVariableCostPerUnitPaise !== null
+      ? avgNetPricePaise - fullVariableCostPerUnitPaise
+      : null;
+  const breakEvenUnits =
+    nonNegInt(input.fixedCostPaise) &&
+    refundAdjustedContributionPerUnitPaise !== null &&
+    refundAdjustedContributionPerUnitPaise > 0
+      ? Math.ceil(input.fixedCostPaise / refundAdjustedContributionPerUnitPaise)
+      : null;
+
+  return {
+    costVariancePaise,
+    costVariancePct,
+    variableOverheadPaise,
+    fullVariableCostPerUnitPaise,
+    suggestedPricePaise,
+    avgNetPricePaise,
+    refundAdjustedContributionPerUnitPaise,
+    breakEvenUnits,
+  };
+}
+
+/** Café-level weighted break-even using verified fixed costs and actual sales mix.
+ * Fails closed (null) if any item lacks contribution/units, total units <= 0,
+ * fixed cost is missing/negative, or weighted contribution <= 0.
+ */
+export function calculateWeightedCafeBreakEven(
+  items: readonly { units: number; contributionPerUnitPaise: number | null }[],
+  fixedCostPaise: number | null
+) {
+  if (
+    !items.length ||
+    fixedCostPaise === null ||
+    !Number.isFinite(fixedCostPaise) ||
+    fixedCostPaise < 0
+  ) {
+    return { totalUnits: 0, weightedContributionPaise: null, breakEvenUnits: null };
+  }
+  let totalUnits = 0;
+  let totalContribution = 0;
+  for (const item of items) {
+    if (
+      !Number.isSafeInteger(item.units) ||
+      item.units < 0 ||
+      item.contributionPerUnitPaise === null ||
+      !Number.isFinite(item.contributionPerUnitPaise)
+    ) {
+      return { totalUnits: 0, weightedContributionPaise: null, breakEvenUnits: null };
+    }
+    totalUnits += item.units;
+    totalContribution += item.units * item.contributionPerUnitPaise;
+  }
+  if (totalUnits <= 0) {
+    return { totalUnits: 0, weightedContributionPaise: null, breakEvenUnits: null };
+  }
+  const weightedContributionPaise = totalContribution / totalUnits;
+  const breakEvenUnits =
+    weightedContributionPaise > 0
+      ? Math.ceil(fixedCostPaise / weightedContributionPaise)
+      : null;
+  return { totalUnits, weightedContributionPaise, breakEvenUnits };
+}
 export type RecipeCostLine={name:string;amount:string;unit:IngredientUnit;purchaseAmount:string;purchaseCost:string;purchaseUnit?:IngredientUnit|''};
 const milliQuantity=(value:string):bigint|null=>{
  const v=value.trim();

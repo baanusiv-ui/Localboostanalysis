@@ -11,6 +11,40 @@ import { EXECUTIVE_PERIODS, addDays, isValidDateKey, istDateKey, periodWindow, t
 export const EXCHANGE_PROVIDER = 'pos_candidate_exchange';
 export const MAX_EXCHANGE_DAYS = 62;
 
+export type DateRangePage = { start: string; end: string; days: string[] };
+
+/**
+ * Splits an arbitrary closed IST date range (including >62 days such as 90d/180d/365d)
+ * into ordered, non-overlapping pages bounded by `pageSize` (default `MAX_EXCHANGE_DAYS`).
+ * Preserves server safety cap per request while enabling extended historical analysis.
+ */
+export function paginateDateRange(
+  startDate: string,
+  endDate: string,
+  pageSize: number = MAX_EXCHANGE_DAYS
+): DateRangePage[] {
+  if (!isValidDateKey(startDate) || !isValidDateKey(endDate)) {
+    throw new RangeError('Invalid start or end date');
+  }
+  if (startDate > endDate) {
+    throw new RangeError('startDate must be on or before endDate');
+  }
+  if (!Number.isSafeInteger(pageSize) || pageSize < 1 || pageSize > MAX_EXCHANGE_DAYS) {
+    throw new RangeError(`pageSize must be an integer between 1 and ${MAX_EXCHANGE_DAYS}`);
+  }
+  const pages: DateRangePage[] = [];
+  let cursor = startDate;
+  while (cursor <= endDate) {
+    const days: string[] = [];
+    for (let i = 0; i < pageSize && cursor <= endDate; i++) {
+      days.push(cursor);
+      cursor = addDays(cursor, 1);
+    }
+    pages.push({ start: days[0], end: days[days.length - 1], days });
+  }
+  return pages;
+}
+
 /** Exchange periods offered by the candidate: a bounded 62-day range, so 90 days is not offered. */
 export const CANDIDATE_PERIODS = EXECUTIVE_PERIODS.filter((p) => p.days <= 30);
 

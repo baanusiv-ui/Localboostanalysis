@@ -3,12 +3,12 @@
 // query must be a parameterized database connection with only approved app privileges.
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const scopeOk=value=>typeof value==='string'&&value.length>0&&value.length<=128&&value.trim()===value;
-const issuer='https://dmazzhiyljwxwthkzsuv.supabase.co/auth/v1';
+const defaultIssuer='https://dmazzhiyljwxwthkzsuv.supabase.co/auth/v1';
 const allowedRoles=new Set(["OWNER","MANAGER","OPERATOR","VIEWER"]);
 const privilegedRoles=new Set(["OWNER","MANAGER","OPERATOR"]);
 const denied=()=>Object.freeze({ok:false,status:403});
 const unavailable=()=>Object.freeze({ok:false,status:503});
-export function createSupabaseMembershipGuard({verifyClaims,query,ownerLookup,singleFactorLookup,now=()=>Math.floor(Date.now()/1000)}){
+export function createSupabaseMembershipGuard({verifyClaims,query,ownerLookup,singleFactorLookup,expectedIssuer=defaultIssuer,now=()=>Math.floor(Date.now()/1000)}){
  if(typeof verifyClaims!=='function'||typeof query!=='function')throw new TypeError('Trusted verifier and query are required');
  return async function authorize({authorization,organizationId,outletId}={}){
   if(typeof authorization!=='string'||authorization.length>16384||!scopeOk(organizationId)||!scopeOk(outletId)||outletId==='ALL'||organizationId==='ALL')return denied();
@@ -20,7 +20,7 @@ export function createSupabaseMembershipGuard({verifyClaims,query,ownerLookup,si
    if(error||!data?.claims)return denied();
    c=data.claims;
   }catch{return unavailable();}
-  if(c.iss!==issuer||c.role!=='authenticated'||c.is_anonymous===true||
+  if(c.iss!==expectedIssuer||c.role!=='authenticated'||c.is_anonymous===true||
      !(c.aud==='authenticated'||(Array.isArray(c.aud)&&c.aud.includes('authenticated')))||
      !Number.isSafeInteger(c.exp)||c.exp<=now()||
      (c.nbf!==undefined&&(!Number.isSafeInteger(c.nbf)||c.nbf>now()))||
