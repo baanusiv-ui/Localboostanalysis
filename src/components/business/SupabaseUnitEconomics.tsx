@@ -1,7 +1,7 @@
 import {RecipePreview} from './RecipePreview';
 import {useRef,useState} from 'react';
 import { ResponsiveTableContainer } from '../ResponsiveTableContainer';
-import {emptyScenario,unitEconomics,scenarioMenu,moneyPaise,recordedCostPerServing,recordedProductEconomics,recipeBatchCost,scenarioSuggestedPricePaise,manualBatchYield,parseCostingDraft,type RecipeCostLine,type IngredientUnit,type Scenario,type DemandRow} from '../../lib/unitEconomics';
+import {emptyScenario,unitEconomics,scenarioMenu,moneyPaise,recordedCostPerServing,recordedProductEconomics,calculateWeightedCafeBreakEven,recipeBatchCost,scenarioSuggestedPricePaise,manualBatchYield,parseCostingDraft,type RecipeCostLine,type IngredientUnit,type Scenario,type DemandRow} from '../../lib/unitEconomics';
 import {periodWindow,type ExecutivePeriod,formatInr} from '../../lib/executiveDashboard';
 import type {ExchangeLoad} from '../../lib/executivePosExchange';
 import {latestDailySnapshots} from '../../lib/candidateDemand';
@@ -43,7 +43,7 @@ function Demand({exchange,period,now}:{exchange:ExchangeLoad|null|undefined;peri
  </>}
  </section>;
 }
-function RecordedEconomics({exchange,period,now}:{exchange:ExchangeLoad|null|undefined;period:ExecutivePeriod;now:number}){
+function RecordedEconomics({exchange,period,now,fixedCost}:{exchange:ExchangeLoad|null|undefined;period:ExecutivePeriod;now:number;fixedCost:string}){
  const win=periodWindow(period,now);
  const days=latestDailySnapshots(exchange?.economicsByDay??[],win,now);
  const latest=days.slice().sort((a,b)=>Date.parse(b.publishedAt)-Date.parse(a.publishedAt))[0];
@@ -57,6 +57,7 @@ function RecordedEconomics({exchange,period,now}:{exchange:ExchangeLoad|null|und
   items.set(r.productId,item);
  }
  const ranked=[...items.values()].sort((a,b)=>b.gross-a.gross||a.productId.localeCompare(b.productId));
+ const cafeBreakEven=calculateWeightedCafeBreakEven(ranked.map(r=>{const e=recordedProductEconomics({productId:r.productId,grossUnitsSold:r.units,postedLineTotalPaise:r.gross,costedUnits:r.costed,recordedFifoCostPaise:r.fifo});return {units:r.units,contributionPerUnitPaise:e.contributionPerUnitPaise};}),moneyPaise(fixedCost));
  return <section><h3>POS recorded item economics</h3><p>Candidate posted line totals include applicable tax and allocated discount; subsequent refunds are not attributed. Historical FIFO per serving is calculated only for fully costed reported units; it is not the current recipe cost. Recorded FIFO cost is not full variable cost or net contribution. Do not classify actual profitability from this table.</p>
  {exchange?.disabled||!days.length?<p>Economics extension unavailable for this period. Missing data is not zero.</p>:<>
  <p>{days.length}/{win.days} days with economics extension. {win.provisional?'Today is provisional. ':''}Reported days do not certify complete trading coverage.</p>
@@ -64,6 +65,7 @@ function RecordedEconomics({exchange,period,now}:{exchange:ExchangeLoad|null|und
  <ResponsiveTableContainer ariaLabel="Recorded item economics">
  <table><caption>Reported gross posted item data only</caption><thead><tr><th>Product ID</th><th>Gross units</th><th>Posted line total</th><th>Costed units</th><th>Recorded FIFO cost</th><th>Historical FIFO / serving</th><th>Avg posted price</th><th>Food cost ×3 (suggested)</th><th>Contribution / unit</th><th>Food cost %</th></tr></thead><tbody>{ranked.slice(0,100).map(r=>{const e=recordedProductEconomics({productId:r.productId,grossUnitsSold:r.units,postedLineTotalPaise:r.gross,costedUnits:r.costed,recordedFifoCostPaise:r.fifo});return <tr key={r.productId}><td>{r.productId}</td><td>{r.units}</td><td>{inr(r.gross)}</td><td>{r.costed}/{r.units}</td><td>{inr(r.fifo)}</td><td>{inr(recordedCostPerServing(r.units,r.costed,r.fifo))}</td><td>{inr(e.avgSellingPricePaise)}</td><td>{inr(e.suggestedPricePaise)}</td><td>{inr(e.contributionPerUnitPaise)}</td><td>{e.foodCostPct===null?'Not available':e.foodCostPct.toFixed(1)+'%'}</td></tr>;})}</tbody></table></ResponsiveTableContainer>}
  {ranked.length>100&&<p>Showing top 100 item rows.</p>}
+ {ranked.length>0&&<div className="bi-econ-card"><h3>Café-level weighted break-even (historical FIFO mix)</h3><p>Uses the fixed cost entered above and historical posted mix (before refunds &amp; variable overheads). Actual FIFO cost is kept separate from estimated recipe cost.</p><dl className="bi-econ-result"><div><dt>Total posted units</dt><dd>{cafeBreakEven.totalUnits}</dd></div><div><dt>Weighted contribution / unit</dt><dd>{inr(cafeBreakEven.weightedContributionPaise)}</dd></div><div><dt>Break-even units</dt><dd>{cafeBreakEven.breakEvenUnits??'Enter verified fixed cost & ensure full FIFO coverage'}</dd></div></dl></div>}
  {latest&&<><h3>Approved BOM readiness</h3><p>Latest reported master metadata in selected period, published {new Date(latest.publishedAt).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'})} IST. This is not historical recipe costing or proof of stock availability.</p>
  {latest.economics.bomReadiness.length===0?<p>No approved recipe readiness rows published.</p>:
  <ResponsiveTableContainer ariaLabel="Approved BOM readiness">
@@ -172,7 +174,7 @@ export function SupabaseUnitEconomics({exchange,period,now,view,onViewChange}:{e
  </>}
  {selected==='engineering'&&<>
  <Demand exchange={exchange} period={period} now={now}/>
- <RecordedEconomics exchange={exchange} period={period} now={now}/>
+ <RecordedEconomics exchange={exchange} period={period} now={now} fixedCost={fixed}/>
  <h3>Scenario menu matrix</h3><p>Classifies only the entered scenario basket, not the actual POS menu. Popularity threshold = 70% of equal item share; high contribution = at least the quantity-weighted average contribution. Use one comparable category and period.</p>
  <label>Fixed costs for the same scenario period (₹)<input type="number" min="0" step="0.01" value={fixed} onChange={e=>setFixed(e.target.value)}/></label>
  {!menu?<p>Enter at least two distinct, fully costed items with valid expected servings and positive total demand under Unit Economics.</p>:<>
