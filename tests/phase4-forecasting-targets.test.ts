@@ -29,8 +29,19 @@ test('forecastNextPeriodRevenue computes mean, 95% CI, weekly and monthly projec
   assert.equal(res.dailyMeanPaise, 100000);
   assert.equal(res.dailyLower95Paise, 100000);
   assert.equal(res.dailyUpper95Paise, 100000);
+  assert.equal(res.futureDayLower95Paise, 100000);
+  assert.equal(res.futureDayUpper95Paise, 100000);
   assert.equal(res.weeklyForecastPaise, 700000);
   assert.equal(res.monthlyForecastPaise, 3000000);
+
+  const variable = Array.from({ length: 14 }, (_, i) => ({
+    date: `2027-01-${String(i + 1).padStart(2, '0')}`,
+    netRevenuePaise: i % 2 === 0 ? 80000 : 120000,
+  }));
+  const varRes = forecastNextPeriodRevenue(variable, 14);
+  assert.equal(varRes.ready, true);
+  assert.ok(varRes.futureDayUpper95Paise! > varRes.dailyUpper95Paise!);
+  assert.ok(varRes.futureDayLower95Paise! < varRes.dailyLower95Paise!);
 });
 
 test('backtestRevenueForecast computes MAPE and returns null when insufficient history', () => {

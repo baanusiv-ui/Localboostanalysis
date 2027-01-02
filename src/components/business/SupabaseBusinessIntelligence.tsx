@@ -6,6 +6,7 @@ import type { CandidateAccess } from '../executive/SupabaseExecutiveDashboard';
 import { analyzeBusinessPeriod } from '../../lib/businessIntelligence';
 import { computeRepeatVisitMetrics, computeFootfallConversionMetrics } from '../../lib/customerIntelligence';
 import { forecastNextPeriodRevenue, backtestRevenueForecast } from '../../lib/forecastingAndTargets';
+import { assessBusinessRisks } from '../../lib/strategyAndRisk';
 import { formatInr, formatIstDateTime, posSourceState, type ExecutivePeriod } from '../../lib/executiveDashboard';
 import { parseSyncTimestamp } from '../../lib/dataState';
 import {useCandidateSalesRange,type CandidateSalesRange} from './useCandidateSalesRange';
@@ -156,6 +157,24 @@ export function SupabaseBusinessIntelligence({ token, access, scopeKey, onSales,
             })()}
           </section>
           <section><h3>Owner actions · rule-based</h3><ul>{analysis.actions.map(a => <li key={a}>{a}</li>)}</ul></section>
+          {(() => {
+            const risks = assessBusinessRisks({
+              deltaSalesPct: sales.comparable ? sales.deltaSalesPct : null,
+              operatingMarginPct: analysis.profitability.operatingMarginPct,
+              wastageCostPaise: analysis.costs.wastageCostPaise,
+              netRevenuePaise: sales.current.netSales !== null ? Math.round(sales.current.netSales * 100) : null,
+              costVariancePct: null,
+              actualUnits: null,
+              breakEvenUnits: null,
+            });
+            return (
+              <section aria-label="Risk intelligence"><h3>Risk intelligence</h3>
+                {risks.length === 0 ? <p className="notice">No verified risk signals triggered for this period (missing metrics are not treated as safe).</p> : (
+                  <ul>{risks.map((r) => <li key={r.id}><strong>[{r.severity.toUpperCase()}] {r.title}</strong> — {r.evidence}</li>)}</ul>
+                )}
+              </section>
+            );
+          })()}
         </>}
       </>}
       <section><h3>Source readiness</h3><p>Record counts indicate available source inventory, not verified provider connectivity or business metrics.</p>

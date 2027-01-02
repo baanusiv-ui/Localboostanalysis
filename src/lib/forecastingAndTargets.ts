@@ -20,6 +20,8 @@ export function forecastNextPeriodRevenue(
       dailyMeanPaise: null,
       dailyLower95Paise: null,
       dailyUpper95Paise: null,
+      futureDayLower95Paise: null,
+      futureDayUpper95Paise: null,
       weeklyForecastPaise: null,
       monthlyForecastPaise: null,
     };
@@ -29,10 +31,15 @@ export function forecastNextPeriodRevenue(
   const mean = valid.reduce((a, b) => a + b, 0) / n;
   const variance = valid.reduce((acc, v) => acc + (v - mean) ** 2, 0) / (n - 1);
   const stdDev = Math.sqrt(variance);
-  const margin95 = 1.96 * (stdDev / Math.sqrt(n));
+  // Confidence interval for the estimated mean daily revenue
+  const meanMargin95 = 1.96 * (stdDev / Math.sqrt(n));
+  // Prediction interval for a single future day (strictly wider than mean CI)
+  const futureMargin95 = 1.96 * stdDev * Math.sqrt(1 + 1 / n);
   const dailyMeanPaise = Math.round(mean);
-  const dailyLower95Paise = Math.max(0, Math.round(mean - margin95));
-  const dailyUpper95Paise = Math.round(mean + margin95);
+  const dailyLower95Paise = Math.max(0, Math.round(mean - meanMargin95));
+  const dailyUpper95Paise = Math.round(mean + meanMargin95);
+  const futureDayLower95Paise = Math.max(0, Math.round(mean - futureMargin95));
+  const futureDayUpper95Paise = Math.round(mean + futureMargin95);
 
   return {
     ready: true as const,
@@ -41,6 +48,8 @@ export function forecastNextPeriodRevenue(
     dailyMeanPaise,
     dailyLower95Paise,
     dailyUpper95Paise,
+    futureDayLower95Paise,
+    futureDayUpper95Paise,
     weeklyForecastPaise: dailyMeanPaise * 7,
     monthlyForecastPaise: dailyMeanPaise * 30,
   };
