@@ -97,7 +97,7 @@ export function CandidateAuth({client,googlePreview,}:{client:Client;googlePrevi
  <>
  {!verified&&retry&&<button type="button" disabled={busy} onClick={()=>{invalidate();setMessage('');setRevision(x=>x+1);}}>Recheck owner session</button>}
  {!verified&&<p className="notice">{retry?'Owner access could not be verified. Sign out and continue with your approved Google account.':'Checking owner access…'}</p>}
- {verified&&access&&(access.retained?<RetainedSections key={revision} token={token} access={access} scopeKey={'paanagam:branch_valayapatty:'+revision}/>:<><SupabaseExecutiveDashboard key={revision} getAccessToken={token} access={access} scopeKey={'paanagam:branch_valayapatty:'+revision} onOpenSection={()=>{}}/><PosExchangeCandidatePanel key={revision} getAccessToken={token}/></>)}
+ {verified&&access&&(access.retained?<RetainedSections key={'retained-'+revision} token={token} access={access} scopeKey={'paanagam:branch_valayapatty:'+revision}/>:<><SupabaseExecutiveDashboard key={'exec-'+revision} getAccessToken={token} access={access} scopeKey={'paanagam:branch_valayapatty:'+revision} onOpenSection={()=>{}}/><PosExchangeCandidatePanel key={'pos-'+revision} getAccessToken={token}/></>)}
  {access?.ok&&!access.retained&&<p>Other intelligence modules remain disabled until granular IAM and data repositories are integrated.</p>}
  </>}
  {message&&<p className="candidate-message" role="status">{message}</p>}
