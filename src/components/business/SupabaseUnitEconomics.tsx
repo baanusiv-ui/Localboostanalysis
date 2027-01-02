@@ -1,7 +1,7 @@
 import {RecipePreview} from './RecipePreview';
 import {useRef,useState} from 'react';
 import { ResponsiveTableContainer } from '../ResponsiveTableContainer';
-import {emptyScenario,unitEconomics,scenarioMenu,moneyPaise,recordedCostPerServing,recipeBatchCost,scenarioSuggestedPricePaise,manualBatchYield,parseCostingDraft,type RecipeCostLine,type IngredientUnit,type Scenario,type DemandRow} from '../../lib/unitEconomics';
+import {emptyScenario,unitEconomics,scenarioMenu,moneyPaise,recordedCostPerServing,recordedProductEconomics,recipeBatchCost,scenarioSuggestedPricePaise,manualBatchYield,parseCostingDraft,type RecipeCostLine,type IngredientUnit,type Scenario,type DemandRow} from '../../lib/unitEconomics';
 import {periodWindow,type ExecutivePeriod,formatInr} from '../../lib/executiveDashboard';
 import type {ExchangeLoad} from '../../lib/executivePosExchange';
 import {latestDailySnapshots} from '../../lib/candidateDemand';
@@ -62,7 +62,7 @@ function RecordedEconomics({exchange,period,now}:{exchange:ExchangeLoad|null|und
  <p>{days.length}/{win.days} days with economics extension. {win.provisional?'Today is provisional. ':''}Reported days do not certify complete trading coverage.</p>
  {overflow?<p>Aggregate exceeds safe calculation bounds.</p>:!ranked.length?<p>No item sales recorded in these snapshots.</p>:
  <ResponsiveTableContainer ariaLabel="Recorded item economics">
- <table><caption>Reported gross posted item data only</caption><thead><tr><th>Product ID</th><th>Gross units</th><th>Posted line total</th><th>Costed units</th><th>Recorded FIFO cost</th><th>Historical FIFO / serving</th></tr></thead><tbody>{ranked.slice(0,100).map(r=><tr key={r.productId}><td>{r.productId}</td><td>{r.units}</td><td>{inr(r.gross)}</td><td>{r.costed}/{r.units}</td><td>{inr(r.fifo)}</td><td>{inr(recordedCostPerServing(r.units,r.costed,r.fifo))}</td></tr>)}</tbody></table></ResponsiveTableContainer>}
+ <table><caption>Reported gross posted item data only</caption><thead><tr><th>Product ID</th><th>Gross units</th><th>Posted line total</th><th>Costed units</th><th>Recorded FIFO cost</th><th>Historical FIFO / serving</th><th>Avg posted price</th><th>Food cost ×3 (suggested)</th><th>Contribution / unit</th><th>Food cost %</th></tr></thead><tbody>{ranked.slice(0,100).map(r=>{const e=recordedProductEconomics({productId:r.productId,grossUnitsSold:r.units,postedLineTotalPaise:r.gross,costedUnits:r.costed,recordedFifoCostPaise:r.fifo});return <tr key={r.productId}><td>{r.productId}</td><td>{r.units}</td><td>{inr(r.gross)}</td><td>{r.costed}/{r.units}</td><td>{inr(r.fifo)}</td><td>{inr(recordedCostPerServing(r.units,r.costed,r.fifo))}</td><td>{inr(e.avgSellingPricePaise)}</td><td>{inr(e.suggestedPricePaise)}</td><td>{inr(e.contributionPerUnitPaise)}</td><td>{e.foodCostPct===null?'Not available':e.foodCostPct.toFixed(1)+'%'}</td></tr>;})}</tbody></table></ResponsiveTableContainer>}
  {ranked.length>100&&<p>Showing top 100 item rows.</p>}
  {latest&&<><h3>Approved BOM readiness</h3><p>Latest reported master metadata in selected period, published {new Date(latest.publishedAt).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'})} IST. This is not historical recipe costing or proof of stock availability.</p>
  {latest.economics.bomReadiness.length===0?<p>No approved recipe readiness rows published.</p>:
